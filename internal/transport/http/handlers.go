@@ -1,0 +1,566 @@
+package http
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"avari-server-gate/internal/domain"
+	"avari-server-gate/internal/service"
+)
+
+func (s *Server) handleGetStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := s.adminSvc.GetStatus(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleInstallMita(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		DebPath string `json:"deb_path"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	ver, err := s.adminSvc.InstallMita(r.Context(), req.DebPath)
+	if err != nil {
+		if errors.Is(err, service.ErrAlreadyInstalled) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": true,
+				"version": ver,
+				"message": "mita is already installed with expected version",
+			})
+			return
+		}
+		if errors.Is(err, service.ErrChecksumMismatch) || errors.Is(err, service.ErrUnsupportedOS) || errors.Is(err, service.ErrUnsupportedVersion) {
+			writeError(w, http.StatusBadRequest, "INSTALLATION_REJECTED", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INSTALLATION_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"version": ver,
+		"message": "mita package installed successfully",
+	})
+}
+
+func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.adminSvc.GetConfig(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "LOAD_CONFIG_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handlePreviewConfig(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Patch map[string]any `json:"patch"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid JSON payload in request body")
+		return
+	}
+	if req.Patch == nil {
+		req.Patch = make(map[string]any)
+	}
+
+	preview, err := s.adminSvc.PreviewConfig(r.Context(), req.Patch)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "PREVIEW_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *Server) handleApplyConfig(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		BaseRevision string         `json:"base_revision"`
+		Config       map[string]any `json:"config"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid JSON payload in request body")
+		return
+	}
+	if req.Config == nil {
+		writeError(w, http.StatusBadRequest, "MISSING_CONFIG", "config field is required")
+		return
+	}
+
+	res, err := s.adminSvc.ApplyConfig(r.Context(), req.BaseRevision, req.Config)
+	if err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			writeError(w, http.StatusConflict, "CONFLICT", err.Error())
+			return
+		}
+		if errors.Is(err, domain.ErrValidationFailed) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_FAILED", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "APPLY_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.adminSvc.ListUsers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"users": users,
+	})
+}
+
+func (s *Server) handleAddUser(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name            string `json:"name"`
+		Password        string `json:"password"`
+		AllowPrivateIP  *bool  `json:"allowPrivateIP"`
+		AllowLoopbackIP *bool  `json:"allowLoopbackIP"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+	if req.Name == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "name and password are required")
+		return
+	}
+
+	rev, err := s.adminSvc.AddUser(r.Context(), req.Name, req.Password, req.AllowPrivateIP, req.AllowLoopbackIP)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserAlreadyExists) {
+			writeError(w, http.StatusConflict, "USER_EXISTS", err.Error())
+			return
+		}
+		if errors.Is(err, domain.ErrValidationFailed) {
+			writeError(w, http.StatusBadRequest, "VALIDATION_FAILED", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "ADD_USER_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"success":  true,
+		"name":     req.Name,
+		"revision": rev,
+	})
+}
+
+func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "username path parameter is required")
+		return
+	}
+
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "password is required")
+		return
+	}
+
+	rev, err := s.adminSvc.ResetUserPassword(r.Context(), name, req.Password)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "RESET_PASSWORD_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":  true,
+		"name":     name,
+		"revision": rev,
+	})
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "username path parameter is required")
+		return
+	}
+
+	rev, err := s.adminSvc.DeleteUser(r.Context(), name)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "DELETE_USER_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":  true,
+		"name":     name,
+		"revision": rev,
+	})
+}
+
+func (s *Server) handleServiceControl(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Action == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "action is required (start, stop, restart)")
+		return
+	}
+
+	res, err := s.adminSvc.ControlService(r.Context(), req.Action)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "SERVICE_ACTION_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleGetLogs(w http.ResponseWriter, r *http.Request) {
+	lines := 100
+	if lStr := r.URL.Query().Get("lines"); lStr != "" {
+		if n, err := strconv.Atoi(lStr); err == nil && n > 0 {
+			lines = n
+		}
+	}
+
+	logs, err := s.adminSvc.GetLogs(r.Context(), lines)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "LOGS_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"lines": logs,
+	})
+}
+
+func (s *Server) handleExportProfile(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		ServerHost string `json:"server_host"`
+		ServerPort int    `json:"server_port"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+	if req.Username == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "username and password are required")
+		return
+	}
+
+	profile, err := s.adminSvc.ExportProfile(r.Context(), req.Username, req.Password, req.ServerHost, req.ServerPort)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidPassword) {
+			writeError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Введённый пароль не соответствует сохранённому хешу")
+			return
+		}
+		if errors.Is(err, domain.ErrUserNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Пользователь не найден")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "EXPORT_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, profile)
+}
+
+func (s *Server) handleExportBundle(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		ServerHost string `json:"server_host"`
+		ServerPort int    `json:"server_port"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+	if req.Username == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "username and password are required")
+		return
+	}
+
+	bundle, err := s.adminSvc.ExportMultiProtocolBundle(r.Context(), req.Username, req.Password, req.ServerHost, req.ServerPort)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidPassword) {
+			writeError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Введённый пароль не соответствует сохранённому хешу")
+			return
+		}
+		if errors.Is(err, domain.ErrUserNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Пользователь не найден")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "EXPORT_FAILED", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, bundle)
+}
+
+// --- Hysteria 2 Handlers ---
+
+func (s *Server) handleInstallHysteria(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	ver, err := s.adminSvc.InstallHysteria(r.Context(), req.Path)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "HYSTERIA_INSTALL_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"version": ver,
+		"message": "Hysteria 2 installed successfully",
+	})
+}
+
+func (s *Server) handleGetHysteriaConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.adminSvc.GetHysteriaConfig(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "HYSTERIA_CONFIG_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleSaveHysteriaConfig(w http.ResponseWriter, r *http.Request) {
+	var cfg service.HysteriaConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+	if err := s.adminSvc.SaveHysteriaConfig(r.Context(), &cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "SAVE_CONFIG_FAILED", err.Error())
+		return
+	}
+	// Try restarting hysteria
+	_ = s.adminSvc.ControlHysteriaService(r.Context(), "restart")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": "Hysteria 2 configuration saved and service restarted",
+	})
+}
+
+func (s *Server) handleHysteriaServiceControl(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Action == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "action is required (start, stop, restart)")
+		return
+	}
+	if err := s.adminSvc.ControlHysteriaService(r.Context(), req.Action); err != nil {
+		writeError(w, http.StatusInternalServerError, "SERVICE_ACTION_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": fmt.Sprintf("Hysteria service action %q completed", req.Action),
+	})
+}
+
+func (s *Server) handleExportHysteria(w http.ResponseWriter, r *http.Request) {
+	exp, err := s.adminSvc.ExportHysteriaClient(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "EXPORT_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}
+
+// --- AmneziaWG Handlers ---
+
+func (s *Server) handleInstallAmneziaWG(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Port     int    `json:"port"`
+		Protocol string `json:"protocol"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.Port <= 0 {
+		req.Port = 51820
+	}
+	if req.Protocol == "" {
+		req.Protocol = "3.1"
+	}
+
+	msg, err := s.adminSvc.InstallAmneziaWG(r.Context(), req.Port, req.Protocol)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "AWG_INSTALL_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": msg,
+	})
+}
+
+func (s *Server) handleGetAmneziaWGStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := s.adminSvc.GetAmneziaWGStatus(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "AWG_STATUS_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleListAmneziaWGClients(w http.ResponseWriter, r *http.Request) {
+	clients, err := s.adminSvc.ListAmneziaWGClients(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "AWG_LIST_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"clients": clients,
+	})
+}
+
+func (s *Server) handleAddAmneziaWGClient(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "name is required")
+		return
+	}
+
+	client, err := s.adminSvc.AddAmneziaWGClient(r.Context(), req.Name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "ADD_CLIENT_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, client)
+}
+
+func (s *Server) handleGetAmneziaWGClient(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "name path parameter is required")
+		return
+	}
+	client, err := s.adminSvc.GetAmneziaWGClient(r.Context(), name)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "CLIENT_NOT_FOUND", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, client)
+}
+
+func (s *Server) handleAmneziaWGServiceControl(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Action == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "action is required (start, stop, restart)")
+		return
+	}
+	if err := s.adminSvc.ControlAmneziaWGService(r.Context(), req.Action); err != nil {
+		writeError(w, http.StatusInternalServerError, "SERVICE_ACTION_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": fmt.Sprintf("AmneziaWG service action %q completed", req.Action),
+	})
+}
+
+// --- VLESS + Reality Handlers ---
+
+func (s *Server) handleGetVlessStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := s.adminSvc.GetVlessStatus(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "VLESS_STATUS_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleInstallVless(w http.ResponseWriter, r *http.Request) {
+	msg, err := s.adminSvc.InstallVless(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "VLESS_INSTALL_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": msg,
+	})
+}
+
+func (s *Server) handleGetVlessConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.adminSvc.GetVlessConfig(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "LOAD_CONFIG_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleSaveVlessConfig(w http.ResponseWriter, r *http.Request) {
+	var cfg service.VlessConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body")
+		return
+	}
+	if err := s.adminSvc.SaveVlessConfig(r.Context(), &cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "SAVE_CONFIG_FAILED", err.Error())
+		return
+	}
+	_ = s.adminSvc.ControlVlessService(r.Context(), "restart")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": "VLESS configuration saved and service restarted",
+	})
+}
+
+func (s *Server) handleVlessServiceControl(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Action == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "action is required (start, stop, restart)")
+		return
+	}
+	if err := s.adminSvc.ControlVlessService(r.Context(), req.Action); err != nil {
+		writeError(w, http.StatusInternalServerError, "SERVICE_ACTION_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": fmt.Sprintf("VLESS service action %q completed", req.Action),
+	})
+}
+
+func (s *Server) handleExportVless(w http.ResponseWriter, r *http.Request) {
+	username := r.URL.Query().Get("username")
+	host := r.URL.Query().Get("host")
+	exp, err := s.adminSvc.ExportVlessClient(r.Context(), username, host)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "EXPORT_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}

@@ -1,0 +1,574 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	DefaultVlessBinaryPath  = "/usr/local/bin/xray"
+	DefaultVlessConfigPath  = "/etc/xray/config.json"
+	DefaultVlessServicePath = "/etc/systemd/system/xray.service"
+	DefaultVlessServiceName = "xray"
+	DefaultVlessPort        = 443
+	DefaultVlessSNI         = "dl.google.com"
+	DefaultVlessFlow        = "xtls-rprx-vision"
+	DefaultVlessFingerprint = "chrome"
+)
+
+var (
+	ErrVlessNotInstalled = errors.New("vless/xray is not installed")
+	ErrVlessNotConfigured = errors.New("vless is not configured")
+)
+
+// VlessStatus represents runtime status and metadata of VLESS + Reality service
+type VlessStatus struct {
+	Installed     bool   `json:"installed"`
+	Version       string `json:"version,omitempty"`
+	SystemdActive bool   `json:"systemd_active"`
+	Port          int    `json:"port"`
+	SNI           string `json:"sni,omitempty"`
+	Configured    bool   `json:"configured"`
+	PublicKey     string `json:"public_key,omitempty"`
+}
+
+// VlessConfig represents server and protocol configuration for VLESS + Reality
+type VlessConfig struct {
+	Port        int    `json:"port"`
+	UUID        string `json:"uuid"`
+	PrivateKey  string `json:"private_key"`
+	PublicKey   string `json:"public_key"`
+	ShortID     string `json:"short_id"`
+	SNI         string `json:"sni"`
+	Dest        string `json:"dest,omitempty"`
+	Flow        string `json:"flow,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// VlessClientExport holds exported client configuration and URI
+type VlessClientExport struct {
+	URI         string `json:"uri"`
+	ConfigJSON  string `json:"config_json,omitempty"`
+	ServerHost  string `json:"server_host"`
+	Port        int    `json:"port"`
+	UUID        string `json:"uuid"`
+	PublicKey   string `json:"public_key"`
+	ShortID     string `json:"short_id"`
+	SNI         string `json:"sni"`
+	Flow        string `json:"flow"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// VlessController defines management and key generation operations for VLESS + Reality
+type VlessController interface {
+	IsInstalled() bool
+	GetStatus() (*VlessStatus, error)
+	Install() error
+	GetConfig() (*VlessConfig, error)
+	SaveConfig(cfg *VlessConfig) error
+	Start() error
+	Stop() error
+	Restart() error
+	GenerateKeys() (privateKey, publicKey, shortId string, err error)
+	ExportClient(username, serverHost string) (*VlessClientExport, error)
+}
+
+// SystemVlessController implements VlessController for standard Linux systemd + Xray installations
+type SystemVlessController struct {
+	BinaryPath  string
+	ConfigPath  string
+	ServicePath string
+	ServiceName string
+}
+
+func NewSystemVlessController() *SystemVlessController {
+	bin, _ := exec.LookPath("xray")
+	if bin == "" {
+		bin = DefaultVlessBinaryPath
+	}
+	return &SystemVlessController{
+		BinaryPath:  bin,
+		ConfigPath:  DefaultVlessConfigPath,
+		ServicePath: DefaultVlessServicePath,
+		ServiceName: DefaultVlessServiceName,
+	}
+}
+
+func (c *SystemVlessController) runCmd(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	outStr := strings.TrimSpace(stdout.String())
+	if err != nil {
+		errStr := strings.TrimSpace(stderr.String())
+		if errStr != "" {
+			return outStr, fmt.Errorf("%w: %s", err, errStr)
+		}
+		return outStr, err
+	}
+	return outStr, nil
+}
+
+func (c *SystemVlessController) IsInstalled() bool {
+	if _, err := os.Stat(c.BinaryPath); err == nil {
+		return true
+	}
+	_, err := exec.LookPath("xray")
+	return err == nil
+}
+
+func (c *SystemVlessController) GetVersion() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := c.runCmd(ctx, c.BinaryPath, "version")
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(out, "\n")
+	for _, l := range lines {
+		if strings.Contains(l, "Xray") || strings.Contains(l, "version") {
+			return strings.TrimSpace(l), nil
+		}
+	}
+	if len(lines) > 0 {
+		return strings.TrimSpace(lines[0]), nil
+	}
+	return out, nil
+}
+
+func (c *SystemVlessController) IsSystemdActive() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for _, svc := range []string{c.ServiceName, "xray", "xray-core", "vless"} {
+		out, err := c.runCmd(ctx, "systemctl", "is-active", svc)
+		if err == nil && strings.TrimSpace(out) == "active" {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *SystemVlessController) GetStatus() (*VlessStatus, error) {
+	status := &VlessStatus{
+		Installed:     c.IsInstalled(),
+		SystemdActive: c.IsSystemdActive(),
+		Port:          DefaultVlessPort,
+	}
+	if status.Installed {
+		ver, err := c.GetVersion()
+		if err == nil {
+			status.Version = ver
+		}
+	}
+
+	cfg, err := c.GetConfig()
+	if err == nil && cfg != nil {
+		status.Configured = true
+		status.Port = cfg.Port
+		status.SNI = cfg.SNI
+		status.PublicKey = cfg.PublicKey
+	}
+	return status, nil
+}
+
+// GenerateVlessKeys generates a Curve25519 keypair encoded as base64.RawURLEncoding
+// and a random 8-byte hex string for shortId.
+func GenerateVlessKeys() (privateKey, publicKey, shortId string, err error) {
+	curve := ecdh.X25519()
+	priv, err := curve.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", "", fmt.Errorf("generate X25519 private key failed: %w", err)
+	}
+	pub := priv.PublicKey()
+
+	privateKey = base64.RawURLEncoding.EncodeToString(priv.Bytes())
+	publicKey = base64.RawURLEncoding.EncodeToString(pub.Bytes())
+
+	sidBytes := make([]byte, 8)
+	if _, err := rand.Read(sidBytes); err != nil {
+		return "", "", "", fmt.Errorf("generate shortId failed: %w", err)
+	}
+	shortId = hex.EncodeToString(sidBytes)
+
+	return privateKey, publicKey, shortId, nil
+}
+
+// DerivePublicKeyFromPrivate computes the Curve25519 public key from a base64-encoded private key.
+func DerivePublicKeyFromPrivate(privKeyB64 string) (string, error) {
+	privBytes, err := base64.RawURLEncoding.DecodeString(privKeyB64)
+	if err != nil {
+		privBytes, err = base64.StdEncoding.DecodeString(privKeyB64)
+		if err != nil {
+			return "", fmt.Errorf("decode private key failed: %w", err)
+		}
+	}
+	curve := ecdh.X25519()
+	priv, err := curve.NewPrivateKey(privBytes)
+	if err != nil {
+		return "", fmt.Errorf("parse X25519 private key failed: %w", err)
+	}
+	pub := priv.PublicKey()
+	return base64.RawURLEncoding.EncodeToString(pub.Bytes()), nil
+}
+
+// GenerateUUID generates a random RFC 4122 v4 UUID.
+func GenerateUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("crypto rand UUID failed: %w", err)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+func (c *SystemVlessController) GenerateKeys() (privateKey, publicKey, shortId string, err error) {
+	return GenerateVlessKeys()
+}
+
+// xray structures for config marshaling / unmarshaling
+type xrayClientItem struct {
+	ID   string `json:"id"`
+	Flow string `json:"flow,omitempty"`
+}
+
+type xrayRealitySettings struct {
+	Show        bool     `json:"show"`
+	Dest        string   `json:"dest"`
+	Xver        int      `json:"xver"`
+	ServerNames []string `json:"serverNames"`
+	PrivateKey  string   `json:"privateKey"`
+	ShortIds    []string `json:"shortIds"`
+}
+
+type xrayStreamSettings struct {
+	Network         string              `json:"network"`
+	Security        string              `json:"security"`
+	RealitySettings xrayRealitySettings `json:"realitySettings"`
+}
+
+type xrayInboundSettings struct {
+	Clients    []xrayClientItem `json:"clients"`
+	Decryption string           `json:"decryption"`
+}
+
+type xrayInbound struct {
+	Port           int                 `json:"port"`
+	Protocol       string              `json:"protocol"`
+	Settings       xrayInboundSettings `json:"settings"`
+	StreamSettings xrayStreamSettings  `json:"streamSettings"`
+	Sniffing       map[string]any      `json:"sniffing,omitempty"`
+}
+
+type xrayServerConfig struct {
+	Log       map[string]any `json:"log,omitempty"`
+	Inbounds  []xrayInbound  `json:"inbounds"`
+	Outbounds []any          `json:"outbounds,omitempty"`
+	VlessMeta *VlessConfig   `json:"_vless_meta,omitempty"`
+}
+
+func (c *SystemVlessController) GetConfig() (*VlessConfig, error) {
+	data, err := os.ReadFile(c.ConfigPath)
+	if err != nil {
+		return nil, err
+	}
+
+	// 1. Try reading as Xray server configuration
+	var xrayCfg xrayServerConfig
+	if err := json.Unmarshal(data, &xrayCfg); err == nil {
+		if xrayCfg.VlessMeta != nil {
+			return xrayCfg.VlessMeta, nil
+		}
+		if len(xrayCfg.Inbounds) > 0 {
+			inb := xrayCfg.Inbounds[0]
+			cfg := &VlessConfig{
+				Port:       inb.Port,
+				SNI:        DefaultVlessSNI,
+				Dest:       inb.StreamSettings.RealitySettings.Dest,
+				PrivateKey: inb.StreamSettings.RealitySettings.PrivateKey,
+				Flow:       DefaultVlessFlow,
+				Fingerprint: DefaultVlessFingerprint,
+			}
+			if len(inb.Settings.Clients) > 0 {
+				cfg.UUID = inb.Settings.Clients[0].ID
+				if inb.Settings.Clients[0].Flow != "" {
+					cfg.Flow = inb.Settings.Clients[0].Flow
+				}
+			}
+			if len(inb.StreamSettings.RealitySettings.ShortIds) > 0 {
+				cfg.ShortID = inb.StreamSettings.RealitySettings.ShortIds[0]
+			}
+			if len(inb.StreamSettings.RealitySettings.ServerNames) > 0 {
+				cfg.SNI = inb.StreamSettings.RealitySettings.ServerNames[0]
+			}
+			if cfg.PrivateKey != "" {
+				pub, err := DerivePublicKeyFromPrivate(cfg.PrivateKey)
+				if err == nil {
+					cfg.PublicKey = pub
+				}
+			}
+			return cfg, nil
+		}
+	}
+
+	// 2. Fallback: try raw VlessConfig JSON
+	var directCfg VlessConfig
+	if err := json.Unmarshal(data, &directCfg); err == nil && (directCfg.UUID != "" || directCfg.Port > 0) {
+		if directCfg.PublicKey == "" && directCfg.PrivateKey != "" {
+			if pub, err := DerivePublicKeyFromPrivate(directCfg.PrivateKey); err == nil {
+				directCfg.PublicKey = pub
+			}
+		}
+		return &directCfg, nil
+	}
+
+	return nil, errors.New("unrecognized vless configuration format")
+}
+
+func (c *SystemVlessController) SaveConfig(cfg *VlessConfig) error {
+	if cfg.Port <= 0 || cfg.Port > 65535 {
+		cfg.Port = DefaultVlessPort
+	}
+	if strings.TrimSpace(cfg.UUID) == "" {
+		uuid, err := GenerateUUID()
+		if err != nil {
+			return fmt.Errorf("auto-generate UUID failed: %w", err)
+		}
+		cfg.UUID = uuid
+	}
+	if strings.TrimSpace(cfg.PrivateKey) == "" || strings.TrimSpace(cfg.PublicKey) == "" || strings.TrimSpace(cfg.ShortID) == "" {
+		priv, pub, sid, err := GenerateVlessKeys()
+		if err != nil {
+			return fmt.Errorf("auto-generate keys failed: %w", err)
+		}
+		if cfg.PrivateKey == "" {
+			cfg.PrivateKey = priv
+		}
+		if cfg.PublicKey == "" {
+			cfg.PublicKey = pub
+		}
+		if cfg.ShortID == "" {
+			cfg.ShortID = sid
+		}
+	}
+	if cfg.PublicKey == "" && cfg.PrivateKey != "" {
+		if pub, err := DerivePublicKeyFromPrivate(cfg.PrivateKey); err == nil {
+			cfg.PublicKey = pub
+		}
+	}
+	if strings.TrimSpace(cfg.SNI) == "" {
+		cfg.SNI = DefaultVlessSNI
+	}
+	if strings.TrimSpace(cfg.Dest) == "" {
+		cfg.Dest = cfg.SNI + ":443"
+	}
+	if strings.TrimSpace(cfg.Flow) == "" {
+		cfg.Flow = DefaultVlessFlow
+	}
+	if strings.TrimSpace(cfg.Fingerprint) == "" {
+		cfg.Fingerprint = DefaultVlessFingerprint
+	}
+
+	xrayCfg := xrayServerConfig{
+		Log: map[string]any{
+			"loglevel": "warning",
+		},
+		Inbounds: []xrayInbound{
+			{
+				Port:     cfg.Port,
+				Protocol: "vless",
+				Settings: xrayInboundSettings{
+					Clients: []xrayClientItem{
+						{
+							ID:   cfg.UUID,
+							Flow: cfg.Flow,
+						},
+					},
+					Decryption: "none",
+				},
+				StreamSettings: xrayStreamSettings{
+					Network:  "tcp",
+					Security: "reality",
+					RealitySettings: xrayRealitySettings{
+						Show:        false,
+						Dest:        cfg.Dest,
+						Xver:        0,
+						ServerNames: []string{cfg.SNI},
+						PrivateKey:  cfg.PrivateKey,
+						ShortIds:    []string{cfg.ShortID},
+					},
+				},
+				Sniffing: map[string]any{
+					"enabled":      true,
+					"destOverride": []string{"http", "tls", "quic"},
+				},
+			},
+		},
+		Outbounds: []any{
+			map[string]any{
+				"protocol": "freedom",
+				"tag":      "direct",
+			},
+			map[string]any{
+				"protocol": "blackhole",
+				"tag":      "block",
+			},
+		},
+		VlessMeta: cfg,
+	}
+
+	data, err := json.MarshalIndent(xrayCfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal xray config failed: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(c.ConfigPath), 0755); err != nil {
+		return fmt.Errorf("create config dir failed: %w", err)
+	}
+	if err := os.WriteFile(c.ConfigPath, data, 0600); err != nil {
+		return fmt.Errorf("write vless config failed: %w", err)
+	}
+
+	return nil
+}
+
+func (c *SystemVlessController) Start() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.runCmd(ctx, "systemctl", "start", c.ServiceName)
+	return err
+}
+
+func (c *SystemVlessController) Stop() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.runCmd(ctx, "systemctl", "stop", c.ServiceName)
+	return err
+}
+
+func (c *SystemVlessController) Restart() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.runCmd(ctx, "systemctl", "restart", c.ServiceName)
+	return err
+}
+
+func (c *SystemVlessController) Install() error {
+	if c.IsInstalled() {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", "-c", "curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh | bash -s -- install")
+	_ = cmd.Run()
+
+	unitContent := `[Unit]
+Description=Xray Service
+Documentation=https://github.com/xtls
+After=network.target nss-lookup.target
+
+[Service]
+User=root
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ExecStart=/usr/local/bin/xray run -config /etc/xray/config.json
+Restart=on-failure
+RestartPreventExitStatus=23
+LimitNPROC=10000
+LimitNOFILE=1000000
+
+[Install]
+WantedBy=multi-user.target
+`
+	if err := os.MkdirAll(filepath.Dir(c.ServicePath), 0755); err == nil {
+		_ = os.WriteFile(c.ServicePath, []byte(unitContent), 0644)
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer scancel()
+		_, _ = c.runCmd(sctx, "systemctl", "daemon-reload")
+		_, _ = c.runCmd(sctx, "systemctl", "enable", c.ServiceName)
+	}
+
+	return nil
+}
+
+func (c *SystemVlessController) ExportClient(username, serverHost string) (*VlessClientExport, error) {
+	cfg, err := c.GetConfig()
+	if err != nil {
+		return nil, fmt.Errorf("load vless config failed: %w", err)
+	}
+	if serverHost == "" {
+		serverHost = "127.0.0.1"
+	}
+	name := username
+	if name == "" {
+		name = "VLESS-Reality"
+	}
+
+	flow := cfg.Flow
+	if flow == "" {
+		flow = DefaultVlessFlow
+	}
+	fp := cfg.Fingerprint
+	if fp == "" {
+		fp = DefaultVlessFingerprint
+	}
+	sni := cfg.SNI
+	if sni == "" {
+		sni = DefaultVlessSNI
+	}
+
+	uri := fmt.Sprintf("vless://%s@%s:%d?security=reality&encryption=none&pbk=%s&fp=%s&sni=%s&sid=%s&flow=%s#%s",
+		cfg.UUID,
+		serverHost,
+		cfg.Port,
+		cfg.PublicKey,
+		fp,
+		sni,
+		cfg.ShortID,
+		flow,
+		name,
+	)
+
+	jsonMap := map[string]any{
+		"protocol_type":      "vless",
+		"server":             serverHost,
+		"server_port":        cfg.Port,
+		"uuid":               cfg.UUID,
+		"flow":               flow,
+		"sni":                sni,
+		"reality_public_key": cfg.PublicKey,
+		"reality_short_id":   cfg.ShortID,
+		"fingerprint":        fp,
+	}
+	jsonBytes, _ := json.MarshalIndent(jsonMap, "", "  ")
+
+	return &VlessClientExport{
+		URI:         uri,
+		ConfigJSON:  string(jsonBytes),
+		ServerHost:  serverHost,
+		Port:        cfg.Port,
+		UUID:        cfg.UUID,
+		PublicKey:   cfg.PublicKey,
+		ShortID:     cfg.ShortID,
+		SNI:         sni,
+		Flow:        flow,
+		Fingerprint: fp,
+	}, nil
+}
