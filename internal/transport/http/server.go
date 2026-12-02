@@ -113,6 +113,7 @@ func GenerateOrReadToken(tokenPath string) (string, error) {
 func (s *Server) registerRoutes() {
 	// API v1 handlers
 	s.mux.HandleFunc("GET /v1/status", s.handleGetStatus)
+	s.mux.HandleFunc("GET /v1/capabilities", s.handleCapabilities)
 	s.mux.HandleFunc("POST /v1/installation", s.handleInstallMita)
 	s.mux.HandleFunc("GET /v1/config", s.handleGetConfig)
 	s.mux.HandleFunc("PUT /v1/config", s.handleApplyConfig)
@@ -148,6 +149,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /v1/vless/config", s.handleSaveVlessConfig)
 	s.mux.HandleFunc("POST /v1/vless/service", s.handleVlessServiceControl)
 	s.mux.HandleFunc("GET /v1/vless/export", s.handleExportVless)
+	s.mux.HandleFunc("POST /v1/vless/migrations/prepare", s.handlePrepareVlessMigration)
+	s.mux.HandleFunc("POST /v1/vless/migrations/commit", s.handleCommitVlessMigration)
+	s.mux.HandleFunc("GET /v1/vless/clients", s.handleListVlessClients)
+	s.mux.HandleFunc("POST /v1/vless/clients", s.handleAddVlessClient)
+	s.mux.HandleFunc("GET /v1/vless/clients/{name}", s.handleGetVlessClient)
+	s.mux.HandleFunc("DELETE /v1/vless/clients/{name}", s.handleDeleteVlessClient)
 }
 
 func (s *Server) authMiddleware(next http.Handler) http.Handler {

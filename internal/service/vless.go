@@ -29,12 +29,13 @@ const (
 )
 
 var (
-	ErrVlessNotInstalled = errors.New("vless/xray is not installed")
+	ErrVlessNotInstalled  = errors.New("vless/xray is not installed")
 	ErrVlessNotConfigured = errors.New("vless is not configured")
 )
 
 // VlessStatus represents runtime status and metadata of VLESS + Reality service
 type VlessStatus struct {
+	BinaryPath    string `json:"binary_path,omitempty"`
 	Installed     bool   `json:"installed"`
 	Version       string `json:"version,omitempty"`
 	SystemdActive bool   `json:"systemd_active"`
@@ -46,15 +47,16 @@ type VlessStatus struct {
 
 // VlessConfig represents server and protocol configuration for VLESS + Reality
 type VlessConfig struct {
-	Port        int    `json:"port"`
-	UUID        string `json:"uuid"`
-	PrivateKey  string `json:"private_key"`
-	PublicKey   string `json:"public_key"`
-	ShortID     string `json:"short_id"`
-	SNI         string `json:"sni"`
-	Dest        string `json:"dest,omitempty"`
-	Flow        string `json:"flow,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
+	EmptyClients bool   `json:"empty_clients,omitempty"`
+	Port         int    `json:"port"`
+	UUID         string `json:"uuid"`
+	PrivateKey   string `json:"private_key"`
+	PublicKey    string `json:"public_key"`
+	ShortID      string `json:"short_id"`
+	SNI          string `json:"sni"`
+	Dest         string `json:"dest,omitempty"`
+	Flow         string `json:"flow,omitempty"`
+	Fingerprint  string `json:"fingerprint,omitempty"`
 }
 
 // VlessClientExport holds exported client configuration and URI
@@ -87,10 +89,13 @@ type VlessController interface {
 
 // SystemVlessController implements VlessController for standard Linux systemd + Xray installations
 type SystemVlessController struct {
-	BinaryPath  string
-	ConfigPath  string
-	ServicePath string
-	ServiceName string
+	BinaryPath          string
+	ConfigPath          string
+	LegacyConfigPath    string
+	ServicePath         string
+	ServiceName         string
+	recoveryLockTimeout time.Duration
+	commandRunner       func(context.Context, string, ...string) (string, error)
 }
 
 func NewSystemVlessController() *SystemVlessController {
@@ -99,14 +104,18 @@ func NewSystemVlessController() *SystemVlessController {
 		bin = DefaultVlessBinaryPath
 	}
 	return &SystemVlessController{
-		BinaryPath:  bin,
-		ConfigPath:  DefaultVlessConfigPath,
-		ServicePath: DefaultVlessServicePath,
-		ServiceName: DefaultVlessServiceName,
+		BinaryPath:       bin,
+		ConfigPath:       DefaultVlessConfigPath,
+		LegacyConfigPath: legacyVlessPath,
+		ServicePath:      DefaultVlessServicePath,
+		ServiceName:      DefaultVlessServiceName,
 	}
 }
 
 func (c *SystemVlessController) runCmd(ctx context.Context, name string, args ...string) (string, error) {
+	if c.commandRunner != nil {
+		return c.commandRunner(ctx, name, args...)
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -164,6 +173,7 @@ func (c *SystemVlessController) IsSystemdActive() bool {
 
 func (c *SystemVlessController) GetStatus() (*VlessStatus, error) {
 	status := &VlessStatus{
+		BinaryPath:    c.BinaryPath,
 		Installed:     c.IsInstalled(),
 		SystemdActive: c.IsSystemdActive(),
 		Port:          DefaultVlessPort,
@@ -297,11 +307,11 @@ func (c *SystemVlessController) GetConfig() (*VlessConfig, error) {
 		if len(xrayCfg.Inbounds) > 0 {
 			inb := xrayCfg.Inbounds[0]
 			cfg := &VlessConfig{
-				Port:       inb.Port,
-				SNI:        DefaultVlessSNI,
-				Dest:       inb.StreamSettings.RealitySettings.Dest,
-				PrivateKey: inb.StreamSettings.RealitySettings.PrivateKey,
-				Flow:       DefaultVlessFlow,
+				Port:        inb.Port,
+				SNI:         DefaultVlessSNI,
+				Dest:        inb.StreamSettings.RealitySettings.Dest,
+				PrivateKey:  inb.StreamSettings.RealitySettings.PrivateKey,
+				Flow:        DefaultVlessFlow,
 				Fingerprint: DefaultVlessFingerprint,
 			}
 			if len(inb.Settings.Clients) > 0 {
@@ -341,10 +351,22 @@ func (c *SystemVlessController) GetConfig() (*VlessConfig, error) {
 }
 
 func (c *SystemVlessController) SaveConfig(cfg *VlessConfig) error {
+	return c.withVlessMutationLock(func() error { return c.saveConfig(cfg) })
+}
+
+func (c *SystemVlessController) saveConfig(cfg *VlessConfig) error {
+	if _, err := os.Stat(c.ConfigPath); err == nil {
+		return errors.New("refusing to overwrite existing VLESS config; use client API")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if cfg.Port <= 0 || cfg.Port > 65535 {
 		cfg.Port = DefaultVlessPort
 	}
-	if strings.TrimSpace(cfg.UUID) == "" {
+	if cfg.EmptyClients && strings.TrimSpace(cfg.UUID) != "" {
+		return errors.New("empty_clients cannot be combined with uuid")
+	}
+	if !cfg.EmptyClients && strings.TrimSpace(cfg.UUID) == "" {
 		uuid, err := GenerateUUID()
 		if err != nil {
 			return fmt.Errorf("auto-generate UUID failed: %w", err)
@@ -384,6 +406,10 @@ func (c *SystemVlessController) SaveConfig(cfg *VlessConfig) error {
 		cfg.Fingerprint = DefaultVlessFingerprint
 	}
 
+	clients := []xrayClientItem{}
+	if !cfg.EmptyClients {
+		clients = append(clients, xrayClientItem{ID: cfg.UUID, Flow: cfg.Flow})
+	}
 	xrayCfg := xrayServerConfig{
 		Log: map[string]any{
 			"loglevel": "warning",
@@ -393,12 +419,7 @@ func (c *SystemVlessController) SaveConfig(cfg *VlessConfig) error {
 				Port:     cfg.Port,
 				Protocol: "vless",
 				Settings: xrayInboundSettings{
-					Clients: []xrayClientItem{
-						{
-							ID:   cfg.UUID,
-							Flow: cfg.Flow,
-						},
-					},
+					Clients:    clients,
 					Decryption: "none",
 				},
 				StreamSettings: xrayStreamSettings{
@@ -440,14 +461,38 @@ func (c *SystemVlessController) SaveConfig(cfg *VlessConfig) error {
 	if err := os.MkdirAll(filepath.Dir(c.ConfigPath), 0755); err != nil {
 		return fmt.Errorf("create config dir failed: %w", err)
 	}
-	if err := os.WriteFile(c.ConfigPath, data, 0600); err != nil {
-		return fmt.Errorf("write vless config failed: %w", err)
+	f, err := os.CreateTemp(filepath.Dir(c.ConfigPath), ".vless-initial-*.json")
+	if err != nil {
+		return err
 	}
-
+	defer os.Remove(f.Name())
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, c.BinaryPath, "run", "-test", "-config", f.Name()).Run(); err != nil {
+		return errors.New("Xray rejected initial configuration")
+	}
+	if err := os.Link(f.Name(), c.ConfigPath); err != nil {
+		return fmt.Errorf("install initial VLESS configuration: %w", err)
+	}
 	return nil
 }
 
 func (c *SystemVlessController) Start() error {
+	return c.withVlessMutationLock(c.startService)
+}
+
+func (c *SystemVlessController) startService() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, err := c.runCmd(ctx, "systemctl", "start", c.ServiceName)
@@ -455,6 +500,10 @@ func (c *SystemVlessController) Start() error {
 }
 
 func (c *SystemVlessController) Stop() error {
+	return c.withVlessMutationLock(c.stopService)
+}
+
+func (c *SystemVlessController) stopService() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, err := c.runCmd(ctx, "systemctl", "stop", c.ServiceName)
@@ -462,6 +511,10 @@ func (c *SystemVlessController) Stop() error {
 }
 
 func (c *SystemVlessController) Restart() error {
+	return c.withVlessMutationLock(c.restartService)
+}
+
+func (c *SystemVlessController) restartService() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, err := c.runCmd(ctx, "systemctl", "restart", c.ServiceName)
@@ -469,6 +522,10 @@ func (c *SystemVlessController) Restart() error {
 }
 
 func (c *SystemVlessController) Install() error {
+	return c.withVlessMutationLock(c.installService)
+}
+
+func (c *SystemVlessController) installService() error {
 	if c.IsInstalled() {
 		return nil
 	}
@@ -512,6 +569,9 @@ func (c *SystemVlessController) ExportClient(username, serverHost string) (*Vles
 	cfg, err := c.GetConfig()
 	if err != nil {
 		return nil, fmt.Errorf("load vless config failed: %w", err)
+	}
+	if cfg.UUID == "" {
+		return nil, errors.New("no default VLESS client; use the client API")
 	}
 	if serverHost == "" {
 		serverHost = "127.0.0.1"

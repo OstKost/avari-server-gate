@@ -68,6 +68,8 @@ func main() {
 		runSetup(args)
 	case "serve":
 		runServe(args)
+	case "vless-recovery-archive":
+		runVlessRecoveryArchive(args)
 	case "tui":
 		runTUI(args)
 	case "user":
@@ -96,6 +98,7 @@ Usage:
 Commands:
   setup     Install daemon binary, token, systemd unit and start service (requires root)
   serve     Run management HTTP API daemon on 127.0.0.1:9081
+  vless-recovery-archive  Archive a verified recovered_noop VLESS journal locally
   tui       Launch interactive terminal user interface
   user      Manage users: add with QR profile, export, list
   add-user  Quick user creation shorthand (equivalent to 'user add')
@@ -126,6 +129,33 @@ Flags for 'tui':
   --token-file      Token file to read from under sudo/root (default: /etc/avari-server-gate/token)
 
 `, Version)
+}
+
+func runVlessRecoveryArchive(args []string) {
+	fs := flag.NewFlagSet("vless-recovery-archive", flag.ExitOnError)
+	legacyPath := fs.String("legacy-config", "/etc/avari-vless/config.json", "Legacy VLESS config path")
+	gatePath := fs.String("gate-config", service.DefaultVlessConfigPath, "Gate VLESS config path")
+	planID := fs.String("plan-id", "", "Expected terminal recovered_noop plan ID")
+	legacySHA := fs.String("legacy-sha256", "", "Expected fenced legacy config SHA-256")
+	gateSHA := fs.String("gate-sha256", "", "Expected current Gate config SHA-256")
+	_ = fs.Parse(args)
+	if runtime.GOOS == "linux" && os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "Error: vless-recovery-archive requires root privileges")
+		os.Exit(1)
+	}
+	if *planID == "" || *legacySHA == "" || *gateSHA == "" {
+		fmt.Fprintln(os.Stderr, "Error: --plan-id, --legacy-sha256 and --gate-sha256 are required")
+		os.Exit(2)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	archive, err := service.ArchiveRecoveredNoopJournal(ctx, *legacyPath, *gatePath, *planID, *legacySHA, *gateSHA)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Recovery journal not archived: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Verified no-op journal archived at %s; backups retained. This does not prove old writers are stopped.\n", archive)
+	fmt.Printf("If every legacy writer has been independently stopped or upgraded, Slave fence cancellation may use --legacy-sha256=%s.\n", *legacySHA)
 }
 
 func runVersion() {
@@ -406,6 +436,9 @@ func runServe(args []string) {
 	installer := service.NewInstallerService(mitaCtrl)
 	logsSvc := service.NewLogsService()
 	adminSvc := service.NewAdminService(cfgMgr, mitaCtrl, installer, logsSvc, Version, Commit)
+	if err := adminSvc.CheckVlessStartupRecovery(); err != nil {
+		log.Printf("VLESS recovery is ambiguous; keeping VLESS mutations disabled: %v", err)
+	}
 
 	// Ensure token exists with strict permissions
 	_, err := apihttp.GenerateOrReadToken(*tokenPath)

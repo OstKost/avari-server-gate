@@ -148,3 +148,15 @@ On an existing installation, save the current service configuration and token be
 After setup, run `sudo asg` to open the terminal interface. The full command is `sudo avari-server-gate`.
 
 To install VLESS + Reality, run `sudo asg`, open the protocol installation menu and press `4`.
+
+### Per-client interoperability
+
+Hysteria `PUT /v1/hysteria/config` supports `auth_type: http` and the fixed loopback `auth_url: http://127.0.0.1:8081/api/v1/hysteria/auth`; existing HTTP hooks are preserved on reapply and cannot be replaced with a static password. Certificate and key files must already exist, and config GET redacts the password.
+
+VLESS clients use bearer-authenticated `GET/POST /v1/vless/clients` and `GET/DELETE /v1/vless/clients/{name}`. The Gate retains other clients and unknown Xray settings, validates each candidate using Xray before activation and restores the previous file if restart fails; repeated creation of a name returns the same UUID. Legacy unnamed clients remain in the configuration, but cannot be identified or revoked by this API until explicitly migrated. Existing VLESS configuration cannot be overwritten by `PUT /v1/vless/config`; new configuration is still created through that route.
+
+These changes require a compatible Slave integration; merely installing Gate does not migrate a separate Slave-managed Xray config or Hysteria credentials.
+
+`GET /v1/capabilities` advertises `hysteria_http_auth` and `vless_clients` contract versions. Consumers must verify these authenticated capability values before relying on the corresponding APIs; release v1.0.0 does not provide this endpoint.
+
+`POST /v1/vless/migrations/prepare` is a read-only assessment of the fixed Avari Keys legacy configuration. It rejects ambiguous, unsupported, duplicated or changed data and existing Gate configurations, and returns only hashes, a count and sanitized conflict categories. Every assessment reports `commit_available: false`; `POST /v1/vless/migrations/commit` always returns 503 without changes until durable recovery and exclusion of the legacy writer are implemented. The assessment identifier cannot be committed, including after a restart.

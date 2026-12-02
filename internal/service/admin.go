@@ -88,6 +88,19 @@ func (s *AdminService) SetVlessController(c VlessController) {
 	s.vlessCtrl = c
 }
 
+// CheckVlessStartupRecovery runs before HTTP serving. A failure is surfaced to
+// startup for read-only mode; the concrete controller repeats this check under
+// the same lock before every subsequent mutation.
+func (s *AdminService) CheckVlessStartupRecovery() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ctrl, ok := s.vlessCtrl.(*SystemVlessController)
+	if !ok || ctrl == nil {
+		return nil
+	}
+	return ctrl.withVlessMutationLock(func() error { return nil })
+}
+
 // StatusResult maps to OpenAPI StatusResponse schema
 type StatusResult struct {
 	OS struct {
@@ -107,9 +120,9 @@ type StatusResult struct {
 		Port            int    `json:"port"`
 		UsersCount      int    `json:"users_count"`
 	} `json:"mita"`
-	Hysteria  HysteriaStatus  `json:"hysteria"`
-	AmneziaWG AmneziaWGStatus `json:"amneziawg"`
-	Vless     VlessStatus     `json:"vless"`
+	Hysteria   HysteriaStatus  `json:"hysteria"`
+	AmneziaWG  AmneziaWGStatus `json:"amneziawg"`
+	Vless      VlessStatus     `json:"vless"`
 	MieruAdmin struct {
 		Version       string `json:"version"`
 		Commit        string `json:"commit"`
@@ -203,16 +216,16 @@ func (s *AdminService) GetStatus(ctx context.Context) (*StatusResult, error) {
 
 // ConfigResult maps to OpenAPI ConfigResponse schema
 type ConfigResult struct {
-	Revision         string           `json:"revision"`
-	ListenIPAddress  *string          `json:"listenIPAddress,omitempty"`
-	PortBindings     []any            `json:"portBindings"`
+	Revision         string               `json:"revision"`
+	ListenIPAddress  *string              `json:"listenIPAddress,omitempty"`
+	PortBindings     []any                `json:"portBindings"`
 	Users            []domain.UserSummary `json:"users"`
-	LoggingLevel     *string          `json:"loggingLevel,omitempty"`
-	Mtu              *int32           `json:"mtu,omitempty"`
-	Dns              any              `json:"dns,omitempty"`
-	TrafficPattern   any              `json:"trafficPattern,omitempty"`
-	AdvancedSettings any              `json:"advancedSettings,omitempty"`
-	RawJSON          string           `json:"raw_json"`
+	LoggingLevel     *string              `json:"loggingLevel,omitempty"`
+	Mtu              *int32               `json:"mtu,omitempty"`
+	Dns              any                  `json:"dns,omitempty"`
+	TrafficPattern   any                  `json:"trafficPattern,omitempty"`
+	AdvancedSettings any                  `json:"advancedSettings,omitempty"`
+	RawJSON          string               `json:"raw_json"`
 }
 
 func (s *AdminService) GetConfig(ctx context.Context) (*ConfigResult, error) {

@@ -21,14 +21,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 const (
 	DefaultHysteriaBinaryPath  = "/usr/local/bin/hysteria"
 	DefaultHysteriaConfigPath  = "/etc/hysteria/config.yaml"
 	DefaultHysteriaServicePath = "/etc/systemd/system/hysteria-server.service"
-	DefaultHysteriaCertPath   = "/etc/hysteria/server.crt"
-	DefaultHysteriaKeyPath    = "/etc/hysteria/server.key"
+	DefaultHysteriaCertPath    = "/etc/hysteria/server.crt"
+	DefaultHysteriaKeyPath     = "/etc/hysteria/server.key"
 	OfficialHysteriaBinaryURL  = "https://github.com/apernet/hysteria/releases/latest/download/hysteria-linux-amd64"
 	OfficialHysteriaScriptURL  = "https://get.hy2.sh/"
 )
@@ -39,16 +41,20 @@ var (
 )
 
 type HysteriaStatus struct {
-	Installed       bool   `json:"installed"`
-	Version         string `json:"version,omitempty"`
-	SystemdActive   bool   `json:"systemd_active"`
-	Port            int    `json:"port"`
-	HasCert         bool   `json:"has_cert"`
-	MasqueradeURL   string `json:"masquerade_url,omitempty"`
-	Configured      bool   `json:"configured"`
+	Installed     bool   `json:"installed"`
+	Version       string `json:"version,omitempty"`
+	SystemdActive bool   `json:"systemd_active"`
+	Port          int    `json:"port"`
+	HasCert       bool   `json:"has_cert"`
+	MasqueradeURL string `json:"masquerade_url,omitempty"`
+	Configured    bool   `json:"configured"`
 }
 
+const SlaveHysteriaAuthURL = "http://127.0.0.1:8081/api/v1/hysteria/auth"
+
 type HysteriaConfig struct {
+	AuthType      string `json:"auth_type,omitempty"`
+	AuthURL       string `json:"auth_url,omitempty"`
 	Port          int    `json:"port"`
 	Password      string `json:"password"`
 	MasqueradeURL string `json:"masquerade_url"`
@@ -190,35 +196,48 @@ func (c *SystemHysteriaController) GetConfig() (*HysteriaConfig, error) {
 		KeyPath:       DefaultHysteriaKeyPath,
 	}
 
-	// Simple YAML parsing
-	lines := strings.Split(string(data), "\n")
-	inAuth := false
-	inTLS := false
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "listen:") {
-			val := strings.TrimSpace(strings.TrimPrefix(trimmed, "listen:"))
-			val = strings.Trim(val, `"'`)
-			val = strings.TrimPrefix(val, ":")
-			if p, err := strconv.Atoi(val); err == nil {
-				cfg.Port = p
-			}
-		} else if trimmed == "auth:" {
-			inAuth = true
-			inTLS = false
-		} else if trimmed == "tls:" {
-			inTLS = true
-			inAuth = false
-		} else if strings.HasPrefix(trimmed, "cert:") && inTLS {
-			cfg.CertPath = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "cert:")), `"'`)
-		} else if strings.HasPrefix(trimmed, "key:") && inTLS {
-			cfg.KeyPath = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "key:")), `"'`)
-		} else if strings.HasPrefix(trimmed, "password:") && inAuth {
-			cfg.Password = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "password:")), `"'`)
-		} else if strings.HasPrefix(trimmed, "url:") {
-			cfg.MasqueradeURL = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "url:")), `"'`)
-		}
+	var doc struct {
+		Listen string `yaml:"listen"`
+		TLS    struct {
+			Cert string `yaml:"cert"`
+			Key  string `yaml:"key"`
+		} `yaml:"tls"`
+		Auth struct {
+			Type string `yaml:"type"`
+			URL  string `yaml:"url"`
+			HTTP struct {
+				URL string `yaml:"url"`
+			} `yaml:"http"`
+			Password string `yaml:"password"`
+		} `yaml:"auth"`
+		Masquerade struct {
+			Proxy struct {
+				URL string `yaml:"url"`
+			} `yaml:"proxy"`
+		} `yaml:"masquerade"`
 	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, errors.New("cannot parse Hysteria configuration")
+	}
+	if p, err := strconv.Atoi(strings.TrimPrefix(doc.Listen, ":")); err == nil {
+		cfg.Port = p
+	}
+	if doc.TLS.Cert != "" {
+		cfg.CertPath = doc.TLS.Cert
+	}
+	if doc.TLS.Key != "" {
+		cfg.KeyPath = doc.TLS.Key
+	}
+	cfg.AuthType, cfg.Password = doc.Auth.Type, doc.Auth.Password
+	cfg.AuthURL = doc.Auth.HTTP.URL
+	if cfg.AuthURL == "" {
+		// Read older Gate config files that stored auth.url at the auth root.
+		cfg.AuthURL = doc.Auth.URL
+	}
+	if doc.Masquerade.Proxy.URL != "" {
+		cfg.MasqueradeURL = doc.Masquerade.Proxy.URL
+	}
+
 	return cfg, nil
 }
 
@@ -295,53 +314,140 @@ func GenerateSelfSignedCert(certPath, keyPath, hostname string) error {
 
 func (c *SystemHysteriaController) SaveConfig(cfg *HysteriaConfig) error {
 	if cfg.Port <= 0 || cfg.Port > 65535 {
-		return fmt.Errorf("invalid port %d", cfg.Port)
+		return errors.New("invalid port")
 	}
-	if strings.TrimSpace(cfg.Password) == "" {
-		return errors.New("password cannot be empty")
-	}
-	if cfg.CertPath == "" {
-		cfg.CertPath = DefaultHysteriaCertPath
-	}
-	if cfg.KeyPath == "" {
-		cfg.KeyPath = DefaultHysteriaKeyPath
-	}
-	if cfg.MasqueradeURL == "" {
-		cfg.MasqueradeURL = "https://bing.com"
-	}
-
-	// Generate cert if it doesn't exist
-	if _, err := os.Stat(cfg.CertPath); os.IsNotExist(err) {
-		if err := GenerateSelfSignedCert(cfg.CertPath, cfg.KeyPath, "bing.com"); err != nil {
-			return fmt.Errorf("auto-generate TLS cert failed: %w", err)
+	doc := map[string]any{}
+	old, err := os.ReadFile(c.ConfigPath)
+	if err == nil {
+		if err := yaml.Unmarshal(old, &doc); err != nil {
+			return errors.New("cannot parse existing Hysteria configuration")
 		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
-
-	yamlContent := fmt.Sprintf(`listen: :%d
-
-tls:
-  cert: %s
-  key: %s
-
-auth:
-  type: password
-  password: %q
-
-masquerade:
-  type: proxy
-  proxy:
-    url: %q
-    rewriteHost: true
-`, cfg.Port, cfg.CertPath, cfg.KeyPath, cfg.Password, cfg.MasqueradeURL)
-
+	if doc == nil {
+		doc = map[string]any{}
+	}
+	existingAuth, _ := doc["auth"].(map[string]any)
+	if existingAuth == nil {
+		existingAuth = map[string]any{}
+	}
+	authType := cfg.AuthType
+	if authType == "" {
+		authType, _ = existingAuth["type"].(string)
+	}
+	if authType == "" {
+		authType = "password"
+	}
+	if existingType, _ := existingAuth["type"].(string); existingType == "http" && authType != "http" {
+		return errors.New("refusing to replace existing HTTP auth hook")
+	}
+	switch authType {
+	case "http":
+		authURL := cfg.AuthURL
+		if authURL == "" {
+			if httpAuth, ok := existingAuth["http"].(map[string]any); ok {
+				authURL, _ = httpAuth["url"].(string)
+			}
+		}
+		if authURL == "" {
+			// Migrate the legacy root-level url only when canonical auth.http.url
+			// is absent, while continuing to read it for existing installations.
+			authURL, _ = existingAuth["url"].(string)
+		}
+		if authURL != SlaveHysteriaAuthURL {
+			return errors.New("HTTP auth URL must be the Slave loopback hook")
+		}
+		httpAuth, ok := existingAuth["http"].(map[string]any)
+		if !ok {
+			httpAuth = map[string]any{}
+		}
+		httpAuth["url"] = authURL
+		existingAuth["type"] = "http"
+		existingAuth["http"] = httpAuth
+		delete(existingAuth, "url")
+		doc["auth"] = existingAuth
+	case "password":
+		password := cfg.Password
+		if password == "" {
+			password, _ = existingAuth["password"].(string)
+		}
+		if password == "" {
+			return errors.New("password cannot be empty")
+		}
+		existingAuth["type"] = "password"
+		existingAuth["password"] = password
+		doc["auth"] = existingAuth
+	default:
+		return errors.New("unsupported Hysteria auth type")
+	}
+	cert, key := cfg.CertPath, cfg.KeyPath
+	tlsConfig, _ := doc["tls"].(map[string]any)
+	if tlsConfig == nil {
+		tlsConfig = map[string]any{}
+	}
+	if cert == "" {
+		cert, _ = tlsConfig["cert"].(string)
+	}
+	if cert == "" {
+		cert = DefaultHysteriaCertPath
+	}
+	if key == "" {
+		key, _ = tlsConfig["key"].(string)
+	}
+	if key == "" {
+		key = DefaultHysteriaKeyPath
+	}
+	if _, err := os.Stat(cert); err != nil {
+		return errors.New("TLS certificate unavailable")
+	}
+	if _, err := os.Stat(key); err != nil {
+		return errors.New("TLS key unavailable")
+	}
+	tlsConfig["cert"], tlsConfig["key"] = cert, key
+	doc["tls"] = tlsConfig
+	doc["listen"] = fmt.Sprintf(":%d", cfg.Port)
+	if cfg.MasqueradeURL != "" {
+		masquerade, _ := doc["masquerade"].(map[string]any)
+		if masquerade == nil {
+			masquerade = map[string]any{}
+		}
+		proxy, _ := masquerade["proxy"].(map[string]any)
+		if proxy == nil {
+			proxy = map[string]any{}
+		}
+		proxy["url"] = cfg.MasqueradeURL
+		if _, ok := proxy["rewriteHost"]; !ok {
+			proxy["rewriteHost"] = true
+		}
+		masquerade["type"] = "proxy"
+		masquerade["proxy"] = proxy
+		doc["masquerade"] = masquerade
+	}
+	data, err := yaml.Marshal(doc)
+	if err != nil {
+		return errors.New("cannot encode Hysteria configuration")
+	}
 	if err := os.MkdirAll(filepath.Dir(c.ConfigPath), 0755); err != nil {
-		return fmt.Errorf("create config dir failed: %w", err)
+		return err
 	}
-	if err := os.WriteFile(c.ConfigPath, []byte(yamlContent), 0600); err != nil {
-		return fmt.Errorf("write hysteria config failed: %w", err)
+	f, err := os.CreateTemp(filepath.Dir(c.ConfigPath), ".hysteria-*")
+	if err != nil {
+		return err
 	}
-
-	return nil
+	defer os.Remove(f.Name())
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), c.ConfigPath)
 }
 
 func (c *SystemHysteriaController) Start() error {
@@ -444,6 +550,9 @@ func (c *SystemHysteriaController) ExportClient(serverIP string) (*HysteriaClien
 	cfg, err := c.GetConfig()
 	if err != nil {
 		return nil, fmt.Errorf("load hysteria config failed: %w", err)
+	}
+	if cfg.AuthType == "http" {
+		return nil, errors.New("HTTP auth clients must be created by the connected Slave")
 	}
 	if serverIP == "" {
 		serverIP = "127.0.0.1"

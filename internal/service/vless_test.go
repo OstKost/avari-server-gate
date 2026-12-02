@@ -87,8 +87,12 @@ func TestVlessSaveAndGetConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	confPath := filepath.Join(tmpDir, "config.json")
 
+	fakeXray := filepath.Join(tmpDir, "xray")
+	if err := os.WriteFile(fakeXray, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	ctrl := &SystemVlessController{
-		BinaryPath:  "/nonexistent/xray",
+		BinaryPath:  fakeXray,
 		ConfigPath:  confPath,
 		ServicePath: filepath.Join(tmpDir, "xray.service"),
 		ServiceName: "xray",

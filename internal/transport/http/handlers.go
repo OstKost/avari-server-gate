@@ -11,6 +11,11 @@ import (
 	"avari-server-gate/internal/service"
 )
 
+// handleCapabilities advertises protocol contracts, independently of release version.
+func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"hysteria_http_auth": 1, "vless_clients": 1, "vless_empty_clients": 1})
+}
+
 func (s *Server) handleGetStatus(w http.ResponseWriter, r *http.Request) {
 	status, err := s.adminSvc.GetStatus(r.Context())
 	if err != nil {
@@ -344,6 +349,7 @@ func (s *Server) handleGetHysteriaConfig(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "HYSTERIA_CONFIG_FAILED", err.Error())
 		return
 	}
+	cfg.Password = ""
 	writeJSON(w, http.StatusOK, cfg)
 }
 
@@ -357,8 +363,10 @@ func (s *Server) handleSaveHysteriaConfig(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "SAVE_CONFIG_FAILED", err.Error())
 		return
 	}
-	// Try restarting hysteria
-	_ = s.adminSvc.ControlHysteriaService(r.Context(), "restart")
+	if err := s.adminSvc.ControlHysteriaService(r.Context(), "restart"); err != nil {
+		writeError(w, http.StatusInternalServerError, "SERVICE_ACTION_FAILED", "Hysteria configuration saved but restart failed")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "Hysteria 2 configuration saved and service restarted",
@@ -516,6 +524,8 @@ func (s *Server) handleGetVlessConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "LOAD_CONFIG_FAILED", err.Error())
 		return
 	}
+	cfg.PrivateKey = ""
+	cfg.UUID = ""
 	writeJSON(w, http.StatusOK, cfg)
 }
 
@@ -529,7 +539,10 @@ func (s *Server) handleSaveVlessConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "SAVE_CONFIG_FAILED", err.Error())
 		return
 	}
-	_ = s.adminSvc.ControlVlessService(r.Context(), "restart")
+	if err := s.adminSvc.ControlVlessService(r.Context(), "restart"); err != nil {
+		writeError(w, http.StatusInternalServerError, "SERVICE_ACTION_FAILED", "VLESS configuration saved but restart failed")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "VLESS configuration saved and service restarted",
@@ -563,4 +576,81 @@ func (s *Server) handleExportVless(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, exp)
+}
+
+func (s *Server) handleListVlessClients(w http.ResponseWriter, r *http.Request) {
+	names, err := s.adminSvc.ListVlessClients(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "VLESS_CLIENTS_FAILED", "Unable to list clients")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"clients": names})
+}
+func (s *Server) handleAddVlessClient(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Name == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "name required")
+		return
+	}
+	p, err := s.adminSvc.AddVlessClient(r.Context(), req.Name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "VLESS_CLIENT_FAILED", "Unable to create client")
+		return
+	}
+	writeJSON(w, http.StatusCreated, p)
+}
+func (s *Server) handleGetVlessClient(w http.ResponseWriter, r *http.Request) {
+	p, err := s.adminSvc.GetVlessClient(r.Context(), r.PathValue("name"))
+	if errors.Is(err, service.ErrVlessClientNotFound) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Client not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "VLESS_CLIENT_FAILED", "Unable to read client")
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+func (s *Server) handleDeleteVlessClient(w http.ResponseWriter, r *http.Request) {
+	err := s.adminSvc.DeleteVlessClient(r.Context(), r.PathValue("name"))
+	if errors.Is(err, service.ErrVlessClientNotFound) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Client not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "VLESS_CLIENT_FAILED", "Unable to delete client")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// The planner is explicitly read-only. Commit remains disabled until crash recovery
+// and mutual exclusion with the legacy writer are implemented and verified.
+func (s *Server) handlePrepareVlessMigration(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Source string `json:"source"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "source is required")
+		return
+	}
+	plan, err := s.adminSvc.PrepareVlessMigration(r.Context(), req.Source)
+	if errors.Is(err, service.ErrMigrationSource) {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "unsupported source")
+		return
+	}
+	if errors.Is(err, service.ErrMigrationConflict) {
+		writeJSON(w, http.StatusConflict, plan)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "MIGRATION_PREPARE_FAILED", "Migration preparation failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+func (s *Server) handleCommitVlessMigration(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusServiceUnavailable, "MIGRATION_DISABLED", "Commit unavailable until crash recovery and legacy writer exclusion are supported")
 }
