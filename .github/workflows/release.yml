@@ -1,0 +1,28 @@
+name: Server release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go test -race ./...
+      - run: make package VERSION="${GITHUB_REF_NAME#v}"
+      - name: Generate update manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 -c 'import hashlib,json,os,pathlib; p=pathlib.Path("dist/avari-server-gate-linux-amd64.tar.gz"); tag=os.environ["TAG"]; repo=os.environ["REPO"]; pathlib.Path("dist/latest-avari-server-gate.json").write_text(json.dumps({"version":tag.removeprefix("v"),"url":f"https://github.com/{repo}/releases/download/{tag}/{p.name}","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"notes":""},indent=2)+"\n")'
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/avari-server-gate-linux-amd64.tar.gz
+            dist/latest-avari-server-gate.json

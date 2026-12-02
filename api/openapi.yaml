@@ -1,0 +1,1559 @@
+openapi: 3.0.3
+info:
+  title: Avari Server Gate Management API
+  description: >
+    API-first management daemon for Mieru (mita) proxy server.
+    Listens only on 127.0.0.1:9081. Authenticated via Bearer token stored in /etc/avari-server-gate/token (0600).
+    Business rules and lifecycle management for Ubuntu 24.04 and Debian 13 x86_64.
+  version: 1.0.0
+
+servers:
+  - url: http://127.0.0.1:9081/v1
+    description: Localhost root daemon API
+
+security:
+  - BearerAuth: []
+
+paths:
+  /capabilities:
+    get:
+      summary: Supported protocol compatibility contracts
+      operationId: getCapabilities
+      responses:
+        '200':
+          description: Supported contract versions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hysteria_http_auth, vless_clients, vless_empty_clients]
+                properties:
+                  hysteria_http_auth:
+                    type: integer
+                  vless_clients:
+                    type: integer
+                  vless_empty_clients:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /status:
+    get:
+      summary: Get system, service, and mita proxy status
+      operationId: getStatus
+      responses:
+        '200':
+          description: Status information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /installation:
+    post:
+      summary: Install official pinned mita debian package
+      operationId: installMita
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstallationRequest'
+      responses:
+        '200':
+          description: Package installed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstallationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /config:
+    get:
+      summary: Get active server configuration (sanitized without passwords or hashes)
+      operationId: getConfig
+      responses:
+        '200':
+          description: Current sanitized server configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      summary: Apply configuration with optimistic locking and rollback
+      operationId: applyServerConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyConfigRequest'
+      responses:
+        '200':
+          description: Configuration applied successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplyConfigResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Conflict due to concurrent configuration modification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /config/preview:
+    post:
+      summary: Preview configuration change and validate without applying
+      operationId: previewServerConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewConfigRequest'
+      responses:
+        '200':
+          description: Preview results with diff and validation status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewConfigResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /users:
+    get:
+      summary: List registered users (without passwords or hashes)
+      operationId: listUsers
+      responses:
+        '200':
+          description: List of registered users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      summary: Add a new user with password hashing
+      operationId: addUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddUserRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /users/{name}:
+    patch:
+      summary: Reset user password
+      operationId: resetUserPassword
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      summary: Delete user
+      operationId: deleteUser
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: User deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserMutationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /service:
+    post:
+      summary: Control mita proxy service (start, stop, restart)
+      operationId: controlService
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceControlRequest'
+      responses:
+        '200':
+          description: Service action result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceControlResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /logs:
+    get:
+      summary: Get recent sanitized logs (no credentials or secrets)
+      operationId: getLogs
+      parameters:
+        - name: lines
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+            maximum: 1000
+      responses:
+        '200':
+          description: Sanitized log lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /profiles/export:
+    post:
+      summary: Export client profile conforming to configs/profile.schema.json
+      description: Validates provided password against server-side hashed password using upstream cipher algorithm before exporting.
+      operationId: exportProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportProfileRequest'
+      responses:
+        '200':
+          description: Client profile ready for sing-box / desktop client
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Password does not match stored hash
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /profiles/export-bundle:
+    post:
+      summary: Export a profile bundle
+      operationId: post_profiles_export_bundle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                server_host:
+                  type: string
+                server_port:
+                  type: integer
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /hysteria/install:
+    post:
+      summary: Install Hysteria
+      operationId: post_hysteria_install
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                path:
+                  type: string
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstallResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /hysteria/config:
+    get:
+      summary: Get Hysteria configuration
+      operationId: get_hysteria_config
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HysteriaConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      summary: Apply Hysteria configuration
+      operationId: put_hysteria_config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [port]
+              properties:
+                port:
+                  type: integer
+                password:
+                  type: string
+                masquerade_url:
+                  type: string
+                cert_path:
+                  type: string
+                key_path:
+                  type: string
+                auth_type:
+                  type: string
+                auth_url:
+                  type: string
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /hysteria/service:
+    post:
+      summary: Control Hysteria service
+      operationId: post_hysteria_service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [start, stop, restart]
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /hysteria/export:
+    get:
+      summary: Export Hysteria client
+      operationId: get_hysteria_export
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HysteriaExport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /amneziawg/install:
+    post:
+      summary: Install AmneziaWG
+      operationId: post_amneziawg_install
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                port:
+                  type: integer
+                protocol:
+                  type: string
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /amneziawg/status:
+    get:
+      summary: Get AmneziaWG status
+      operationId: get_amneziawg_status
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AWGStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /amneziawg/clients:
+    get:
+      summary: List AmneziaWG clients
+      operationId: get_amneziawg_clients
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientNames'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      summary: Add AmneziaWG client
+      operationId: post_amneziawg_clients
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AWGClient'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /amneziawg/clients/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get AmneziaWG client
+      operationId: get_amneziawg_clients_name
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AWGClient'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /amneziawg/service:
+    post:
+      summary: Control AmneziaWG service
+      operationId: post_amneziawg_service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [start, stop, restart]
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/status:
+    get:
+      summary: Get VLESS status
+      operationId: get_vless_status
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlessStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/install:
+    post:
+      summary: Install VLESS
+      operationId: post_vless_install
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/config:
+    get:
+      summary: Get redacted VLESS configuration
+      operationId: get_vless_config
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlessConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      summary: Create VLESS configuration
+      operationId: put_vless_config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                empty_clients:
+                  type: boolean
+                  description: Create an empty client list without a default UUID
+                port:
+                  type: integer
+                uuid:
+                  type: string
+                private_key:
+                  type: string
+                public_key:
+                  type: string
+                short_id:
+                  type: string
+                sni:
+                  type: string
+                dest:
+                  type: string
+                flow:
+                  type: string
+                fingerprint:
+                  type: string
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/service:
+    post:
+      summary: Control VLESS service
+      operationId: post_vless_service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [start, stop, restart]
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/export:
+    get:
+      summary: Export VLESS profile
+      operationId: get_vless_export
+      parameters:
+        - name: username
+          in: query
+          schema:
+            type: string
+        - name: host
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlessExport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/migrations/prepare:
+    post:
+      summary: Read-only migration assessment; commit is currently unavailable
+      operationId: prepareVlessMigration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source:
+                  type: string
+                  enum: [avari-keys-legacy]
+      responses:
+        '200':
+          description: Assessment only; commit_available is false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlessMigrationPlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Sanitized conflict categories
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlessMigrationPlan'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/migrations/commit:
+    post:
+      summary: Commit is disabled pending durable recovery and legacy-writer exclusion
+      operationId: commitVlessMigration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_id]
+              properties:
+                plan_id:
+                  type: string
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: Commit is unavailable and has made no changes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /vless/clients:
+    get:
+      summary: List VLESS clients
+      operationId: get_vless_clients
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clients]
+                properties:
+                  clients:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      summary: Create or return existing VLESS client
+      operationId: post_vless_clients
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '201':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlessClientProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /vless/clients/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get VLESS client profile
+      operationId: get_vless_clients_name
+      responses:
+        '200':
+          description: Operation succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VlessClientProfile'
+        '404':
+          description: Client not found
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      summary: Delete VLESS client
+      operationId: delete_vless_clients_name
+      responses:
+        '204':
+          description: Operation succeeded
+        '404':
+          description: Client not found
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Token
+
+  responses:
+    BadRequest:
+      description: Invalid request parameters or payload
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Authentication failed or token missing
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServerError:
+      description: Internal server error (sanitized, no raw stderr)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    VlessMigrationPlan:
+      type: object
+      required: [clients_count, conflicts, commit_available]
+      properties:
+        plan_id:
+          type: string
+          description: Assessment identifier, not currently committable
+        source_sha256:
+          type: string
+        gate_sha256:
+          type: string
+        clients_count:
+          type: integer
+        conflicts:
+          type: array
+          items:
+            type: string
+        commit_available:
+          type: boolean
+          enum: [false]
+    HysteriaStatus:
+      type: object
+      properties:
+        installed:
+          type: boolean
+        version:
+          type: string
+        systemd_active:
+          type: boolean
+        port:
+          type: integer
+        has_cert:
+          type: boolean
+        masquerade_url:
+          type: string
+        configured:
+          type: boolean
+    ActionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    InstallResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        version:
+          type: string
+        message:
+          type: string
+    HysteriaConfig:
+      type: object
+      properties:
+        auth_type:
+          type: string
+        auth_url:
+          type: string
+        port:
+          type: integer
+        password:
+          type: string
+          description: Redacted to an empty string in GET responses
+        masquerade_url:
+          type: string
+        cert_path:
+          type: string
+        key_path:
+          type: string
+    HysteriaExport:
+      type: object
+      properties:
+        uri:
+          type: string
+        config_yaml:
+          type: string
+        server_ip:
+          type: string
+        port:
+          type: integer
+        sni:
+          type: string
+        password:
+          type: string
+    AWGStatus:
+      type: object
+      properties:
+        installed:
+          type: boolean
+        systemd_active:
+          type: boolean
+        interface:
+          type: string
+        port:
+          type: integer
+        protocol:
+          type: string
+        clients_count:
+          type: integer
+        clients:
+          type: array
+          items:
+            type: string
+    AWGClient:
+      type: object
+      properties:
+        name:
+          type: string
+        config_path:
+          type: string
+        config_content:
+          type: string
+        vpn_uri:
+          type: string
+    ClientNames:
+      type: object
+      properties:
+        clients:
+          type: array
+          items:
+            type: string
+    VlessStatus:
+      type: object
+      properties:
+        binary_path:
+          type: string
+        installed:
+          type: boolean
+        version:
+          type: string
+        systemd_active:
+          type: boolean
+        port:
+          type: integer
+        sni:
+          type: string
+        configured:
+          type: boolean
+        public_key:
+          type: string
+    VlessConfig:
+      type: object
+      properties:
+        empty_clients:
+          type: boolean
+        port:
+          type: integer
+        uuid:
+          type: string
+          description: Redacted to an empty string in GET responses
+        private_key:
+          type: string
+          description: Redacted to an empty string in GET responses
+        public_key:
+          type: string
+        short_id:
+          type: string
+        sni:
+          type: string
+        dest:
+          type: string
+        flow:
+          type: string
+        fingerprint:
+          type: string
+    VlessExport:
+      type: object
+      properties:
+        uri:
+          type: string
+        config_json:
+          type: string
+        server_host:
+          type: string
+        port:
+          type: integer
+        uuid:
+          type: string
+        public_key:
+          type: string
+        short_id:
+          type: string
+        sni:
+          type: string
+        flow:
+          type: string
+        fingerprint:
+          type: string
+    BundleResponse:
+      type: object
+      required: [version, profiles, selected_profile_id, settings]
+      properties:
+        version:
+          type: integer
+        selected_profile_id:
+          type: string
+        profiles:
+          type: array
+          items:
+            type: object
+            required: [id, name, profile]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              profile:
+                type: object
+                additionalProperties: true
+        settings:
+          type: object
+          additionalProperties: true
+    VlessClientProfile:
+      type: object
+      required: [name, uuid, port, public_key, short_id, sni, flow, fingerprint]
+      properties:
+        name:
+          type: string
+        uuid:
+          type: string
+          format: uuid
+        port:
+          type: integer
+        public_key:
+          type: string
+        short_id:
+          type: string
+        sni:
+          type: string
+        flow:
+          type: string
+        fingerprint:
+          type: string
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: INVALID_ARGUMENT
+        message:
+          type: string
+          example: Invalid port specified
+        details:
+          type: string
+          example: Port must be between 1 and 65535
+
+    StatusResponse:
+      type: object
+      required:
+        - os
+        - mita
+        - hysteria
+        - amneziawg
+        - vless
+        - avari_server_gate
+      properties:
+        os:
+          type: object
+          required:
+            - name
+            - version
+            - arch
+            - systemd
+          properties:
+            name:
+              type: string
+              example: Ubuntu
+            version:
+              type: string
+              example: 24.04 LTS
+            arch:
+              type: string
+              example: x86_64
+            systemd:
+              type: boolean
+              example: true
+            public_ip:
+              type: string
+              example: 192.0.2.1
+        mita:
+          type: object
+          required:
+            - installed
+            - systemd_active
+            - daemon_running
+            - proxy_running
+          properties:
+            installed:
+              type: boolean
+              example: true
+            version:
+              type: string
+              example: 3.38.0
+            expected_version:
+              type: string
+              example: 3.38.0
+            systemd_active:
+              type: boolean
+              example: true
+            daemon_running:
+              type: boolean
+              example: true
+            proxy_running:
+              type: boolean
+              example: true
+            port:
+              type: integer
+              example: 28443
+            users_count:
+              type: integer
+              example: 1
+        hysteria:
+          $ref: '#/components/schemas/HysteriaStatus'
+        amneziawg:
+          $ref: '#/components/schemas/AWGStatus'
+        vless:
+          $ref: '#/components/schemas/VlessStatus'
+        avari_server_gate:
+          type: object
+          required:
+            - version
+            - uptime_seconds
+          properties:
+            version:
+              type: string
+              example: 1.0.0
+            commit:
+              type: string
+              example: dev
+            uptime_seconds:
+              type: integer
+              example: 120
+
+    InstallationRequest:
+      type: object
+      properties:
+        deb_path:
+          type: string
+          description: Optional local path to pre-downloaded deb package
+
+    InstallationResponse:
+      type: object
+      required:
+        - success
+        - version
+        - message
+      properties:
+        success:
+          type: boolean
+        version:
+          type: string
+        message:
+          type: string
+
+    PortBinding:
+      type: object
+      properties:
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        protocol:
+          type: string
+          enum: [TCP, UDP]
+        portRange:
+          type: string
+
+    SanitizedUser:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        allowPrivateIP:
+          type: boolean
+        allowLoopbackIP:
+          type: boolean
+        quotas:
+          type: array
+          items:
+            type: object
+
+    ConfigResponse:
+      type: object
+      required:
+        - revision
+        - portBindings
+        - users
+      properties:
+        revision:
+          type: string
+          description: SHA256 revision hash of current active configuration
+        listenIPAddress:
+          type: string
+        portBindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortBinding'
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/SanitizedUser'
+        loggingLevel:
+          type: string
+        mtu:
+          type: integer
+        dns:
+          description: Existing upstream configuration value
+        trafficPattern:
+          description: Existing upstream configuration value
+        advancedSettings:
+          description: Existing upstream configuration value
+        raw_json:
+          type: string
+          description: Full formatted JSON configuration with secret fields masked
+
+    PreviewConfigRequest:
+      type: object
+      properties:
+        patch:
+          type: object
+          description: Partial or complete configuration updates
+
+    PreviewConfigResponse:
+      type: object
+      required:
+        - base_revision
+        - candidate_revision
+        - valid
+        - diff
+      properties:
+        base_revision:
+          type: string
+        candidate_revision:
+          type: string
+        valid:
+          type: boolean
+        validation_error:
+          type: string
+        diff:
+          type: string
+          description: Unified diff representation of changes
+        preview_config:
+          type: object
+
+    ApplyConfigRequest:
+      type: object
+      required:
+        - config
+      properties:
+        base_revision:
+          type: string
+        config:
+          type: object
+
+    ApplyConfigResponse:
+      type: object
+      required:
+        - success
+        - revision
+        - message
+      properties:
+        success:
+          type: boolean
+        revision:
+          type: string
+        message:
+          type: string
+
+    UserListResponse:
+      type: object
+      required:
+        - users
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/SanitizedUser'
+
+    AddUserRequest:
+      type: object
+      required:
+        - name
+        - password
+      properties:
+        name:
+          type: string
+        password:
+          type: string
+        allowPrivateIP:
+          type: boolean
+        allowLoopbackIP:
+          type: boolean
+
+    ResetPasswordRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+
+    UserMutationResponse:
+      type: object
+      required:
+        - success
+        - name
+        - revision
+      properties:
+        success:
+          type: boolean
+        name:
+          type: string
+        revision:
+          type: string
+
+    ServiceControlRequest:
+      type: object
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          enum: [start, stop, restart]
+
+    ServiceControlResponse:
+      type: object
+      required:
+        - success
+        - action
+        - systemd_active
+        - mita_running
+        - message
+      properties:
+        success:
+          type: boolean
+        action:
+          type: string
+        systemd_active:
+          type: boolean
+        mita_running:
+          type: boolean
+        message:
+          type: string
+
+    LogsResponse:
+      type: object
+      required:
+        - lines
+      properties:
+        lines:
+          type: array
+          items:
+            type: string
+
+    ExportProfileRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        server_host:
+          type: string
+          description: Optional override for external server IP/hostname
+        server_port:
+          type: integer
+
+    ClientProfile:
+      type: object
+      additionalProperties: false
+      required:
+        - server
+        - server_port
+        - transport
+        - username
+        - password
+      properties:
+        server:
+          type: string
+          minLength: 1
+          description: IP address or hostname
+        server_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        transport:
+          type: string
+          enum: [TCP, UDP]
+        username:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+        traffic_pattern:
+          type: string
+          minLength: 1

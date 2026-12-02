@@ -1,0 +1,16 @@
+[Unit]
+Description=Avari Server Gate Management Daemon
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/avari-server-gate serve
+Restart=always
+RestartSec=5
+User=root
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
