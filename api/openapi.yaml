@@ -36,6 +36,8 @@ paths:
                     type: integer
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /status:
     get:
       summary: Get system, service, and mita proxy status
@@ -235,6 +237,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -352,6 +356,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
   /hysteria/install:
@@ -827,6 +833,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /vless/clients:
     get:
       summary: List VLESS clients
@@ -894,7 +902,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/VlessClientProfile'
         '404':
-          description: Client not found
+          $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -908,7 +916,7 @@ paths:
         '204':
           description: Operation succeeded
         '404':
-          description: Client not found
+          $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

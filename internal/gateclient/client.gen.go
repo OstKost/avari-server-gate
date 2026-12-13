@@ -3180,6 +3180,7 @@ type GetCapabilitiesResponse struct {
 		VlessEmptyClients int `json:"vless_empty_clients"`
 	}
 	JSON401 *Unauthorized
+	JSON500 *ServerError
 }
 
 // Status returns HTTPResponse.Status
@@ -3479,6 +3480,7 @@ type PostProfilesExportBundleResponse struct {
 	JSON200      *BundleResponse
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
+	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -3601,6 +3603,7 @@ type DeleteUserResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *UserMutationResponse
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON404      *NotFound
 	JSON500      *ServerError
@@ -3705,6 +3708,7 @@ type DeleteVlessClientsNameResponse struct {
 	HTTPResponse *http.Response
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
+	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -3730,6 +3734,7 @@ type GetVlessClientsNameResponse struct {
 	JSON200      *VlessClientProfile
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
+	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -3853,6 +3858,7 @@ type CommitVlessMigrationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON401      *Unauthorized
+	JSON500      *ServerError
 	JSON503      *ErrorResponse
 }
 
@@ -4754,6 +4760,13 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
 	}
 
 	return response, nil
@@ -5311,6 +5324,13 @@ func ParsePostProfilesExportBundleResponse(rsp *http.Response) (*PostProfilesExp
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5525,6 +5545,13 @@ func ParseDeleteUserResponse(rsp *http.Response) (*DeleteUserResponse, error) {
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5729,6 +5756,13 @@ func ParseDeleteVlessClientsNameResponse(rsp *http.Response) (*DeleteVlessClient
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5775,6 +5809,13 @@ func ParseGetVlessClientsNameResponse(rsp *http.Response) (*GetVlessClientsNameR
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
@@ -5996,6 +6037,13 @@ func ParseCommitVlessMigrationResponse(rsp *http.Response) (*CommitVlessMigratio
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
