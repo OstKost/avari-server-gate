@@ -2,7 +2,7 @@
 
 [Документация](../README.md)
 
-Снимок: **2026-11-30**. Перед изменением серверного кода прочитайте эту карту. После задачи обновите CLI/API, модули, TUI, команды и статус.
+Снимок: **2026-12-20**. Перед изменением серверного кода прочитайте эту карту. После задачи обновите CLI/API, модули, TUI, команды и статус.
 
 ## Область
 
@@ -34,7 +34,7 @@ Go-модуль в корне репозитория: управляющий д�
 | `internal/service/installer.go` | Установка официального deb 3.38.0, SHA256 |
 | `internal/service/hysteria.go` | Hysteria 2: установка, конфиг, TLS, сервис, экспорт |
 | `internal/service/amneziawg.go` | AmneziaWG: установка, статус, клиенты, сервис |
-| `internal/service/vless.go` | VLESS + Reality: контроллер, генерация ключей Curve25519 через `crypto/ecdh`, экспорт `vless://` |
+| `internal/service/vless.go` | VLESS + Reality: контроллер, генерация ключей Curve25519 через `crypto/ecdh`, экспорт `vless://`, закреплённая установка Xray `v26.11.9` и проверка версии по матрице (`v26.11.9`, legacy `v25.10.15` для non-PQ целей) |
 | `internal/service/logs.go` | `journalctl` с редакцией секретов |
 | `internal/service/selfupdate.go` | Проверка, скачивание, проверка hash, backup, restart/rollback |
 | `internal/transport/http/server.go` | Маршруты, Bearer-auth, loopback |
@@ -88,6 +88,7 @@ python3 test/live_pty_test.py   # PTY 80x24
 - Принят под systemd на Ubuntu 24.04 x86_64; Debian 13 проверен в контейнере. Приёмка: [`server/SMOKE.md`](../SMOKE.md), план TUI — [`docs/SERVER_TUI_PLAN.md`](SERVER_TUI_PLAN.md).
 - Нативного systemd-прогона на Debian нет; публичного API нет (loopback + SSH-туннель).
 - Самообновление покрыто unit-тестами; живая приёмка зависит от источника артефактов.
+- **2026-12-20:** установка VLESS закреплена на Xray `v26.11.9` (не `latest`), версия существующего Xray проверяется по матрице с понятной ошибкой. `TestVlessRealityAvariGateCoreCompatibility` (opt-in: `TEST_REAL_XRAY`, `TEST_AVARIGATE_CORE_BIN`, `TEST_REAL_XRAY_DEST`) подтвердил Gate-конфиг с AvariGate mbox 1.14.9: Xray 26.11.9 + `www.microsoft.com` (PQ), Xray 26.11.9 + `www.github.com`, Xray 25.10.15 + `www.github.com`/`dl.google.com`. Xray 25.10.15 с PQ-целью `www.microsoft.com` несовместим с новым клиентом; матрица — `avari-gate-core/docs/REALITY_COMPAT.md`.
 
 ## Что обновить после задачи
 
