@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Cluster v2 — серверы и протоколы</title>
+<style>
+  :root {
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #ffffff);
+    color: var(--foreground, #141414);
+    font-family: var(--font-sans);
+  }
+  .page {
+    width: 100%;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 10px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 620;
+    letter-spacing: -0.01em;
+  }
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--muted-foreground, #666);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin: 10px 0 12px;
+    font-size: 11px;
+    line-height: 18px;
+    color: var(--muted-foreground, #555);
+  }
+  .legend .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #d4d4d4);
+    background: var(--card, #fff);
+    color: var(--foreground, #141414);
+    white-space: nowrap;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+  .mieru { --c: var(--chart-1, #2563eb); }
+  .hy2   { --c: var(--chart-2, #0891b2); }
+  .awg   { --c: var(--chart-3, #d97706); }
+  .vless { --c: var(--chart-4, #7c3aed); }
+  .gray  { --c: var(--muted-foreground, #64748b); }
+  .legend .dot { background: var(--c); }
+  .diagram {
+    border: 1px solid var(--border, #d4d4d4);
+    border-radius: var(--radius, 8px);
+    background: var(--card, #fff);
+    padding: 10px;
+    overflow-x: auto;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 880px;
+    height: auto;
+    font-family: var(--font-sans);
+  }
+  .card {
+    fill: var(--card, #fff);
+    stroke: var(--border, #d4d4d4);
+    stroke-width: 1.2;
+  }
+  .entry-card {
+    fill: var(--secondary, #f5f5f5);
+  }
+  .sep {
+    stroke: var(--border, #d4d4d4);
+    stroke-width: 1;
+  }
+  .title {
+    fill: var(--foreground, #141414);
+    font-size: 18px;
+    font-weight: 650;
+  }
+  .role {
+    fill: var(--muted-foreground, #64748b);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .meta {
+    fill: var(--muted-foreground, #64748b);
+    font-size: 10.5px;
+  }
+  .muted {
+    fill: var(--muted-foreground, #64748b);
+    font-size: 10px;
+  }
+  .body {
+    fill: var(--foreground, #141414);
+    font-size: 10.5px;
+  }
+  .section {
+    fill: var(--foreground, #141414);
+    font-size: 10.5px;
+    font-weight: 650;
+  }
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+  .badge {
+    fill: color-mix(in srgb, var(--c) 13%, transparent);
+    stroke: color-mix(in srgb, var(--c) 38%, transparent);
+    stroke-width: 1;
+  }
+  .badge-text {
+    fill: var(--c);
+    font-size: 9.6px;
+    font-weight: 600;
+  }
+  .link {
+    stroke: var(--border, #b8b8b8);
+    stroke-width: 2;
+    fill: none;
+  }
+  .link-relay {
+    stroke: var(--chart-3, #d97706);
+    stroke-width: 2;
+    stroke-dasharray: 7 5;
+    fill: none;
+  }
+  .arrow {
+    fill: var(--muted-foreground, #64748b);
+  }
+  .arrow-relay {
+    fill: var(--chart-3, #d97706);
+  }
+  .notes {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 6px 16px;
+    font-size: 11.5px;
+    line-height: 17px;
+    color: var(--muted-foreground, #555);
+  }
+  .notes p { margin: 0; }
+  .notes strong { color: var(--foreground, #141414); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="head">
+    <div>
+      <h1>Cluster v2 — серверы и протоколы</h1>
+      <div class="subtitle">Entry <strong>moria</strong> и четыре Exit: narsil, bree, fangorn, angmar · 20 декабря 2026</div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span class="pill mieru"><span class="dot"></span>Mieru · TCP</span>
+    <span class="pill hy2"><span class="dot"></span>Hysteria 2 · UDP/QUIC</span>
+    <span class="pill awg"><span class="dot"></span>AmneziaWG 3.1 · UDP</span>
+    <span class="pill vless"><span class="dot"></span>VLESS + REALITY · TCP</span>
+    <span class="pill gray"><span class="dot"></span>HTTPS-заглушка / nginx</span>
+    <span class="pill"><span style="display:inline-block;width:18px;border-top:2px dashed var(--chart-3,#d97706)"></span>служебный путь через bree</span>
+  </div>
+
+  <div class="diagram">
+    <svg viewBox="0 0 1120 620" role="img" aria-label="Схема узлов cluster-v2 и протоколов">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" class="arrow"/>
+        </marker>
+        <marker id="arr-relay" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" class="arrow-relay"/>
+        </marker>
+      </defs>
+
+      <!-- Entry: moria -->
+      <rect x="20" y="20" width="270" height="584" rx="10" class="card entry-card"/>
+      <text x="36" y="50" class="title">moria</text>
+      <text x="244" y="49" class="role">ENTRY</text>
+      <text x="36" y="69" class="meta mono">62.173.150.20 · moria.avari.dev</text>
+      <text x="36" y="85" class="meta">planetahost · Ubuntu 26.04 · Gate 1.1.5</text>
+      <line x1="36" y1="96" x2="274" y2="96" class="sep"/>
+
+      <text x="36" y="114" class="section">Прямые подключения</text>
+      <g class="mieru">
+        <rect x="36" y="122" width="238" height="23" rx="5" class="badge"/>
+        <text x="45" y="137" class="badge-text">Mieru · TCP :28443</text>
+      </g>
+      <g class="hy2">
+        <rect x="36" y="150" width="238" height="23" rx="5" class="badge"/>
+        <text x="45" y="165" class="badge-text">Hysteria 2 · UDP :8443</text>
+      </g>
+      <g class="awg">
+        <rect x="36" y="178" width="238" height="23" rx="5" class="badge"/>
+        <text x="45" y="193" class="badge-text">AmneziaWG 3.1 · UDP :51820</text>
+      </g>
+      <g class="vless">
+        <rect x="36" y="206" width="238" height="23" rx="5" class="badge"/>
+        <text x="45" y="221" class="badge-text">VLESS + REALITY · TCP :443</text>
+      </g>
+
+      <line x1="36" y1="244" x2="274" y2="244" class="sep"/>
+      <text x="36" y="262" class="section">Каскадные listener'ы и туннели</text>
+
+      <text x="36" y="281" class="body" font-weight="600" style="fill:var(--chart-1, #2563eb)">Mieru · TCP</text>
+      <text x="36" y="296" class="mono body">28501 → narsil · 28502 → bree</text>
+      <text x="36" y="310" class="mono body">28503 → fangorn · 28504 → angmar</text>
+
+      <text x="36" y="333" class="body" font-weight="600" style="fill:var(--chart-2, #0891b2)">Hysteria 2 · UDP</text>
+      <text x="36" y="348" class="mono body">8451 → narsil · 8452 → bree</text>
+      <text x="36" y="362" class="mono body">8453 → fangorn · 8454 → angmar</text>
+
+      <text x="36" y="385" class="body" font-weight="600" style="fill:var(--chart-3, #d97706)">AmneziaWG · UDP :51820</text>
+      <text x="36" y="400" class="mono body">awg-narsil · awg-bree</text>
+      <text x="36" y="414" class="mono body">awg-fangorn · awg-angmar</text>
+
+      <line x1="36" y1="432" x2="274" y2="432" class="sep"/>
+      <text x="36" y="450" class="section">Служебная обвязка</text>
+      <text x="36" y="468" class="body">nftables <tspan class="mono">inet cv2</tspan> · NAT · MSS clamp</text>
+      <text x="36" y="484" class="body">UFW активен · policy routing таблиц</text>
+      <text x="36" y="500" class="body">Туннели Entry → Exit: <tspan class="mono">MTU 1400</tspan></text>
+      <text x="36" y="516" class="body">Прямые AWG-профили: <tspan class="mono">MTU 1280</tspan></text>
+      <text x="36" y="536" class="muted">Gate слушает только 127.0.0.1:9081</text>
+      <text x="36" y="552" class="muted">Клиентские каскадные профили</text>
+      <text x="36" y="566" class="muted">всегда указывают на moria</text>
+
+      <!-- Links from moria to exits -->
+      <!-- narsil center y = 86 -->
+      <line x1="294" y1="110" x2="732" y2="110" class="link" marker-end="url(#arr)"/>
+      <text x="306" y="86" class="body">Mieru <tspan class="mono">:28501/tcp</tspan> · Hysteria 2 <tspan class="mono">:8451/udp</tspan></text>
+      <text x="306" y="101" class="body">AmneziaWG <tspan class="mono">awg-narsil → :51821/udp</tspan></text>
+
+      <!-- bree center y = 230 -->
+      <line x1="294" y1="254" x2="732" y2="254" class="link" marker-end="url(#arr)"/>
+      <text x="306" y="230" class="body">Mieru <tspan class="mono">:28502/tcp</tspan> · Hysteria 2 <tspan class="mono">:8452/udp</tspan></text>
+      <text x="306" y="245" class="body">AmneziaWG <tspan class="mono">awg-bree → :51821/udp</tspan></text>
+
+      <!-- fangorn center y = 374 -->
+      <line x1="294" y1="420" x2="732" y2="420" class="link-relay" marker-end="url(#arr-relay)"/>
+      <text x="306" y="370" class="body">Mieru <tspan class="mono">:28503/tcp</tspan> · Hysteria 2 <tspan class="mono">:8453/udp</tspan></text>
+      <text x="306" y="385" class="body">AmneziaWG <tspan class="mono">awg-fangorn → :51821/udp</tspan></text>
+      <text x="306" y="401" class="meta" style="fill:var(--chart-3,#d97706)">служебный трафик идёт через awg-bree → NAT bree</text>
+
+      <!-- angmar center y = 518 -->
+      <line x1="294" y1="542" x2="732" y2="542" class="link" marker-end="url(#arr)"/>
+      <text x="306" y="518" class="body">Mieru <tspan class="mono">:28504/tcp</tspan> · Hysteria 2 <tspan class="mono">:8454/udp</tspan></text>
+      <text x="306" y="533" class="body">AmneziaWG <tspan class="mono">awg-angmar → :51821/udp</tspan></text>
+
+      <!-- Exit: narsil -->
+      <rect x="740" y="20" width="360" height="132" rx="10" class="card"/>
+      <text x="756" y="45" class="title" font-size="16">narsil</text>
+      <text x="1066" y="44" class="role">EXIT</text>
+      <text x="756" y="61" class="meta mono">48.102.170.106 · narsil.avari.dev</text>
+      <text x="756" y="76" class="meta">Play2Go · Ubuntu 26.04 · Gate 1.1.5 · VLESS off</text>
+      <g class="mieru"><rect x="756" y="84" width="76" height="22" rx="5" class="badge"/><text x="762" y="99" class="badge-text">M :28443/tcp</text></g>
+      <g class="hy2"><rect x="836" y="84" width="80" height="22" rx="5" class="badge"/><text x="842" y="99" class="badge-text">H :8443/udp</text></g>
+      <g class="awg"><rect x="920" y="84" width="88" height="22" rx="5" class="badge"/><text x="926" y="99" class="badge-text">A :51820/udp</text></g>
+      <g class="gray"><rect x="1012" y="84" width="76" height="22" rx="5" class="badge"/><text x="1018" y="99" class="badge-text">HTTPS :443</text></g>
+      <text x="756" y="124" class="meta">Service: M :28621/tcp · H :8461/udp · A :51821/udp · UFW: moria</text>
+
+      <!-- Exit: bree -->
+      <rect x="740" y="164" width="360" height="132" rx="10" class="card"/>
+      <text x="756" y="189" class="title" font-size="16">bree</text>
+      <text x="1066" y="188" class="role">EXIT</text>
+      <text x="756" y="205" class="meta mono">31.76.11.189 · bree.avari.dev</text>
+      <text x="756" y="220" class="meta">Play2Go · Ubuntu 26.04 · Gate 1.1.5 · VLESS off</text>
+      <g class="mieru"><rect x="756" y="228" width="76" height="22" rx="5" class="badge"/><text x="762" y="243" class="badge-text">M :28443/tcp</text></g>
+      <g class="hy2"><rect x="836" y="228" width="80" height="22" rx="5" class="badge"/><text x="842" y="243" class="badge-text">H :8443/udp</text></g>
+      <g class="awg"><rect x="920" y="228" width="88" height="22" rx="5" class="badge"/><text x="926" y="243" class="badge-text">A :51820/udp</text></g>
+      <g class="gray"><rect x="1012" y="228" width="76" height="22" rx="5" class="badge"/><text x="1018" y="243" class="badge-text">HTTPS :443</text></g>
+      <text x="756" y="268" class="meta">Service: M :28621/tcp · H :8461/udp · A :51821/udp · UFW: moria</text>
+
+      <!-- Exit: fangorn -->
+      <rect x="740" y="308" width="360" height="132" rx="10" class="card"/>
+      <text x="756" y="333" class="title" font-size="16">fangorn</text>
+      <text x="1066" y="332" class="role">EXIT</text>
+      <text x="756" y="349" class="meta mono">13.143.234.80 · fangorn.avari.dev</text>
+      <text x="756" y="364" class="meta">OneDash · Ubuntu 24.04 · Gate 1.1.5 · VLESS on</text>
+      <g class="mieru"><rect x="756" y="372" width="74" height="22" rx="5" class="badge"/><text x="761" y="387" class="badge-text">M :28443/tcp</text></g>
+      <g class="hy2"><rect x="832" y="372" width="78" height="22" rx="5" class="badge"/><text x="838" y="387" class="badge-text">H :8443/udp</text></g>
+      <g class="awg"><rect x="912" y="372" width="86" height="22" rx="5" class="badge"/><text x="918" y="387" class="badge-text">A :51820/udp</text></g>
+      <g class="vless"><rect x="1000" y="372" width="88" height="22" rx="5" class="badge"/><text x="1006" y="387" class="badge-text">V :443/tcp</text></g>
+      <text x="756" y="412" class="meta">Service: M :28621/tcp · H :8461/udp · A :51821/udp</text>
+      <text x="756" y="427" class="meta" style="fill:var(--chart-3,#d97706)">UFW service: moria + bree (relay)</text>
+
+      <!-- Exit: angmar -->
+      <rect x="740" y="452" width="360" height="132" rx="10" class="card"/>
+      <text x="756" y="477" class="title" font-size="16">angmar</text>
+      <text x="1066" y="476" class="role">EXIT</text>
+      <text x="756" y="493" class="meta mono">179.253.183.133 · angmar.avari.dev</text>
+      <text x="756" y="508" class="meta">OneDash · Ubuntu 24.04 · Gate 1.1.5 · VLESS on</text>
+      <g class="mieru"><rect x="756" y="516" width="74" height="22" rx="5" class="badge"/><text x="761" y="531" class="badge-text">M :28443/tcp</text></g>
+      <g class="hy2"><rect x="832" y="516" width="78" height="22" rx="5" class="badge"/><text x="838" y="531" class="badge-text">H :8443/udp</text></g>
+      <g class="awg"><rect x="912" y="516" width="86" height="22" rx="5" class="badge"/><text x="918" y="531" class="badge-text">A :51820/udp</text></g>
+      <g class="vless"><rect x="1000" y="516" width="88" height="22" rx="5" class="badge"/><text x="1006" y="531" class="badge-text">V :443/tcp</text></g>
+      <text x="756" y="556" class="meta">Service: M :28621/tcp · H :8461/udp · A :51821/udp · UFW: moria</text>
+    </svg>
+  </div>
+
+  <div class="notes">
+    <p><strong>Прямые профили:</strong> Mieru, Hysteria 2 и AmneziaWG на всех пяти узлах; VLESS + REALITY — на moria, fangorn и angmar. На narsil и bree TCP/443 отдаёт nginx HTTPS с сертификатом узла.</p>
+    <p><strong>Каскады:</strong> 12 профилей — Mieru / Hysteria 2 / AmneziaWG × 4 exit; точка входа всегда moria, клиентский профиль не раскрывает exit. VLESS в каскаде не участвует.</p>
+    <p><strong>Изоляция:</strong> служебные порты exit открыты в UFW только с moria; для fangorn дополнительно разрешён bree. Туннели Entry → Exit используют MTU 1400, прямые AWG-профили — 1280.</p>
+    <p><strong>Источник:</strong> <span class="mono">ops/cluster-v2/catalog.json</span> · проверки: <span class="mono">docs/cluster-v2/matrix.md</span></p>
+  </div>
+</div>
+</body>
+</html>

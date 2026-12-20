@@ -43,6 +43,7 @@ VLESS + REALITY в каскаде не участвует. Каталог раз
 - [Матрица проверок](matrix.md)
 - [Профили](profiles.md)
 - [Мини-сценарий для macOS и Android](device-scenario.md)
+- [Схема узлов и протоколов](topology.html)
 - [Отключение VLESS + REALITY на Play2Go](vless-disable.md)
 
 Воспроизводимые скрипты находятся в [`ops/cluster-v2`](../../ops/cluster-v2). Скрипты читают секреты из `~/.config/avari/cluster-v2/secrets.json` и в репозитории секретов не содержат.
