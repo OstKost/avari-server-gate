@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -26,7 +27,20 @@ const (
 	DefaultVlessSNI         = "dl.google.com"
 	DefaultVlessFlow        = "xtls-rprx-vision"
 	DefaultVlessFingerprint = "chrome"
+
+	// PinnedVlessXrayVersion is the Xray release installed by Gate. It is
+	// compatible with mbox 1.14.9 for both classic and X25519MLKEM768 targets;
+	// do not float to latest.
+	PinnedVlessXrayVersion = "v26.11.9"
+	VlessXrayInstallURL    = "https://github.com/XTLS/Xray-install/raw/main/install-release.sh"
 )
+
+// verifiedVlessXrayVersions is the tested server compatibility matrix for
+// AvariGate clients. New versions require the cross-project REALITY smoke test.
+// v25.10.15 is a legacy entry verified with non-PQ targets (github.com, dl.google.com).
+var verifiedVlessXrayVersions = []string{"v26.11.9", "v25.10.15"}
+
+var vlessXrayVersionPattern = regexp.MustCompile(`(?m)\bXray\s+v?(\d+\.\d+\.\d+)\b`)
 
 var (
 	ErrVlessNotInstalled  = errors.New("vless/xray is not installed")
@@ -157,6 +171,44 @@ func (c *SystemVlessController) GetVersion() (string, error) {
 		return strings.TrimSpace(lines[0]), nil
 	}
 	return out, nil
+}
+
+func parseVlessXrayVersion(versionOutput string) (string, error) {
+	match := vlessXrayVersionPattern.FindStringSubmatch(versionOutput)
+	if len(match) != 2 {
+		return "", fmt.Errorf("cannot determine Xray version from %q", strings.TrimSpace(versionOutput))
+	}
+	return "v" + match[1], nil
+}
+
+func vlessXrayInstallCommand() string {
+	return fmt.Sprintf("curl -fsSL %s | bash -s -- install --version %s", VlessXrayInstallURL, PinnedVlessXrayVersion)
+}
+
+func checkVlessXrayCompatibility(versionOutput string) error {
+	version, err := parseVlessXrayVersion(versionOutput)
+	if err != nil {
+		return err
+	}
+	for _, verified := range verifiedVlessXrayVersions {
+		if version == verified {
+			return nil
+		}
+	}
+	return fmt.Errorf(
+		"Xray %s is not in the verified compatibility matrix (%s); install a verified version with: %s",
+		version,
+		strings.Join(verifiedVlessXrayVersions, ", "),
+		vlessXrayInstallCommand(),
+	)
+}
+
+func (c *SystemVlessController) verifyInstalledVersion() error {
+	output, err := c.GetVersion()
+	if err != nil {
+		return fmt.Errorf("read Xray version: %w", err)
+	}
+	return checkVlessXrayCompatibility(output)
 }
 
 func (c *SystemVlessController) IsSystemdActive() bool {
@@ -527,17 +579,31 @@ func (c *SystemVlessController) Install() error {
 
 func (c *SystemVlessController) installService() error {
 	if c.IsInstalled() {
-		return nil
+		return c.verifyInstalledVersion()
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-c", "curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh | bash -s -- install")
+	cmd := exec.CommandContext(ctx, "bash", "-c", vlessXrayInstallCommand())
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("Xray installation failed: %w: %s", err, out)
+		return fmt.Errorf("Xray installation failed (pinned %s): %w: %s", PinnedVlessXrayVersion, err, out)
 	}
 	if !c.IsInstalled() {
 		return errors.New("Xray installer completed without installing the binary")
+	}
+	versionOutput, err := c.GetVersion()
+	if err != nil {
+		return fmt.Errorf("Xray installed but version check failed: %w", err)
+	}
+	installedVersion, err := parseVlessXrayVersion(versionOutput)
+	if err != nil {
+		return err
+	}
+	if installedVersion != PinnedVlessXrayVersion {
+		return fmt.Errorf("Xray installer installed %s, expected pinned %s; check %s", installedVersion, PinnedVlessXrayVersion, VlessXrayInstallURL)
+	}
+	if err := checkVlessXrayCompatibility(versionOutput); err != nil {
+		return err
 	}
 
 	unitContent := `[Unit]

@@ -32,6 +32,20 @@
 - **После отключения VLESS на Play2Go:** moria VLESS работает; старые профили narsil/bree не подключаются; TCP/443 на bree/narsil отвечает HTTPS с собственными доверенными сертификатами узлов (Let's Encrypt/ZeroSSL), без сертификата чужого домена. Mieru, Hysteria 2 и AWG, включая каскады через bree, проходят внешнюю проверку. См. [vless-disable.md](vless-disable.md).
 - **Сертификаты:** Hysteria 2 использует доверенные сертификаты Let's Encrypt/ZeroSSL на домены узлов, без `insecure`. Mieru и AWG не используют TLS.
 
+## Совместимость Xray / mbox (VLESS + REALITY)
+
+Проверено 2026-12-20 с клиентом AvariGate на mbox 1.14.9 (`4a94ac69`):
+
+| Xray-сервер | Цель / SNI | Результат |
+|---|---|---|
+| 26.11.9 | `www.microsoft.com` (PQ X25519MLKEM768) | PASS |
+| 26.11.9 | `www.github.com` (non-PQ) | PASS |
+| 25.10.15 | `www.github.com` (non-PQ) | PASS (регрессия, текущий профиль `moria`) |
+| 25.10.15 | `dl.google.com` | PASS |
+| 25.10.15 | `www.microsoft.com` (PQ) | FAIL: старый Xray несовместим с PQ-целью нового клиента |
+
+Gate закрепляет установку на `v26.11.9`; версия существующего Xray проверяется по матрице (`v26.11.9`, legacy `v25.10.15` для non-PQ целей). Полная матрица и ограничения платформ — `avari-gate-core/docs/REALITY_COMPAT.md`.
+
 ## Ограничение
 
 Проверка TUN-подключения в GUI AvariGate на macOS и Avari на Android не выполнялась автоматически: для этого нужны действия пользователя на устройстве и подтверждение установки VPN-профиля. Профили проверены на уровне протокольных клиентов; ручной мини-сценарий — в [device-scenario.md](device-scenario.md).
