@@ -2,6 +2,7 @@
 """Render portable AvariGate profiles from generated Cluster v2 secrets (never into git)."""
 import json, os, shutil, urllib.parse, hashlib
 from pathlib import Path
+from target_cascade import target_cascade
 ROOT = Path.home() / ".config/avari/cluster-v2"
 OUT = ROOT / "profiles"
 S = json.loads((ROOT / "secrets.json").read_text())
@@ -59,15 +60,49 @@ PersistentKeepalive = 25
             uri = f"vless://{d['vless_uuid']}@{dom}:{n['ports']['vless_direct']}?{q}#VLESS%20Reality%20direct%20{node}"
             write("vless", f"vless-direct-{node}.uri", uri+"\n")
         items = [
-            {"id": f"mieru-direct-{node}", "protocol": "mieru", "path": "direct", "node": node, "exit": node, "file": f"mieru/mieru-direct-{node}.json", "import": "JSON profile"},
-            {"id": f"hy2-direct-{node}", "protocol": "hysteria2", "path": "direct", "node": node, "exit": node, "file": f"hy2/hy2-direct-{node}.uri", "import": "hy2:// URI"},
-            {"id": f"awg-direct-{node}", "protocol": "amneziawg", "path": "direct", "node": node, "exit": node, "file": f"awg/awg-direct-{node}.conf", "import": "AmneziaWG .conf"},
+            {"id": f"mieru-direct-{node}", "protocol": "mieru", "path": "direct", "mode": "direct", "node": node, "exit": node, "file": f"mieru/mieru-direct-{node}.json", "import": "JSON profile"},
+            {"id": f"hy2-direct-{node}", "protocol": "hysteria2", "path": "direct", "mode": "direct", "node": node, "exit": node, "file": f"hy2/hy2-direct-{node}.uri", "import": "hy2:// URI"},
+            {"id": f"awg-direct-{node}", "protocol": "amneziawg", "path": "direct", "mode": "direct", "node": node, "exit": node, "file": f"awg/awg-direct-{node}.conf", "import": "AmneziaWG .conf"},
         ]
         if CATALOG[node]["has_vless"]:
-            items.append({"id": f"vless-direct-{node}", "protocol": "vless-reality", "path": "direct", "node": node, "exit": node, "file": f"vless/vless-direct-{node}.uri", "import": "vless:// URI"})
+            items.append({"id": f"vless-direct-{node}", "protocol": "vless-reality", "path": "direct", "mode": "direct", "node": node, "exit": node, "file": f"vless/vless-direct-{node}.uri", "import": "vless:// URI"})
         manifest += items
-    # Cascade profiles terminate at moria; exit and service credentials are not included.
+    # Target cascade profiles expose only the single moria Entry endpoint. The
+    # exit pool is hidden and not encoded in the profile.
     m = nodes["moria"]; moria = m["domain"]
+    target = target_cascade(S)
+    tm = target["mieru"]
+    write("mieru", "mieru-cascade-moria.json", json.dumps({
+        "server": moria, "server_port": tm["port"], "transport": "TCP",
+        "username": tm["user"], "password": tm["password"],
+    }, indent=2)+"\n")
+    th = target["hy2"]
+    pw = urllib.parse.quote(th["password"], safe="")
+    write("hy2", "hy2-cascade-moria.uri", f"hy2://{pw}@{moria}:{th['port']}/?sni={moria}#Hy2%20cascade%20moria\n")
+    write("hy2", "hy2-cascade-moria.yaml", f"server: {moria}:{th['port']}\nauth: {th['password']}\ntls:\n  sni: {moria}\n  insecure: false\n")
+    ta = target["awg"]; sp = m["awg_params"]
+    conf = f"""[Interface]
+PrivateKey = {ta['private']}
+Address = {ta['client_ip']}/32
+DNS = 1.1.1.1
+MTU = 1280
+{awg_lines(sp)}
+
+[Peer]
+PublicKey = {m['awg_server_public']}
+PresharedKey = {ta['preshared']}
+Endpoint = {moria}:{m['ports']['awg_direct']}
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25
+"""
+    write("awg", "awg-cascade-moria.conf", conf)
+    manifest += [
+        {"id": "mieru-cascade-moria", "protocol": "mieru", "path": "cascade", "mode": "target", "node": "moria", "exit": "pool", "file": "mieru/mieru-cascade-moria.json", "import": "JSON profile"},
+        {"id": "hy2-cascade-moria", "protocol": "hysteria2", "path": "cascade", "mode": "target", "node": "moria", "exit": "pool", "file": "hy2/hy2-cascade-moria.uri", "import": "hy2:// URI"},
+        {"id": "awg-cascade-moria", "protocol": "amneziawg", "path": "cascade", "mode": "target", "node": "moria", "exit": "pool", "file": "awg/awg-cascade-moria.conf", "import": "AmneziaWG .conf"},
+    ]
+    # Lab cascade profiles terminate at moria and keep their fixed Exit for
+    # POC-001/004/005; they are marked lab-only in the manifest.
     for ex in [name for name, meta in CATALOG.items() if meta.get("role") == "exit"]:
         # Mieru cascade
         c = m["cascade"]["mieru"][ex]
@@ -97,9 +132,9 @@ PersistentKeepalive = 25
 """
         write("awg", f"awg-cascade-moria-{ex}.conf", conf)
         manifest += [
-            {"id": f"mieru-cascade-moria-{ex}", "protocol": "mieru", "path": "cascade", "node": "moria", "exit": ex, "file": f"mieru/mieru-cascade-moria-{ex}.json", "import": "JSON profile"},
-            {"id": f"hy2-cascade-moria-{ex}", "protocol": "hysteria2", "path": "cascade", "node": "moria", "exit": ex, "file": f"hy2/hy2-cascade-moria-{ex}.uri", "import": "hy2:// URI"},
-            {"id": f"awg-cascade-moria-{ex}", "protocol": "amneziawg", "path": "cascade", "node": "moria", "exit": ex, "file": f"awg/awg-cascade-moria-{ex}.conf", "import": "AmneziaWG .conf"},
+            {"id": f"mieru-cascade-moria-{ex}", "protocol": "mieru", "path": "cascade", "mode": "lab", "node": "moria", "exit": ex, "file": f"mieru/mieru-cascade-moria-{ex}.json", "import": "JSON profile"},
+            {"id": f"hy2-cascade-moria-{ex}", "protocol": "hysteria2", "path": "cascade", "mode": "lab", "node": "moria", "exit": ex, "file": f"hy2/hy2-cascade-moria-{ex}.uri", "import": "hy2:// URI"},
+            {"id": f"awg-cascade-moria-{ex}", "protocol": "amneziawg", "path": "cascade", "mode": "lab", "node": "moria", "exit": ex, "file": f"awg/awg-cascade-moria-{ex}.conf", "import": "AmneziaWG .conf"},
         ]
     # Manifest contains identifiers and non-secret endpoint metadata only.
     meta = []

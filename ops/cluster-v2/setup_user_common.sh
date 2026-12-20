@@ -21,6 +21,8 @@ ensure_user hysteria
 if [ "${HAS_VLESS:-0}" = "1" ]; then ensure_user xray; fi
 ensure_user cv2egress
 if [ "$ROLE" = entry ]; then
+  ensure_user_uid cv2mc 9100 9100 /var/lib/cv2-mieru-cascade
+  ensure_user_uid cv2hc 9200 9200 /var/lib/cv2-hysteria-cascade
   ensure_user_uid cv2mn 9101 9101 /var/lib/cv2-mieru-narsil
   ensure_user_uid cv2mb 9102 9102 /var/lib/cv2-mieru-bree
   ensure_user_uid cv2mf 9103 9103 /var/lib/cv2-mieru-fangorn
@@ -29,7 +31,7 @@ if [ "$ROLE" = entry ]; then
   ensure_user_uid cv2hb 9202 9202 /var/lib/cv2-hysteria-bree
   ensure_user_uid cv2hf 9203 9203 /var/lib/cv2-hysteria-fangorn
   ensure_user_uid cv2ha 9204 9204 /var/lib/cv2-hysteria-angmar
-  for u in hysteria cv2hn cv2hb cv2hf cv2ha; do usermod -aG cv2-cert "$u"; done
+  for u in hysteria cv2hc cv2hn cv2hb cv2hf cv2ha; do usermod -aG cv2-cert "$u"; done
 else
   ensure_user_uid cv2hsvc 9210 9210 /var/lib/cv2-hysteria-service
   for u in hysteria cv2hsvc; do usermod -aG cv2-cert "$u"; done

@@ -4,6 +4,7 @@ All rendered files contain secrets and must stay outside the repository.
 """
 import json, os, shutil, stat
 from pathlib import Path
+from target_cascade import target_cascade
 
 ROOT = Path.home() / ".config/avari/cluster-v2"
 RENDER = ROOT / "render"
@@ -210,6 +211,41 @@ WantedBy=multi-user.target
 
 def render_entry(node):
     n = SECRETS["nodes"][node]
+    target = target_cascade(SECRETS)
+    # Target single-entry cascade nftables maps. Unknown mark-0 traffic from
+    # the dedicated UIDs is dropped fail closed; Gate updates only map elements.
+    t = target["nft_table"]
+    cascade_nft = f'''table inet {t} {{
+  map {target["mieru_map"]} {{
+    type skuid : mark;
+  }}
+  map {target["hy2_map"]} {{
+    type skuid : mark;
+  }}
+  chain output {{
+    type route hook output priority -200; policy accept;
+    meta skuid vmap @{target["mieru_map"]}
+    meta skuid vmap @{target["hy2_map"]}
+    meta skuid {{ {target["mieru_uid"]}, {target["hy2_uid"]} }} meta mark 0 ct direction original drop
+  }}
+}}
+'''
+    write(node, "/etc/cv2/cascade-nftables.conf", cascade_nft, 0o600)
+    cascade_nft_unit = f'''[Unit]
+Description=Cluster v2 target cascade nftables maps
+After=network.target
+Wants=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/sbin/nft delete table inet {t}
+ExecStart=/usr/sbin/nft -f /etc/cv2/cascade-nftables.conf
+
+[Install]
+WantedBy=multi-user.target
+'''
+    write(node, "/etc/systemd/system/cv2-cascade-nftables.service", cascade_nft_unit, 0o644)
     # Mieru client-facing direct
     write(node, "/etc/mita/server_config.json", mita_config([(n["ports"]["mieru_direct"], [(n["direct"]["mieru_user"], n["direct"]["mieru_password"])])]))
     # Hysteria direct
@@ -252,11 +288,26 @@ def render_entry(node):
                 user="cv2egress", group="cv2egress", ambient="CAP_NET_ADMIN", after="network-online.target cv2-routing.service",
                 exec_start_post=f"/usr/local/sbin/cv2-route-tun up {cpath['tun']} {cpath['table']} {cpath['tun_ip'].split('/')[0]}",
                 exec_stop_post=f"/usr/local/sbin/cv2-route-tun down {cpath['tun']} {cpath['table']}"))
+    # Target single-entry cascade listeners (one public endpoint per protocol).
+    tm = target["mieru"]
+    write(node, "/etc/cv2/mieru-cascade/server_config.json", mita_config([(tm["port"], [(tm["user"], tm["password"])])]))
+    write(node, "/etc/systemd/system/cv2-mieru-cascade.service", systemd_unit(
+        "Mieru target cascade entry", "/usr/bin/mita run", user="cv2mc", group="cv2mc",
+        env={"MITA_CONFIG_JSON_FILE": "/etc/cv2/mieru-cascade/server_config.json", "MITA_UDS_PATH": "/run/cv2-mieru-cascade/mita.sock", "MITA_LOG_NO_TIMESTAMP": "true"},
+        after="network-online.target cv2-routing.service", private_mounts=True, bind_resolv=True, runtime_dir="cv2-mieru-cascade",
+        ambient="CAP_CHOWN CAP_FOWNER"))
+    th = target["hy2"]
+    write(node, "/etc/cv2/hysteria/cascade-target.yaml", hysteria_yaml(node, th["port"], th["password"]))
+    write(node, "/etc/systemd/system/cv2-hysteria-cascade.service", systemd_unit(
+        "Hysteria 2 target cascade entry", "/usr/local/bin/hysteria server -c /etc/cv2/hysteria/cascade-target.yaml --disable-update-check",
+        user="cv2hc", group="cv2hc", supplementary="cv2-cert",
+        after="network-online.target cv2-routing.service", private_mounts=True, bind_resolv=True))
     # AWG client-facing awg0 and upstream awg-exit interfaces
     p = n["awg_params"]
     peers = [
         {"name": "direct", "public": n["direct"]["awg"]["public"], "preshared": n["direct"]["awg"]["preshared"], "allowed": n["direct"]["awg"]["client_ip"] + "/32"},
     ]
+    peers.append({"name": "cascade-target", "public": target["awg"]["public"], "preshared": target["awg"]["preshared"], "allowed": target["awg"]["client_ip"] + "/32"})
     for ex in EXIT_NAMES:
         up = n["awg_upstream"][ex]
         peers.append({"name": f"cascade-{ex}", "public": up["public"], "preshared": up["preshared"], "allowed": up["client_ip"] + "/32"})
@@ -294,12 +345,36 @@ def render_entry(node):
                       f"ip -4 rule add fwmark 0x{t} lookup {t} pref {t}",
                       f"ip -6 rule del pref {t} 2>/dev/null || true",
                       f"ip -6 rule add fwmark 0x{t} lookup {t} pref {t}"]
+    tawg = target["awg"]
+    rules += [f"ip -4 route replace unreachable default table {tawg['table']} metric 1000",
+              f"ip -4 rule del pref {tawg['table']} 2>/dev/null || true",
+              f"ip -4 rule add from {tawg['client_ip']}/32 lookup {tawg['table']} pref {tawg['table']}"]
     script = "#!/usr/bin/env bash\nset -euo pipefail\n" + "\n".join(rules) + "\n"
     write(node, "/usr/local/sbin/cv2-routing-setup", script, 0o755)
+    actuator = {
+        "mieru": {
+            "uid": target["mieru_uid"],
+            "exit_tables": {ex: n["cascade"]["mieru"][ex]["table"] for ex in EXIT_NAMES},
+            "nft_table": t,
+            "nft_map": target["mieru_map"],
+        },
+        "hy2": {
+            "uid": target["hy2_uid"],
+            "exit_tables": {ex: n["cascade"]["hy2"][ex]["table"] for ex in EXIT_NAMES},
+            "nft_table": t,
+            "nft_map": target["hy2_map"],
+        },
+        "awg": {
+            "peer_cidr": target["awg"]["client_ip"] + "/32",
+            "table": target["awg"]["table"],
+            "exit_interfaces": {ex: n["awg_upstream"][ex]["interface"] for ex in EXIT_NAMES},
+        },
+    }
+    write(node, "/etc/avari-server-gate/cascade-actuator.json", json.dumps(actuator, indent=2, sort_keys=True) + "\n", 0o600)
     routing_unit = """[Unit]
 Description=Cluster v2 policy routing
-After=network-online.target cv2-nftables.service
-Wants=network-online.target
+After=network-online.target cv2-nftables.service cv2-cascade-nftables.service
+Wants=network-online.target cv2-cascade-nftables.service
 
 [Service]
 Type=oneshot

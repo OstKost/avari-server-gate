@@ -2,7 +2,22 @@
 
 Секретный комплект создан вне репозитория: `~/.config/avari/cluster-v2/profiles/` (каталог и файлы с правами только для владельца). В репозитории хранится только этот перечень без секретов.
 
-## Состав: 30 профилей
+## Состав: 33 профиля (30 lab + 3 целевых)
+
+### Целевые каскады (mode: target)
+
+Три публичных профиля с единственной точкой входа `moria`; Exit скрыт в пуле и
+выбирается на Entry:
+
+- Mieru JSON: `mieru-cascade-moria.json` (порт 28500).
+- Hysteria 2 URI/YAML: `hy2-cascade-moria.uri`, `hy2-cascade-moria.yaml` (порт 8450).
+- AmneziaWG `.conf`: `awg-cascade-moria.conf` (peer `cascade-target` на `awg0`).
+
+Для лабораторных проверок отказа конкретного Exit сохранены 12 профилей
+`mode: lab` (`*-cascade-moria-<exit>`), они не являются целевой пользовательской
+схемой.
+
+### Лабораторные и прямые профили
 
 Прямые, по пять узлов для Mieru, Hysteria 2 и AWG:
 
@@ -11,7 +26,7 @@
 - AmneziaWG `.conf`: `awg-direct-{moria,narsil,bree,fangorn,angmar}.conf`.
 - VLESS + REALITY URI: `vless-direct-moria.uri`, `vless-direct-fangorn.uri`, `vless-direct-angmar.uri`. На Play2Go `narsil` и `bree` VLESS отключён, профили отсутствуют.
 
-Каскадные, только через `moria`, для четырёх exit:
+Лабораторные каскадные (`mode: lab`), только через `moria`, для четырёх exit:
 
 - Mieru JSON: `mieru-cascade-moria-{narsil,bree,fangorn,angmar}.json`.
 - Hysteria 2 URI: `hy2-cascade-moria-{narsil,bree,fangorn,angmar}.uri`.
@@ -28,4 +43,4 @@
 - **VLESS URI** содержит UUID, Reality public key, shortId, SNI `www.github.com`, flow `xtls-rprx-vision`, fingerprint `chrome`.
 - **AWG** — полноценный конфиг AmneziaWG 3.1 с обфускацией; один профиль рассчитан на одно активное подключение (peer привязан к endpoint).
 
-Каскадные профили не раскрывают exit: для устройства это обычный профиль `moria` на отдельном порту. Прямые и каскадные профили можно держать на устройстве одновременно и переключать вручную. Для `fangorn` каскадный трафик `moria` идёт через служебный туннель до `bree` из-за сетевого ограничения маршрута `moria → fangorn`.
+Целевые каскадные профили не раскрывают exit: для устройства это обычный профиль `moria`, а активный Exit меняется на Entry без изменения профиля. Лабораторные профили фиксируют Exit и остаются для POC-001/004/005. Прямые и каскадные профили можно держать на устройстве одновременно и переключать вручную. Для `fangorn` каскадный трафик `moria` идёт через служебный туннель до `bree` из-за сетевого ограничения маршрута `moria → fangorn`.
