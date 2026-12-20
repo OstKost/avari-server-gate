@@ -121,14 +121,15 @@ type CascadeExitHealth struct {
 }
 
 type Cascade struct {
-	Protocol    CascadeProtocol     `json:"protocol"`
-	Exits       []CascadeExit       `json:"exits"`
-	Phase       CascadePhase        `json:"phase"`
-	ActiveExit  string              `json:"active_exit,omitempty"`
-	PendingExit string              `json:"pending_exit,omitempty"`
-	ManualExit  string              `json:"manual_exit,omitempty"`
-	ExitHealth  []CascadeExitHealth `json:"exit_health"`
-	UpdatedAt   time.Time           `json:"updated_at"`
+	Protocol       CascadeProtocol     `json:"protocol"`
+	Exits          []CascadeExit       `json:"exits"`
+	Phase          CascadePhase        `json:"phase"`
+	ActiveExit     string              `json:"active_exit,omitempty"`
+	PendingExit    string              `json:"pending_exit,omitempty"`
+	PendingBlocked bool                `json:"pending_blocked,omitempty"`
+	ManualExit     string              `json:"manual_exit,omitempty"`
+	ExitHealth     []CascadeExitHealth `json:"exit_health"`
+	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
 type CascadeState struct {
@@ -368,21 +369,24 @@ func normalizeCascade(c Cascade) (Cascade, error) {
 	if err := requireExit("manual_exit", c.ManualExit, true); err != nil {
 		return Cascade{}, err
 	}
+	if c.PendingBlocked && c.PendingExit != "" {
+		return Cascade{}, fmt.Errorf("%w: pending exit and pending block are mutually exclusive", ErrCascadeStateInvalid)
+	}
 	switch c.Phase {
 	case CascadePhaseConfigured:
-		if c.ActiveExit != "" || c.PendingExit != "" {
+		if c.ActiveExit != "" || c.PendingExit != "" || c.PendingBlocked {
 			return Cascade{}, fmt.Errorf("%w: configured cascade has runtime state", ErrCascadeStateInvalid)
 		}
 	case CascadePhaseApplying:
-		if c.PendingExit == "" {
-			return Cascade{}, fmt.Errorf("%w: applying cascade has no pending exit", ErrCascadeStateInvalid)
+		if (c.PendingExit == "") == !c.PendingBlocked {
+			return Cascade{}, fmt.Errorf("%w: applying cascade must have one pending target", ErrCascadeStateInvalid)
 		}
 	case CascadePhaseActive:
-		if c.ActiveExit == "" || c.PendingExit != "" {
+		if c.ActiveExit == "" || c.PendingExit != "" || c.PendingBlocked {
 			return Cascade{}, fmt.Errorf("%w: active cascade has inconsistent exits", ErrCascadeStateInvalid)
 		}
 	case CascadePhaseUnavailable:
-		if c.ActiveExit != "" || c.PendingExit != "" {
+		if c.ActiveExit != "" || c.PendingExit != "" || c.PendingBlocked {
 			return Cascade{}, fmt.Errorf("%w: unavailable cascade has active state", ErrCascadeStateInvalid)
 		}
 	}
@@ -629,11 +633,11 @@ func writeCascadeState(path string, state CascadeState) error {
 	return syncDirectory(dir)
 }
 
-func acquireCascadeStateLock(path string) (*os.File, error) {
-	if err := ensureCascadeStateDir(path); err != nil {
+func acquireCascadeLockFile(lockPath string) (*os.File, error) {
+	if err := ensureCascadeStateDir(lockPath); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return nil, ErrCascadeStateUnsafe
 	}
@@ -650,6 +654,10 @@ func acquireCascadeStateLock(path string) (*os.File, error) {
 		return nil, err
 	}
 	return file, nil
+}
+
+func acquireCascadeStateLock(path string) (*os.File, error) {
+	return acquireCascadeLockFile(path + ".lock")
 }
 
 func releaseCascadeStateLock(file *os.File) {

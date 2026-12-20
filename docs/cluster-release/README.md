@@ -22,18 +22,20 @@
 |---|---|---|
 | GATE-CASCADE-01 | Зафиксировать план standalone Gate и конкретные зависимости от OQ-12 и Data Plane ADR, не выбирая datapath-архитектуру молчаливо | Gate · [план и зависимости](cascade.md), выполнено 20 декабря 2026 |
 | GATE-CASCADE-02 | Локальная модель трёх протоколов и durable state без секретов: строгая валидация, атомарный `0600`-файл с checksum, one-writer lock, optimistic generation, идемпотентная запись и тесты рестарта/частичных сбоев | Gate · `internal/service/cascade.go`, [план и ограничения](cascade.md#gate-cascade-02-что-реализовано), выполнено 20 декабря 2026 |
-| GATE-CASCADE-03 | Один Entry listener/peer на протокол, пул Exit, применение выбранного Exit на datapath и сохранение Direct-маршрутов | Gate + Integration · заблокировано E05-S01-T01 (Data Plane ADR) и OQ-12 |
-| GATE-CASCADE-04 | Health-check, пороги, cooldown, sticky failover без failback, ручное переключение, fail closed и `/v1/cascades*` с OpenAPI-клиентом | Gate · заблокировано E05-S01-T01: не согласованы sticky unit, thresholds, cooldown и семантика переключения |
-| GATE-CASCADE-05 | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables и fail closed | Gate + Integration · независимая часть хранилища выполнена в GATE-CASCADE-02; datapath-часть заблокирована GATE-CASCADE-03/04 |
-| GATE-CASCADE-06 | Синтетические проверки сбоев, рестарта, failover и Linux VM | Gate + QA · синтетические проверки GATE-CASCADE-02 выполнены; VM-часть заблокирована datapath-этапами |
-| GATE-CASCADE-07 | Перевести `cluster-v2` на 3 каскадных профиля, сохранив 12 lab-путей отдельно; обновить схему, профили, матрицу и журнал | Gate · заблокировано GATE-CASCADE-03/04 и Linux-приёмкой |
+| GATE-CASCADE-03 | Контроллер намерения, подтверждения и восстановления: durable intent до actuator, успех только после observe, потеря ответа, частичный сбой, fail closed, `Recover` после рестарта и operation lock | Gate · `internal/service/cascade_controller.go`, [план и ограничения](cascade.md#gate-cascade-03-что-реализовано), выполнено 20 декабря 2026 на синтетическом actuator |
+| GATE-CASCADE-04 | Один Entry listener/peer на протокол, пул Exit, реальный datapath-адаптер и сохранение Direct-маршрутов | Gate + Integration · заблокировано E05-S01-T01 (Data Plane ADR) и OQ-12 |
+| GATE-CASCADE-05 | Health-check, пороги, cooldown, sticky failover без failback, ручное переключение, fail closed и `/v1/cascades*` с OpenAPI-клиентом | Gate · заблокировано E05-S01-T01: не согласованы sticky unit, thresholds, cooldown и семантика переключения |
+| GATE-CASCADE-06 | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables и fail closed | Gate + Integration · независимая часть хранилища/контроллера выполнена в GATE-CASCADE-02/03; datapath-часть заблокирована GATE-CASCADE-04/05 |
+| GATE-CASCADE-07 | Синтетические проверки сбоев, рестарта, failover и Linux VM | Gate + QA · синтетические проверки GATE-CASCADE-02/03 выполнены; VM-часть заблокирована datapath-этапами |
+| GATE-CASCADE-08 | Перевести `cluster-v2` на 3 каскадных профиля, сохранив 12 lab-путей отдельно; обновить схему, профили, матрицу и журнал | Gate · заблокировано GATE-CASCADE-04/05 и Linux-приёмкой |
 
 ## Состояние бэклога
 
-Задачи AWG Direct закрыты. По каскадам зафиксирован план и выполнен независимый
-этап локальной модели и безопасного хранилища (GATE-CASCADE-01/02). Следующие
-этапы требуют принятого Data Plane ADR (E05-S01-T01) и согласования OQ-12;
-до этого Gate не меняет datapath, не добавляет `/v1/cascades*` и не объявляет
-успех переключения. Открытые продуктовые зависимости относятся к
+Задачи AWG Direct закрыты. По каскадам зафиксирован план и выполнены
+независимые этапы локальной модели/хранилища и контроллера намерения и
+восстановления (GATE-CASCADE-01/02/03), проверенные на синтетическом actuator.
+Следующие этапы требуют принятого Data Plane ADR (E05-S01-T01) и согласования
+OQ-12; до этого Gate не меняет реальный datapath, не добавляет `/v1/cascades*`
+и не объявляет успех переключения без подтверждения наблюдением. Открытые продуктовые зависимости относятся к
 `avari-runtime` и релизной приёмке в `avari-cluster`: полный POC-011, managed
 mode, Vault, каскады E05, клиенты E06, наблюдаемость E07 и выпуск E08.
