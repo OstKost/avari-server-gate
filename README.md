@@ -4,7 +4,7 @@ API-first management daemon and interactive BubbleTea terminal user interface (T
 
 ## Server Gate development backlog
 
-[Standalone Server Gate tasks](docs/cluster-release/README.md) include AWG lifecycle checks and integration evidence. The [Avari Cluster release plan](../avari-cluster/_docs/development/implementation-plan.md) is maintained in the sibling checkout.
+[Standalone Server Gate tasks](docs/cluster-release/README.md) include AWG lifecycle checks and integration evidence. The standalone Gate [cascade plan and dependencies](docs/cluster-release/cascade.md) track the three-entry pool model; datapath and API stages wait for the Data Plane ADR and OQ-12. The [Avari Cluster release plan](../avari-cluster/_docs/development/implementation-plan.md) is maintained in the sibling checkout.
 
 ## Key Design Principles & Security Model
 
