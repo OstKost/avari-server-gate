@@ -163,6 +163,6 @@ VLESS clients use bearer-authenticated `GET/POST /v1/vless/clients` and `GET/DEL
 
 These changes require a compatible Slave integration; merely installing Gate does not migrate a separate Slave-managed Xray config or Hysteria credentials.
 
-`GET /v1/capabilities` advertises `hysteria_http_auth` and `vless_clients` contract versions. Consumers must verify these authenticated capability values before relying on the corresponding APIs; release v1.0.0 does not provide this endpoint.
+`GET /v1/capabilities` advertises `hysteria_http_auth`, `vless_clients`, `awg_direct_clients` and `cascade` contract versions. Consumers must verify these authenticated capability values before relying on the corresponding APIs; release v1.0.0 does not provide this endpoint. Cascade endpoints (`/v1/cascades*`) store versioned desired state and expose health/failover policy, but the standalone binary has no system actuator/probe yet, so switch/block/refresh return 503 until the datapath slice is implemented.
 
 `POST /v1/vless/migrations/prepare` is a read-only assessment of the fixed Avari Keys legacy configuration. It rejects ambiguous, unsupported, duplicated or changed data and existing Gate configurations, and returns only hashes, a count and sanitized conflict categories. Every assessment reports `commit_available: false`; `POST /v1/vless/migrations/commit` always returns 503 without changes until durable recovery and exclusion of the legacy writer are implemented. The assessment identifier cannot be committed, including after a restart.

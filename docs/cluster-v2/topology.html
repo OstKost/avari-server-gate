@@ -174,7 +174,7 @@
   <div class="head">
     <div>
       <h1>Cluster v2 — серверы и протоколы</h1>
-      <div class="subtitle">Entry <strong>moria</strong> и четыре Exit: narsil, bree, fangorn, angmar · 20 декабря 2026</div>
+      <div class="subtitle">Entry <strong>moria</strong> и четыре Exit: narsil, bree, fangorn, angmar · 3 целевых Entry-канала + 12 lab-путей · 21 декабря 2026</div>
     </div>
   </div>
 
@@ -324,8 +324,8 @@
 
   <div class="notes">
     <p><strong>Прямые профили:</strong> Mieru, Hysteria 2 и AmneziaWG на всех пяти узлах; VLESS + REALITY — на moria, fangorn и angmar. На narsil и bree TCP/443 отдаёт nginx HTTPS с сертификатом узла.</p>
-    <p><strong>Каскады:</strong> 12 профилей — Mieru / Hysteria 2 / AmneziaWG × 4 exit; точка входа всегда moria, клиентский профиль не раскрывает exit. VLESS в каскаде не участвует.</p>
-    <p><strong>Изоляция:</strong> служебные порты exit открыты в UFW только с moria; для fangorn дополнительно разрешён bree. Туннели Entry → Exit используют MTU 1400, прямые AWG-профили — 1280.</p>
+    <p><strong>Каскады:</strong> 3 целевых профиля — Mieru <span class="mono">:28500</span>, Hysteria 2 <span class="mono">:8450</span>, AmneziaWG peer <span class="mono">cascade-target</span> с пулом Exit; активный Exit переключается на moria без изменения профиля. 12 lab-профилей (Mieru / Hysteria 2 / AmneziaWG × 4 exit) сохранены отдельно как <span class="mono">mode: lab</span> для POC-001/004/005. VLESS в каскаде не участвует.</p>
+    <p><strong>Изоляция:</strong> служебные порты exit открыты в UFW только с moria; для fangorn дополнительно разрешён bree. Gate actuator использует nftables-map для Mieru/Hy2 и отдельную policy table для AWG; неизвестный mark и отсутствие здорового Exit дают fail closed без выхода через WAN Entry. Туннели Entry → Exit используют MTU 1400, прямые AWG-профили — 1280.</p>
     <p><strong>Источник:</strong> <span class="mono">ops/cluster-v2/catalog.json</span> · проверки: <span class="mono">docs/cluster-v2/matrix.md</span></p>
   </div>
 </div>

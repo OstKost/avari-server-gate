@@ -60,6 +60,13 @@
 
 Gate закрепляет установку на `v26.11.9`; версия существующего Xray проверяется по матрице (`v26.11.9`, legacy `v25.10.15` для non-PQ целей). Полная матрица и ограничения платформ — `avari-gate-core/docs/REALITY_COMPAT.md`.
 
+## Целевые каскады (standalone Gate, 21 декабря 2026)
+
+- **Синтетические проверки:** `go test -race ./...`, `go vet ./...`, `python3 ops/cluster-v2/test_target_cascade.py` — PASS. Проверены versioned `ApplyCascade`/switch/block/refresh, потеря ответа, рестарт/`Recover`, sticky failover без failback, cooldown, break-glass, fail closed, изоляция протоколов, отсутствие секретов в API/state/логах и `no-store`.
+- **Изолированная Linux VM (Debian 13 arm64, QEMU, временный overlay):** приняты реальные `nft`-правила `inet avari_cascade` (map + drop), реальный `SystemCascadeActuator` применил/наблюдал/заблокировал Mieru, Hy2 и AWG (veth + `ip rule`/`ip route`), проверен `SO_MARK` и реальный probe к локальному TCP listener/закрытой цели. Лог: [cascade-linux-vm.txt](evidence/cascade-linux-vm.txt).
+- **Security/isolation synthetic:** `verify_security.py` и `test_target_cascade.py` подтвердили отсутствие Exit endpoints/секретов в 3 target-профилях, строгий `0600` actuator-конфиг, fail-closed таблицы и source-restricted UFW для service-портов Exit. Лог: [cascade-security.txt](evidence/cascade-security.txt).
+- **Ограничение:** полный POC-001/004/005 с реальными двумя AWG-клиентами и боевыми Exit, а также применение целевых конфигов на production VPS остаются отдельным эксплуатационным шагом/приёмкой `avari-cluster`.
+
 ## Ограничение
 
 Проверка TUN-подключения в GUI AvariGate на macOS и Avari на Android не выполнялась автоматически: для этого нужны действия пользователя на устройстве и подтверждение установки VPN-профиля. Профили проверены на уровне протокольных клиентов; ручной мини-сценарий — в [device-scenario.md](device-scenario.md).

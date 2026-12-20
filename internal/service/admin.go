@@ -25,6 +25,7 @@ type AdminService struct {
 	hysteriaCtrl HysteriaController
 	awgCtrl      AmneziaWGController
 	vlessCtrl    VlessController
+	cascadeCtrl  *CascadeController
 	version      string
 	commit       string
 	startTime    time.Time
@@ -48,6 +49,8 @@ func NewAdminService(
 	if cfgManager != nil && cfgManager.ConfigPath() != "" {
 		cfgPath = cfgManager.ConfigPath()
 	}
+	cascadeCtrl := NewCascadeController(NewCascadeStore(DefaultCascadeStatePath), NewSystemCascadeActuator())
+	cascadeCtrl.SetProbe(NewSystemCascadeProbe())
 	return &AdminService{
 		cfgManager:   cfgMgrOrDefault(cfgManager, cfgPath),
 		mitaCtrl:     mitaCtrl,
@@ -56,6 +59,7 @@ func NewAdminService(
 		hysteriaCtrl: NewSystemHysteriaController(),
 		awgCtrl:      NewSystemAmneziaWGController(),
 		vlessCtrl:    NewSystemVlessController(),
+		cascadeCtrl:  cascadeCtrl,
 		version:      version,
 		commit:       commit,
 		startTime:    time.Now(),
@@ -86,6 +90,18 @@ func (s *AdminService) SetVlessController(c VlessController) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.vlessCtrl = c
+}
+
+func (s *AdminService) SetCascadeController(c *CascadeController) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cascadeCtrl = c
+}
+
+func (s *AdminService) CascadeController() *CascadeController {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cascadeCtrl
 }
 
 // CheckVlessStartupRecovery runs before HTTP serving. A failure is surfaced to
