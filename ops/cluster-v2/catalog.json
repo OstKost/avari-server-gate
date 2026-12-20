@@ -1,0 +1,17 @@
+{
+  "moria": {
+    "provider": "planetahost",
+    "role": "entry",
+    "has_vless": true
+  },
+  "narsil": {
+    "provider": "play2go",
+    "role": "exit",
+    "has_vless": false
+  },
+  "bree": {
+    "provider": "play2go",
+    "role": "exit",
+    "has_vless": false
+  }
+}

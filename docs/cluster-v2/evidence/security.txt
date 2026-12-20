@@ -1,0 +1,8 @@
+External TCP filtering check from bree (31.76.11.189) toward narsil:
+  narsil:28621 (Mieru service port) -> timeout/filtered
+  narsil:28443 (public direct Mieru) -> open
+  narsil:9999  (closed control) -> timeout/filtered
+UFW on all nodes: active, default deny incoming/routed, SSH allowed before enable.
+Exit service ports allowed only from 62.173.150.20.
+Entry cascade client ports are public by design.
+Gate listens on 127.0.0.1:9081 only.

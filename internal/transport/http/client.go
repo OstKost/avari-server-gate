@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -225,13 +226,15 @@ func (c *Client) ExportHysteria(ctx context.Context) (*service.HysteriaClientExp
 	return &res, err
 }
 
-func (c *Client) InstallAmneziaWG(ctx context.Context, port int, protocol string) (string, error) {
+func (c *Client) InstallAmneziaWG(ctx context.Context, port int, protocol string) (*service.AmneziaWGInstallResult, error) {
 	req := map[string]any{"port": port, "protocol": protocol}
-	var res struct {
-		Message string `json:"message"`
-	}
-	err := c.doRequest(ctx, http.MethodPost, "/amneziawg/install", req, &res)
-	return res.Message, err
+	var res service.AmneziaWGInstallResult
+	client := *c
+	httpClient := *c.HTTPClient
+	httpClient.Timeout = 0
+	client.HTTPClient = &httpClient
+	err := client.doRequest(ctx, http.MethodPost, "/amneziawg/install", req, &res)
+	return &res, err
 }
 
 func (c *Client) GetAmneziaWGStatus(ctx context.Context) (*service.AmneziaWGStatus, error) {
@@ -257,8 +260,12 @@ func (c *Client) AddAmneziaWGClient(ctx context.Context, name string) (*service.
 
 func (c *Client) GetAmneziaWGClient(ctx context.Context, name string) (*service.AmneziaWGClient, error) {
 	var res service.AmneziaWGClient
-	err := c.doRequest(ctx, http.MethodGet, "/amneziawg/clients/"+name, nil, &res)
+	err := c.doRequest(ctx, http.MethodGet, "/amneziawg/clients/"+url.PathEscape(name), nil, &res)
 	return &res, err
+}
+
+func (c *Client) DeleteAmneziaWGClient(ctx context.Context, name string) error {
+	return c.doRequest(ctx, http.MethodDelete, "/amneziawg/clients/"+url.PathEscape(name), nil, nil)
 }
 
 func (c *Client) ControlAmneziaWG(ctx context.Context, action string) error {

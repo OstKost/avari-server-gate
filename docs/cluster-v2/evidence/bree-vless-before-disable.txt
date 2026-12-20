@@ -1,0 +1,7 @@
+Pre-change external VLESS + REALITY check on Bree (31.76.11.189):
+PASS vless-direct-bree.uri: egress 31.76.11.189 (https://api.ipify.org)
+Note: repeated check showed intermittent timeout reaching api.ipify.org through the borrowed SNI target; one successful external connection and egress were observed before removal.
+
+TLS on TCP/443 with SNI www.github.com before removal:
+subject=/CN=github.com
+issuer=/C=GB/O=Sectigo Limited/CN=Sectigo Public Server Authentication CA DV E36

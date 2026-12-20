@@ -13,7 +13,7 @@ import (
 
 // handleCapabilities advertises protocol contracts, independently of release version.
 func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"hysteria_http_auth": 1, "vless_clients": 1, "vless_empty_clients": 1})
+	writeJSON(w, http.StatusOK, map[string]any{"awg_direct_clients": 1, "hysteria_http_auth": 1, "vless_clients": 1, "vless_empty_clients": 1})
 }
 
 func (s *Server) handleGetStatus(w http.ResponseWriter, r *http.Request) {
@@ -415,15 +415,28 @@ func (s *Server) handleInstallAmneziaWG(w http.ResponseWriter, r *http.Request) 
 		req.Protocol = "3.1"
 	}
 
-	msg, err := s.adminSvc.InstallAmneziaWG(r.Context(), req.Port, req.Protocol)
+	result, err := s.adminSvc.InstallAmneziaWG(r.Context(), req.Port, req.Protocol)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "AWG_INSTALL_FAILED", err.Error())
+		switch {
+		case errors.Is(err, service.ErrAWGInstallInProgress):
+			writeError(w, http.StatusConflict, "AWG_INSTALL_IN_PROGRESS", err.Error())
+		case errors.Is(err, service.ErrAWGInstallTimeout):
+			writeError(w, http.StatusGatewayTimeout, "AWG_INSTALL_TIMEOUT", err.Error())
+		case errors.Is(err, service.ErrAWGInstallVerification):
+			writeError(w, http.StatusInternalServerError, "AWG_INSTALL_VERIFICATION_FAILED", err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, "AWG_INSTALL_FAILED", err.Error())
+		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"message": msg,
-	})
+	status := http.StatusOK
+	if result != nil && result.Phase == service.AWGInstallPhasePausedRebootRequired {
+		status = http.StatusAccepted
+	}
+	if result == nil {
+		result = &service.AmneziaWGInstallResult{Success: false, Message: "AmneziaWG installation state is unavailable", Phase: service.AWGInstallPhaseFailed}
+	}
+	writeJSON(w, status, result)
 }
 
 func (s *Server) handleGetAmneziaWGStatus(w http.ResponseWriter, r *http.Request) {
@@ -447,6 +460,7 @@ func (s *Server) handleListAmneziaWGClients(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleAddAmneziaWGClient(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -457,13 +471,15 @@ func (s *Server) handleAddAmneziaWGClient(w http.ResponseWriter, r *http.Request
 
 	client, err := s.adminSvc.AddAmneziaWGClient(r.Context(), req.Name)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "ADD_CLIENT_FAILED", err.Error())
+		writeAWGClientError(w, err)
 		return
 	}
+
 	writeJSON(w, http.StatusOK, client)
 }
 
 func (s *Server) handleGetAmneziaWGClient(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	name := r.PathValue("name")
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "name path parameter is required")
@@ -471,10 +487,30 @@ func (s *Server) handleGetAmneziaWGClient(w http.ResponseWriter, r *http.Request
 	}
 	client, err := s.adminSvc.GetAmneziaWGClient(r.Context(), name)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "CLIENT_NOT_FOUND", err.Error())
+		writeAWGClientError(w, err)
 		return
 	}
+
 	writeJSON(w, http.StatusOK, client)
+}
+
+func (s *Server) handleDeleteAmneziaWGClient(w http.ResponseWriter, r *http.Request) {
+	if err := s.adminSvc.DeleteAmneziaWGClient(r.Context(), r.PathValue("name")); err != nil {
+		writeAWGClientError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeAWGClientError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidAWGClient):
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+	case errors.Is(err, service.ErrAWGClientNotFound):
+		writeError(w, http.StatusNotFound, "CLIENT_NOT_FOUND", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "AWG_CLIENT_OPERATION_FAILED", "AmneziaWG client state could not be verified")
+	}
 }
 
 func (s *Server) handleAmneziaWGServiceControl(w http.ResponseWriter, r *http.Request) {

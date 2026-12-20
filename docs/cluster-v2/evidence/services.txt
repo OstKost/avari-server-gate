@@ -1,0 +1,6 @@
+After final reboot, VLESS removal and Play2Go port-443 HTTPS remediation (all active):
+moria: mita, hysteria-direct, xray, awg-quick@awg0, awg-quick@awg-bree, awg-quick@awg-narsil, cv2-egress-{mieru,hy2}-{bree,narsil}, cv2-mieru-{bree,narsil}, cv2-hysteria-{bree,narsil}, cv2-nftables, cv2-routing, ufw, avari-server-gate
+narsil: mita, hysteria-direct, hysteria-service, nginx, awg-quick@awg0, awg-quick@awg1, cv2-nftables, ufw, avari-server-gate
+bree: mita, hysteria-direct, hysteria-service, nginx, awg-quick@awg0, awg-quick@awg1, cv2-nftables, ufw, avari-server-gate
+Removed on narsil and bree: xray.service, /etc/xray, /usr/local/bin/xray, /usr/local/share/xray, system user/group xray.
+TCP/443 on narsil and bree: nginx HTTPS with node's own trusted certificate; UFW 443/tcp re-enabled for it. Xray/REALITY absent.

@@ -1,0 +1,17 @@
+Mieru cascade moria->bree, egress client stopped:
+  table 2212 = unreachable default metric 1000
+  direct mieru moria: PASS, egress 62.173.150.20
+  cascade request: FAIL (no response, no egress via moria)
+  after egress restart: PASS, egress 31.76.11.189
+
+AWG cascade moria->bree, awg-bree interface stopped:
+  table 2102 = unreachable default metric 1000
+  client handshake to moria succeeded, forwarded request: FAIL (no egress via moria)
+  after awg-bree restart: default dev awg-bree restored, path works.
+
+Negative authentication:
+  Mieru direct moria: rejected with wrong password
+  Mieru cascade moria->narsil: rejected with wrong password
+  Hysteria 2 direct bree: rejected with wrong password
+  Hysteria 2 cascade moria->bree: rejected with wrong password
+  VLESS direct moria: rejected with foreign UUID

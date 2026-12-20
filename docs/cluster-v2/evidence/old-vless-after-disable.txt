@@ -1,0 +1,11 @@
+Old VLESS profiles (same UUID, REALITY key and SNI as before removal):
+  old VLESS profile bree: REJECTED/FAILED as expected rc=28 (timeout, no reply)
+  old VLESS profile narsil: REJECTED/FAILED as expected rc=28 (timeout, no reply)
+
+TCP/443 after removal:
+  On both bree and narsil: no listening socket (`ss -lntp` has no :443 entry), xray binary/config/service absent, UFW allow 443/tcp removed.
+  From external host moria, TLS ClientHello to bree:443 and narsil:443 produces no certificate and times out; no fallback github.com certificate is presented.
+== 31.76.11.189:443
+rc=124
+== 48.102.170.106:443
+rc=124

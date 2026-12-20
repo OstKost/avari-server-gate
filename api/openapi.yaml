@@ -28,6 +28,9 @@ paths:
                 type: object
                 required: [hysteria_http_auth, vless_clients, vless_empty_clients]
                 properties:
+                  awg_direct_clients:
+                    type: integer
+                    description: Standalone lifecycle contract version. Check installed and peers_observed separately.
                   hysteria_http_auth:
                     type: integer
                   vless_clients:
@@ -483,6 +486,7 @@ paths:
   /amneziawg/install:
     post:
       summary: Install AmneziaWG
+      description: Installs or resumes AmneziaWG without kernel upgrades or automatic reboot. The response reports the persistent phase and required next action.
       operationId: post_amneziawg_install
       requestBody:
         required: false
@@ -497,16 +501,26 @@ paths:
                   type: string
       responses:
         '200':
-          description: Operation succeeded
+          description: Installation completed and verified
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ActionResponse'
+                $ref: '#/components/schemas/AWGInstallResult'
+        '202':
+          description: Installation paused and requires a reboot and retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AWGInstallResult'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
+          $ref: '#/components/responses/ServerError'
+        '504':
           $ref: '#/components/responses/ServerError'
   /amneziawg/status:
     get:
@@ -528,6 +542,7 @@ paths:
   /amneziawg/clients:
     get:
       summary: List AmneziaWG clients
+      description: Returns named clients whose peers are present on awg0. Returns an error when runtime observation fails.
       operationId: get_amneziawg_clients
       responses:
         '200':
@@ -544,6 +559,7 @@ paths:
           $ref: '#/components/responses/ServerError'
     post:
       summary: Add AmneziaWG client
+      description: Returns the same verified active profile on retry. Names are reserved after revoke. An uncertain create requires reconciliation.
       operationId: post_amneziawg_clients
       requestBody:
         required: true
@@ -555,13 +571,22 @@ paths:
               properties:
                 name:
                   type: string
+                  pattern: '^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$'
+                  description: Reserved names awg0 and server are forbidden.
       responses:
         '200':
-          description: Operation succeeded
+          description: Verified active configuration
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AWGClient'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -575,12 +600,20 @@ paths:
         required: true
         schema:
           type: string
+          pattern: '^[A-Za-z0-9_][A-Za-z0-9_-]{0,62}$'
+          description: Reserved names awg0 and server are forbidden.
     get:
       summary: Get AmneziaWG client
+      description: Exports only a verified local profile with an observed peer on awg0.
       operationId: get_amneziawg_clients_name
       responses:
         '200':
-          description: Operation succeeded
+          description: Verified active configuration
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
@@ -591,6 +624,21 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    delete:
+      summary: Revoke an AmneziaWG client
+      description: Repeated deletion verifies absence using the retained public key. An unknown name returns 404.
+      operationId: delete_amneziawg_clients_name
+      responses:
+        '204':
+          description: The peer was removed from both the persistent configuration and awg0.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
   /amneziawg/service:
@@ -942,6 +990,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Operation conflicts with the current state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     ServerError:
       description: Internal server error (sanitized, no raw stderr)
       content:
@@ -1049,12 +1103,47 @@ components:
           type: integer
         protocol:
           type: string
+        peers_observed:
+          type: boolean
+          description: Whether Gate successfully observed named peers on awg0.
         clients_count:
           type: integer
         clients:
           type: array
           items:
             type: string
+        install_phase:
+          type: string
+          enum: [idle, installing, paused_reboot_required, verifying, installed, failed]
+          description: Persistent AmneziaWG installation phase.
+        install_message:
+          type: string
+          description: Safe operator-facing installation status message.
+        reboot_required:
+          type: boolean
+          description: Whether the server must be rebooted before retrying installation.
+        resume_available:
+          type: boolean
+          description: Whether repeating the install request can safely resume or retry.
+        next_action:
+          type: string
+          description: Safe operator-facing next step.
+    AWGInstallResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        phase:
+          type: string
+          enum: [idle, installing, paused_reboot_required, verifying, installed, failed]
+        reboot_required:
+          type: boolean
+        resume_available:
+          type: boolean
+        next_action:
+          type: string
     AWGClient:
       type: object
       properties:

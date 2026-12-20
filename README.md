@@ -2,6 +2,10 @@
 
 API-first management daemon and interactive BubbleTea terminal user interface (TUI) for Mieru proxy server (`mita` v3.38.0). Designed for Ubuntu 24.04 and Debian 13 (x86_64) servers with systemd.
 
+## Server Gate development backlog
+
+[Standalone Server Gate tasks](docs/cluster-release/README.md) include AWG lifecycle checks and integration evidence. The [Avari Cluster release plan](../avari-cluster/_docs/development/implementation-plan.md) is maintained in the sibling checkout.
+
 ## Key Design Principles & Security Model
 
 1. **Independent Module**: Isolated Go module in the repository root with zero dependencies on other subdirectories.
@@ -122,11 +126,13 @@ Endpoints overview (`http://127.0.0.1:9081/v1`):
 - `GET /v1/hysteria/export` — Exports `hysteria2://` URI and client YAML configuration.
 
 ### AmneziaWG Endpoints
-- `POST /v1/amneziawg/install` — Installs AmneziaWG via official GitHub installer script (`bivlked/amneziawg-installer`).
-- `GET /v1/amneziawg/status` — Returns interface status (`awg0`), listen port, protocol version, and clients count.
-- `GET /v1/amneziawg/clients` — Lists created AmneziaWG client peers.
-- `POST /v1/amneziawg/clients` — Creates new AmneziaWG client.
-- `GET /v1/amneziawg/clients/{name}` — Retrieves client `.conf` and `vpn://` URI.
+- `POST /v1/amneziawg/install` — Installs or resumes AmneziaWG via the embedded verified installer (`bivlked/amneziawg-installer`) without kernel/system upgrades or automatic reboot. Returns the persistent phase, `reboot_required`, `resume_available`, and `next_action`; returns `202` when paused for a reboot, `409` when another install is running, and `504` on timeout. Repeating the call resumes an interrupted install.
+- `GET /v1/amneziawg/status` — Returns interface status (`awg0`), listen port, protocol version, clients count, and persistent install state (`install_phase`, `install_message`, `reboot_required`, `resume_available`, `next_action`).
+- Installation does not upgrade the kernel and never reboots the server. State is stored at `/var/lib/avari-server-gate/awg-install-state.json` (`0600`, no secrets) and survives Gate restarts. See [AmneziaWG installer resilience and VM validation](docs/awg-installer-resilience.md) for operator actions, resume-after-reboot flow, timeout configuration (`AVARI_AWG_INSTALL_TIMEOUT`), and disposable-VM commands.
+- `GET /v1/amneziawg/clients` — Lists named configured peers currently present on awg0. Observation errors fail the request.
+- `POST /v1/amneziawg/clients` — Creates or returns the same verified active profile.
+- `GET /v1/amneziawg/clients/{name}` — Returns the verified active local `.conf` with `Cache-Control: no-store`. Unverified URI sidecars are omitted.
+- `DELETE /v1/amneziawg/clients/{name}` — Verifies removal from both awg0 and the server configuration. See [retry and recovery limits](docs/cluster-release/awg-direct.md).
 - `POST /v1/amneziawg/service` — Controls `awg-quick@awg0` service (`start`, `stop`, `restart`).
 
 ---

@@ -1,0 +1,53 @@
+Play2Go port-443 remediation (2026-12-20)
+
+Hoster re-check response:
+  Detected a third-party-domain TLS certificate on port 443 (REALITY/SNI masking).
+  31.76.11.189:443 did not respond after Xray removal; hoster kept the mark because
+  a disabled/closed endpoint is not considered remediation.
+  Action: serve a legitimate HTTPS endpoint with each node's own trusted certificate.
+
+State on both Play2Go nodes after remediation:
+  bree   (31.76.11.189): nginx 1.28.3 active/enabled, listening 0.0.0.0:443 and [::]:443,
+                         UFW 443/tcp allowed, xray service absent, /usr/local/bin/xray absent.
+  narsil (48.102.170.106): nginx 1.28.3 active/enabled, listening 0.0.0.0:443 and [::]:443,
+                           UFW 443/tcp allowed, xray service absent, /usr/local/bin/xray absent.
+
+External TLS checks from moria:
+== 31.76.11.189, SNI bree.avari.dev
+subject=CN=bree.avari.dev
+issuer=C=US, O=Let's Encrypt, CN=YE1
+DNS:bree.avari.dev
+== 31.76.11.189, SNI github.com
+subject=CN=bree.avari.dev
+issuer=C=US, O=Let's Encrypt, CN=YE1
+== 48.102.170.106, SNI narsil.avari.dev
+subject=CN=narsil.avari.dev
+issuer=C=AT, O=ZeroSSL GmbH, CN=ZeroSSL ECC DV SSL CA 3
+DNS:narsil.avari.dev
+== 48.102.170.106, SNI github.com
+subject=CN=narsil.avari.dev
+issuer=C=AT, O=ZeroSSL GmbH, CN=ZeroSSL ECC DV SSL CA 3
+
+Trusted HTTPS checks:
+  https://bree.avari.dev/   -> HTTP/1.1 200 OK (certificate verified)
+  https://narsil.avari.dev/ -> HTTP/1.1 200 OK (certificate verified)
+
+Old VLESS + REALITY profiles (original UUID/key/SNI) against the remaining TLS endpoint:
+  old VLESS profile bree:   REJECTED as expected rc=97 elapsed=1.1s
+  old VLESS profile narsil: REJECTED as expected rc=97 elapsed=0.6s
+
+Protocol/cascade re-checks after remediation:
+  PASS mieru-direct-moria.json: ip=62.173.150.20 rc=0
+  PASS hy2-direct-moria.uri: ip=62.173.150.20 rc=0
+  PASS vless-direct-moria.uri: ip=62.173.150.20 rc=0
+  PASS mieru-direct-bree.json: ip=31.76.11.189 rc=0
+  PASS hy2-direct-bree.uri: ip=31.76.11.189 rc=0
+  PASS mieru-direct-narsil.json: ip=48.102.170.106 rc=0
+  PASS hy2-direct-narsil.uri: ip=48.102.170.106 rc=0
+  PASS mieru-cascade-moria-bree.json: ip=31.76.11.189 rc=0
+  PASS hy2-cascade-moria-bree.uri: ip=31.76.11.189 rc=0
+  PASS mieru-cascade-moria-narsil.json: ip=48.102.170.106 rc=0
+  PASS hy2-cascade-moria-narsil.uri: ip=48.102.170.106 rc=0
+  PASS verify_catalog.py: Play2Go nodes exclude VLESS config, unit and profile
+  awg-direct-bree: 31.76.11.189 rc=0
+  awg-cascade-moria-bree: 31.76.11.189 rc=0

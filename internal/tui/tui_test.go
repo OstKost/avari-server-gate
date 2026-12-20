@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"avari-server-gate/internal/service"
 	apihttp "avari-server-gate/internal/transport/http"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -133,5 +134,43 @@ func TestTUI_ProtocolsNavigationAndScreens(t *testing.T) {
 	m = u.(Model)
 	if m.screen != ScreenDashboard {
 		t.Errorf("expected ScreenDashboard after Esc")
+	}
+}
+
+func TestTUI_AmneziaWGInstallPausedState(t *testing.T) {
+	client := apihttp.NewClient("http://127.0.0.1:9081/v1", "dummy")
+	model := NewModel(client)
+	model.width = 100
+	model.height = 40
+	model.screen = ScreenAmneziaWG
+	model.status = &service.StatusResult{
+		AmneziaWG: service.AmneziaWGStatus{
+			Installed:       false,
+			Interface:       "awg0",
+			Port:            51820,
+			Protocol:        "3.1",
+			InstallPhase:    service.AWGInstallPhasePausedRebootRequired,
+			InstallMessage:  "AmneziaWG installation paused: server reboot is required.",
+			RebootRequired:  true,
+			ResumeAvailable: true,
+			NextAction:      "Reboot the server, then retry AmneziaWG installation.",
+		},
+	}
+	view := model.View()
+	if !strings.Contains(view, "paused_reboot_required") || !strings.Contains(view, "ТРЕБУЕТСЯ") ||
+		!strings.Contains(view, "Reboot the server") {
+		t.Fatalf("paused state is not shown clearly: %s", view)
+	}
+
+	msg := awgInstallResultMsg(&service.AmneziaWGInstallResult{
+		Success:         false,
+		Message:         "AmneziaWG installation paused: server reboot is required.",
+		Phase:           service.AWGInstallPhasePausedRebootRequired,
+		RebootRequired:  true,
+		ResumeAvailable: true,
+		NextAction:      "Reboot the server, then retry AmneziaWG installation.",
+	}, nil)
+	if msg.err != nil || msg.message != "" || !strings.Contains(msg.warning, "Reboot the server") || !msg.refreshAWG {
+		t.Fatalf("paused install result treated as success: %+v", msg)
 	}
 }

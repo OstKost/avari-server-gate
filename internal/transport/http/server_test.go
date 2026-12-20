@@ -19,17 +19,17 @@ type mockMitaCtrl struct {
 	proxyRunning  bool
 }
 
-func (m *mockMitaCtrl) IsInstalled() bool                               { return m.installed }
-func (m *mockMitaCtrl) GetVersion() (string, error)                     { return m.version, nil }
-func (m *mockMitaCtrl) IsSystemdActive() bool                           { return m.systemdActive }
-func (m *mockMitaCtrl) GetMitaStatus() (bool, bool, error)              { return true, m.proxyRunning, nil }
-func (m *mockMitaCtrl) ReplaceConfig(string) error                      { return nil }
-func (m *mockMitaCtrl) Start() error                                    { m.proxyRunning = true; return nil }
-func (m *mockMitaCtrl) Stop() error                                     { m.proxyRunning = false; return nil }
-func (m *mockMitaCtrl) Reload() error                                   { return nil }
-func (m *mockMitaCtrl) Restart() error                                  { m.proxyRunning = true; return nil }
-func (m *mockMitaCtrl) StartSystemd() error                             { m.systemdActive = true; return nil }
-func (m *mockMitaCtrl) StopSystemd() error                              { m.systemdActive = false; return nil }
+func (m *mockMitaCtrl) IsInstalled() bool                  { return m.installed }
+func (m *mockMitaCtrl) GetVersion() (string, error)        { return m.version, nil }
+func (m *mockMitaCtrl) IsSystemdActive() bool              { return m.systemdActive }
+func (m *mockMitaCtrl) GetMitaStatus() (bool, bool, error) { return true, m.proxyRunning, nil }
+func (m *mockMitaCtrl) ReplaceConfig(string) error         { return nil }
+func (m *mockMitaCtrl) Start() error                       { m.proxyRunning = true; return nil }
+func (m *mockMitaCtrl) Stop() error                        { m.proxyRunning = false; return nil }
+func (m *mockMitaCtrl) Reload() error                      { return nil }
+func (m *mockMitaCtrl) Restart() error                     { m.proxyRunning = true; return nil }
+func (m *mockMitaCtrl) StartSystemd() error                { m.systemdActive = true; return nil }
+func (m *mockMitaCtrl) StopSystemd() error                 { m.systemdActive = false; return nil }
 
 func setupTestServer(t *testing.T) (*Server, *Client, string) {
 	tmpDir := t.TempDir()
@@ -242,9 +242,9 @@ type testHysteriaCtrl struct {
 	cfg       *service.HysteriaConfig
 }
 
-func (m *testHysteriaCtrl) IsInstalled() bool                                  { return m.installed }
-func (m *testHysteriaCtrl) GetVersion() (string, error)                        { return "v2.5.0", nil }
-func (m *testHysteriaCtrl) IsSystemdActive() bool                              { return m.installed }
+func (m *testHysteriaCtrl) IsInstalled() bool           { return m.installed }
+func (m *testHysteriaCtrl) GetVersion() (string, error) { return "v2.5.0", nil }
+func (m *testHysteriaCtrl) IsSystemdActive() bool       { return m.installed }
 func (m *testHysteriaCtrl) GetStatus() (*service.HysteriaStatus, error) {
 	return &service.HysteriaStatus{Installed: m.installed, Version: "v2.5.0", Port: 8443}, nil
 }
@@ -277,13 +277,19 @@ func (m *testHysteriaCtrl) ExportClient(serverIP string) (*service.HysteriaClien
 }
 
 type testAmneziaWGCtrl struct {
-	installed bool
-	clients   map[string]*service.AmneziaWGClient
+	installed      bool
+	clients        map[string]*service.AmneziaWGClient
+	installResult  *service.AmneziaWGInstallResult
+	installErr     error
+	statusOverride *service.AmneziaWGStatus
 }
 
 func (m *testAmneziaWGCtrl) IsInstalled() bool     { return m.installed }
 func (m *testAmneziaWGCtrl) IsSystemdActive() bool { return m.installed }
 func (m *testAmneziaWGCtrl) GetStatus() (*service.AmneziaWGStatus, error) {
+	if m.statusOverride != nil {
+		return m.statusOverride, nil
+	}
 	var list []string
 	for k := range m.clients {
 		list = append(list, k)
@@ -297,9 +303,19 @@ func (m *testAmneziaWGCtrl) GetStatus() (*service.AmneziaWGStatus, error) {
 		Clients:      list,
 	}, nil
 }
-func (m *testAmneziaWGCtrl) Install(port int, protocol string) (string, error) {
+func (m *testAmneziaWGCtrl) Install(port int, protocol string) (*service.AmneziaWGInstallResult, error) {
+	if m.installErr != nil {
+		return m.installResult, m.installErr
+	}
+	if m.installResult != nil {
+		return m.installResult, nil
+	}
 	m.installed = true
-	return "Installed", nil
+	return &service.AmneziaWGInstallResult{
+		Success: true,
+		Message: "Installed",
+		Phase:   service.AWGInstallPhaseInstalled,
+	}, nil
 }
 func (m *testAmneziaWGCtrl) AddClient(name string) (*service.AmneziaWGClient, error) {
 	c := &service.AmneziaWGClient{Name: name, ConfigContent: "[Interface]\nPrivateKey = abcd"}
@@ -310,7 +326,14 @@ func (m *testAmneziaWGCtrl) GetClient(name string) (*service.AmneziaWGClient, er
 	if c, ok := m.clients[name]; ok {
 		return c, nil
 	}
-	return nil, os.ErrNotExist
+	return nil, service.ErrAWGClientNotFound
+}
+func (m *testAmneziaWGCtrl) DeleteClient(name string) error {
+	if _, ok := m.clients[name]; !ok {
+		return service.ErrAWGClientNotFound
+	}
+	delete(m.clients, name)
+	return nil
 }
 func (m *testAmneziaWGCtrl) ListClients() ([]string, error) {
 	var list []string
@@ -435,12 +458,12 @@ func TestHTTP_ProtocolsLifecycle(t *testing.T) {
 	}
 
 	// 4. Install AmneziaWG
-	awgMsg, err := client.InstallAmneziaWG(ctx, 51820, "3.1")
+	awgRes, err := client.InstallAmneziaWG(ctx, 51820, "3.1")
 	if err != nil {
 		t.Fatalf("InstallAmneziaWG: %v", err)
 	}
-	if awgMsg == "" {
-		t.Errorf("expected non-empty message")
+	if !awgRes.Success || awgRes.Message == "" || awgRes.Phase != service.AWGInstallPhaseInstalled {
+		t.Errorf("unexpected install result: %+v", awgRes)
 	}
 
 	// 5. Add AmneziaWG client
@@ -467,6 +490,13 @@ func TestHTTP_ProtocolsLifecycle(t *testing.T) {
 	}
 	if clGet.ConfigContent == "" {
 		t.Errorf("expected config content")
+	}
+
+	if err := client.DeleteAmneziaWGClient(ctx, "tablet"); err != nil {
+		t.Fatalf("DeleteAmneziaWGClient: %v", err)
+	}
+	if _, err := client.GetAmneziaWGClient(ctx, "tablet"); err == nil {
+		t.Fatal("deleted AmneziaWG client is still available")
 	}
 
 	// 7. Install VLESS
@@ -517,5 +547,23 @@ func TestHTTP_ProtocolsLifecycle(t *testing.T) {
 	}
 	if vexi.Port != 443 || vexi.ServerHost != "198.51.100.1" || !strings.Contains(vexi.URI, "vless://") {
 		t.Errorf("unexpected vless export: %+v", vexi)
+	}
+}
+
+func TestAWGExportNoStore(t *testing.T) {
+	srv, _, _ := setupTestServer(t)
+	srv.adminSvc.SetAmneziaWGController(&testAmneziaWGCtrl{clients: make(map[string]*service.AmneziaWGClient)})
+	for _, method := range []string{"POST", "GET"} {
+		r := httptest.NewRequest(method, "/v1/amneziawg/clients", strings.NewReader(`{"name":"tablet"}`))
+		w := httptest.NewRecorder()
+		if method == "POST" {
+			srv.handleAddAmneziaWGClient(w, r)
+		} else {
+			r.SetPathValue("name", "tablet")
+			srv.handleGetAmneziaWGClient(w, r)
+		}
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s export status %d or missing no-store", method, w.Code)
+		}
 	}
 }

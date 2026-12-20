@@ -533,7 +533,12 @@ func (c *SystemVlessController) installService() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-c", "curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh | bash -s -- install")
-	_ = cmd.Run()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("Xray installation failed: %w: %s", err, out)
+	}
+	if !c.IsInstalled() {
+		return errors.New("Xray installer completed without installing the binary")
+	}
 
 	unitContent := `[Unit]
 Description=Xray Service
@@ -555,11 +560,27 @@ LimitNOFILE=1000000
 WantedBy=multi-user.target
 `
 	if err := os.MkdirAll(filepath.Dir(c.ServicePath), 0755); err == nil {
-		_ = os.WriteFile(c.ServicePath, []byte(unitContent), 0644)
+		if err := os.WriteFile(c.ServicePath, []byte(unitContent), 0644); err != nil {
+			return err
+		}
+		dropIn := c.ServicePath + ".d"
+		if err := os.MkdirAll(dropIn, 0755); err != nil {
+			return err
+		}
+		override := fmt.Sprintf("[Service]\nExecStart=\nExecStart=%s run -config %s\n", c.BinaryPath, c.ConfigPath)
+		if err := os.WriteFile(filepath.Join(dropIn, "90-avari.conf"), []byte(override), 0644); err != nil {
+			return err
+		}
 		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer scancel()
-		_, _ = c.runCmd(sctx, "systemctl", "daemon-reload")
-		_, _ = c.runCmd(sctx, "systemctl", "enable", c.ServiceName)
+		if _, err := c.runCmd(sctx, "systemctl", "daemon-reload"); err != nil {
+			return err
+		}
+		if _, err := c.runCmd(sctx, "systemctl", "enable", c.ServiceName); err != nil {
+			return err
+		}
+	} else {
+		return err
 	}
 
 	return nil

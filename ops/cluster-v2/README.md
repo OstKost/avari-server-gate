@@ -1,0 +1,33 @@
+# Cluster v2 — воспроизводимая конфигурация
+
+Скрипты не содержат секретов. Рабочие данные хранятся вне репозитория в `~/.config/avari/cluster-v2/`:
+
+- `secrets.json` (0600) — сгенерированные учётные данные и ключи;
+- `render/<node>/rootfs/` — отрисованные конфиги и systemd-юниты для узла;
+- `profiles/` (0600) — импортируемые профили для устройств;
+- `profiles-manifest.json` — перечень профилей без секретов.
+
+## Каталог развёртывания
+
+`catalog.json` — источник истины по узлам кластера и доступности VLESS + REALITY. Узлы Play2Go (`narsil`, `bree`) имеют `"has_vless": false`. Это исключает для них:
+
+- генерацию `/etc/xray/config.json`;
+- генерацию `xray.service`;
+- установку Xray (нужно явно указать `HAS_VLESS=1` при базовой установке);
+- системного пользователя `xray`;
+- клиентский профиль `vless-direct-<node>.uri`;
+- запись в `profiles-manifest.json`.
+
+`moria` (planetahost) сохраняет VLESS + REALITY.
+
+## Порядок применения
+
+1. `python3 ops/cluster-v2/generate_secrets.py` — только один раз, отказывается перезаписывать существующий файл.
+2. На узле с VLESS: `HAS_VLESS=1 bash bootstrap_base.sh`; без VLESS: `bash bootstrap_base.sh`.
+3. `bash setup_user_common.sh <entry|exit> <node> <domain>` (для VLESS-узла `HAS_VLESS=1`). Для узлов Play2Go с `has_vless=false` дополнительно `bash setup_https_status.sh <node> <domain>` — HTTPS на TCP/443 с собственным сертификатом узла вместо закрытого порта.
+4. `python3 render_configs.py` — пересоздаёт `render/` из `secrets.json` и `catalog.json`.
+5. `python3 generate_profiles.py` — пересоздаёт `profiles/` и манифест. После `has_vless=false` старые VLESS-профили узла удаляются.
+6. `python3 verify_catalog.py` — проверяет, что каталог, render и профили согласованы.
+7. `python3 test_local_singbox.py` — внешние проверки доступных профилей Mieru/Hysteria 2/VLESS. Отсутствующие профили (например, VLESS Play2Go) пропускаются.
+
+AWG-тесты в предыдущем журнале выполнялись реальным клиентом AmneziaWG в одноразовом network namespace; тестовая сеть удалена и в постоянную конфигурацию не входит.

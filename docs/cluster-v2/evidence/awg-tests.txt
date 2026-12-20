@@ -1,0 +1,8 @@
+AWG 3.1 client checks used the generated .conf profiles and the kernel AmneziaWG module in a disposable client network namespace. Endpoint domains in the disposable copies were replaced by the corresponding public IPv4 addresses; the delivered profiles keep the domains.
+
+PASS awg-direct-moria      egress 62.173.150.20   handshake + HTTPS
+PASS awg-direct-narsil     egress 48.102.170.106  handshake + HTTPS
+PASS awg-direct-bree       egress 31.76.11.189    handshake + HTTPS
+PASS awg-cascade-moria-bree    egress 31.76.11.189  handshake + HTTPS + DNS
+PASS awg-cascade-moria-narsil  egress 48.102.170.106 handshake + HTTPS + DNS
+Cascade re-check after entry reboot: bree 31.76.11.189 rc=0, narsil 48.102.170.106 rc=0.

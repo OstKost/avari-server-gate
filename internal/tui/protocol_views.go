@@ -3,6 +3,8 @@ package tui
 import (
 	"fmt"
 	"strings"
+
+	"avari-server-gate/internal/service"
 )
 
 func (m Model) viewInstallProtocols() string {
@@ -35,8 +37,18 @@ func (m Model) viewInstallProtocols() string {
 	if m.status != nil && m.status.AmneziaWG.Installed {
 		awgStatus = successStyle.Render("[УСТАНОВЛЕН]")
 	}
+	if m.status != nil {
+		switch m.status.AmneziaWG.InstallPhase {
+		case service.AWGInstallPhasePausedRebootRequired:
+			awgStatus = warningStyle.Render("[ТРЕБУЕТСЯ ПЕРЕЗАГРУЗКА]")
+		case service.AWGInstallPhaseInstalling, service.AWGInstallPhaseVerifying:
+			awgStatus = warningStyle.Render("[УСТАНОВКА ИДЕТ]")
+		case service.AWGInstallPhaseFailed:
+			awgStatus = errorStyle.Render("[ОШИБКА УСТАНОВКИ]")
+		}
+	}
 	s.WriteString(fmt.Sprintf("[3] AmneziaWG %s\n", awgStatus))
-	s.WriteString(helpStyle.Render("    Через GitHub installer (bivlked/amneziawg-installer): DKMS-модуль, awg0, awg-quick") + "\n\n")
+	s.WriteString(helpStyle.Render("    Установка без обновления ядра и перезагрузки; при паузе перезагрузите сервер и повторите") + "\n\n")
 
 	// 4. VLESS + Reality
 	vlessStatus := errorStyle.Render("[НЕ УСТАНОВЛЕН]")
@@ -148,6 +160,8 @@ func (m Model) viewAmneziaWG() string {
 	protoStr := "3.1"
 	clientsCount := 0
 
+	var installPhase, installMessage, nextAction string
+	rebootRequired := false
 	if m.status != nil {
 		if m.status.AmneziaWG.Installed {
 			instStr = successStyle.Render("Установлен (awg0)")
@@ -162,12 +176,39 @@ func (m Model) viewAmneziaWG() string {
 			protoStr = m.status.AmneziaWG.Protocol
 		}
 		clientsCount = m.status.AmneziaWG.ClientsCount
+		installPhase = m.status.AmneziaWG.InstallPhase
+		installMessage = m.status.AmneziaWG.InstallMessage
+		nextAction = m.status.AmneziaWG.NextAction
+		rebootRequired = m.status.AmneziaWG.RebootRequired || installPhase == service.AWGInstallPhasePausedRebootRequired
 	}
 	sc.WriteString(fmt.Sprintf("• Модуль AmneziaWG: %s\n", instStr))
 	sc.WriteString(fmt.Sprintf("• Systemd служба (awg-quick@awg0): %s\n", sysStr))
 	sc.WriteString(fmt.Sprintf("• Слушающий UDP порт: %s\n", portStr))
 	sc.WriteString(fmt.Sprintf("• Версия протокола AWG: %s\n", protoStr))
 	sc.WriteString(fmt.Sprintf("• Создано клиентов: %d\n", clientsCount))
+	if installPhase != "" && installPhase != service.AWGInstallPhaseIdle {
+		phaseStr := installPhase
+		switch installPhase {
+		case service.AWGInstallPhasePausedRebootRequired:
+			phaseStr = warningStyle.Render("Требуется перезагрузка (paused_reboot_required)")
+		case service.AWGInstallPhaseInstalling, service.AWGInstallPhaseVerifying:
+			phaseStr = warningStyle.Render("Выполняется (" + installPhase + ")")
+		case service.AWGInstallPhaseInstalled:
+			phaseStr = successStyle.Render("Установлено (installed)")
+		case service.AWGInstallPhaseFailed:
+			phaseStr = errorStyle.Render("Ошибка (failed)")
+		}
+		sc.WriteString(fmt.Sprintf("• Этап установки: %s\n", phaseStr))
+	}
+	if rebootRequired {
+		sc.WriteString(fmt.Sprintf("• Перезагрузка: %s\n", warningStyle.Render("ТРЕБУЕТСЯ")))
+	}
+	if installMessage != "" {
+		sc.WriteString(fmt.Sprintf("• Сообщение установки: %s\n", installMessage))
+	}
+	if nextAction != "" {
+		sc.WriteString(fmt.Sprintf("• Следующее действие: %s\n", warningStyle.Render(nextAction)))
+	}
 
 	s.WriteString(cardStyle.Render(sc.String()) + "\n")
 
@@ -349,7 +390,17 @@ func (m Model) viewOverview() string {
 		protoContent.WriteString(fmt.Sprintf("   - Протокол: %s\n", m.status.AmneziaWG.Protocol))
 		protoContent.WriteString(fmt.Sprintf("   - Активных клиентов: %d\n\n", m.status.AmneziaWG.ClientsCount))
 	} else {
-		protoContent.WriteString(fmt.Sprintf("   - Статус: %s (для установки нажмите 7 в меню)\n\n", errorStyle.Render("НЕ УСТАНОВЛЕН")))
+		protoContent.WriteString(fmt.Sprintf("   - Статус: %s (для установки нажмите 7 в меню)\n", errorStyle.Render("НЕ УСТАНОВЛЕН")))
+		if m.status != nil && m.status.AmneziaWG.InstallPhase != "" && m.status.AmneziaWG.InstallPhase != service.AWGInstallPhaseIdle {
+			protoContent.WriteString(fmt.Sprintf("   - Этап установки: %s\n", m.status.AmneziaWG.InstallPhase))
+			if m.status.AmneziaWG.RebootRequired || m.status.AmneziaWG.InstallPhase == service.AWGInstallPhasePausedRebootRequired {
+				protoContent.WriteString(fmt.Sprintf("   - Перезагрузка: %s\n", warningStyle.Render("ТРЕБУЕТСЯ")))
+			}
+			if m.status.AmneziaWG.NextAction != "" {
+				protoContent.WriteString(fmt.Sprintf("   - Следующее действие: %s\n", m.status.AmneziaWG.NextAction))
+			}
+		}
+		protoContent.WriteString("\n")
 	}
 
 	// VLESS + Reality
