@@ -54,8 +54,8 @@
 | GATE-CASCADE-01 | 0. Контракт и зависимости | Зафиксировать границы standalone Gate, план и конкретные блокеры OQ-12 / E05-S01-T01. Не выбирать datapath-архитектуру молча | Выполнено 20.12.2026 — этот документ |
 | GATE-CASCADE-02 | 1. Модель и durable state | Локальная модель `mieru`/`hy2`/`awg`, строгая проверка Exit ID/endpoint/priority, фазы и health-поля без секретов, атомарный файл `0600` с checksum, `fsync`, one-writer lock, optimistic generation, идемпотентная запись определения, тесты рестарта/сбоев | Выполнено 20.12.2026 — `internal/service/cascade.go`, `cascade_test.go` |
 | GATE-CASCADE-03 | 2. Контроллер намерения и восстановления | Durable intent до actuator, подтверждение только через observe, потеря ответа, частичный сбой, fail closed target, `Recover` после рестарта, operation lock; без выбора health-политики и без реального datapath | Выполнено 20.12.2026 — `internal/service/cascade_controller.go`, `cascade_controller_test.go`; actuator синтетический |
-| GATE-CASCADE-04 | 3. Три Entry и реальный actuator | Один Entry endpoint на протокол, пользовательские профили отдельно, пул Exit, конкретный datapath-адаптер для Mieru/Hysteria 2/AmneziaWG, сохранение Direct-маршрутов, запрет второго писателя конфигураций | Разблокировано ADR-036 (D1/C1); следующий этап реализации |
-| GATE-CASCADE-05 | 4. Политика, health/failover и API | Health-политика и split-rules, `RecordHealth` с гистерезисом/cooldown, sticky `Failover` без failback, `ManualSwitch` с break-glass, `ProbeAndFailover`, версионируемый `ApplyCascade` с operation log, `/v1/cascades*`, capability `cascade`, OpenAPI и сгенерированный клиент | Частично выполнено 21.12.2026 — `cascade_policy.go`, `cascade_failover.go`, `cascade_operations.go`, `cascade_handlers.go`, OpenAPI/client и синтетические тесты; реальный egress-probe и split datapath зависят от GATE-CASCADE-04 |
+| GATE-CASCADE-04 | 3. Три Entry и реальный actuator | Один Entry endpoint на протокол, пользовательские профили отдельно, пул Exit, конкретный datapath-адаптер для Mieru/Hysteria 2/AmneziaWG, сохранение Direct-маршрутов, запрет второго писателя конфигураций | Частично выполнено 21.12.2026: системный Linux actuator для nftables-map/policy routing реализован и покрыт fake-runner тестами; provisioning Entry-listener'ов и миграция `ops/cluster-v2` остаются |
+| GATE-CASCADE-05 | 4. Политика, health/failover и API | Health-политика и split-rules, `RecordHealth` с гистерезисом/cooldown, sticky `Failover` без failback, `ManualSwitch` с break-glass, `ProbeAndFailover`, версионируемый `ApplyCascade` с operation log, `/v1/cascades*`, capability `cascade`, OpenAPI и сгенерированный клиент | Частично выполнено 21.12.2026 — политика, failover, API и OpenAPI/client готовы; реальный egress-probe, split datapath и OperationID для switch/block/refresh остаются следующими |
 | GATE-CASCADE-06 | 5. Безопасность и изоляция | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables, отсутствие WAN-утечки, `no-store` для экспорта | Независимая часть хранилища/контроллера/API выполнена в GATE-CASCADE-02/03/05; datapath-часть заблокирована GATE-CASCADE-04 |
 | GATE-CASCADE-07 | 6. Тесты | Синтетические проверки модели/сбоев/рестарта; затем failover, независимость протоколов, отказ всех Exit, ручной switch, Linux VM | Синтетические тесты GATE-CASCADE-02/03/05 выполнены; реальный probe/actuator, split datapath и Linux VM зависят от GATE-CASCADE-04 |
 | GATE-CASCADE-08 | 7. Миграция и документация | 3 каскадных профиля вместо 12, lab-режим отдельно, обновление `cluster-v2` каталога, схемы, профилей и матрицы | Заблокировано GATE-CASCADE-04/05 и Linux-приёмкой |
@@ -118,6 +118,37 @@
 - тесты покрывают lost reply, частичный сбой apply, неизвестное наблюдение,
   crash-состояния до/после применения, fail closed и восстановление, изоляцию
   протоколов, повторные операции, operation lock и symlink на lock-файле.
+
+## GATE-CASCADE-04: системный actuator
+
+Добавлен `SystemCascadeActuator` (`internal/service/cascade_system.go`), который
+применяет выбранный Exit через Linux nftables и policy routing и проверяет
+результат наблюдением:
+
+- конфигурация `/etc/avari-server-gate/cascade-actuator.json` (`0600`, без
+  секретов) содержит только публичные ID Exit и локальные UID/table/interface
+  mappings;
+- Mieru/Hysteria 2: `nft` map `skuid : mark` с catch-all drop при отсутствии
+  mark-0; активный Exit задаёт mark таблицы, `block` очищает map и оставляет
+  трафик listener'а в fail closed; разные протоколы используют разные map,
+  чтобы переключение одного не затрагивало другой;
+- AmneziaWG: отдельная policy table и правило `from <peer>/32 lookup <table>`;
+  перед сменой маршрута устанавливается `unreachable default` (fail closed),
+  затем удаляются старые default-маршруты Exit и добавляется маршрут только
+  активного интерфейса; `block` оставляет только unreachable;
+- `ObserveCascadeRoute` читает фактическую map/rule/route и возвращает Exit
+  только при однозначном подтверждении; отсутствие или неоднозначность
+  маршрута даёт ошибку, а не угаданный успех;
+- строгая загрузка конфигурации отклоняет symlink, небезопасные права и
+  неизвестные/секретные поля; команды выполняются без shell;
+- тесты с fake command runner проверяют apply/observe/block, изоляцию
+  протоколов, fail closed, ошибки команд и интеграцию с контроллером; реальные
+  `nft`/`ip` команды на VPS не запускались.
+
+Для работы на Entry должны быть провижинены базовые nftables table/map с
+catch-all drop, egress-туннели и один listener на протокол; provisioning
+listener'ов и перевод `ops/cluster-v2` на три целевых канала остаются отдельным
+срезом.
 
 ## GATE-CASCADE-05: что реализовано
 

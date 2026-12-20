@@ -57,7 +57,7 @@ func NewAdminService(
 		hysteriaCtrl: NewSystemHysteriaController(),
 		awgCtrl:      NewSystemAmneziaWGController(),
 		vlessCtrl:    NewSystemVlessController(),
-		cascadeCtrl:  NewCascadeController(NewCascadeStore(DefaultCascadeStatePath), nil),
+		cascadeCtrl:  NewCascadeController(NewCascadeStore(DefaultCascadeStatePath), NewSystemCascadeActuator()),
 		version:      version,
 		commit:       commit,
 		startTime:    time.Now(),
