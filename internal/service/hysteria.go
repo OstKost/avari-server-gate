@@ -503,9 +503,12 @@ func (c *SystemHysteriaController) Install(binaryOrPath string) (string, error) 
 			if err != nil {
 				return "", fmt.Errorf("create hysteria binary failed: %w", err)
 			}
-			defer out.Close()
 			if _, err := io.Copy(out, resp.Body); err != nil {
+				out.Close()
 				return "", fmt.Errorf("write hysteria binary failed: %w", err)
+			}
+			if err := out.Close(); err != nil {
+				return "", fmt.Errorf("close hysteria binary failed: %w", err)
 			}
 		} else {
 			// Fallback: try script installer

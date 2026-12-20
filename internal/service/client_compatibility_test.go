@@ -387,6 +387,144 @@ func TestVlessRealityClientTrafficAndRevocation(t *testing.T) {
 	}
 }
 
+// TestVlessRealityAvariGateCoreCompatibility is opt-in. It starts a real Xray
+// server from Gate's generated configuration and a real AvariGate mbox sidecar
+// client, then fetches a local HTTP target through the VLESS Reality tunnel.
+// TEST_REAL_XRAY_DEST selects the REALITY target/SNI (default www.microsoft.com,
+// which negotiates X25519MLKEM768 with Xray 26.11.9).
+func TestVlessRealityAvariGateCoreCompatibility(t *testing.T) {
+	xrayBinary := os.Getenv("TEST_REAL_XRAY")
+	if xrayBinary == "" {
+		t.Skip("set TEST_REAL_XRAY to run real Xray server integration")
+	}
+	coreBinary := os.Getenv("TEST_AVARIGATE_CORE_BIN")
+	if coreBinary == "" {
+		t.Skip("set TEST_AVARIGATE_CORE_BIN to run the AvariGate core compatibility test")
+	}
+	if _, err := exec.LookPath(xrayBinary); err != nil {
+		t.Fatalf("TEST_REAL_XRAY unavailable: %v", err)
+	}
+	if _, err := exec.LookPath(coreBinary); err != nil {
+		t.Fatalf("TEST_AVARIGATE_CORE_BIN unavailable: %v", err)
+	}
+	destHost := strings.TrimSpace(os.Getenv("TEST_REAL_XRAY_DEST"))
+	if destHost == "" {
+		destHost = "www.microsoft.com"
+	}
+	if strings.ContainsAny(destHost, "/: ") {
+		t.Fatalf("TEST_REAL_XRAY_DEST must be a host name, got %q", destHost)
+	}
+	port := freeLoopbackPort(t)
+	serverDir := t.TempDir()
+	configPath := filepath.Join(serverDir, "server.json")
+	serverCtl := filepath.Join(serverDir, "systemctl")
+	if err := os.WriteFile(serverCtl, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", serverDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	server := &SystemVlessController{
+		BinaryPath:  xrayBinary,
+		ConfigPath:  configPath,
+		ServiceName: "local-test-xray",
+		ServicePath: filepath.Join(serverDir, "unused.service"),
+	}
+	cfg := &VlessConfig{Port: port, SNI: destHost, Dest: net.JoinHostPort(destHost, "443"), EmptyClients: true}
+	if err := server.SaveConfig(cfg); err != nil {
+		t.Fatalf("write Gate VLESS server config: %v", err)
+	}
+	client, err := server.AddVlessClient("compat")
+	if err != nil {
+		t.Fatalf("add VLESS client: %v", err)
+	}
+	configData, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serverConfig map[string]any
+	if err := json.Unmarshal(configData, &serverConfig); err != nil {
+		t.Fatal(err)
+	}
+	serverConfig["routing"] = map[string]any{"rules": []any{map[string]any{
+		"type": "field", "network": "tcp", "outboundTag": "direct",
+	}}}
+	serverConfig["outbounds"] = []any{map[string]any{
+		"protocol": "freedom", "tag": "direct",
+		"settings": map[string]any{"finalRules": []any{map[string]any{
+			"action": "allow", "ip": []string{"127.0.0.1/32"},
+		}}},
+	}}
+	configData, err = json.Marshal(serverConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, configData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	serverProcess := startXrayServer(t, xrayBinary, configPath, port)
+	t.Cleanup(func() { stopXrayServer(t, serverProcess) })
+
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "avari-core-vless-ok")
+	}))
+	defer target.Close()
+
+	clientPort := freeLoopbackPort(t)
+	clientConfig := map[string]any{
+		"log": map[string]any{"level": "info"},
+		"inbounds": []any{map[string]any{
+			"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": clientPort,
+		}},
+		"outbounds": []any{map[string]any{
+			"type": "vless", "tag": "avari-core",
+			"server": "127.0.0.1", "server_port": port,
+			"uuid": client.UUID, "flow": DefaultVlessFlow, "packet_encoding": "xudp",
+			"tls": map[string]any{
+				"enabled": true, "server_name": client.SNI,
+				"utls": map[string]any{"enabled": true, "fingerprint": client.Fingerprint},
+				"reality": map[string]any{
+					"enabled": true, "public_key": client.PublicKey, "short_id": client.ShortID,
+				},
+			},
+		}},
+		"route": map[string]any{"final": "avari-core"},
+	}
+	clientData, err := json.Marshal(clientConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientPath := filepath.Join(serverDir, "client.json")
+	if err := os.WriteFile(clientPath, clientData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	clientProcess := startAvariGateCore(t, coreBinary, clientPath, clientPort)
+	t.Cleanup(func() { stopXrayServer(t, clientProcess) })
+
+	proxyURL, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", clientPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+	defer transport.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := (&http.Client{Transport: transport, Timeout: 20 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("AvariGate core VLESS session failed: %v; server log: %s; client log: %s", err, serverProcess.output(), clientProcess.output())
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read proxied response: %v; server log: %s; client log: %s", err, serverProcess.output(), clientProcess.output())
+	}
+	if resp.StatusCode != 200 || string(body) != "avari-core-vless-ok" {
+		t.Fatalf("target response status=%d body=%q; server log: %s; client log: %s", resp.StatusCode, body, serverProcess.output(), clientProcess.output())
+	}
+}
+
 func freeLoopbackPort(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -426,13 +564,23 @@ func (b *safeLogBuffer) String() string {
 
 func startXrayServer(t *testing.T, binary, config string, port int) *xrayServerProcess {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	return startLocalProcess(t, "Xray server", binary, config, port)
+}
+
+func startAvariGateCore(t *testing.T, binary, config string, port int) *xrayServerProcess {
+	t.Helper()
+	return startLocalProcess(t, "AvariGate core", binary, config, port)
+}
+
+func startLocalProcess(t *testing.T, label, binary, config string, port int) *xrayServerProcess {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	cmd := exec.CommandContext(ctx, binary, "run", "-c", config)
 	proc := &xrayServerProcess{cmd: cmd, cancel: cancel, done: make(chan error, 1)}
 	cmd.Stdout, cmd.Stderr = &proc.outputBuffer, &proc.outputBuffer
 	if err := cmd.Start(); err != nil {
 		cancel()
-		t.Fatalf("start Xray server: %v", err)
+		t.Fatalf("start %s: %v", label, err)
 	}
 	go func() { proc.done <- cmd.Wait() }()
 	deadline := time.Now().Add(6 * time.Second)
@@ -440,7 +588,7 @@ func startXrayServer(t *testing.T, binary, config string, port int) *xrayServerP
 		select {
 		case err := <-proc.done:
 			cancel()
-			t.Fatalf("Xray server exited before listening: %v; stdout/stderr: %s", err, proc.output())
+			t.Fatalf("%s exited before listening: %v; stdout/stderr: %s", label, err, proc.output())
 		default:
 		}
 		if waitPort(port, 100*time.Millisecond) {
@@ -454,7 +602,7 @@ func startXrayServer(t *testing.T, binary, config string, port int) *xrayServerP
 	case <-time.After(2 * time.Second):
 	}
 	cancel()
-	t.Fatalf("Xray server failed to listen before timeout; stdout/stderr: %s", proc.output())
+	t.Fatalf("%s failed to listen before timeout; stdout/stderr: %s", label, proc.output())
 	return nil
 }
 

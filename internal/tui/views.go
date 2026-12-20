@@ -3,6 +3,8 @@ package tui
 import (
 	"fmt"
 	"strings"
+
+	"avari-server-gate/internal/service"
 )
 
 func (m Model) View() string {
@@ -24,6 +26,9 @@ func (m Model) View() string {
 	}
 	if m.infoMessage != "" {
 		s.WriteString(successStyle.Render("ИНФО: "+m.infoMessage) + "\n\n")
+	}
+	if m.warningMessage != "" {
+		s.WriteString(warningStyle.Render("ВНИМАНИЕ: "+m.warningMessage) + "\n\n")
 	}
 	if m.isLoading {
 		s.WriteString(warningStyle.Render("⏳ Выполняется запрос к API...") + "\n\n")
@@ -118,6 +123,15 @@ func (m Model) viewDashboard() string {
 		}
 		statusContent.WriteString(fmt.Sprintf("3. AmneziaWG:       %s | Служба: %s | UDP: %d | Клиентов: %d\n",
 			awgInstalled, awgSys, awgPort, m.status.AmneziaWG.ClientsCount))
+		if m.status.AmneziaWG.RebootRequired || m.status.AmneziaWG.InstallPhase == service.AWGInstallPhasePausedRebootRequired {
+			statusContent.WriteString(fmt.Sprintf("   AmneziaWG: %s", warningStyle.Render("требуется перезагрузка сервера; затем повторите установку")))
+			if m.status.AmneziaWG.NextAction != "" {
+				statusContent.WriteString(" — " + m.status.AmneziaWG.NextAction)
+			}
+			statusContent.WriteString("\n")
+		} else if m.status.AmneziaWG.InstallPhase == service.AWGInstallPhaseFailed && m.status.AmneziaWG.InstallMessage != "" {
+			statusContent.WriteString(fmt.Sprintf("   AmneziaWG: %s\n", errorStyle.Render(m.status.AmneziaWG.InstallMessage)))
+		}
 
 	} else {
 		statusContent.WriteString("Загрузка статуса сервера...\n")

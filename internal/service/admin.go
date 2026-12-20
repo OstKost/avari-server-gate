@@ -785,13 +785,14 @@ func (s *AdminService) ExportHysteriaClient(ctx context.Context) (*HysteriaClien
 	return s.hysteriaCtrl.ExportClient(publicIP)
 }
 
-func (s *AdminService) InstallAmneziaWG(ctx context.Context, port int, protocol string) (string, error) {
+func (s *AdminService) InstallAmneziaWG(ctx context.Context, port int, protocol string) (*AmneziaWGInstallResult, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.awgCtrl == nil {
-		return "", errors.New("amneziawg controller not initialized")
+	ctrl := s.awgCtrl
+	s.mu.Unlock()
+	if ctrl == nil {
+		return nil, errors.New("amneziawg controller not initialized")
 	}
-	return s.awgCtrl.Install(port, protocol)
+	return ctrl.Install(port, protocol)
 }
 
 func (s *AdminService) GetAmneziaWGStatus(ctx context.Context) (*AmneziaWGStatus, error) {
@@ -815,6 +816,15 @@ func (s *AdminService) GetAmneziaWGClient(ctx context.Context, name string) (*Am
 		return nil, errors.New("amneziawg controller not initialized")
 	}
 	return s.awgCtrl.GetClient(name)
+}
+
+func (s *AdminService) DeleteAmneziaWGClient(ctx context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.awgCtrl == nil {
+		return errors.New("amneziawg controller not initialized")
+	}
+	return s.awgCtrl.DeleteClient(name)
 }
 
 func (s *AdminService) ListAmneziaWGClients(ctx context.Context) ([]string, error) {

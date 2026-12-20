@@ -1,0 +1,8 @@
+admin_api_nodes_count 7
+1 Общий каскад S0 provider_url=https://adminvps.ru has_vless=False
+2 Прямой S2 - FIN provider_url=https://ihor-hosting.ru has_vless=True
+3 Прямой S3 - SGP provider_url=https://firstbyte.ru has_vless=False
+4 Прямой S1 - DEU provider_url=https://freakhosting.com has_vless=False
+5 Прямой S4 — VDSina provider_url=https://vdsina.com has_vless=False
+6 Прямой S5P — PRO provider_url=https://vdsina.ru has_vless=False
+7 Каскад S0 → S5P — PRO provider_url=https://vdsina.ru has_vless=False

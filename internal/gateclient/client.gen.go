@@ -21,6 +21,26 @@ const (
 	BearerAuthScopes = "BearerAuth.Scopes"
 )
 
+// Defines values for AWGInstallResultPhase.
+const (
+	AWGInstallResultPhaseFailed               AWGInstallResultPhase = "failed"
+	AWGInstallResultPhaseIdle                 AWGInstallResultPhase = "idle"
+	AWGInstallResultPhaseInstalled            AWGInstallResultPhase = "installed"
+	AWGInstallResultPhaseInstalling           AWGInstallResultPhase = "installing"
+	AWGInstallResultPhasePausedRebootRequired AWGInstallResultPhase = "paused_reboot_required"
+	AWGInstallResultPhaseVerifying            AWGInstallResultPhase = "verifying"
+)
+
+// Defines values for AWGStatusInstallPhase.
+const (
+	AWGStatusInstallPhaseFailed               AWGStatusInstallPhase = "failed"
+	AWGStatusInstallPhaseIdle                 AWGStatusInstallPhase = "idle"
+	AWGStatusInstallPhaseInstalled            AWGStatusInstallPhase = "installed"
+	AWGStatusInstallPhaseInstalling           AWGStatusInstallPhase = "installing"
+	AWGStatusInstallPhasePausedRebootRequired AWGStatusInstallPhase = "paused_reboot_required"
+	AWGStatusInstallPhaseVerifying            AWGStatusInstallPhase = "verifying"
+)
+
 // Defines values for ClientProfileTransport.
 const (
 	ClientProfileTransportTCP ClientProfileTransport = "TCP"
@@ -79,16 +99,50 @@ type AWGClient struct {
 	VpnUri        *string `json:"vpn_uri,omitempty"`
 }
 
+// AWGInstallResult defines model for AWGInstallResult.
+type AWGInstallResult struct {
+	Message         *string                `json:"message,omitempty"`
+	NextAction      *string                `json:"next_action,omitempty"`
+	Phase           *AWGInstallResultPhase `json:"phase,omitempty"`
+	RebootRequired  *bool                  `json:"reboot_required,omitempty"`
+	ResumeAvailable *bool                  `json:"resume_available,omitempty"`
+	Success         *bool                  `json:"success,omitempty"`
+}
+
+// AWGInstallResultPhase defines model for AWGInstallResult.Phase.
+type AWGInstallResultPhase string
+
 // AWGStatus defines model for AWGStatus.
 type AWGStatus struct {
-	Clients       *[]string `json:"clients,omitempty"`
-	ClientsCount  *int      `json:"clients_count,omitempty"`
-	Installed     *bool     `json:"installed,omitempty"`
-	Interface     *string   `json:"interface,omitempty"`
-	Port          *int      `json:"port,omitempty"`
-	Protocol      *string   `json:"protocol,omitempty"`
-	SystemdActive *bool     `json:"systemd_active,omitempty"`
+	Clients      *[]string `json:"clients,omitempty"`
+	ClientsCount *int      `json:"clients_count,omitempty"`
+
+	// InstallMessage Safe operator-facing installation status message.
+	InstallMessage *string `json:"install_message,omitempty"`
+
+	// InstallPhase Persistent AmneziaWG installation phase.
+	InstallPhase *AWGStatusInstallPhase `json:"install_phase,omitempty"`
+	Installed    *bool                  `json:"installed,omitempty"`
+	Interface    *string                `json:"interface,omitempty"`
+
+	// NextAction Safe operator-facing next step.
+	NextAction *string `json:"next_action,omitempty"`
+
+	// PeersObserved Whether Gate successfully observed named peers on awg0.
+	PeersObserved *bool   `json:"peers_observed,omitempty"`
+	Port          *int    `json:"port,omitempty"`
+	Protocol      *string `json:"protocol,omitempty"`
+
+	// RebootRequired Whether the server must be rebooted before retrying installation.
+	RebootRequired *bool `json:"reboot_required,omitempty"`
+
+	// ResumeAvailable Whether repeating the install request can safely resume or retry.
+	ResumeAvailable *bool `json:"resume_available,omitempty"`
+	SystemdActive   *bool `json:"systemd_active,omitempty"`
 }
+
+// AWGStatusInstallPhase Persistent AmneziaWG installation phase.
+type AWGStatusInstallPhase string
 
 // ActionResponse defines model for ActionResponse.
 type ActionResponse struct {
@@ -172,16 +226,11 @@ type ConfigResponse struct {
 	Users          []SanitizedUser `json:"users"`
 }
 
-// ErrorResponse Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
+// ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
-	// Code Machine-readable failure code, see x-error-codes of the operation
-	Code string `json:"code"`
-
-	// Details Optional additional context; currently never populated by the runtime
+	Code    string  `json:"code"`
 	Details *string `json:"details,omitempty"`
-
-	// Message Sanitized human-readable message without secrets
-	Message string `json:"message"`
+	Message string  `json:"message"`
 }
 
 // ExportProfileRequest defines model for ExportProfileRequest.
@@ -423,20 +472,24 @@ type VlessStatus struct {
 	Version       *string `json:"version,omitempty"`
 }
 
-// BadRequest Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
+// BadRequest defines model for BadRequest.
 type BadRequest = ErrorResponse
 
-// NotFound Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
+// Conflict defines model for Conflict.
+type Conflict = ErrorResponse
+
+// NotFound defines model for NotFound.
 type NotFound = ErrorResponse
 
-// ServerError Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
+// ServerError defines model for ServerError.
 type ServerError = ErrorResponse
 
-// Unauthorized Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
+// Unauthorized defines model for Unauthorized.
 type Unauthorized = ErrorResponse
 
 // PostAmneziawgClientsJSONBody defines parameters for PostAmneziawgClients.
 type PostAmneziawgClientsJSONBody struct {
+	// Name Reserved names awg0 and server are forbidden.
 	Name string `json:"name"`
 }
 
@@ -677,6 +730,9 @@ type ClientInterface interface {
 
 	PostAmneziawgClients(ctx context.Context, body PostAmneziawgClientsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeleteAmneziawgClientsName request
+	DeleteAmneziawgClientsName(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetAmneziawgClientsName request
 	GetAmneziawgClientsName(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -845,6 +901,18 @@ func (c *Client) PostAmneziawgClientsWithBody(ctx context.Context, contentType s
 
 func (c *Client) PostAmneziawgClients(ctx context.Context, body PostAmneziawgClientsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostAmneziawgClientsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteAmneziawgClientsName(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAmneziawgClientsNameRequest(c.Server, name)
 	if err != nil {
 		return nil, err
 	}
@@ -1554,6 +1622,40 @@ func NewPostAmneziawgClientsRequestWithBody(server string, contentType string, b
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAmneziawgClientsNameRequest generates requests for DeleteAmneziawgClientsName
+func NewDeleteAmneziawgClientsNameRequest(server string, name string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "name", runtime.ParamLocationPath, name)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/amneziawg/clients/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -2883,6 +2985,9 @@ type ClientWithResponsesInterface interface {
 
 	PostAmneziawgClientsWithResponse(ctx context.Context, body PostAmneziawgClientsJSONRequestBody, reqEditors ...RequestEditorFn) (*PostAmneziawgClientsResponse, error)
 
+	// DeleteAmneziawgClientsNameWithResponse request
+	DeleteAmneziawgClientsNameWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*DeleteAmneziawgClientsNameResponse, error)
+
 	// GetAmneziawgClientsNameWithResponse request
 	GetAmneziawgClientsNameWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*GetAmneziawgClientsNameResponse, error)
 
@@ -3029,6 +3134,7 @@ type GetAmneziawgClientsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ClientNames
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3055,6 +3161,7 @@ type PostAmneziawgClientsResponse struct {
 	JSON200      *AWGClient
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
+	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -3068,6 +3175,31 @@ func (r PostAmneziawgClientsResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r PostAmneziawgClientsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteAmneziawgClientsNameResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *NotFound
+	JSON500      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAmneziawgClientsNameResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAmneziawgClientsNameResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -3103,9 +3235,13 @@ func (r GetAmneziawgClientsNameResponse) StatusCode() int {
 type PostAmneziawgInstallResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *ActionResponse
+	JSON200      *AWGInstallResult
+	JSON202      *AWGInstallResult
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
+	JSON409      *Conflict
 	JSON500      *ServerError
+	JSON504      *ServerError
 }
 
 // Status returns HTTPResponse.Status
@@ -3153,6 +3289,7 @@ type GetAmneziawgStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *AWGStatus
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3177,12 +3314,13 @@ type GetCapabilitiesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		HysteriaHttpAuth  int `json:"hysteria_http_auth"`
-		VlessClients      int `json:"vless_clients"`
-		VlessEmptyClients int `json:"vless_empty_clients"`
+		// AwgDirectClients Standalone lifecycle contract version. Check installed and peers_observed separately.
+		AwgDirectClients  *int `json:"awg_direct_clients,omitempty"`
+		HysteriaHttpAuth  int  `json:"hysteria_http_auth"`
+		VlessClients      int  `json:"vless_clients"`
+		VlessEmptyClients int  `json:"vless_empty_clients"`
 	}
 	JSON401 *Unauthorized
-	JSON500 *ServerError
 }
 
 // Status returns HTTPResponse.Status
@@ -3280,6 +3418,7 @@ type GetHysteriaConfigResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *HysteriaConfig
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3329,6 +3468,7 @@ type GetHysteriaExportResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *HysteriaExport
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3353,6 +3493,7 @@ type PostHysteriaInstallResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *InstallResponse
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3478,8 +3619,7 @@ type PostProfilesExportBundleResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *BundleResponse
 	JSON400      *BadRequest
-	JSON401      *ErrorResponse
-	JSON404      *NotFound
+	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
 
@@ -3602,7 +3742,6 @@ type DeleteUserResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *UserMutationResponse
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON404      *NotFound
 	JSON500      *ServerError
@@ -3656,6 +3795,7 @@ type GetVlessClientsResponse struct {
 	JSON200      *struct {
 		Clients []string `json:"clients"`
 	}
+	JSON400 *BadRequest
 	JSON401 *Unauthorized
 	JSON500 *ServerError
 }
@@ -3706,7 +3846,6 @@ type DeleteVlessClientsNameResponse struct {
 	HTTPResponse *http.Response
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
-	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -3732,7 +3871,6 @@ type GetVlessClientsNameResponse struct {
 	JSON200      *VlessClientProfile
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
-	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -3756,6 +3894,7 @@ type GetVlessConfigResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *VlessConfig
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3805,6 +3944,7 @@ type GetVlessExportResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *VlessExport
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3829,6 +3969,7 @@ type PostVlessInstallResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ActionResponse
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3853,7 +3994,6 @@ type CommitVlessMigrationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON401      *Unauthorized
-	JSON500      *ServerError
 	JSON503      *ErrorResponse
 }
 
@@ -3928,6 +4068,7 @@ type GetVlessStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *VlessStatus
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3972,6 +4113,15 @@ func (c *ClientWithResponses) PostAmneziawgClientsWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParsePostAmneziawgClientsResponse(rsp)
+}
+
+// DeleteAmneziawgClientsNameWithResponse request returning *DeleteAmneziawgClientsNameResponse
+func (c *ClientWithResponses) DeleteAmneziawgClientsNameWithResponse(ctx context.Context, name string, reqEditors ...RequestEditorFn) (*DeleteAmneziawgClientsNameResponse, error) {
+	rsp, err := c.DeleteAmneziawgClientsName(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAmneziawgClientsNameResponse(rsp)
 }
 
 // GetAmneziawgClientsNameWithResponse request returning *GetAmneziawgClientsNameResponse
@@ -4454,6 +4604,13 @@ func ParseGetAmneziawgClientsResponse(rsp *http.Response) (*GetAmneziawgClientsR
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -4507,6 +4664,60 @@ func ParsePostAmneziawgClientsResponse(rsp *http.Response) (*PostAmneziawgClient
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAmneziawgClientsNameResponse parses an HTTP response from a DeleteAmneziawgClientsNameWithResponse call
+func ParseDeleteAmneziawgClientsNameResponse(rsp *http.Response) (*DeleteAmneziawgClientsNameResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAmneziawgClientsNameResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
@@ -4589,11 +4800,25 @@ func ParsePostAmneziawgInstallResponse(rsp *http.Response) (*PostAmneziawgInstal
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ActionResponse
+		var dest AWGInstallResult
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest AWGInstallResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -4602,12 +4827,26 @@ func ParsePostAmneziawgInstallResponse(rsp *http.Response) (*PostAmneziawgInstal
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	}
 
@@ -4682,6 +4921,13 @@ func ParseGetAmneziawgStatusResponse(rsp *http.Response) (*GetAmneziawgStatusRes
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -4717,9 +4963,11 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			HysteriaHttpAuth  int `json:"hysteria_http_auth"`
-			VlessClients      int `json:"vless_clients"`
-			VlessEmptyClients int `json:"vless_empty_clients"`
+			// AwgDirectClients Standalone lifecycle contract version. Check installed and peers_observed separately.
+			AwgDirectClients  *int `json:"awg_direct_clients,omitempty"`
+			HysteriaHttpAuth  int  `json:"hysteria_http_auth"`
+			VlessClients      int  `json:"vless_clients"`
+			VlessEmptyClients int  `json:"vless_empty_clients"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -4732,13 +4980,6 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 			return nil, err
 		}
 		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ServerError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
 
 	}
 
@@ -4907,6 +5148,13 @@ func ParseGetHysteriaConfigResponse(rsp *http.Response) (*GetHysteriaConfigRespo
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -4994,6 +5242,13 @@ func ParseGetHysteriaExportResponse(rsp *http.Response) (*GetHysteriaExportRespo
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5033,6 +5288,13 @@ func ParsePostHysteriaInstallResponse(rsp *http.Response) (*PostHysteriaInstallR
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -5270,18 +5532,11 @@ func ParsePostProfilesExportBundleResponse(rsp *http.Response) (*PostProfilesExp
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
+		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
@@ -5497,13 +5752,6 @@ func ParseDeleteUserResponse(rsp *http.Response) (*DeleteUserResponse, error) {
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5607,6 +5855,13 @@ func ParseGetVlessClientsResponse(rsp *http.Response) (*GetVlessClientsResponse,
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5701,13 +5956,6 @@ func ParseDeleteVlessClientsNameResponse(rsp *http.Response) (*DeleteVlessClient
 		}
 		response.JSON401 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5755,13 +6003,6 @@ func ParseGetVlessClientsNameResponse(rsp *http.Response) (*GetVlessClientsNameR
 		}
 		response.JSON401 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5794,6 +6035,13 @@ func ParseGetVlessConfigResponse(rsp *http.Response) (*GetVlessConfigResponse, e
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -5882,6 +6130,13 @@ func ParseGetVlessExportResponse(rsp *http.Response) (*GetVlessExportResponse, e
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5922,6 +6177,13 @@ func ParsePostVlessInstallResponse(rsp *http.Response) (*PostVlessInstallRespons
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5961,13 +6223,6 @@ func ParseCommitVlessMigrationResponse(rsp *http.Response) (*CommitVlessMigratio
 			return nil, err
 		}
 		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ServerError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -6102,6 +6357,13 @@ func ParseGetVlessStatusResponse(rsp *http.Response) (*GetVlessStatusResponse, e
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized

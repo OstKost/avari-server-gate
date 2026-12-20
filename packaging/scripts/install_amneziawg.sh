@@ -86,6 +86,9 @@ AWG2_PIN_COMMIT="ae0924ca700520ca34c5bdbcfd05b2f683ea9353"
 # Флаги CLI
 UNINSTALL=0; HELP=0; HELP_EXIT_RC=0; DIAGNOSTIC=0; VERBOSE=0; NO_COLOR=0; AUTO_YES=0; NO_TWEAKS=0; NO_CPS=0; NO_PSK=0; NO_PREBUILT=0; CLIENT_IPV6_DIRECT=0; KEEP_PACKAGES=""
 FORCE_REINSTALL=0
+# Пропуск массового обновления системы (apt upgrade/full-upgrade) при установке
+# через Gate: ставим только зависимости, заголовки текущего ядра и модуль.
+SKIP_SYSTEM_UPGRADE=0
 REPAIR_MODULE=0
 IPOPTS_GUARD=0
 _AWG_KMOD_T1=0
@@ -338,6 +341,7 @@ while [[ $# -gt 0 ]]; do
         --no-prebuilt)   NO_PREBUILT=1; CLI_NO_PREBUILT=1 ;;
         --client-ipv6-direct) CLI_CLIENT_IPV6_DIRECT=1 ;;
         --keep-packages) KEEP_PACKAGES=1; CLI_KEEP_PACKAGES=1 ;;
+        --skip-system-upgrade) SKIP_SYSTEM_UPGRADE=1 ;;
         --force|-f)      FORCE_REINSTALL=1 ;;
         --repair-module) REPAIR_MODULE=1 ;;
         --ipopts-guard)  IPOPTS_GUARD=1 ;;
@@ -793,6 +797,11 @@ show_help() {
   --keep-packages       Не удалять системные пакеты (snapd и др.), но оставить
                         фаервол, Fail2Ban и оптимизацию. Снос snapd уносит
                         установленные снапы и их данные в /var/snap
+  --skip-system-upgrade Не выполнять apt upgrade/full-upgrade и не обновлять ядро;
+                        установить только зависимости, заголовки текущего ядра
+                        и модуль AmneziaWG. Также читается из
+                        AVARI_SKIP_SYSTEM_UPGRADE=1. Перезагрузка на шагах 1-2
+                        не запрашивается, шаги выполняются подряд
   --preset=ТИП          Набор параметров обфускации: default, mobile
                         mobile: Jc=3, узкий Jmax — для мобильных операторов (Tele2, Yota, Megafon)
   --jc=N               Задать Jc вручную (0-122, поверх preset; 0 выключает junk-пакеты)
@@ -867,6 +876,10 @@ request_reboot() {
     log_warn "!!! sudo bash $0 [с теми же параметрами, если были]       !!!"
     log_warn "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
     echo "" >> "$LOG_FILE"
+    if [[ "${AVARI_NO_AUTO_REBOOT:-0}" == "1" ]]; then
+        log_warn "Перезагрузка отложена: перезагрузите сервер и повторите установку."
+        exit 75
+    fi
     local confirm="y"
     if [[ "$AUTO_YES" -eq 0 ]]; then
         read -rp "Перезагрузить сейчас? [y/N]: " confirm < /dev/tty
@@ -6495,32 +6508,36 @@ step1_update_and_optimize() {
     else
         log_warn "Ни один пакет из критичного набора не найден установленным. Для Ubuntu и Debian это необычно; проверьте: dpkg-query -W udev"
     fi
-    log "Обновление системы..."
-    # Именно upgrade --with-new-pkgs, а не full-upgrade. Разница здесь не
-    # стилистическая: full-upgrade по определению вправе УДАЛЯТЬ установленные
-    # пакеты ради разрешения зависимостей, и в Issue #223 он этим правом
-    # воспользовался: унёс udev, после чего сервер перестал грузиться. У
-    # upgrade такого права нет вовсе: пакет, который нельзя обновить без
-    # удаления соседа, просто остаётся необновлённым.
-    # --with-new-pkgs сохраняет единственное, ради чего здесь был нужен
-    # full-upgrade: новое ядро приезжает пакетом с НОВЫМ именем
-    # (linux-image-6.8.0-NNN-generic), а обычный upgrade новые имена ставить
-    # отказывается.
-    # Размен осознанный: VPN-серверу нужно не то, чтобы systemd был
-    # непременно свежим, а то, чтобы машина загрузилась. Проверка
-    # перед перезагрузкой остаётся вторым рубежом.
-    if ! DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs; then
-        local _lock_holder
-        _lock_holder="$(fuser /var/lib/dpkg/lock-frontend 2>/dev/null | tr -s ' ' || true)"
-        if [[ -n "$_lock_holder" ]]; then
-            log_warn "dpkg-lock занят процессами:${_lock_holder} (обычно first-boot unattended-upgrades)."
+    if [[ "$SKIP_SYSTEM_UPGRADE" -eq 1 ]]; then
+        log "Пропуск обновления системы (--skip-system-upgrade): ядро и пакеты не обновляются."
+    else
+        log "Обновление системы..."
+        # Именно upgrade --with-new-pkgs, а не full-upgrade. Разница здесь не
+        # стилистическая: full-upgrade по определению вправе УДАЛЯТЬ установленные
+        # пакеты ради разрешения зависимостей, и в Issue #223 он этим правом
+        # воспользовался: унёс udev, после чего сервер перестал грузиться. У
+        # upgrade такого права нет вовсе: пакет, который нельзя обновить без
+        # удаления соседа, просто остаётся необновлённым.
+        # --with-new-pkgs сохраняет единственное, ради чего здесь был нужен
+        # full-upgrade: новое ядро приезжает пакетом с НОВЫМ именем
+        # (linux-image-6.8.0-NNN-generic), а обычный upgrade новые имена ставить
+        # отказывается.
+        # Размен осознанный: VPN-серверу нужно не то, чтобы systemd был
+        # непременно свежим, а то, чтобы машина загрузилась. Проверка
+        # перед перезагрузкой остаётся вторым рубежом.
+        if ! DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs; then
+            local _lock_holder
+            _lock_holder="$(fuser /var/lib/dpkg/lock-frontend 2>/dev/null | tr -s ' ' || true)"
+            if [[ -n "$_lock_holder" ]]; then
+                log_warn "dpkg-lock занят процессами:${_lock_holder} (обычно first-boot unattended-upgrades)."
+            fi
+            log_warn "Обновление не прошло, чиню dpkg и повторяю..."
+            DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
+            DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs || _die_upgrade_failed
         fi
-        log_warn "Обновление не прошло, чиню dpkg и повторяю..."
-        DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
-        DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs || _die_upgrade_failed
+        _warn_kept_back
+        log "Система обновлена."
     fi
-    _warn_kept_back
-    log "Система обновлена."
 
 
     install_packages curl wget gpg sudo
@@ -6538,6 +6555,16 @@ step1_update_and_optimize() {
     # Проверяем ПОСЛЕДНИМ действием шага: после этой строки не выполняется
     # ничего, что могло бы удалить пакет.
     _verify_boot_critical "$critical_before"
+
+    if [[ "$SKIP_SYSTEM_UPGRADE" -eq 1 ]]; then
+        # Ядро не обновлялось: перезагрузка перед шагом 2 не требуется.
+        # Boot-id guard шага 2 тоже не нужен, файл мог остаться от старого запуска.
+        rm -f "$AWG_DIR/.boot_id_before_step2" 2>/dev/null || true
+        update_state 2
+        current_step=2
+        log "Шаг 1 успешно завершен (перезагрузка не требуется: --skip-system-upgrade)."
+        return 0
+    fi
 
     log "Шаг 1 успешно завершен."
     request_reboot 2
@@ -6884,7 +6911,10 @@ step2_install_amnezia() {
     # но работающее ядро всё ещё старое → DKMS соберёт модуль под старое,
     # после следующего reboot modprobe упадёт.
     local boot_id_file="$AWG_DIR/.boot_id_before_step2"
-    if [[ -f "$boot_id_file" ]] && [[ -r /proc/sys/kernel/random/boot_id ]]; then
+    if [[ "$SKIP_SYSTEM_UPGRADE" -eq 1 ]]; then
+        # Ядро не менялось, перезагрузка перед шагом 2 не выполнялась и не нужна.
+        rm -f "$boot_id_file" 2>/dev/null || true
+    elif [[ -f "$boot_id_file" ]] && [[ -r /proc/sys/kernel/random/boot_id ]]; then
         local saved_boot_id current_boot_id
         saved_boot_id=$(< "$boot_id_file")
         current_boot_id=$(< /proc/sys/kernel/random/boot_id)
@@ -7220,8 +7250,14 @@ PPASRC
                 log_warn "  Убрать лишнее: sudo apt-mark unhold amneziawg-dkms && sudo apt-get purge -y amneziawg-dkms"
                 log_warn "  затем sudo apt-mark hold amneziawg-dkms, переустановка модуля и перезагрузка."
             fi
-            log "Шаг 2 завершен (prebuilt ARM)."
             _boot_critical_guard
+            if [[ "$SKIP_SYSTEM_UPGRADE" -eq 1 ]]; then
+                log "Шаг 2 завершен (prebuilt ARM, перезагрузка не требуется: --skip-system-upgrade)."
+                update_state 3
+                current_step=3
+                return 0
+            fi
+            log "Шаг 2 завершен (prebuilt ARM)."
             # request_reboot всегда завершает процесс (exit), сюда не вернёмся.
             request_reboot 3
         else
@@ -7360,43 +7396,47 @@ PPASRC
     # lowlatency/raspi; Debian cloud-amd64) — обычный linux-headers-generic
     # на Azure-VM tracking не тот kernel-pipeline. Берём суффикс uname -r,
     # пробуем flavor-specific meta, fallback на generic/arch.
-    local arch_meta kernel_rel
-    arch_meta="$(dpkg --print-architecture 2>/dev/null || echo '')"
-    kernel_rel="$(uname -r)"
-    local -a meta_candidates=()
-    if [[ "$kernel_rel" == *+rpt* || "$kernel_rel" == *-rpi* ]]; then
-        : # RPi: мета linux-headers-rpi-{2712,v8} уже добавлена в packages выше.
-    elif [[ "${OS_ID:-ubuntu}" == "ubuntu" ]]; then
-        # Ubuntu uname -r формат: 6.8.0-49-generic / 6.8.0-1009-aws / ...
-        local flavor="${kernel_rel##*-}"
-        if [[ -n "$flavor" && "$flavor" != "$kernel_rel" ]]; then
-            meta_candidates+=("linux-headers-${flavor}")
+    if [[ "$SKIP_SYSTEM_UPGRADE" -eq 1 ]]; then
+        log "Пропуск установки мета-пакетов kernel-headers (--skip-system-upgrade): используются только заголовки текущего ядра."
+    else
+        local arch_meta kernel_rel
+        arch_meta="$(dpkg --print-architecture 2>/dev/null || echo '')"
+        kernel_rel="$(uname -r)"
+        local -a meta_candidates=()
+        if [[ "$kernel_rel" == *+rpt* || "$kernel_rel" == *-rpi* ]]; then
+            : # RPi: мета linux-headers-rpi-{2712,v8} уже добавлена в packages выше.
+        elif [[ "${OS_ID:-ubuntu}" == "ubuntu" ]]; then
+            # Ubuntu uname -r формат: 6.8.0-49-generic / 6.8.0-1009-aws / ...
+            local flavor="${kernel_rel##*-}"
+            if [[ -n "$flavor" && "$flavor" != "$kernel_rel" ]]; then
+                meta_candidates+=("linux-headers-${flavor}")
+            fi
+            meta_candidates+=("linux-headers-generic")
+        elif [[ "${OS_ID:-}" == "debian" && -n "$arch_meta" ]]; then
+            # Debian: обычное ядро 6.12.85+deb13-amd64, cloud — 6.12.85+deb13-cloud-amd64.
+            [[ "$kernel_rel" == *-cloud-* ]] \
+                && meta_candidates+=("linux-headers-cloud-${arch_meta}")
+            meta_candidates+=("linux-headers-${arch_meta}")
         fi
-        meta_candidates+=("linux-headers-generic")
-    elif [[ "${OS_ID:-}" == "debian" && -n "$arch_meta" ]]; then
-        # Debian: обычное ядро 6.12.85+deb13-amd64, cloud — 6.12.85+deb13-cloud-amd64.
-        [[ "$kernel_rel" == *-cloud-* ]] \
-            && meta_candidates+=("linux-headers-cloud-${arch_meta}")
-        meta_candidates+=("linux-headers-${arch_meta}")
-    fi
-    local meta meta_installed=0
-    for meta in "${meta_candidates[@]}"; do
-        if dpkg-query -W -f='${Status}' "$meta" 2>/dev/null \
-                | grep -q 'install ok installed'; then
-            log "$meta уже установлен (auto-tracking ядерных обновлений)."
-            meta_installed=1
-            break
+        local meta meta_installed=0
+        for meta in "${meta_candidates[@]}"; do
+            if dpkg-query -W -f='${Status}' "$meta" 2>/dev/null \
+                    | grep -q 'install ok installed'; then
+                log "$meta уже установлен (auto-tracking ядерных обновлений)."
+                meta_installed=1
+                break
+            fi
+            log "Установка мета-пакета $meta..."
+            if DEBIAN_FRONTEND=noninteractive apt install -y "$meta" 2>/dev/null; then
+                log "$meta установлен."
+                meta_installed=1
+                break
+            fi
+            log_warn "Не удалось установить $meta — пробуем следующий вариант."
+        done
+        if [[ ${#meta_candidates[@]} -gt 0 && $meta_installed -eq 0 ]]; then
+            log_warn "Ни один meta-пакет kernel-headers не установлен - auto-rebuild при kernel upgrade может не работать. Частая причина - разовый сбой сети (apt в установщике не повторяет скачивание). После установки поставьте его вручную: apt-get install ${meta_candidates[0]}"
         fi
-        log "Установка мета-пакета $meta..."
-        if DEBIAN_FRONTEND=noninteractive apt install -y "$meta" 2>/dev/null; then
-            log "$meta установлен."
-            meta_installed=1
-            break
-        fi
-        log_warn "Не удалось установить $meta — пробуем следующий вариант."
-    done
-    if [[ ${#meta_candidates[@]} -gt 0 && $meta_installed -eq 0 ]]; then
-        log_warn "Ни один meta-пакет kernel-headers не установлен - auto-rebuild при kernel upgrade может не работать. Частая причина - разовый сбой сети (apt в установщике не повторяет скачивание). После установки поставьте его вручную: apt-get install ${meta_candidates[0]}"
     fi
 
     _awg_deploy_ensure_units || true
@@ -7416,6 +7456,14 @@ PPASRC
     # рубеж нужен и здесь.
     _boot_critical_guard
 
+    if [[ "$SKIP_SYSTEM_UPGRADE" -eq 1 ]]; then
+        # Модуль собран под текущее (не обновлённое) ядро: перезагрузка не нужна,
+        # шаг 3 загрузит модуль modprobe и проверит его.
+        log "Шаг 2 завершен (перезагрузка не требуется: --skip-system-upgrade)."
+        update_state 3
+        current_step=3
+        return 0
+    fi
     log "Шаг 2 завершен."
     request_reboot 3
 }
@@ -9564,6 +9612,9 @@ if [[ "$IPOPTS_GUARD" -eq 1 ]]; then ipopts_guard_cmd; fi
 # Поднимает ENV AWG_FORCE_REINSTALL=1 ровно так же, как CLI-флаг.
 if [[ "${AWG_FORCE_REINSTALL:-0}" == "1" ]]; then
     FORCE_REINSTALL=1
+fi
+if [[ "${AVARI_SKIP_SYSTEM_UPGRADE:-0}" == "1" ]]; then
+    SKIP_SYSTEM_UPGRADE=1
 fi
 # Возобновление после перезагрузки, которую установщик запросил сам: --force
 # прогоняет шаг 1, тот перезагружает машину (состояние 2, после шага 2 - 3), и

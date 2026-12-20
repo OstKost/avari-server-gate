@@ -1,0 +1,9 @@
+Hysteria 2 uses node-domain certificates (verified by mbox TLS validation, no insecure):
+== bree
+subject=CN=bree.avari.dev
+issuer=C=US, O=Let's Encrypt, CN=YE1
+    DNS:bree.avari.dev
+== narsil
+subject=CN=narsil.avari.dev
+issuer=C=AT, O=ZeroSSL GmbH, CN=ZeroSSL ECC DV SSL CA 3
+    DNS:narsil.avari.dev

@@ -22,3 +22,6 @@ client-profile.json
 # Caches and test logs
 .cache/
 *.log
+
+# Test vps
+.vps

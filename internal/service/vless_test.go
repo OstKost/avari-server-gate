@@ -4,10 +4,12 @@ import (
 	"crypto/ecdh"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVlessKeyGeneration(t *testing.T) {
@@ -172,5 +174,89 @@ func TestVlessSaveAndGetConfig(t *testing.T) {
 
 	if !strings.Contains(export.ConfigJSON, `"protocol_type": "vless"`) {
 		t.Errorf("ConfigJSON missing protocol_type: %s", export.ConfigJSON)
+	}
+}
+
+func writeFakeXrayVersion(t *testing.T, dir, output string) string {
+	t.Helper()
+	path := filepath.Join(dir, "xray")
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' %q\n", output)
+	if err := os.WriteFile(path, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestVlessXrayCompatibilityMatrix(t *testing.T) {
+	accepted := []string{
+		"Xray 25.10.15 (Xray, Penetrates Everything.) b69a376 (go1.25.3 linux/amd64)",
+		"Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 (go1.27.3 linux/amd64)",
+	}
+	for _, output := range accepted {
+		version, err := parseVlessXrayVersion(output)
+		if err != nil {
+			t.Fatalf("parse %q: %v", output, err)
+		}
+		if err := checkVlessXrayCompatibility(output); err != nil {
+			t.Fatalf("verified version %s rejected: %v", version, err)
+		}
+	}
+	if _, err := parseVlessXrayVersion("not an xray release"); err == nil {
+		t.Fatal("unparseable version accepted")
+	}
+	err := checkVlessXrayCompatibility("Xray 27.1.0 (Xray, Penetrates Everything.) deadbeef")
+	if err == nil {
+		t.Fatal("unverified Xray version accepted")
+	}
+	for _, want := range []string{"v27.1.0", "v25.10.15", "v26.11.9", "--version v26.11.9"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q does not mention %q", err, want)
+		}
+	}
+}
+
+func TestVlessInstallPinsVerifiedXrayVersion(t *testing.T) {
+	command := vlessXrayInstallCommand()
+	if !strings.HasSuffix(command, "install --version v26.11.9") {
+		t.Fatalf("install command is not pinned: %q", command)
+	}
+	if strings.Contains(command, "--beta") {
+		t.Fatalf("install command may not use prerelease: %q", command)
+	}
+}
+
+func TestVlessInstallChecksInstalledXrayVersion(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		output  string
+		wantErr bool
+	}{
+		{name: "legacy", output: "Xray 25.10.15 (Xray, Penetrates Everything.) b69a376"},
+		{name: "pinned", output: "Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6"},
+		{name: "unverified", output: "Xray 27.1.0 (Xray, Penetrates Everything.) deadbeef", wantErr: true},
+		{name: "unparseable", output: "unknown build", wantErr: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			dir := t.TempDir()
+			binary := writeFakeXrayVersion(t, dir, testCase.output)
+			c := &SystemVlessController{
+				BinaryPath:          binary,
+				ConfigPath:          filepath.Join(dir, "config.json"),
+				LegacyConfigPath:    filepath.Join(dir, "legacy.json"),
+				ServicePath:         filepath.Join(dir, "xray.service"),
+				ServiceName:         "xray",
+				recoveryLockTimeout: 200 * time.Millisecond,
+			}
+			err := c.Install()
+			if testCase.wantErr && err == nil {
+				t.Fatal("Install accepted incompatible Xray")
+			}
+			if !testCase.wantErr && err != nil {
+				t.Fatalf("Install rejected verified Xray: %v", err)
+			}
+			if testCase.wantErr && err != nil && !strings.Contains(err.Error(), "compatibility matrix") && !strings.Contains(err.Error(), "cannot determine Xray version") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }

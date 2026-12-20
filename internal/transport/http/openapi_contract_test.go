@@ -96,7 +96,7 @@ func TestOpenAPISchemasMatchProtocolTypes(t *testing.T) {
 	if err = yaml.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	checks := map[string]any{"HysteriaStatus": service.HysteriaStatus{}, "HysteriaConfig": service.HysteriaConfig{}, "HysteriaExport": service.HysteriaClientExport{}, "AWGStatus": service.AmneziaWGStatus{}, "AWGClient": service.AmneziaWGClient{}, "VlessStatus": service.VlessStatus{}, "VlessConfig": service.VlessConfig{}, "VlessExport": service.VlessClientExport{}, "VlessClientProfile": service.VlessClient{}}
+	checks := map[string]any{"HysteriaStatus": service.HysteriaStatus{}, "HysteriaConfig": service.HysteriaConfig{}, "HysteriaExport": service.HysteriaClientExport{}, "AWGStatus": service.AmneziaWGStatus{}, "AWGInstallResult": service.AmneziaWGInstallResult{}, "AWGClient": service.AmneziaWGClient{}, "VlessStatus": service.VlessStatus{}, "VlessConfig": service.VlessConfig{}, "VlessExport": service.VlessClientExport{}, "VlessClientProfile": service.VlessClient{}}
 	statusProps, _ := doc.Components.Schemas["StatusResponse"]["properties"].(map[string]any)
 	statusType := reflect.TypeOf(service.StatusResult{})
 	for i := 0; i < statusType.NumField(); i++ {

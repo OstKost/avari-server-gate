@@ -55,8 +55,10 @@ type previewMsg struct {
 }
 
 type actionResultMsg struct {
-	message string
-	err     error
+	message    string
+	warning    string
+	err        error
+	refreshAWG bool
 }
 
 type logsMsg struct {
@@ -151,9 +153,10 @@ type Model struct {
 	selectedAWGClient int
 	awgClientDetail   *service.AmneziaWGClient
 
-	infoMessage  string
-	errorMessage string
-	isLoading    bool
+	infoMessage    string
+	warningMessage string
+	errorMessage   string
+	isLoading      bool
 }
 
 func NewModel(client *apihttp.Client) Model {
@@ -339,10 +342,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case actionResultMsg:
 		m.isLoading = false
+		if msg.refreshAWG {
+			cmds = append(cmds, m.fetchAmneziaWGStatusCmd(), m.fetchAmneziaWGClientsCmd())
+		}
 		if msg.err != nil {
 			m.errorMessage = fmt.Sprintf("Ошибка выполнения: %v", msg.err)
+			m.warningMessage = ""
+			m.infoMessage = ""
+		} else if msg.warning != "" {
+			m.warningMessage = msg.warning
+			m.errorMessage = ""
+			m.infoMessage = ""
+			cmds = append(cmds, m.fetchStatusCmd(), m.fetchConfigCmd(), m.fetchUsersCmd())
 		} else {
 			m.infoMessage = msg.message
+			m.warningMessage = ""
 			m.errorMessage = ""
 			// Refresh
 			cmds = append(cmds, m.fetchStatusCmd(), m.fetchConfigCmd(), m.fetchUsersCmd())
@@ -814,8 +828,29 @@ func (m Model) startAmneziaWGScreen() (tea.Model, tea.Cmd) {
 	m.awgStep = 0
 	m.selectedAWGClient = 0
 	m.infoMessage = ""
+	m.warningMessage = ""
 	m.errorMessage = ""
 	return m, tea.Batch(m.fetchStatusCmd(), m.fetchAmneziaWGStatusCmd(), m.fetchAmneziaWGClientsCmd())
+}
+
+func awgInstallResultMsg(res *service.AmneziaWGInstallResult, err error) actionResultMsg {
+	if err != nil {
+		return actionResultMsg{err: err, refreshAWG: true}
+	}
+	if res == nil {
+		return actionResultMsg{warning: "Состояние установки AmneziaWG недоступно", refreshAWG: true}
+	}
+	if res.RebootRequired || res.Phase == service.AWGInstallPhasePausedRebootRequired {
+		text := res.Message
+		if res.NextAction != "" {
+			text += " " + res.NextAction
+		}
+		return actionResultMsg{warning: text, refreshAWG: true}
+	}
+	if !res.Success {
+		return actionResultMsg{warning: res.Message, refreshAWG: true}
+	}
+	return actionResultMsg{message: res.Message, refreshAWG: true}
 }
 
 func (m Model) handleInstallProtocolsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -852,13 +887,10 @@ func (m Model) handleInstallProtocolsKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.isLoading = true
 		m.screen = ScreenDashboard
 		return m, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), service.DefaultAWGInstallTimeout+time.Minute)
 			defer cancel()
-			msgStr, err := m.client.InstallAmneziaWG(ctx, 51820, "3.1")
-			if err != nil {
-				return actionResultMsg{err: err}
-			}
-			return actionResultMsg{message: msgStr}
+			res, err := m.client.InstallAmneziaWG(ctx, 51820, "3.1")
+			return awgInstallResultMsg(res, err)
 		}
 	case "4": // Install VLESS + Reality
 		m.isLoading = true
@@ -1081,13 +1113,10 @@ func (m Model) handleAmneziaWGKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "i", "I": // Install
 			m.isLoading = true
 			return m, func() tea.Msg {
-				ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), service.DefaultAWGInstallTimeout+time.Minute)
 				defer cancel()
-				msgStr, err := m.client.InstallAmneziaWG(ctx, 51820, "3.1")
-				if err != nil {
-					return actionResultMsg{err: err}
-				}
-				return actionResultMsg{message: msgStr}
+				res, err := m.client.InstallAmneziaWG(ctx, 51820, "3.1")
+				return awgInstallResultMsg(res, err)
 			}
 		case "a", "A": // Add client
 			m.awgStep = 1

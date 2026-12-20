@@ -140,6 +140,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /v1/amneziawg/clients", s.handleListAmneziaWGClients)
 	s.mux.HandleFunc("POST /v1/amneziawg/clients", s.handleAddAmneziaWGClient)
 	s.mux.HandleFunc("GET /v1/amneziawg/clients/{name}", s.handleGetAmneziaWGClient)
+	s.mux.HandleFunc("DELETE /v1/amneziawg/clients/{name}", s.handleDeleteAmneziaWGClient)
 	s.mux.HandleFunc("POST /v1/amneziawg/service", s.handleAmneziaWGServiceControl)
 
 	// VLESS + Reality handlers
@@ -220,6 +221,10 @@ func (s *Server) loggingAndLimitMiddleware(next http.Handler) http.Handler {
 type responseWriterWrapper struct {
 	http.ResponseWriter
 	statusCode int
+}
+
+func (rw *responseWriterWrapper) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
 }
 
 func (rw *responseWriterWrapper) WriteHeader(code int) {

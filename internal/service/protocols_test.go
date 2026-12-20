@@ -13,9 +13,9 @@ type mockHysteriaCtrl struct {
 	cfg           *HysteriaConfig
 }
 
-func (m *mockHysteriaCtrl) IsInstalled() bool                                  { return m.installed }
-func (m *mockHysteriaCtrl) GetVersion() (string, error)                        { return "v2.5.0", nil }
-func (m *mockHysteriaCtrl) IsSystemdActive() bool                              { return m.systemdActive }
+func (m *mockHysteriaCtrl) IsInstalled() bool           { return m.installed }
+func (m *mockHysteriaCtrl) GetVersion() (string, error) { return "v2.5.0", nil }
+func (m *mockHysteriaCtrl) IsSystemdActive() bool       { return m.systemdActive }
 func (m *mockHysteriaCtrl) GetStatus() (*HysteriaStatus, error) {
 	return &HysteriaStatus{
 		Installed:     m.installed,
@@ -85,9 +85,13 @@ func (m *mockAmneziaWGCtrl) GetStatus() (*AmneziaWGStatus, error) {
 		Clients:       list,
 	}, nil
 }
-func (m *mockAmneziaWGCtrl) Install(port int, protocol string) (string, error) {
+func (m *mockAmneziaWGCtrl) Install(port int, protocol string) (*AmneziaWGInstallResult, error) {
 	m.installed = true
-	return "Installed", nil
+	return &AmneziaWGInstallResult{
+		Success: true,
+		Message: "Installed",
+		Phase:   AWGInstallPhaseInstalled,
+	}, nil
 }
 func (m *mockAmneziaWGCtrl) AddClient(name string) (*AmneziaWGClient, error) {
 	c := &AmneziaWGClient{Name: name, ConfigContent: "[Interface]\nPrivateKey = abcd"}
@@ -98,7 +102,14 @@ func (m *mockAmneziaWGCtrl) GetClient(name string) (*AmneziaWGClient, error) {
 	if c, ok := m.clients[name]; ok {
 		return c, nil
 	}
-	return nil, os.ErrNotExist
+	return nil, ErrAWGClientNotFound
+}
+func (m *mockAmneziaWGCtrl) DeleteClient(name string) error {
+	if _, ok := m.clients[name]; !ok {
+		return ErrAWGClientNotFound
+	}
+	delete(m.clients, name)
+	return nil
 }
 func (m *mockAmneziaWGCtrl) ListClients() ([]string, error) {
 	var list []string
