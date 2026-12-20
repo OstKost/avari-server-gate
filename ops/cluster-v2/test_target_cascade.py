@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import render_configs as rc
 import generate_profiles as gp
 import target_cascade as tc
+import verify_security
 
 
 def fake_secrets():
@@ -116,6 +117,7 @@ class TargetCascadeScriptsTest(unittest.TestCase):
              mock.patch.object(rc, "CATALOG", self.catalog), \
              mock.patch.object(rc, "EXIT_NAMES", ["narsil"]):
             rc.render_entry("moria")
+            rc.render_exit("narsil")
         root = self.render / "moria/rootfs"
         mieru_cfg = json.loads((root / "etc/cv2/mieru-cascade/server_config.json").read_text())
         self.assertEqual(mieru_cfg["portBindings"][0]["port"], 28500)
@@ -147,13 +149,42 @@ class TargetCascadeScriptsTest(unittest.TestCase):
         self.assertTrue((root / "etc/systemd/system/cv2-mieru-narsil.service").exists())
         self.assertTrue((root / "etc/systemd/system/cv2-hysteria-narsil.service").exists())
         self.assertIn("cv2-mieru-narsil", (root / "etc/cv2/mieru-narsil/server_config.json").read_text() + "cv2-mieru-narsil")
+        entry_ufw = (root / "etc/cv2/ufw-cascade-setup.sh").read_text()
+        self.assertIn("ufw allow 28500/tcp", entry_ufw)
+        self.assertIn("ufw allow 8450/udp", entry_ufw)
+        self.assertIn("ufw route allow in on awg0 out on awg-narsil", entry_ufw)
+        exit_root = self.render / "narsil/rootfs"
+        exit_ufw = (exit_root / "etc/cv2/ufw-cascade-setup.sh").read_text()
+        self.assertIn("ufw allow from 198.51.100.1 to any port 28621 proto tcp", exit_ufw)
+        self.assertNotIn("ufw allow 28621/tcp", exit_ufw)
+        self.assertNotIn("ufw allow 8461/udp", exit_ufw)
+        self.assertIn("ufw allow 28443/tcp", exit_ufw)
+        self.assertIn("ufw allow 443/tcp", exit_ufw)
 
     def test_profiles_expose_three_targets_and_keep_lab_separate(self):
+        with mock.patch.object(rc, "SECRETS", self.secrets), \
+             mock.patch.object(rc, "RENDER", self.render), \
+             mock.patch.object(rc, "CATALOG", self.catalog), \
+             mock.patch.object(rc, "EXIT_NAMES", ["narsil"]):
+            rc.render_entry("moria")
+            rc.render_exit("narsil")
         with mock.patch.object(gp, "S", self.secrets), \
              mock.patch.object(gp, "ROOT", self.root), \
              mock.patch.object(gp, "OUT", self.profiles), \
              mock.patch.object(gp, "CATALOG", self.catalog):
             gp.main()
+        errors = verify_security.verify(self.root, self.secrets, self.catalog)
+        self.assertEqual(errors, [])
+        # Tampering with a target profile or actuator permissions must be detected.
+        tampered = self.profiles / "mieru/mieru-cascade-moria.json"
+        original = tampered.read_text()
+        tampered.write_text(original.replace("moria.example.test", "narsil.example.test"))
+        self.assertTrue(verify_security.verify(self.root, self.secrets, self.catalog))
+        tampered.write_text(original)
+        actuator = self.render / "moria/rootfs/etc/avari-server-gate/cascade-actuator.json"
+        actuator.chmod(0o644)
+        self.assertTrue(verify_security.verify(self.root, self.secrets, self.catalog))
+        actuator.chmod(0o600)
         manifest = json.loads((self.root / "profiles-manifest.json").read_text())
         target = [p for p in manifest["profiles"] if p.get("mode") == "target"]
         lab = [p for p in manifest["profiles"] if p.get("mode") == "lab"]

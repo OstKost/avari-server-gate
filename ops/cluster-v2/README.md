@@ -47,6 +47,8 @@
 4. `python3 render_configs.py` — пересоздаёт `render/` из `secrets.json` и `catalog.json`.
 5. `python3 generate_profiles.py` — пересоздаёт `profiles/` и манифест. После `has_vless=false` старые VLESS-профили узла удаляются.
 6. `python3 verify_catalog.py` — проверяет, что каталог, render и профили согласованы.
-7. `python3 test_local_singbox.py` — внешние проверки доступных профилей Mieru/Hysteria 2/VLESS. Отсутствующие профили (например, VLESS Play2Go) пропускаются.
+7. `python3 verify_security.py` — проверяет границы секретов, отсутствие Exit в target-профилях, `0600` actuator-конфига, fail-closed nftables/routing и source-restricted UFW для service-портов Exit.
+8. `python3 test_local_singbox.py` — внешние проверки доступных профилей Mieru/Hysteria 2/VLESS. Отсутствующие профили (например, VLESS Play2Go) пропускаются.
+9. На узле применить `/etc/cv2/ufw-cascade-setup.sh` (после проверки существующих правил SSH) и `systemctl enable --now cv2-cascade-nftables.service cv2-routing.service cv2-mieru-cascade.service cv2-hysteria-cascade.service`; для целевого AWG добавить peer уже в `awg0.conf`, перезапустить `awg-quick@awg0`.
 
 AWG-тесты в предыдущем журнале выполнялись реальным клиентом AmneziaWG в одноразовом network namespace; тестовая сеть удалена и в постоянную конфигурацию не входит.

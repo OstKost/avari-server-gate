@@ -34,6 +34,8 @@
 
 Имена файлов и ожидаемый exit перечислены также в `~/.config/avari/cluster-v2/profiles-manifest.json` вместе с SHA-256 файлов. Манифест не содержит паролей, ключей или UUID.
 
+Проверка секретов и изоляции: `python3 ops/cluster-v2/verify_security.py` (после `render_configs.py` и `generate_profiles.py`). Целевые профили не должны содержать домены/IP Exit и служебные credentials; actuator-конфиг не содержит секретов и имеет режим `0600`; UFW-скрипт открывает service-порты Exit только с IP Entry и разрешённого relay.
+
 ## Как импортировать
 
 - **AvariGate macOS:** «Профили» → импорт файла или вставка URI/JSON; AWG импортируется как `.conf`.

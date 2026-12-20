@@ -56,9 +56,9 @@
 | GATE-CASCADE-03 | 2. Контроллер намерения и восстановления | Durable intent до actuator, подтверждение только через observe, потеря ответа, частичный сбой, fail closed target, `Recover` после рестарта, operation lock; без выбора health-политики и без реального datapath | Выполнено 20.12.2026 — `internal/service/cascade_controller.go`, `cascade_controller_test.go`; actuator синтетический |
 | GATE-CASCADE-04 | 3. Три Entry и реальный actuator | Один Entry endpoint на протокол, пользовательские профили отдельно, пул Exit, конкретный datapath-адаптер для Mieru/Hysteria 2/AmneziaWG, сохранение Direct-маршрутов, запрет второго писателя конфигураций | Выполнено 21.12.2026 — системный Linux actuator, provisioning/generation целевых Entry-listener'ов, nftables-map, actuator-конфига и 3 target-профилей; синтетические тесты пройдены. Реальная VM-проверка относится к GATE-CASCADE-07 |
 | GATE-CASCADE-05 | 4. Политика, health/failover и API | Health-политика и split-rules, `RecordHealth` с гистерезисом/cooldown, sticky `Failover` без failback, `ManualSwitch` с break-glass, `ProbeAndFailover` и периодический health-loop, версионируемые `ApplyCascade`/`switch`/`block`/`refresh` с operation log, `/v1/cascades*`, capability `cascade`, OpenAPI и сгенерированный клиент | Выполнено 21.12.2026 — добавлен реальный Linux egress-probe через `SO_MARK`, периодический монитор и синтетические тесты; split-rules валидируются/вычисляются. Реальная per-adapter split-mаршрутизация на datapath остаётся ограничением |
-| GATE-CASCADE-06 | 5. Безопасность и изоляция | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables, отсутствие WAN-утечки, `no-store` для экспорта | Независимая часть хранилища/контроллера/API выполнена в GATE-CASCADE-02/03/05; datapath-часть заблокирована GATE-CASCADE-04 |
-| GATE-CASCADE-07 | 6. Тесты | Синтетические проверки модели/сбоев/рестарта; затем failover, независимость протоколов, отказ всех Exit, ручной switch, Linux VM | Синтетические тесты GATE-CASCADE-02/03/05 выполнены; реальный probe/actuator, split datapath и Linux VM зависят от GATE-CASCADE-04 |
-| GATE-CASCADE-08 | 7. Миграция и документация | 3 каскадных профиля вместо 12, lab-режим отдельно, обновление `cluster-v2` каталога, схемы, профилей и матрицы | Частично выполнено 21.12.2026: скрипты рендерят 3 target-профиля и сохраняют 12 lab; документация профилей обновлена; применение на узлы, топология и Linux-приёмка остаются |
+| GATE-CASCADE-06 | 5. Безопасность и изоляция | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables, отсутствие WAN-утечки, `no-store` для экспорта | Выполнено 21.12.2026 — проверки секретов/API/no-store, `verify_security.py`, генерация изолирующего UFW-скрипта, fail-closed nftables/routing и синтетические тесты |
+| GATE-CASCADE-07 | 6. Тесты | Синтетические проверки модели/сбоев/рестарта; failover, независимость протоколов, отказ всех Exit, ручной switch, Linux VM | Выполнено 21.12.2026 для standalone Gate — синтетические наборы и изолированная Debian 13 arm64 VM: real `nft`/`ip`, `SO_MARK`, actuator/probe/fail-closed; полный продуктовый POC-001/004/005 остаётся в `avari-cluster` |
+| GATE-CASCADE-08 | 7. Миграция и документация | 3 каскадных профиля вместо 12, lab-режим отдельно, обновление `cluster-v2` каталога, схемы, профилей и матрицы | Выполнено в репозитории 21.12.2026: 3 target + 12 lab профилей, target-конфиги, `topology.html`, matrix, setup-log, evidence; rollout на боевые VPS не выполнялся |
 
 ## GATE-CASCADE-02: что реализовано
 
@@ -201,17 +201,63 @@ listener'ов и перевод `ops/cluster-v2` на три целевых ка
   bounded operation log, HTTP lifecycle, no-store, capability и отклонение
   секретных полей.
 
+## GATE-CASCADE-06: что реализовано и проверено
+
+- State/API: строгий JSON отклоняет неизвестные/секретные поля, `Cache-Control:
+  no-store` на всех `/v1/cascades*`, ошибки actuator/probe не содержат сырой
+  текст команд; отдельный HTTP-тест проверяет отсутствие секрета в ответе,
+  `no-store` и state.
+- Actuator config: `/etc/avari-server-gate/cascade-actuator.json` только с
+  публичными ID/mapping, режим `0600`, запрет symlink и неизвестных полей.
+- `ops/cluster-v2/verify_security.py`: проверяет target-профили (только Entry,
+  отсутствие endpoint/credentials Exit), actuator-конфиг, nftables fail-closed
+  drop и map isolation, `unreachable default`/probe fwmark в routing,
+  source-restricted UFW-правила для служебных портов Exit.
+- `render_configs.py` дополнительно рендерит `/etc/cv2/ufw-cascade-setup.sh`:
+  Entry открывает только публичные Entry/direct-порты и route allow для AWG;
+  Exit открывает public direct/443, а service-порты — только с IP Entry и
+  разрешённого relay (`bree` для `fangorn`).
+- `test_target_cascade.py` проверяет verify_security на синтетике и ловит
+  подмену target-профиля/прав actuator-конфига.
+- `go test -race ./...`, `go vet ./...` и Python security checks успешно.
+
+## GATE-CASCADE-07: тесты и Linux VM
+
+- Все синтетические Go/Python наборы проходят на хосте и в изолированной
+  Debian 13 arm64 VM (QEMU + cloud-init, отдельный overlay, без production
+  credentials): real `nft` 1.1.3 принимает `inet avari_cascade` map/drop,
+  системный actuator применяет/наблюдает/блокирует Mieru/Hy2/AWG, AWG policy
+  routing проверяется на реальных veth/`ip rule`/`ip route`, `SO_MARK`
+  выставляется на реальном сокете, probe проходит к локальному TCP listener и
+  возвращает ошибку при закрытой цели.
+- Лог VM-прогона: [cascade-linux-vm.txt](../cluster-v2/evidence/cascade-linux-vm.txt).
+- Синтетические проверки безопасности: [cascade-security.txt](../cluster-v2/evidence/cascade-security.txt).
+- Ограничение: это standalone Gate control-plane/datapath-тест с синтетическими
+  интерфейсами и локальным listener, а не полный продуктовый POC-001/004/005 с
+  двумя реальными AWG-клиентами и боевыми Exit; продуктовая приёмка остаётся в
+  `avari-cluster` (E05).
+
+## GATE-CASCADE-08: миграция и документация
+
+- `ops/cluster-v2` генерирует 3 целевых каскадных профиля (`mode: target`) и
+  сохраняет 12 lab-профилей (`mode: lab`), а также target Entry listener'ы,
+  nftables-map, AWG peer/table, actuator-конфиг и UFW-скрипт.
+- Обновлены `docs/cluster-v2/profiles.md`, `README.md`, `topology.html`,
+  `matrix.md`, `setup-log.md` и `ops/cluster-v2/README.md`.
+- Боевые VPS не изменялись: rollout целевых конфигураций/профилей и полный
+  продуктовый POC остаются эксплуатационным шагом после локальной приёмки.
+
 ### Что остаётся за рамками GATE-CASCADE-04/05
 
-- Реальная Linux VM-проверка POC-001/004/005 и применение конфигурации на
-  узлы: GATE-CASCADE-07/08. На VPS команды `nft`/`ip` и новые профили не
-  применялись.
+- Применение конфигурации на боевые VPS и полный продуктовый POC-001/004/005
+  с реальными клиентами/Exit остаются вне репозитория; локальная Linux VM
+  проверка выполнена в GATE-CASCADE-07.
 - Split-правила валидируются и вычисляются (`EvaluateCascadeSplit`); отдельный
   per-adapter компилятор правил в nftables/proxy datapath (domain-suffix на L3
   без DNS-aware слоя, применение Direct/Cascade к конкретным соединениям)
   остаётся ограничением standalone-среза. До его появления политика не должна
   считаться применённой к реальному трафику.
-- UFW/nftables-проверки изоляции и отсутствия WAN-утечки на реальном стенде,
-  секреты service credentials в Vault/runtime — GATE-CASCADE-06/07.
+- UFW/nftables-проверки изоляции на боевых узлах и секреты service credentials
+  в Vault/runtime продукта остаются эксплуатационной/продуктовой проверкой.
 - Managed runtime `avari-runtime`, Node policy/audit и продуктовые POC —
   задачи `avari-cluster` (E05-S02..S07).

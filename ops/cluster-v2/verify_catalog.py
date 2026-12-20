@@ -26,6 +26,7 @@ if entry:
         "etc/systemd/system/cv2-mieru-cascade.service",
         "etc/systemd/system/cv2-hysteria-cascade.service",
         "etc/systemd/system/cv2-cascade-nftables.service",
+        "etc/cv2/ufw-cascade-setup.sh",
     ]
     for rel in required:
         if not (render / rel).exists():
@@ -42,6 +43,10 @@ if entry:
     lab = [p for p in manifest["profiles"] if p.get("mode") == "lab" and p.get("path") == "cascade"]
     if len(lab) != 3 * len([n for n, m in CAT.items() if m.get("role") == "exit"]):
         errors.append(f"{entry}: lab cascade profiles are not preserved separately")
+for node in CAT:
+    render = ROOT / "render" / node / "rootfs"
+    if not (render / "etc/cv2/ufw-cascade-setup.sh").exists():
+        errors.append(f"{node}: missing rendered UFW cascade setup")
 for p in manifest["profiles"]:
     if p["protocol"] == "vless-reality" and not CAT[p["node"]]["has_vless"]:
         errors.append(f"profile manifest still has VLESS for {p['node']}")

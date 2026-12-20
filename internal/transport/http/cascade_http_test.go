@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -16,9 +17,10 @@ import (
 )
 
 type httpCascadeActuator struct {
-	mu     sync.Mutex
-	routes map[service.CascadeProtocol]string
-	calls  int
+	mu       sync.Mutex
+	routes   map[service.CascadeProtocol]string
+	calls    int
+	applyErr error
 }
 
 func newHTTPCascadeActuator() *httpCascadeActuator {
@@ -29,6 +31,9 @@ func (a *httpCascadeActuator) ApplyCascadeRoute(_ context.Context, protocol serv
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls++
+	if a.applyErr != nil {
+		return a.applyErr
+	}
 	a.routes[protocol] = target
 	return nil
 }
@@ -226,3 +231,49 @@ func TestHTTP_CascadeLifecycle(t *testing.T) {
 }
 
 func strPtr(value string) *string { return &value }
+
+func TestHTTP_CascadeFailureDoesNotLeakActuatorDetails(t *testing.T) {
+	client, ctrl, actuator, _, token := setupCascadeHTTPServer(t)
+	ctx := context.Background()
+	policy := &service.CascadeHealthPolicy{IntervalSeconds: 5, TimeoutSeconds: 2, FailureThreshold: 1, SuccessThreshold: 1, CooldownSeconds: 30}
+	exits := []service.CascadeExit{{ID: "narsil", Endpoint: "narsil.example.net:28621", Priority: 1, Enabled: true}}
+	if _, err := ctrl.ApplyCascade("secret-leak-0001", service.CascadeProtocolMieru, service.CascadeApplySpec{Version: 1, Exits: exits, HealthPolicy: policy}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctrl.RecordHealth(service.CascadeProtocolMieru, "narsil", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	actuator.applyErr = errors.New("PRIVATE-SECRET-SENTINEL in command output")
+	sw, err := client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{OperationId: "secret-leak-0002", Version: 1, TargetExit: "narsil"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.StatusCode() != 500 {
+		t.Fatalf("failed actuation status = %d body=%s", sw.StatusCode(), sw.Body)
+	}
+	if sw.HTTPResponse.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("failure response missing no-store: %q", sw.HTTPResponse.Header.Get("Cache-Control"))
+	}
+	if strings.Contains(string(sw.Body), "PRIVATE-SECRET-SENTINEL") {
+		t.Fatalf("actuator error leaked through HTTP: %s", sw.Body)
+	}
+	state, err := ctrl.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateJSON, _ := json.Marshal(state)
+	if strings.Contains(string(stateJSON), "PRIVATE-SECRET-SENTINEL") {
+		t.Fatalf("actuator error leaked into state: %s", stateJSON)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(client.ClientInterface.(*gateclient.Client).Server, "/")+"/cascades/mieru", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || strings.Contains(string(body), "PRIVATE-SECRET-SENTINEL") {
+		t.Fatalf("GET cascade leaked actuator details: status=%d body=%s", resp.StatusCode, body)
+	}
+}

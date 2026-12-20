@@ -16,8 +16,13 @@
 
 На каждом узле настроены прямые подключения Mieru/TCP 28443, Hysteria 2/UDP 8443 и AmneziaWG/UDP 51820. VLESS + REALITY/TCP 443 работает на `moria`, `fangorn` и `angmar`; на узлах Play2Go `narsil` и `bree` VLESS отключён и исключён из развёртывания и выдачи профилей, а TCP/443 отдаёт легитимный HTTPS с собственным доверенным сертификатом узла (nginx).
 
-На `moria` дополнительно работают каскады:
+На `moria` подготовлены целевые каскады с единой точкой входа на протокол:
+- Mieru `:28500` (UID 9100) → nftables-map `cascade_marks_mieru` → активный Exit;
+- Hysteria 2 `:8450` (UID 9200) → nftables-map `cascade_marks_hy2` → активный Exit;
+- AmneziaWG peer `cascade-target` на `awg0` → policy table `2199` → активный Exit;
+- неизвестный mark-0 и отсутствие здорового Exit дают fail closed, Direct-маршруты не затрагиваются.
 
+Для POC-001/004/005 сохранены лабораторные per-exit пути:
 - Mieru: порты `28501` → `narsil:28621`, `28502` → `bree:28621`, `28503` → `fangorn:28621`, `28504` → `angmar:28621`.
 - Hysteria 2: порты `8451` → `narsil:8461`, `8452` → `bree:8461`, `8453` → `fangorn:8461`, `8454` → `angmar:8461`.
 - AmneziaWG: клиент → `moria:51820` → `awg-narsil`/`awg-bree`/`awg-fangorn`/`awg-angmar` → соответствующий exit `:51821`.
@@ -46,4 +51,4 @@ VLESS + REALITY в каскаде не участвует. Каталог раз
 - [Схема узлов и протоколов](topology.html)
 - [Отключение VLESS + REALITY на Play2Go](vless-disable.md)
 
-Воспроизводимые скрипты находятся в [`ops/cluster-v2`](../../ops/cluster-v2). Скрипты читают секреты из `~/.config/avari/cluster-v2/secrets.json` и в репозитории секретов не содержат.
+Воспроизводимые скрипты находятся в [`ops/cluster-v2`](../../ops/cluster-v2). Скрипты читают секреты из `~/.config/avari/cluster-v2/secrets.json` и в репозитории секретов не содержат. После рендера/генерации профилей выполняются проверки `verify_catalog.py` и `verify_security.py`; целевые UFW-правила рендерятся в `/etc/cv2/ufw-cascade-setup.sh`.

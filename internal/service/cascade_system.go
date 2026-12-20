@@ -413,8 +413,11 @@ func (a *SystemCascadeActuator) ruleOutput(ctx context.Context, binding *Cascade
 
 func awgRulePresent(output string, binding *CascadeAWGBinding) bool {
 	fields := strings.Fields(output)
+	peer := binding.PeerCIDR
+	peerHost := strings.TrimSuffix(peer, "/32")
 	for i := 0; i+3 < len(fields); i++ {
-		if fields[i] == "from" && fields[i+1] == binding.PeerCIDR && fields[i+2] == "lookup" && fields[i+3] == strconv.Itoa(binding.Table) {
+		if fields[i] == "from" && (fields[i+1] == peer || fields[i+1] == peerHost) &&
+			fields[i+2] == "lookup" && fields[i+3] == strconv.Itoa(binding.Table) {
 			return true
 		}
 	}

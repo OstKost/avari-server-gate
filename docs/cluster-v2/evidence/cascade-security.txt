@@ -1,0 +1,26 @@
+Security and synthetic checks (no real secrets):
+
+$ python3 ops/cluster-v2/test_target_cascade.py -v
+test_profiles_expose_three_targets_and_keep_lab_separate (__main__.TargetCascadeScriptsTest.test_profiles_expose_three_targets_and_keep_lab_separate) ... ok
+test_render_entry_adds_target_and_preserves_lab (__main__.TargetCascadeScriptsTest.test_render_entry_adds_target_and_preserves_lab) ... ok
+test_target_settings_are_deterministic_and_consistent (__main__.TargetCascadeScriptsTest.test_target_settings_are_deterministic_and_consistent) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.069s
+
+OK
+generated 13 profiles in /var/folders/_m/152cycgn3cv_gq1lm73spzfw0000gn/T/tmp_5scjxfv/profiles
+
+$ python3 -m py_compile ops/cluster-v2/*.py && bash -n ops/cluster-v2/*.sh
+PASS
+
+$ go test -race ./...
+?   	avari-server-gate/cmd/avari-server-gate	[no test files]
+ok  	avari-server-gate/internal/domain	(cached)
+?   	avari-server-gate/internal/gateclient	[no test files]
+ok  	avari-server-gate/internal/service	(cached)
+ok  	avari-server-gate/internal/transport/http	(cached)
+ok  	avari-server-gate/internal/tui	(cached)
+
+$ go vet ./...
+PASS
