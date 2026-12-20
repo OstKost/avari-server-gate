@@ -2,9 +2,13 @@
 
 [Data Plane](../../../avari-cluster/_docs/v0.7/data-plane.md) · [OQ-12 и решения](../../../avari-cluster/_docs/v0.7/decisions.md) · [План продукта и E05](../../../avari-cluster/_docs/development/release/cascade-single-entry-plan.md) · [E05 и E04](../../../avari-cluster/_docs/development/release/connectivity.md)
 
-Статус: план зафиксирован 20 декабря 2026. Применим только к
-`avari-server-gate`; продуктовый `avari-runtime`, Node, Vault, кластерный
-реестр Exit и POC-001/004/005 ведутся в `avari-cluster`.
+Статус: план зафиксирован 20 декабря 2026. OQ-12 (A1) и Data Plane ADR-036
+утверждены 20 декабря 2026 в
+[`data-plane-adr.md`](../../../avari-cluster/_docs/development/data-plane-adr.md);
+этапы GATE-CASCADE-04/05 разблокированы для реализации, POC-001/004/005 и
+продуктовый runtime остаются отдельными проверками. Применим только к
+`avari-server-gate`; продуктовый `avari-runtime`, Node, Vault и кластерный
+реестр Exit ведутся в `avari-cluster`.
 
 ## Цель
 
@@ -27,22 +31,21 @@
 
 На 20 декабря 2026:
 
-- **OQ-12 остаётся открытым.** Вариант в реестре решений не утверждён:
-  порядок провижининга и хранения служебных credentials Entry → Exit не
-  выбран. Поэтому Gate не принимает, не хранит и не возвращает служебные
-  credentials Exit; в модели есть только публичные идентификаторы, endpoint и
-  состояние.
-- **Data Plane ADR (E05-S01-T01) не принят.** В `connectivity.md` E05-S01
-  требует принятого Data Plane ADR и согласованного OQ-12. Не зафиксированы:
-  единица sticky-привязки, источник и пороги здоровья, cooldown, семантика
-  ручного переключения, судьба установленных соединений и точный формат
-  fail closed. Эти решения нельзя выбирать молчаливо.
+- **OQ-12 закрыт вариантом A1** и зафиксирован в [ADR-036](../../../avari-cluster/_docs/development/data-plane-adr.md):
+  явный admin provisioning на пару Entry→Exit, секреты локально на сторонах
+  (Vault runtime / защищённые файлы Gate), Node хранит только метаданные.
+  Gate по-прежнему не возвращает секреты через API и не хранит их в state.
+- **Data Plane ADR-036 принят** (E05-S01-T01): D1 — три Entry endpoint и
+  отдельные пользовательские профили; C1 — Node задаёт политику, runtime/Gate
+  локально выполняет failover; H1 — активный egress-probe с настраиваемыми
+  порогами; M1 — ручное переключение на здоровый Exit с отдельным break-glass;
+  F1 — fail closed только для Cascade-класса; S1 — упорядоченные split-правила
+  с default Cascade; G1 — версионируемые `ApplyCascade`/`ObserveCascade`.
 - **ADR-029, OQ-10A/11B и managed mode** относятся к продуктовому
   `avari-runtime`. Standalone Gate не объявляет себя managed runtime и не
   претендует на приёмку POC-011.
-- **POC-001/004/005** требуют реального Linux datapath и согласованной
-  политики. До неё допустимы только независимые локальные части: модель,
-  безопасное хранилище, fixtures и тесты.
+- **POC-001/004/005** требуют реального Linux datapath и остаются отдельными
+  проверками; ADR-036 фиксирует правила, но не подтверждает datapath.
 
 ## Этапы и задачи
 
@@ -51,8 +54,8 @@
 | GATE-CASCADE-01 | 0. Контракт и зависимости | Зафиксировать границы standalone Gate, план и конкретные блокеры OQ-12 / E05-S01-T01. Не выбирать datapath-архитектуру молча | Выполнено 20.12.2026 — этот документ |
 | GATE-CASCADE-02 | 1. Модель и durable state | Локальная модель `mieru`/`hy2`/`awg`, строгая проверка Exit ID/endpoint/priority, фазы и health-поля без секретов, атомарный файл `0600` с checksum, `fsync`, one-writer lock, optimistic generation, идемпотентная запись определения, тесты рестарта/сбоев | Выполнено 20.12.2026 — `internal/service/cascade.go`, `cascade_test.go` |
 | GATE-CASCADE-03 | 2. Контроллер намерения и восстановления | Durable intent до actuator, подтверждение только через observe, потеря ответа, частичный сбой, fail closed target, `Recover` после рестарта, operation lock; без выбора health-политики и без реального datapath | Выполнено 20.12.2026 — `internal/service/cascade_controller.go`, `cascade_controller_test.go`; actuator синтетический |
-| GATE-CASCADE-04 | 3. Три Entry и реальный actuator | Один listener/peer на протокол, пул Exit, конкретный datapath-адаптер для Mieru/Hysteria 2/AmneziaWG, сохранение Direct-маршрутов, запрет второго писателя конфигураций | Заблокировано E05-S01-T01 и OQ-12 |
-| GATE-CASCADE-05 | 4. Health/failover API | Локальный health-check, пороги, cooldown, sticky failover без failback, ручное переключение, `/v1/cascades*`, capability, OpenAPI и сгенерированный клиент | Заблокировано E05-S01-T01: не выбраны sticky unit, thresholds, cooldown, manual/failover семантика |
+| GATE-CASCADE-04 | 3. Три Entry и реальный actuator | Один Entry endpoint на протокол, пользовательские профили отдельно, пул Exit, конкретный datapath-адаптер для Mieru/Hysteria 2/AmneziaWG, сохранение Direct-маршрутов, запрет второго писателя конфигураций | Разблокировано ADR-036 (D1/C1); следующий этап реализации |
+| GATE-CASCADE-05 | 4. Health/failover API | Локальный egress health-check с порогами/cooldown, sticky failover без failback, ручное переключение и break-glass, `/v1/cascades*`, capability `cascade`, OpenAPI и сгенерированный клиент | Разблокировано ADR-036 (H1/M1/F1/S1/G1); следующий этап реализации |
 | GATE-CASCADE-06 | 5. Безопасность и изоляция | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables, отсутствие WAN-утечки, `no-store` для экспорта | Независимая часть хранилища выполнена в GATE-CASCADE-02/03; datapath-часть заблокирована GATE-CASCADE-04/05 |
 | GATE-CASCADE-07 | 6. Тесты | Синтетические проверки модели/сбоев/рестарта; затем failover, независимость протоколов, отказ всех Exit, ручной switch, Linux VM | Синтетические тесты GATE-CASCADE-02/03 выполнены; остальные заблокированы datapath-этапами |
 | GATE-CASCADE-08 | 7. Миграция и документация | 3 каскадных профиля вместо 12, lab-режим отдельно, обновление `cluster-v2` каталога, схемы, профилей и матрицы | Заблокировано GATE-CASCADE-04/05 и Linux-приёмкой |
@@ -119,11 +122,12 @@
 ### Чего ещё нет
 
 - Нет конкретного системного `CascadeActuator` для Mieru/Hysteria 2/AWG и
-  изменения их конфигураций/listener'ов: это GATE-CASCADE-04 после OQ-12 и
-  Data Plane ADR.
+  изменения их конфигураций/Entry-listener'ов: это GATE-CASCADE-04,
+  разблокировано ADR-036 (D1/C1) и OQ-12 A1.
 - Нет health-check, выбора Exit, порогов/cooldown, failover и manual switch:
   контроллер только безопасно применяет переданную цель и восстанавливает
-  состояние. Политика — GATE-CASCADE-05.
+  состояние. Политика — GATE-CASCADE-05; решения H1/M1/F1/S1/G1 зафиксированы
+  в ADR-036.
 - Нет HTTP endpoints `/v1/cascades*`, изменений OpenAPI, сгенерированного
   клиента и capability: API появится вместе с подтверждаемым runtime-действием,
   чтобы не возвращать успех при неизвестном результате.
