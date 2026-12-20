@@ -292,6 +292,12 @@ type CascadeList struct {
 	Generation int       `json:"generation"`
 }
 
+// CascadeOperationRequest defines model for CascadeOperationRequest.
+type CascadeOperationRequest struct {
+	OperationId string `json:"operation_id"`
+	Version     int    `json:"version"`
+}
+
 // CascadeSplitPolicy defines model for CascadeSplitPolicy.
 type CascadeSplitPolicy struct {
 	DefaultAction CascadeSplitPolicyDefaultAction `json:"default_action"`
@@ -330,8 +336,10 @@ type CascadeSwitchRecord struct {
 
 // CascadeSwitchRequest defines model for CascadeSwitchRequest.
 type CascadeSwitchRequest struct {
-	Force      *bool  `json:"force,omitempty"`
-	TargetExit string `json:"target_exit"`
+	Force       *bool  `json:"force,omitempty"`
+	OperationId string `json:"operation_id"`
+	TargetExit  string `json:"target_exit"`
+	Version     int    `json:"version"`
 }
 
 // ClientNames defines model for ClientNames.
@@ -755,6 +763,12 @@ type PostAmneziawgServiceJSONRequestBody PostAmneziawgServiceJSONBody
 // ApplyCascadeJSONRequestBody defines body for ApplyCascade for application/json ContentType.
 type ApplyCascadeJSONRequestBody = CascadeApplyRequest
 
+// BlockCascadeJSONRequestBody defines body for BlockCascade for application/json ContentType.
+type BlockCascadeJSONRequestBody = CascadeOperationRequest
+
+// RefreshCascadeJSONRequestBody defines body for RefreshCascade for application/json ContentType.
+type RefreshCascadeJSONRequestBody = CascadeOperationRequest
+
 // SwitchCascadeJSONRequestBody defines body for SwitchCascade for application/json ContentType.
 type SwitchCascadeJSONRequestBody = CascadeSwitchRequest
 
@@ -920,11 +934,15 @@ type ClientInterface interface {
 
 	ApplyCascade(ctx context.Context, protocol string, body ApplyCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// BlockCascade request
-	BlockCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// BlockCascadeWithBody request with any body
+	BlockCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// RefreshCascade request
-	RefreshCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	BlockCascade(ctx context.Context, protocol string, body BlockCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RefreshCascadeWithBody request with any body
+	RefreshCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RefreshCascade(ctx context.Context, protocol string, body RefreshCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SwitchCascadeWithBody request with any body
 	SwitchCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1234,8 +1252,8 @@ func (c *Client) ApplyCascade(ctx context.Context, protocol string, body ApplyCa
 	return c.Client.Do(req)
 }
 
-func (c *Client) BlockCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewBlockCascadeRequest(c.Server, protocol)
+func (c *Client) BlockCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBlockCascadeRequestWithBody(c.Server, protocol, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1246,8 +1264,32 @@ func (c *Client) BlockCascade(ctx context.Context, protocol string, reqEditors .
 	return c.Client.Do(req)
 }
 
-func (c *Client) RefreshCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRefreshCascadeRequest(c.Server, protocol)
+func (c *Client) BlockCascade(ctx context.Context, protocol string, body BlockCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBlockCascadeRequest(c.Server, protocol, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RefreshCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRefreshCascadeRequestWithBody(c.Server, protocol, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RefreshCascade(ctx context.Context, protocol string, body RefreshCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRefreshCascadeRequest(c.Server, protocol, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2211,8 +2253,19 @@ func NewApplyCascadeRequestWithBody(server string, protocol string, contentType 
 	return req, nil
 }
 
-// NewBlockCascadeRequest generates requests for BlockCascade
-func NewBlockCascadeRequest(server string, protocol string) (*http.Request, error) {
+// NewBlockCascadeRequest calls the generic BlockCascade builder with application/json body
+func NewBlockCascadeRequest(server string, protocol string, body BlockCascadeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBlockCascadeRequestWithBody(server, protocol, "application/json", bodyReader)
+}
+
+// NewBlockCascadeRequestWithBody generates requests for BlockCascade with any type of body
+func NewBlockCascadeRequestWithBody(server string, protocol string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -2237,16 +2290,29 @@ func NewBlockCascadeRequest(server string, protocol string) (*http.Request, erro
 		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	req, err := http.NewRequest("POST", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
 
+	req.Header.Add("Content-Type", contentType)
+
 	return req, nil
 }
 
-// NewRefreshCascadeRequest generates requests for RefreshCascade
-func NewRefreshCascadeRequest(server string, protocol string) (*http.Request, error) {
+// NewRefreshCascadeRequest calls the generic RefreshCascade builder with application/json body
+func NewRefreshCascadeRequest(server string, protocol string, body RefreshCascadeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRefreshCascadeRequestWithBody(server, protocol, "application/json", bodyReader)
+}
+
+// NewRefreshCascadeRequestWithBody generates requests for RefreshCascade with any type of body
+func NewRefreshCascadeRequestWithBody(server string, protocol string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -2271,10 +2337,12 @@ func NewRefreshCascadeRequest(server string, protocol string) (*http.Request, er
 		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	req, err := http.NewRequest("POST", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -3516,11 +3584,15 @@ type ClientWithResponsesInterface interface {
 
 	ApplyCascadeWithResponse(ctx context.Context, protocol string, body ApplyCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*ApplyCascadeResponse, error)
 
-	// BlockCascadeWithResponse request
-	BlockCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error)
+	// BlockCascadeWithBodyWithResponse request with any body
+	BlockCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error)
 
-	// RefreshCascadeWithResponse request
-	RefreshCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error)
+	BlockCascadeWithResponse(ctx context.Context, protocol string, body BlockCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error)
+
+	// RefreshCascadeWithBodyWithResponse request with any body
+	RefreshCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error)
+
+	RefreshCascadeWithResponse(ctx context.Context, protocol string, body RefreshCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error)
 
 	// SwitchCascadeWithBodyWithResponse request with any body
 	SwitchCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SwitchCascadeResponse, error)
@@ -4907,18 +4979,34 @@ func (c *ClientWithResponses) ApplyCascadeWithResponse(ctx context.Context, prot
 	return ParseApplyCascadeResponse(rsp)
 }
 
-// BlockCascadeWithResponse request returning *BlockCascadeResponse
-func (c *ClientWithResponses) BlockCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error) {
-	rsp, err := c.BlockCascade(ctx, protocol, reqEditors...)
+// BlockCascadeWithBodyWithResponse request with arbitrary body returning *BlockCascadeResponse
+func (c *ClientWithResponses) BlockCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error) {
+	rsp, err := c.BlockCascadeWithBody(ctx, protocol, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseBlockCascadeResponse(rsp)
 }
 
-// RefreshCascadeWithResponse request returning *RefreshCascadeResponse
-func (c *ClientWithResponses) RefreshCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error) {
-	rsp, err := c.RefreshCascade(ctx, protocol, reqEditors...)
+func (c *ClientWithResponses) BlockCascadeWithResponse(ctx context.Context, protocol string, body BlockCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error) {
+	rsp, err := c.BlockCascade(ctx, protocol, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBlockCascadeResponse(rsp)
+}
+
+// RefreshCascadeWithBodyWithResponse request with arbitrary body returning *RefreshCascadeResponse
+func (c *ClientWithResponses) RefreshCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error) {
+	rsp, err := c.RefreshCascadeWithBody(ctx, protocol, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRefreshCascadeResponse(rsp)
+}
+
+func (c *ClientWithResponses) RefreshCascadeWithResponse(ctx context.Context, protocol string, body RefreshCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error) {
+	rsp, err := c.RefreshCascade(ctx, protocol, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

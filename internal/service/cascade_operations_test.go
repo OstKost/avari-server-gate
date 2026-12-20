@@ -187,3 +187,101 @@ func TestApplyCascadePersistsBoundedOperationLog(t *testing.T) {
 		t.Fatalf("cascade version = %d", state.Cascades[0].Version)
 	}
 }
+
+func TestSwitchBlockRefreshOperationsAreIdempotentAndVersioned(t *testing.T) {
+	store := NewCascadeStore(filepathJoinTemp(t, "cascades.json"))
+	actuator := newFakeCascadeActuator()
+	probe := newFakeCascadeProbe()
+	ctrl := NewCascadeController(store, actuator)
+	ctrl.SetProbe(probe)
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	ctrl.now = func() time.Time { return now }
+	policy := &CascadeHealthPolicy{IntervalSeconds: 5, TimeoutSeconds: 2, FailureThreshold: 1, SuccessThreshold: 1, CooldownSeconds: 30}
+	exits := []CascadeExit{
+		{ID: "narsil", Endpoint: "narsil.example.net:28621", Priority: 1, Enabled: true},
+		{ID: "bree", Endpoint: "bree.example.net:28621", Priority: 2, Enabled: true},
+	}
+	if _, err := ctrl.ApplyCascade("op-create-0001", CascadeProtocolMieru, CascadeApplySpec{Version: 1, Exits: exits, HealthPolicy: policy}); err != nil {
+		t.Fatal(err)
+	}
+	for _, exit := range []string{"narsil", "bree"} {
+		if _, err := ctrl.RecordHealth(CascadeProtocolMieru, exit, true, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	switched, err := ctrl.ManualSwitchOperation(context.Background(), "op-switch-0001", CascadeProtocolMieru, "narsil", false, 1)
+	if err != nil {
+		t.Fatalf("switch operation: %v", err)
+	}
+	if switched.Phase != CascadePhaseActive || switched.ActiveExit != "narsil" || switched.LastSwitch == nil || switched.LastSwitch.OperationID != "op-switch-0001" {
+		t.Fatalf("switch result = %+v switch=%+v", switched, switched.LastSwitch)
+	}
+	state, _ := store.Load()
+	generation := state.Generation
+	calls := len(actuator.calls())
+	replayed, err := ctrl.ManualSwitchOperation(context.Background(), "op-switch-0001", CascadeProtocolMieru, "narsil", false, 1)
+	if err != nil || replayed.ActiveExit != "narsil" {
+		t.Fatalf("switch replay = %+v, %v", replayed, err)
+	}
+	stateAfter, _ := store.Load()
+	if stateAfter.Generation != generation || len(actuator.calls()) != calls {
+		t.Fatalf("switch replay mutated state/actuator: gen=%d/%d calls=%d/%d", generation, stateAfter.Generation, calls, len(actuator.calls()))
+	}
+	if _, err := ctrl.ManualSwitchOperation(context.Background(), "op-switch-0001", CascadeProtocolMieru, "bree", false, 1); !errors.Is(err, ErrCascadeOperationConflict) {
+		t.Fatalf("switch operation conflict = %v", err)
+	}
+	if _, err := ctrl.ManualSwitchOperation(context.Background(), "op-switch-0002", CascadeProtocolMieru, "narsil", false, 2); !errors.Is(err, ErrCascadeVersionConflict) {
+		t.Fatalf("switch version conflict = %v", err)
+	}
+
+	blocked, err := ctrl.BlockOperation(context.Background(), "op-block-0001", CascadeProtocolMieru, 1)
+	if err != nil || blocked.Phase != CascadePhaseUnavailable || blocked.ActiveExit != "" {
+		t.Fatalf("block operation = %+v, %v", blocked, err)
+	}
+	if blocked.LastSwitch == nil || blocked.LastSwitch.OperationID != "op-block-0001" {
+		t.Fatalf("block switch record = %+v", blocked.LastSwitch)
+	}
+	calls = len(actuator.calls())
+	replayBlock, err := ctrl.BlockOperation(context.Background(), "op-block-0001", CascadeProtocolMieru, 1)
+	if err != nil || replayBlock.Phase != CascadePhaseUnavailable || len(actuator.calls()) != calls {
+		t.Fatalf("block replay = %+v, %v calls=%d/%d", replayBlock, err, calls, len(actuator.calls()))
+	}
+	if _, err := ctrl.BlockOperation(context.Background(), "op-block-0001", CascadeProtocolMieru, 2); !errors.Is(err, ErrCascadeOperationConflict) {
+		t.Fatalf("block operation conflict = %v", err)
+	}
+	if _, err := ctrl.BlockOperation(context.Background(), "op-block-0002", CascadeProtocolMieru, 2); !errors.Is(err, ErrCascadeVersionConflict) {
+		t.Fatalf("block version conflict = %v", err)
+	}
+
+	probe.fail(CascadeProtocolMieru, "narsil")
+	refreshed, err := ctrl.RefreshOperation(context.Background(), "op-refresh-0001", CascadeProtocolMieru, 1)
+	if err != nil {
+		t.Fatalf("refresh operation: %v", err)
+	}
+	if refreshed.Phase != CascadePhaseActive || refreshed.ActiveExit != "bree" {
+		t.Fatalf("refresh result = %+v", refreshed)
+	}
+	if refreshed.LastSwitch == nil || refreshed.LastSwitch.OperationID != "op-refresh-0001" {
+		t.Fatalf("refresh switch record = %+v", refreshed.LastSwitch)
+	}
+	probeCalls := probe.callCount()
+	replayRefresh, err := ctrl.RefreshOperation(context.Background(), "op-refresh-0001", CascadeProtocolMieru, 1)
+	if err != nil || replayRefresh.ActiveExit != "bree" || probe.callCount() != probeCalls {
+		t.Fatalf("refresh replay = %+v, %v probes=%d/%d", replayRefresh, err, probeCalls, probe.callCount())
+	}
+	if _, err := ctrl.RefreshOperation(context.Background(), "op-refresh-0002", CascadeProtocolMieru, 2); !errors.Is(err, ErrCascadeVersionConflict) {
+		t.Fatalf("refresh version conflict = %v", err)
+	}
+
+	state, _ = store.Load()
+	actions := map[string]bool{}
+	for _, op := range state.Operations {
+		actions[op.Action] = true
+	}
+	for _, action := range []string{"apply", "switch", "block", "refresh"} {
+		if !actions[action] {
+			t.Fatalf("operation log missing action %q: %+v", action, state.Operations)
+		}
+	}
+}

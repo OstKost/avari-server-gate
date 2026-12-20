@@ -149,25 +149,36 @@ func TestHTTP_CascadeLifecycle(t *testing.T) {
 	}
 
 	// Manual switch requires healthy target unless force is explicit.
-	sw, err := client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{TargetExit: "narsil"})
+	sw, err := client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{OperationId: "http-switch-0001", Version: 1, TargetExit: "narsil"})
 	if err != nil || sw.StatusCode() != 409 || actuator.route(service.CascadeProtocolMieru) != "" {
 		t.Fatalf("unhealthy switch = %+v, %v route=%q", sw, err, actuator.route(service.CascadeProtocolMieru))
 	}
 	if _, err := ctrl.RecordHealth(service.CascadeProtocolMieru, "narsil", true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	sw, err = client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{TargetExit: "narsil"})
+	sw, err = client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{OperationId: "http-switch-0001", Version: 1, TargetExit: "narsil"})
 	if err != nil || sw.StatusCode() != 200 || sw.JSON200 == nil || sw.JSON200.Phase != gateclient.CascadePhase("active") || sw.JSON200.ActiveExit == nil || *sw.JSON200.ActiveExit != "narsil" {
 		t.Fatalf("healthy switch = %+v, %v", sw, err)
 	}
 	if actuator.route(service.CascadeProtocolMieru) != "narsil" {
 		t.Fatalf("actuator route = %q", actuator.route(service.CascadeProtocolMieru))
 	}
+	callsAfterSwitch := actuator.calls
+	replayed, err := client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{OperationId: "http-switch-0001", Version: 1, TargetExit: "narsil"})
+	if err != nil || replayed.StatusCode() != 200 || actuator.calls != callsAfterSwitch {
+		t.Fatalf("idempotent switch replay = %+v, %v calls=%d/%d", replayed, err, callsAfterSwitch, actuator.calls)
+	}
+	if conflict, err := client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{OperationId: "http-switch-0001", Version: 1, TargetExit: "bree"}); err != nil || conflict.StatusCode() != 409 {
+		t.Fatalf("switch operation conflict = %+v, %v", conflict, err)
+	}
+	if stale, err := client.SwitchCascadeWithResponse(ctx, "mieru", gateclient.CascadeSwitchRequest{OperationId: "http-switch-0002", Version: 2, TargetExit: "narsil"}); err != nil || stale.StatusCode() != 409 {
+		t.Fatalf("switch stale version = %+v, %v", stale, err)
+	}
 
 	// Force allows an unhealthy enabled exit and still confirms via observe.
 	probe.failures["narsil"] = true
 	probe.failures["bree"] = false
-	refresh, err := client.RefreshCascadeWithResponse(ctx, "mieru")
+	refresh, err := client.RefreshCascadeWithResponse(ctx, "mieru", gateclient.CascadeOperationRequest{OperationId: "http-refresh-0001", Version: 1})
 	if err != nil || refresh.StatusCode() != 200 || refresh.JSON200 == nil || refresh.JSON200.ActiveExit == nil || *refresh.JSON200.ActiveExit != "bree" {
 		t.Fatalf("refresh/failover = %+v, %v", refresh, err)
 	}
@@ -175,7 +186,7 @@ func TestHTTP_CascadeLifecycle(t *testing.T) {
 		t.Fatalf("probe calls=%d route=%q", probe.calls, actuator.route(service.CascadeProtocolMieru))
 	}
 
-	blocked, err := client.BlockCascadeWithResponse(ctx, "mieru")
+	blocked, err := client.BlockCascadeWithResponse(ctx, "mieru", gateclient.CascadeOperationRequest{OperationId: "http-block-0001", Version: 1})
 	if err != nil || blocked.StatusCode() != 200 || blocked.JSON200 == nil || blocked.JSON200.Phase != gateclient.CascadePhase("unavailable") {
 		t.Fatalf("block cascade = %+v, %v", blocked, err)
 	}

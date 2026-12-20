@@ -148,14 +148,16 @@ func (s *Server) handleSwitchCascade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		TargetExit string `json:"target_exit"`
-		Force      bool   `json:"force"`
+		OperationID string `json:"operation_id"`
+		Version     uint64 `json:"version"`
+		TargetExit  string `json:"target_exit"`
+		Force       bool   `json:"force"`
 	}
-	if err := decodeCascadeRequest(r, &req); err != nil || req.TargetExit == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "target_exit is required")
+	if err := decodeCascadeRequest(r, &req); err != nil || req.OperationID == "" || req.Version == 0 || req.TargetExit == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "operation_id, version and target_exit are required")
 		return
 	}
-	cascade, err := ctrl.ManualSwitch(r.Context(), protocol, req.TargetExit, req.Force)
+	cascade, err := ctrl.ManualSwitchOperation(r.Context(), req.OperationID, protocol, req.TargetExit, req.Force, req.Version)
 	if err != nil {
 		writeCascadeOperationError(w, err)
 		return
@@ -174,7 +176,15 @@ func (s *Server) handleBlockCascade(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "unsupported cascade protocol")
 		return
 	}
-	cascade, err := ctrl.Block(r.Context(), protocol)
+	var req struct {
+		OperationID string `json:"operation_id"`
+		Version     uint64 `json:"version"`
+	}
+	if err := decodeCascadeRequest(r, &req); err != nil || req.OperationID == "" || req.Version == 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "operation_id and version are required")
+		return
+	}
+	cascade, err := ctrl.BlockOperation(r.Context(), req.OperationID, protocol, req.Version)
 	if err != nil {
 		writeCascadeOperationError(w, err)
 		return
@@ -193,7 +203,15 @@ func (s *Server) handleRefreshCascade(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "unsupported cascade protocol")
 		return
 	}
-	cascade, err := ctrl.ProbeAndFailover(r.Context(), protocol)
+	var req struct {
+		OperationID string `json:"operation_id"`
+		Version     uint64 `json:"version"`
+	}
+	if err := decodeCascadeRequest(r, &req); err != nil || req.OperationID == "" || req.Version == 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "operation_id and version are required")
+		return
+	}
+	cascade, err := ctrl.RefreshOperation(r.Context(), req.OperationID, protocol, req.Version)
 	if err != nil {
 		writeCascadeOperationError(w, err)
 		return

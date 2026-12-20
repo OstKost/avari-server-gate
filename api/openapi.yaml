@@ -164,6 +164,12 @@ paths:
     post:
       summary: Fail closed cascade traffic for one protocol
       operationId: blockCascade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CascadeOperationRequest'
       responses:
         '200':
           description: Confirmed blocked cascade state
@@ -195,6 +201,12 @@ paths:
       summary: Run health probes and apply sticky failover
       description: Requires a configured probe and actuator; returns an error instead of a guessed state when observation is unavailable.
       operationId: refreshCascade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CascadeOperationRequest'
       responses:
         '200':
           description: Confirmed cascade state after probe and failover
@@ -1374,11 +1386,24 @@ components:
           $ref: '#/components/schemas/CascadeHealthPolicy'
         split_policy:
           $ref: '#/components/schemas/CascadeSplitPolicy'
+    CascadeOperationRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, version]
+      properties:
+        operation_id:
+          type: string
+        version:
+          type: integer
     CascadeSwitchRequest:
       type: object
       additionalProperties: false
-      required: [target_exit]
+      required: [operation_id, version, target_exit]
       properties:
+        operation_id:
+          type: string
+        version:
+          type: integer
         target_exit:
           type: string
         force:

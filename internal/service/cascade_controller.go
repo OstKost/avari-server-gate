@@ -153,16 +153,16 @@ func (c *CascadeController) SwitchExit(ctx context.Context, protocol CascadeProt
 	if target == "" {
 		return nil, fmt.Errorf("%w: target exit is required", ErrCascadeInvalid)
 	}
-	return c.applyTarget(ctx, protocol, target, "switch", false, false)
+	return c.applyTarget(ctx, protocol, target, "switch", false, false, "")
 }
 
 // Block attempts to fail closed cascade traffic for one protocol. Direct
 // routes and other protocols are outside this actuator contract.
 func (c *CascadeController) Block(ctx context.Context, protocol CascadeProtocol) (*Cascade, error) {
-	return c.applyTarget(ctx, protocol, "", "fail_closed", false, false)
+	return c.applyTarget(ctx, protocol, "", "fail_closed", false, false, "")
 }
 
-func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadeProtocol, target, reason string, manual, forced bool) (*Cascade, error) {
+func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadeProtocol, target, reason string, manual, forced bool, operationID string) (*Cascade, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -175,7 +175,7 @@ func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadePro
 	var result *Cascade
 	var resultErr error
 	err := c.withOperationLock(func() error {
-		result, resultErr = c.applyTargetLocked(ctx, protocol, target, reason, manual, forced)
+		result, resultErr = c.applyTargetLocked(ctx, protocol, target, reason, manual, forced, operationID)
 		return nil
 	})
 	if err != nil {
@@ -184,7 +184,7 @@ func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadePro
 	return result, resultErr
 }
 
-func (c *CascadeController) applyTargetLocked(ctx context.Context, protocol CascadeProtocol, target, reason string, manual, forced bool) (*Cascade, error) {
+func (c *CascadeController) applyTargetLocked(ctx context.Context, protocol CascadeProtocol, target, reason string, manual, forced bool, operationID string) (*Cascade, error) {
 	state, err := c.store.Load()
 	if err != nil {
 		return nil, err
@@ -281,12 +281,13 @@ func (c *CascadeController) applyTargetLocked(ctx context.Context, protocol Casc
 			}
 			confirmCascadeTarget(cascade, target, updateNow)
 			cascade.LastSwitch = &CascadeSwitchRecord{
-				From:   previousTarget,
-				To:     target,
-				Reason: reason,
-				Manual: manual,
-				Forced: forced,
-				At:     updateNow,
+				OperationID: operationID,
+				From:        previousTarget,
+				To:          target,
+				Reason:      reason,
+				Manual:      manual,
+				Forced:      forced,
+				At:          updateNow,
 			}
 			if manual {
 				cascade.ManualExit = target

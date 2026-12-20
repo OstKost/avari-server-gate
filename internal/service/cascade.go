@@ -124,12 +124,13 @@ type CascadeExitHealth struct {
 }
 
 type CascadeSwitchRecord struct {
-	From   string    `json:"from,omitempty"`
-	To     string    `json:"to,omitempty"`
-	Reason string    `json:"reason"`
-	Manual bool      `json:"manual,omitempty"`
-	Forced bool      `json:"forced,omitempty"`
-	At     time.Time `json:"at"`
+	OperationID string    `json:"operation_id,omitempty"`
+	From        string    `json:"from,omitempty"`
+	To          string    `json:"to,omitempty"`
+	Reason      string    `json:"reason"`
+	Manual      bool      `json:"manual,omitempty"`
+	Forced      bool      `json:"forced,omitempty"`
+	At          time.Time `json:"at"`
 }
 
 type Cascade struct {
@@ -150,6 +151,7 @@ type Cascade struct {
 
 type CascadeOperationRecord struct {
 	OperationID string          `json:"operation_id"`
+	Action      string          `json:"action"`
 	Protocol    CascadeProtocol `json:"protocol"`
 	RequestHash string          `json:"request_hash"`
 	Version     uint64          `json:"version"`
@@ -478,6 +480,9 @@ func normalizeCascade(c Cascade) (Cascade, error) {
 		if c.LastSwitch.At.IsZero() || len(c.LastSwitch.Reason) == 0 || len(c.LastSwitch.Reason) > 32 {
 			return Cascade{}, fmt.Errorf("%w: invalid switch record", ErrCascadeStateInvalid)
 		}
+		if c.LastSwitch.OperationID != "" && !cascadeOperationIDPattern.MatchString(c.LastSwitch.OperationID) {
+			return Cascade{}, fmt.Errorf("%w: invalid switch operation id", ErrCascadeStateInvalid)
+		}
 		for _, r := range c.LastSwitch.Reason {
 			if (r < 'a' || r > 'z') && r != '_' {
 				return Cascade{}, fmt.Errorf("%w: invalid switch reason", ErrCascadeStateInvalid)
@@ -522,6 +527,14 @@ func validateAndNormalizeCascadeState(state *CascadeState) error {
 	seenOps := make(map[string]bool, len(state.Operations))
 	for i := range state.Operations {
 		op := &state.Operations[i]
+		if op.Action == "" {
+			op.Action = "apply"
+		}
+		switch op.Action {
+		case "apply", "switch", "block", "refresh":
+		default:
+			return fmt.Errorf("%w: invalid cascade operation action", ErrCascadeStateInvalid)
+		}
 		if op.OperationID == "" || seenOps[op.OperationID] || !op.Protocol.Valid() ||
 			len(op.RequestHash) != sha256.Size*2 || op.Version == 0 || op.At.IsZero() {
 			return fmt.Errorf("%w: invalid cascade operation record", ErrCascadeStateInvalid)
