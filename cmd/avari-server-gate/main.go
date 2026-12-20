@@ -457,6 +457,10 @@ func runServe(args []string) {
 	defer signal.Stop(sigChan)
 	serverDone := make(chan error, 1)
 	log.Printf("Starting Avari Server Gate Management Daemon on %s", *listenAddr)
+	monitor := service.NewCascadeMonitor(adminSvc.CascadeController())
+	monitorCtx, cancelMonitor := context.WithCancel(context.Background())
+	defer cancelMonitor()
+	go monitor.Run(monitorCtx)
 	go func() { serverDone <- srv.Start() }()
 	select {
 	case err := <-serverDone:
@@ -465,6 +469,7 @@ func runServe(args []string) {
 		}
 	case <-sigChan:
 		log.Println("Shutting down management daemon...")
+		cancelMonitor()
 		// Start may still be preparing its listener. A signal is re-delivered
 		// using the default action rather than silently losing the shutdown.
 		signal.Stop(sigChan)

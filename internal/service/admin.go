@@ -49,6 +49,8 @@ func NewAdminService(
 	if cfgManager != nil && cfgManager.ConfigPath() != "" {
 		cfgPath = cfgManager.ConfigPath()
 	}
+	cascadeCtrl := NewCascadeController(NewCascadeStore(DefaultCascadeStatePath), NewSystemCascadeActuator())
+	cascadeCtrl.SetProbe(NewSystemCascadeProbe())
 	return &AdminService{
 		cfgManager:   cfgMgrOrDefault(cfgManager, cfgPath),
 		mitaCtrl:     mitaCtrl,
@@ -57,7 +59,7 @@ func NewAdminService(
 		hysteriaCtrl: NewSystemHysteriaController(),
 		awgCtrl:      NewSystemAmneziaWGController(),
 		vlessCtrl:    NewSystemVlessController(),
-		cascadeCtrl:  NewCascadeController(NewCascadeStore(DefaultCascadeStatePath), NewSystemCascadeActuator()),
+		cascadeCtrl:  cascadeCtrl,
 		version:      version,
 		commit:       commit,
 		startTime:    time.Now(),

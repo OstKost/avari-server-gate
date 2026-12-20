@@ -136,7 +136,7 @@ def render_common(node):
     output_lines = []
     for proto in ("mieru", "hy2"):
         for ex, c in n.get("cascade", {}).get(proto, {}).items():
-            output_lines.append(f'    meta skuid {c["uid"]} ct direction original meta mark set 0x{c["table"]}')
+            output_lines.append(f'    meta skuid {c["uid"]} ct direction original meta mark set 0x{c["table"]:x}')
     post_lines = [f'    oifname "{wan}" ip saddr {{ 10.66.66.0/24, 10.67.0.0/16 }} masquerade']
     for iface in upstream:
         post_lines.append(f'    oifname "{iface}" ip saddr 10.66.66.0/24 masquerade')
@@ -224,8 +224,8 @@ def render_entry(node):
   }}
   chain output {{
     type route hook output priority -200; policy accept;
-    meta skuid vmap @{target["mieru_map"]}
-    meta skuid vmap @{target["hy2_map"]}
+    meta skuid {target["mieru_uid"]} meta mark set meta skuid map @{target["mieru_map"]}
+    meta skuid {target["hy2_uid"]} meta mark set meta skuid map @{target["hy2_map"]}
     meta skuid {{ {target["mieru_uid"]}, {target["hy2_uid"]} }} meta mark 0 ct direction original drop
   }}
 }}
@@ -333,18 +333,21 @@ WantedBy=multi-user.target
     rules = []
     for ex in EXIT_NAMES:
         up = n["awg_upstream"][ex]
+        probe_pref = 10000 + up["table"]
         rules += [f"ip -4 route replace unreachable default table {up['table']} metric 1000",
                   f"ip -4 rule del pref {up['table']} 2>/dev/null || true",
-                  f"ip -4 rule add from {up['client_ip']}/32 lookup {up['table']} pref {up['table']}"]
+                  f"ip -4 rule add from {up['client_ip']}/32 lookup {up['table']} pref {up['table']}",
+                  f"ip -4 rule del pref {probe_pref} 2>/dev/null || true",
+                  f"ip -4 rule add fwmark 0x{up['table']:x} lookup {up['table']} pref {probe_pref}"]
     for proto in ("mieru", "hy2"):
         for ex in EXIT_NAMES:
             c = n["cascade"][proto][ex]; t=c["table"]; u=c["uid"]
             rules += [f"ip -4 route replace unreachable default table {t} metric 1000",
                       f"ip -6 route replace unreachable default table {t}",
                       f"ip -4 rule del pref {t} 2>/dev/null || true",
-                      f"ip -4 rule add fwmark 0x{t} lookup {t} pref {t}",
+                      f"ip -4 rule add fwmark 0x{t:x} lookup {t} pref {t}",
                       f"ip -6 rule del pref {t} 2>/dev/null || true",
-                      f"ip -6 rule add fwmark 0x{t} lookup {t} pref {t}"]
+                      f"ip -6 rule add fwmark 0x{t:x} lookup {t} pref {t}"]
     tawg = target["awg"]
     rules += [f"ip -4 route replace unreachable default table {tawg['table']} metric 1000",
               f"ip -4 rule del pref {tawg['table']} 2>/dev/null || true",
@@ -368,7 +371,9 @@ WantedBy=multi-user.target
             "peer_cidr": target["awg"]["client_ip"] + "/32",
             "table": target["awg"]["table"],
             "exit_interfaces": {ex: n["awg_upstream"][ex]["interface"] for ex in EXIT_NAMES},
+            "exit_tables": {ex: n["awg_upstream"][ex]["table"] for ex in EXIT_NAMES},
         },
+        "probe_targets": ["1.1.1.1:443", "8.8.8.8:443"],
     }
     write(node, "/etc/avari-server-gate/cascade-actuator.json", json.dumps(actuator, indent=2, sort_keys=True) + "\n", 0o600)
     routing_unit = """[Unit]

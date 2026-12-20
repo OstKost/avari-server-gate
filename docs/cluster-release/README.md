@@ -23,8 +23,8 @@
 | GATE-CASCADE-01 | Зафиксировать план standalone Gate и конкретные зависимости от OQ-12 и Data Plane ADR, не выбирая datapath-архитектуру молчаливо | Gate · [план и зависимости](cascade.md), выполнено 20 декабря 2026 |
 | GATE-CASCADE-02 | Локальная модель трёх протоколов и durable state без секретов: строгая валидация, атомарный `0600`-файл с checksum, one-writer lock, optimistic generation, идемпотентная запись и тесты рестарта/частичных сбоев | Gate · `internal/service/cascade.go`, [план и ограничения](cascade.md#gate-cascade-02-что-реализовано), выполнено 20 декабря 2026 |
 | GATE-CASCADE-03 | Контроллер намерения, подтверждения и восстановления: durable intent до actuator, успех только после observe, потеря ответа, частичный сбой, fail closed, `Recover` после рестарта и operation lock | Gate · `internal/service/cascade_controller.go`, [план и ограничения](cascade.md#gate-cascade-03-что-реализовано), выполнено 20 декабря 2026 на синтетическом actuator |
-| GATE-CASCADE-04 | Один Entry endpoint на протокол, отдельные пользовательские профили, пул Exit, реальный datapath-адаптер и сохранение Direct-маршрутов | Gate + Integration · [системный Linux actuator и provisioning `cluster-v2`](cascade.md#gate-cascade-04-системный-actuator) выполнены 21 декабря 2026 и проверены fake-runner/синтетическими тестами; применение на VM и реальный трафик остаются |
-| GATE-CASCADE-05 | Health-политика, пороги, cooldown, sticky failover без failback, ручной switch и break-glass, split-rules, версионируемые `ApplyCascade`/switch/block/refresh с operation log, `/v1/cascades*` с OpenAPI-клиентом и capability `cascade: 1` | Gate · [реализовано на синтетическом probe](cascade.md#gate-cascade-05-что-реализовано), 21 декабря 2026; реальный egress-probe и split datapath — следующий срез |
+| GATE-CASCADE-04 | Один Entry endpoint на протокол, отдельные пользовательские профили, пул Exit, реальный datapath-адаптер и сохранение Direct-маршрутов | Gate + Integration · [системный Linux actuator и provisioning `cluster-v2`](cascade.md#gate-cascade-04-системный-actuator) выполнены 21 декабря 2026; синтетические тесты пройдены, VM-проверка — GATE-CASCADE-07 |
+| GATE-CASCADE-05 | Health-политика, пороги, cooldown, sticky failover без failback, ручной switch и break-glass, split-rules, версионируемые `ApplyCascade`/switch/block/refresh с operation log, реальный Linux egress-probe и health-loop, `/v1/cascades*` с OpenAPI-клиентом и capability `cascade: 1` | Gate · [реализовано и покрыто тестами](cascade.md#gate-cascade-05-что-реализовано), 21 декабря 2026; реальная VM-проверка — GATE-CASCADE-07, per-adapter split datapath остаётся ограничением |
 | GATE-CASCADE-06 | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables и fail closed | Gate + Integration · независимая часть хранилища/контроллера/API выполнена в GATE-CASCADE-02/03/05; datapath-часть зависит от GATE-CASCADE-04 |
 | GATE-CASCADE-07 | Синтетические проверки сбоев, рестарта, failover и Linux VM | Gate + QA · синтетические проверки GATE-CASCADE-02/03/05 выполнены; реальный probe/actuator, split datapath и VM зависят от GATE-CASCADE-04 |
 | GATE-CASCADE-08 | Перевести `cluster-v2` на 3 целевых каскада, сохранив 12 lab-путей отдельно; обновить схему, профили, матрицу и журнал | Gate · скрипты/профили/документация обновлены 21 декабря 2026; применение на узлы, топология и Linux-приёмка остаются |
@@ -34,11 +34,12 @@
 Задачи AWG Direct закрыты. По каскадам зафиксирован план и выполнены
 независимые этапы локальной модели/хранилища и контроллера намерения и
 восстановления (GATE-CASCADE-01/02/03), проверенные на синтетическом actuator.
-Data Plane ADR-036 и OQ-12 (A1) утверждены 20.12.2026; после этого реализован
-GATE-CASCADE-05 на синтетическом actuator/probe: политика, failover, split
-rules, версионируемый `ApplyCascade`, `/v1/cascades*`, capability `cascade: 1`
-и OpenAPI-клиент. Реальный системный actuator/Entry-listener, egress-probe и
-применение split-правил к datapath остаются GATE-CASCADE-04; Gate не объявляет
-успех переключения без подтверждения наблюдением. Открытые продуктовые зависимости относятся к
+Data Plane ADR-036 и OQ-12 (A1) утверждены 20.12.2026. Реализованы и закрыты
+GATE-CASCADE-04/05 на уровне standalone Gate: системный actuator и provisioning
+Entry-listener'ов, политика/failover, версионируемые операции, API/OpenAPI,
+реальный Linux egress-probe через `SO_MARK` и периодический health-loop.
+Открыты GATE-CASCADE-06/07/08: security/isolation проверки, Linux VM POC и
+финальная миграция/документация; per-adapter split datapath остаётся
+ограничением standalone-среза. Открытые продуктовые зависимости относятся к
 `avari-runtime` и релизной приёмке в `avari-cluster`: полный POC-011, managed
 mode, Vault, каскады E05, клиенты E06, наблюдаемость E07 и выпуск E08.

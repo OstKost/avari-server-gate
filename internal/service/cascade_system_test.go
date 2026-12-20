@@ -246,7 +246,9 @@ func systemCascadeTestConfig() SystemCascadeConfig {
 			PeerCIDR:       "10.66.66.99/32",
 			Table:          2199,
 			ExitInterfaces: map[string]string{"narsil": "awg-narsil", "bree": "awg-bree"},
+			ExitTables:     map[string]int{"narsil": 2101, "bree": 2102},
 		},
+		ProbeTargets: []string{"198.51.100.10:443", "198.51.100.11:443"},
 	}
 }
 
@@ -259,7 +261,7 @@ func TestSystemCascadeConfigValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid config: %v", err)
 	}
-	if cfg.Mieru.NftTable != defaultCascadeActuatorNftTable || cfg.Mieru.NftMap != defaultCascadeActuatorMieruNftMap || cfg.Hy2.NftMap != defaultCascadeActuatorHy2NftMap || cfg.AWG.PeerCIDR != "10.66.66.99/32" {
+	if cfg.Mieru.NftTable != defaultCascadeActuatorNftTable || cfg.Mieru.NftMap != defaultCascadeActuatorMieruNftMap || cfg.Hy2.NftMap != defaultCascadeActuatorHy2NftMap || cfg.AWG.PeerCIDR != "10.66.66.99/32" || cfg.AWG.ExitTables["narsil"] != 2101 || len(cfg.ProbeTargets) != 2 {
 		t.Fatalf("normalized config = %+v", cfg)
 	}
 

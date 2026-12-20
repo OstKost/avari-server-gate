@@ -41,13 +41,17 @@ type CascadeAWGBinding struct {
 	PeerCIDR       string            `json:"peer_cidr"`
 	Table          int               `json:"table"`
 	ExitInterfaces map[string]string `json:"exit_interfaces"`
+	ExitTables     map[string]int    `json:"exit_tables"`
 }
 
 type SystemCascadeConfig struct {
-	Mieru *CascadeUIDBinding `json:"mieru,omitempty"`
-	Hy2   *CascadeUIDBinding `json:"hy2,omitempty"`
-	AWG   *CascadeAWGBinding `json:"awg,omitempty"`
+	Mieru        *CascadeUIDBinding `json:"mieru,omitempty"`
+	Hy2          *CascadeUIDBinding `json:"hy2,omitempty"`
+	AWG          *CascadeAWGBinding `json:"awg,omitempty"`
+	ProbeTargets []string           `json:"probe_targets,omitempty"`
 }
+
+var DefaultCascadeProbeTargets = []string{"1.1.1.1:443", "8.8.8.8:443"}
 
 type cascadeCommandRunner interface {
 	Run(ctx context.Context, stdin, name string, args ...string) (string, error)
@@ -200,7 +204,8 @@ func normalizeAWGBinding(binding *CascadeAWGBinding) (*CascadeAWGBinding, error)
 	if binding == nil {
 		return nil, nil
 	}
-	if binding.Table < 1 || binding.Table > 1<<31-1 || len(binding.ExitInterfaces) == 0 || len(binding.ExitInterfaces) > maxCascadeExits {
+	if binding.Table < 1 || binding.Table > 1<<31-1 || len(binding.ExitInterfaces) == 0 || len(binding.ExitInterfaces) > maxCascadeExits ||
+		len(binding.ExitTables) != len(binding.ExitInterfaces) {
 		return nil, ErrCascadeSystemConfig
 	}
 	peer := net.ParseIP(strings.TrimSpace(binding.PeerCIDR))
@@ -219,8 +224,10 @@ func normalizeAWGBinding(binding *CascadeAWGBinding) (*CascadeAWGBinding, error)
 		PeerCIDR:       peer.String() + "/32",
 		Table:          binding.Table,
 		ExitInterfaces: make(map[string]string, len(binding.ExitInterfaces)),
+		ExitTables:     make(map[string]int, len(binding.ExitTables)),
 	}
 	usedInterfaces := make(map[string]bool, len(binding.ExitInterfaces))
+	usedTables := make(map[int]bool, len(binding.ExitTables))
 	for exitID, iface := range binding.ExitInterfaces {
 		if err := validateCascadeExitID(exitID); err != nil || !cascadeInterfaceName.MatchString(iface) ||
 			iface == "." || iface == ".." || usedInterfaces[iface] {
@@ -228,6 +235,15 @@ func normalizeAWGBinding(binding *CascadeAWGBinding) (*CascadeAWGBinding, error)
 		}
 		usedInterfaces[iface] = true
 		out.ExitInterfaces[exitID] = iface
+		table, ok := binding.ExitTables[exitID]
+		if !ok || table < 1 || table > 1<<31-1 || table == binding.Table || usedTables[table] {
+			return nil, ErrCascadeSystemConfig
+		}
+		usedTables[table] = true
+		out.ExitTables[exitID] = table
+	}
+	if len(out.ExitTables) != len(out.ExitInterfaces) {
+		return nil, ErrCascadeSystemConfig
 	}
 	return out, nil
 }
@@ -251,6 +267,10 @@ func normalizeSystemCascadeConfig(cfg *SystemCascadeConfig) (*SystemCascadeConfi
 	if mieru == nil && hy2 == nil && awg == nil {
 		return nil, ErrCascadeSystemConfig
 	}
+	targets, err := normalizeCascadeProbeTargets(cfg.ProbeTargets)
+	if err != nil {
+		return nil, err
+	}
 	if mieru != nil && hy2 != nil {
 		if mieru.UID == hy2.UID {
 			return nil, ErrCascadeSystemConfig
@@ -259,7 +279,37 @@ func normalizeSystemCascadeConfig(cfg *SystemCascadeConfig) (*SystemCascadeConfi
 			return nil, ErrCascadeSystemConfig
 		}
 	}
-	return &SystemCascadeConfig{Mieru: mieru, Hy2: hy2, AWG: awg}, nil
+	return &SystemCascadeConfig{Mieru: mieru, Hy2: hy2, AWG: awg, ProbeTargets: targets}, nil
+}
+
+func normalizeCascadeProbeTargets(targets []string) ([]string, error) {
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	if len(targets) > 16 {
+		return nil, ErrCascadeSystemConfig
+	}
+	out := make([]string, 0, len(targets))
+	seen := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		if strings.TrimSpace(target) != target || strings.ContainsAny(target, " \t\r\n/@?#\\") {
+			return nil, ErrCascadeSystemConfig
+		}
+		host, portText, err := net.SplitHostPort(target)
+		if err != nil || validateCascadeHost(host) != nil {
+			return nil, ErrCascadeSystemConfig
+		}
+		port, err := strconv.Atoi(portText)
+		if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != portText {
+			return nil, ErrCascadeSystemConfig
+		}
+		if seen[target] {
+			return nil, ErrCascadeSystemConfig
+		}
+		seen[target] = true
+		out = append(out, target)
+	}
+	return out, nil
 }
 
 func (a *SystemCascadeActuator) loadConfiguration() (*SystemCascadeConfig, error) {
