@@ -153,7 +153,7 @@ On an existing installation, save the current service configuration and token be
 
 After setup, run `sudo asg` to open the terminal interface. The full command is `sudo avari-server-gate`.
 
-To install VLESS + Reality, run `sudo asg`, open the protocol installation menu and press `4`.
+To install VLESS + Reality, run `sudo asg`, open the protocol installation menu and press `4`. Gate pins the official Xray installer to `v26.11.9` (`curl … install-release.sh | bash -s -- install --version v26.11.9`) and checks the installed/current version against the verified matrix: `v26.11.9` for classic and X25519MLKEM768 targets, and legacy `v25.10.15` for non-PQ targets such as `www.github.com`/`dl.google.com`. Unknown versions fail with a clear error and the pinned install command. Compatibility matrix and cross-project smoke: `avari-gate-core/docs/REALITY_COMPAT.md`.
 
 ### Per-client interoperability
 

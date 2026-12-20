@@ -286,3 +286,43 @@ func TestAWGRejectSwappedPeer(t *testing.T) {
 		t.Fatal("runtime changed")
 	}
 }
+
+func TestAWGDirectCompatibilityFixtures(t *testing.T) {
+	serverPath := filepath.Join("testdata", "awg-direct-v1", "server.conf")
+	ctrl := &SystemAmneziaWGController{ServerConfigPath: serverPath}
+	peers, err := ctrl.configuredPeers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(peers.names, map[string]string{
+		"alice": "c7LYt2qptTZgAyvI9di+46OuTjs6f9Sa3oH3NHo0qmg=",
+		"bob":   "f0QvtOzJ3WzeRjWIH74rtDO2ewBJNcQzDSHjb2gaDhI=",
+	}) || len(peers.keys) != 2 {
+		t.Fatalf("named fixtures = %+v", peers)
+	}
+
+	ctrl.ServerConfigPath = filepath.Join("testdata", "awg-direct-v1", "legacy-server.conf")
+	legacy, err := ctrl.configuredPeers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(legacy.names, map[string]string{
+		"bob": "f0QvtOzJ3WzeRjWIH74rtDO2ewBJNcQzDSHjb2gaDhI=",
+	}) || len(legacy.keys) != 2 {
+		t.Fatalf("legacy fixture = %+v", legacy)
+	}
+	legacyKey := "fTSkgV+muYJTXmCvO9m0lVaBYIDxZB/4HSt8iugmikQ="
+	if !legacy.keys[legacyKey] {
+		t.Fatal("unlabeled legacy peer key was lost")
+	}
+
+	for _, name := range []string{"server.conf", "legacy-server.conf"} {
+		raw, err := os.ReadFile(filepath.Join("testdata", "awg-direct-v1", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte("PrivateKey")) {
+			t.Fatalf("%s contains private key material", name)
+		}
+	}
+}
