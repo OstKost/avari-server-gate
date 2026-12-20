@@ -35,6 +35,7 @@ type CascadeActuator interface {
 type CascadeController struct {
 	store    *CascadeStore
 	actuator CascadeActuator
+	probe    CascadeProbe
 	mu       sync.Mutex
 	now      func() time.Time
 }
@@ -145,23 +146,23 @@ func (c *CascadeController) Status(protocol CascadeProtocol) (*Cascade, error) {
 }
 
 // SwitchExit durably records intent, applies the requested exit, and only
-// reports success after ObserveCascadeRoute confirms it. A lost actuator reply
-// is accepted only if observation confirms the target; any ambiguity is
-// persisted as "unknown" and returned as an error.
+// reports success after ObserveCascadeRoute confirms it. It is the low-level
+// primitive used by tests and controlled reconciliation; manual operator
+// requests go through ManualSwitch which enforces the ADR healthy-exit rule.
 func (c *CascadeController) SwitchExit(ctx context.Context, protocol CascadeProtocol, target string) (*Cascade, error) {
 	if target == "" {
 		return nil, fmt.Errorf("%w: target exit is required", ErrCascadeInvalid)
 	}
-	return c.applyTarget(ctx, protocol, target)
+	return c.applyTarget(ctx, protocol, target, "switch", false, false)
 }
 
 // Block attempts to fail closed cascade traffic for one protocol. Direct
 // routes and other protocols are outside this actuator contract.
 func (c *CascadeController) Block(ctx context.Context, protocol CascadeProtocol) (*Cascade, error) {
-	return c.applyTarget(ctx, protocol, "")
+	return c.applyTarget(ctx, protocol, "", "fail_closed", false, false)
 }
 
-func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadeProtocol, target string) (*Cascade, error) {
+func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadeProtocol, target, reason string, manual, forced bool) (*Cascade, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -174,10 +175,47 @@ func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadePro
 	var result *Cascade
 	var resultErr error
 	err := c.withOperationLock(func() error {
-		state, err := c.store.Load()
-		if err != nil {
-			return err
+		result, resultErr = c.applyTargetLocked(ctx, protocol, target, reason, manual, forced)
+		return nil
+	})
+	if err != nil {
+		return result, err
+	}
+	return result, resultErr
+}
+
+func (c *CascadeController) applyTargetLocked(ctx context.Context, protocol CascadeProtocol, target, reason string, manual, forced bool) (*Cascade, error) {
+	state, err := c.store.Load()
+	if err != nil {
+		return nil, err
+	}
+	cascade, ok := findCascade(state, protocol)
+	if !ok {
+		return nil, ErrCascadeNotConfigured
+	}
+	if cascade.Phase == CascadePhaseApplying || cascade.Phase == CascadePhaseUnknown {
+		return nil, ErrCascadeRecoveryRequired
+	}
+	previousPhase := cascade.Phase
+	previousActive := cascade.ActiveExit
+	previousTarget := previousActive
+	if target != "" {
+		exit, exists := cascadeExitByID(*cascade, target)
+		if !exists {
+			return nil, fmt.Errorf("%w: unknown target exit", ErrCascadeInvalid)
 		}
+		if !exit.Enabled {
+			return nil, fmt.Errorf("%w: target exit is disabled", ErrCascadeExitUnavailable)
+		}
+	}
+	if (previousPhase == CascadePhaseActive && previousActive == target) ||
+		(previousPhase == CascadePhaseUnavailable && target == "") {
+		cp := cloneCascade(*cascade)
+		return &cp, nil
+	}
+
+	now := c.currentTime()
+	_, err = c.store.Update(state.Generation, func(state *CascadeState) error {
 		cascade, ok := findCascade(state, protocol)
 		if !ok {
 			return ErrCascadeNotConfigured
@@ -185,139 +223,37 @@ func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadePro
 		if cascade.Phase == CascadePhaseApplying || cascade.Phase == CascadePhaseUnknown {
 			return ErrCascadeRecoveryRequired
 		}
-		previousPhase := cascade.Phase
-		previousActive := cascade.ActiveExit
-		previousTarget := previousActive
-		if previousPhase == CascadePhaseUnavailable {
-			previousTarget = ""
-		}
-		if target != "" {
-			exit, exists := cascadeExitByID(*cascade, target)
-			if !exists {
-				return fmt.Errorf("%w: unknown target exit", ErrCascadeInvalid)
-			}
-			if !exit.Enabled {
-				return fmt.Errorf("%w: target exit is disabled", ErrCascadeExitUnavailable)
-			}
-		}
-		if (previousPhase == CascadePhaseActive && previousActive == target) ||
-			(previousPhase == CascadePhaseUnavailable && target == "") {
-			cp := cloneCascade(*cascade)
-			result = &cp
-			return nil
-		}
+		cascade.Phase = CascadePhaseApplying
+		cascade.PendingExit = target
+		cascade.PendingBlocked = target == ""
+		cascade.UpdatedAt = now
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
-		now := c.currentTime()
-		_, err = c.store.Update(state.Generation, func(state *CascadeState) error {
-			cascade, ok := findCascade(state, protocol)
-			if !ok {
-				return ErrCascadeNotConfigured
-			}
-			if cascade.Phase == CascadePhaseApplying || cascade.Phase == CascadePhaseUnknown {
-				return ErrCascadeRecoveryRequired
-			}
-			cascade.Phase = CascadePhaseApplying
-			cascade.PendingExit = target
-			cascade.PendingBlocked = target == ""
-			cascade.UpdatedAt = now
-			return nil
-		})
-		if err != nil {
-			return err
-		}
+	applyErr := c.actuator.ApplyCascadeRoute(ctx, protocol, target)
+	observed, observeErr := c.actuator.ObserveCascadeRoute(ctx, protocol)
 
-		applyErr := c.actuator.ApplyCascadeRoute(ctx, protocol, target)
-		observed, observeErr := c.actuator.ObserveCascadeRoute(ctx, protocol)
+	current, err := c.store.Load()
+	if err != nil {
+		return nil, errors.Join(ErrCascadeNotConfirmed, err)
+	}
+	// Ensure the durable intent still belongs to this operation before
+	// changing it. A concurrent external state change must not be masked.
+	currentCascade, ok := findCascade(current, protocol)
+	if !ok {
+		return nil, errors.Join(ErrCascadeNotConfirmed, ErrCascadeNotConfigured)
+	}
+	if currentCascade.Phase != CascadePhaseApplying ||
+		currentCascade.PendingExit != target || currentCascade.PendingBlocked != (target == "") {
+		cp := cloneCascade(*currentCascade)
+		return &cp, errors.Join(ErrCascadeNotConfirmed, ErrCascadeStateConflict)
+	}
 
-		current, err := c.store.Load()
-		if err != nil {
-			resultErr = errors.Join(ErrCascadeNotConfirmed, err)
-			return nil
-		}
-		// Ensure the durable intent still belongs to this operation before
-		// changing it. A concurrent external state change must not be masked.
-		currentCascade, ok := findCascade(current, protocol)
-		if !ok {
-			resultErr = errors.Join(ErrCascadeNotConfirmed, ErrCascadeNotConfigured)
-			return nil
-		}
-		if currentCascade.Phase != CascadePhaseApplying ||
-			currentCascade.PendingExit != target || currentCascade.PendingBlocked != (target == "") {
-			resultErr = errors.Join(ErrCascadeNotConfirmed, ErrCascadeStateConflict)
-			cp := cloneCascade(*currentCascade)
-			result = &cp
-			return nil
-		}
-
-		updateNow := c.currentTime()
-		if observeErr != nil {
-			updated, updateErr := c.store.Update(current.Generation, func(state *CascadeState) error {
-				cascade, ok := findCascade(state, protocol)
-				if !ok {
-					return ErrCascadeNotConfigured
-				}
-				cascade.Phase = CascadePhaseUnknown
-				cascade.UpdatedAt = updateNow
-				return nil
-			})
-			if updateErr != nil {
-				resultErr = errors.Join(ErrCascadeObservationFailed, updateErr)
-				return nil
-			}
-			if updatedCascade, ok := findCascade(updated, protocol); ok {
-				cp := cloneCascade(*updatedCascade)
-				result = &cp
-			}
-			resultErr = ErrCascadeObservationFailed
-			return nil
-		}
-
-		if observed == target {
-			updated, updateErr := c.store.Update(current.Generation, func(state *CascadeState) error {
-				cascade, ok := findCascade(state, protocol)
-				if !ok {
-					return ErrCascadeNotConfigured
-				}
-				confirmCascadeTarget(cascade, target, updateNow)
-				return nil
-			})
-			if updateErr != nil {
-				resultErr = errors.Join(ErrCascadeNotConfirmed, updateErr)
-				return nil
-			}
-			if updatedCascade, ok := findCascade(updated, protocol); ok {
-				cp := cloneCascade(*updatedCascade)
-				result = &cp
-			}
-			// applyErr is ignored here only because observation independently
-			// confirmed the requested runtime target.
-			return nil
-		}
-
-		if observed == previousTarget {
-			updated, updateErr := c.store.Update(current.Generation, func(state *CascadeState) error {
-				cascade, ok := findCascade(state, protocol)
-				if !ok {
-					return ErrCascadeNotConfigured
-				}
-				restoreCascadeTarget(cascade, previousTarget, updateNow)
-				return nil
-			})
-			if updateErr != nil {
-				resultErr = errors.Join(ErrCascadeActuationFailed, updateErr)
-				return nil
-			}
-			if updatedCascade, ok := findCascade(updated, protocol); ok {
-				cp := cloneCascade(*updatedCascade)
-				result = &cp
-			}
-			resultErr = ErrCascadeActuationFailed
-			if applyErr == nil {
-				resultErr = fmt.Errorf("%w: runtime did not accept target", ErrCascadeActuationFailed)
-			}
-			return nil
-		}
-
+	updateNow := c.currentTime()
+	if observeErr != nil {
 		updated, updateErr := c.store.Update(current.Generation, func(state *CascadeState) error {
 			cascade, ok := findCascade(state, protocol)
 			if !ok {
@@ -328,20 +264,86 @@ func (c *CascadeController) applyTarget(ctx context.Context, protocol CascadePro
 			return nil
 		})
 		if updateErr != nil {
-			resultErr = errors.Join(ErrCascadeNotConfirmed, updateErr)
-			return nil
+			return nil, errors.Join(ErrCascadeObservationFailed, updateErr)
 		}
 		if updatedCascade, ok := findCascade(updated, protocol); ok {
 			cp := cloneCascade(*updatedCascade)
-			result = &cp
+			return &cp, ErrCascadeObservationFailed
 		}
-		resultErr = ErrCascadeNotConfirmed
+		return nil, ErrCascadeObservationFailed
+	}
+
+	if observed == target {
+		updated, updateErr := c.store.Update(current.Generation, func(state *CascadeState) error {
+			cascade, ok := findCascade(state, protocol)
+			if !ok {
+				return ErrCascadeNotConfigured
+			}
+			confirmCascadeTarget(cascade, target, updateNow)
+			cascade.LastSwitch = &CascadeSwitchRecord{
+				From:   previousTarget,
+				To:     target,
+				Reason: reason,
+				Manual: manual,
+				Forced: forced,
+				At:     updateNow,
+			}
+			if manual {
+				cascade.ManualExit = target
+			} else if target != "" && cascade.ManualExit != "" && cascade.ManualExit != target {
+				cascade.ManualExit = ""
+			}
+			return nil
+		})
+		if updateErr != nil {
+			return nil, errors.Join(ErrCascadeNotConfirmed, updateErr)
+		}
+		if updatedCascade, ok := findCascade(updated, protocol); ok {
+			cp := cloneCascade(*updatedCascade)
+			return &cp, nil
+		}
+		return nil, ErrCascadeNotConfirmed
+	}
+
+	if observed == previousTarget {
+		updated, updateErr := c.store.Update(current.Generation, func(state *CascadeState) error {
+			cascade, ok := findCascade(state, protocol)
+			if !ok {
+				return ErrCascadeNotConfigured
+			}
+			restoreCascadeTarget(cascade, previousTarget, updateNow)
+			return nil
+		})
+		if updateErr != nil {
+			return nil, errors.Join(ErrCascadeActuationFailed, updateErr)
+		}
+		cp := cloneCascade(*currentCascade)
+		if updatedCascade, ok := findCascade(updated, protocol); ok {
+			cp = cloneCascade(*updatedCascade)
+		}
+		if applyErr == nil {
+			return &cp, fmt.Errorf("%w: runtime did not accept target", ErrCascadeActuationFailed)
+		}
+		return &cp, ErrCascadeActuationFailed
+	}
+
+	updated, updateErr := c.store.Update(current.Generation, func(state *CascadeState) error {
+		cascade, ok := findCascade(state, protocol)
+		if !ok {
+			return ErrCascadeNotConfigured
+		}
+		cascade.Phase = CascadePhaseUnknown
+		cascade.UpdatedAt = updateNow
 		return nil
 	})
-	if err != nil {
-		return result, err
+	if updateErr != nil {
+		return nil, errors.Join(ErrCascadeNotConfirmed, updateErr)
 	}
-	return result, resultErr
+	if updatedCascade, ok := findCascade(updated, protocol); ok {
+		cp := cloneCascade(*updatedCascade)
+		return &cp, ErrCascadeNotConfirmed
+	}
+	return nil, ErrCascadeNotConfirmed
 }
 
 func cascadeExitByID(cascade Cascade, id string) (CascadeExit, bool) {

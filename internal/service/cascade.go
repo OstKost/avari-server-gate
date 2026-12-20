@@ -77,8 +77,10 @@ type CascadeExit struct {
 }
 
 type CascadeDefinition struct {
-	Protocol CascadeProtocol `json:"protocol"`
-	Exits    []CascadeExit   `json:"exits"`
+	Protocol     CascadeProtocol      `json:"protocol"`
+	Exits        []CascadeExit        `json:"exits"`
+	HealthPolicy *CascadeHealthPolicy `json:"health_policy,omitempty"`
+	SplitPolicy  *CascadeSplitPolicy  `json:"split_policy,omitempty"`
 }
 
 type CascadePhase string
@@ -113,28 +115,52 @@ func (h CascadeExitHealthState) Valid() bool {
 }
 
 type CascadeExitHealth struct {
-	ExitID              string                 `json:"exit_id"`
-	State               CascadeExitHealthState `json:"state"`
-	ConsecutiveFailures int                    `json:"consecutive_failures"`
-	CooldownUntil       *time.Time             `json:"cooldown_until,omitempty"`
-	CheckedAt           *time.Time             `json:"checked_at,omitempty"`
+	ExitID               string                 `json:"exit_id"`
+	State                CascadeExitHealthState `json:"state"`
+	ConsecutiveFailures  int                    `json:"consecutive_failures"`
+	ConsecutiveSuccesses int                    `json:"consecutive_successes"`
+	CooldownUntil        *time.Time             `json:"cooldown_until,omitempty"`
+	CheckedAt            *time.Time             `json:"checked_at,omitempty"`
+}
+
+type CascadeSwitchRecord struct {
+	From   string    `json:"from,omitempty"`
+	To     string    `json:"to,omitempty"`
+	Reason string    `json:"reason"`
+	Manual bool      `json:"manual,omitempty"`
+	Forced bool      `json:"forced,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 type Cascade struct {
-	Protocol       CascadeProtocol     `json:"protocol"`
-	Exits          []CascadeExit       `json:"exits"`
-	Phase          CascadePhase        `json:"phase"`
-	ActiveExit     string              `json:"active_exit,omitempty"`
-	PendingExit    string              `json:"pending_exit,omitempty"`
-	PendingBlocked bool                `json:"pending_blocked,omitempty"`
-	ManualExit     string              `json:"manual_exit,omitempty"`
-	ExitHealth     []CascadeExitHealth `json:"exit_health"`
-	UpdatedAt      time.Time           `json:"updated_at"`
+	Protocol       CascadeProtocol      `json:"protocol"`
+	Version        uint64               `json:"version"`
+	Exits          []CascadeExit        `json:"exits"`
+	Phase          CascadePhase         `json:"phase"`
+	ActiveExit     string               `json:"active_exit,omitempty"`
+	PendingExit    string               `json:"pending_exit,omitempty"`
+	PendingBlocked bool                 `json:"pending_blocked,omitempty"`
+	ManualExit     string               `json:"manual_exit,omitempty"`
+	HealthPolicy   CascadeHealthPolicy  `json:"health_policy"`
+	SplitPolicy    CascadeSplitPolicy   `json:"split_policy"`
+	ExitHealth     []CascadeExitHealth  `json:"exit_health"`
+	LastSwitch     *CascadeSwitchRecord `json:"last_switch,omitempty"`
+	UpdatedAt      time.Time            `json:"updated_at"`
+}
+
+type CascadeOperationRecord struct {
+	OperationID string          `json:"operation_id"`
+	Protocol    CascadeProtocol `json:"protocol"`
+	RequestHash string          `json:"request_hash"`
+	Version     uint64          `json:"version"`
+	Result      Cascade         `json:"result"`
+	At          time.Time       `json:"at"`
 }
 
 type CascadeState struct {
-	Generation uint64    `json:"generation"`
-	Cascades   []Cascade `json:"cascades"`
+	Generation uint64                   `json:"generation"`
+	Cascades   []Cascade                `json:"cascades"`
+	Operations []CascadeOperationRecord `json:"operations"`
 }
 
 type cascadeStateEnvelope struct {
@@ -244,7 +270,30 @@ func normalizeCascadeDefinition(def CascadeDefinition) (CascadeDefinition, error
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return CascadeDefinition{Protocol: def.Protocol, Exits: exits}, nil
+	healthPolicy, err := normalizeCascadeHealthPolicy(func() CascadeHealthPolicy {
+		if def.HealthPolicy != nil {
+			return *def.HealthPolicy
+		}
+		return CascadeHealthPolicy{}
+	}())
+	if err != nil {
+		return CascadeDefinition{}, err
+	}
+	splitPolicy, err := normalizeCascadeSplitPolicy(func() CascadeSplitPolicy {
+		if def.SplitPolicy != nil {
+			return *def.SplitPolicy
+		}
+		return CascadeSplitPolicy{}
+	}())
+	if err != nil {
+		return CascadeDefinition{}, err
+	}
+	return CascadeDefinition{
+		Protocol:     def.Protocol,
+		Exits:        exits,
+		HealthPolicy: &healthPolicy,
+		SplitPolicy:  &splitPolicy,
+	}, nil
 }
 
 func newConfiguredCascade(def CascadeDefinition, now time.Time) Cascade {
@@ -253,17 +302,36 @@ func newConfiguredCascade(def CascadeDefinition, now time.Time) Cascade {
 		health[i] = CascadeExitHealth{ExitID: exit.ID, State: CascadeHealthUnknown}
 	}
 	slices.SortFunc(health, func(a, b CascadeExitHealth) int { return strings.Compare(a.ExitID, b.ExitID) })
+	healthPolicy := DefaultCascadeHealthPolicy()
+	if def.HealthPolicy != nil {
+		healthPolicy = *def.HealthPolicy
+	}
+	splitPolicy := DefaultCascadeSplitPolicy()
+	if def.SplitPolicy != nil {
+		splitPolicy = *def.SplitPolicy
+		splitPolicy.Rules = slices.Clone(splitPolicy.Rules)
+	}
 	return Cascade{
-		Protocol:   def.Protocol,
-		Exits:      slices.Clone(def.Exits),
-		Phase:      CascadePhaseConfigured,
-		ExitHealth: health,
-		UpdatedAt:  now.UTC(),
+		Protocol:     def.Protocol,
+		Version:      1,
+		Exits:        slices.Clone(def.Exits),
+		Phase:        CascadePhaseConfigured,
+		HealthPolicy: healthPolicy,
+		SplitPolicy:  splitPolicy,
+		ExitHealth:   health,
+		UpdatedAt:    now.UTC(),
 	}
 }
 
-func cascadeExitsEqual(a, b []CascadeExit) bool {
-	return slices.Equal(a, b)
+func cascadeDefinitionMatches(c Cascade, def CascadeDefinition) bool {
+	if c.Protocol != def.Protocol || !slices.Equal(c.Exits, def.Exits) {
+		return false
+	}
+	if def.HealthPolicy == nil || def.SplitPolicy == nil {
+		return false
+	}
+	return c.HealthPolicy == *def.HealthPolicy && cascadeSplitRulesEqual(c.SplitPolicy.Rules, def.SplitPolicy.Rules) &&
+		c.SplitPolicy.Version == def.SplitPolicy.Version && c.SplitPolicy.DefaultAction == def.SplitPolicy.DefaultAction
 }
 
 // Configure stores or replaces one protocol pool. Repeating the identical
@@ -289,10 +357,16 @@ func (s *CascadeState) Configure(def CascadeDefinition, now time.Time) error {
 		if existing.Phase == CascadePhaseApplying {
 			return ErrCascadeRecoveryRequired
 		}
-		if cascadeExitsEqual(existing.Exits, normalized.Exits) {
+		if cascadeDefinitionMatches(*existing, normalized) {
 			return nil
 		}
-		s.Cascades[i] = newConfiguredCascade(normalized, now)
+		version := existing.Version + 1
+		if version == 0 {
+			version = 1
+		}
+		replacement := newConfiguredCascade(normalized, now)
+		replacement.Version = version
+		s.Cascades[i] = replacement
 		return validateAndNormalizeCascadeState(s)
 	}
 	s.Cascades = append(s.Cascades, newConfiguredCascade(normalized, now))
@@ -316,7 +390,7 @@ func normalizeCascadeHealth(health []CascadeExitHealth, exits []CascadeExit) ([]
 			return nil, fmt.Errorf("%w: invalid or duplicate exit health entry", ErrCascadeStateInvalid)
 		}
 		seen[item.ExitID] = true
-		if !item.State.Valid() || item.ConsecutiveFailures < 0 {
+		if !item.State.Valid() || item.ConsecutiveFailures < 0 || item.ConsecutiveSuccesses < 0 {
 			return nil, fmt.Errorf("%w: invalid exit health state", ErrCascadeStateInvalid)
 		}
 		if item.CheckedAt != nil {
@@ -339,12 +413,22 @@ func normalizeCascadeHealth(health []CascadeExitHealth, exits []CascadeExit) ([]
 }
 
 func normalizeCascade(c Cascade) (Cascade, error) {
-	def, err := normalizeCascadeDefinition(CascadeDefinition{Protocol: c.Protocol, Exits: c.Exits})
+	def, err := normalizeCascadeDefinition(CascadeDefinition{
+		Protocol:     c.Protocol,
+		Exits:        c.Exits,
+		HealthPolicy: &c.HealthPolicy,
+		SplitPolicy:  &c.SplitPolicy,
+	})
 	if err != nil {
 		return Cascade{}, err
 	}
 	if !c.Phase.Valid() || c.UpdatedAt.IsZero() {
 		return Cascade{}, fmt.Errorf("%w: invalid phase or timestamp", ErrCascadeStateInvalid)
+	}
+	if c.HealthPolicy != (CascadeHealthPolicy{}) {
+		if _, err := normalizeCascadeHealthPolicy(c.HealthPolicy); err != nil {
+			return Cascade{}, err
+		}
 	}
 	enabled := make(map[string]bool, len(def.Exits))
 	for _, exit := range def.Exits {
@@ -390,11 +474,39 @@ func normalizeCascade(c Cascade) (Cascade, error) {
 			return Cascade{}, fmt.Errorf("%w: unavailable cascade has active state", ErrCascadeStateInvalid)
 		}
 	}
+	if c.LastSwitch != nil {
+		if c.LastSwitch.At.IsZero() || len(c.LastSwitch.Reason) == 0 || len(c.LastSwitch.Reason) > 32 {
+			return Cascade{}, fmt.Errorf("%w: invalid switch record", ErrCascadeStateInvalid)
+		}
+		for _, r := range c.LastSwitch.Reason {
+			if (r < 'a' || r > 'z') && r != '_' {
+				return Cascade{}, fmt.Errorf("%w: invalid switch reason", ErrCascadeStateInvalid)
+			}
+		}
+		if c.LastSwitch.From != "" {
+			if _, ok := enabled[c.LastSwitch.From]; !ok {
+				return Cascade{}, fmt.Errorf("%w: unknown previous exit in switch record", ErrCascadeStateInvalid)
+			}
+		}
+		if c.LastSwitch.To != "" {
+			if _, ok := enabled[c.LastSwitch.To]; !ok {
+				return Cascade{}, fmt.Errorf("%w: unknown target exit in switch record", ErrCascadeStateInvalid)
+			}
+		}
+		at := c.LastSwitch.At.UTC()
+		c.LastSwitch.At = at
+	}
 	health, err := normalizeCascadeHealth(c.ExitHealth, def.Exits)
 	if err != nil {
 		return Cascade{}, err
 	}
+	if c.Version == 0 {
+		c.Version = 1
+	}
 	c.Exits = def.Exits
+	c.HealthPolicy = *def.HealthPolicy
+	c.SplitPolicy = *def.SplitPolicy
+	c.SplitPolicy.Rules = slices.Clone(def.SplitPolicy.Rules)
 	c.ExitHealth = health
 	c.UpdatedAt = c.UpdatedAt.UTC()
 	return c, nil
@@ -403,6 +515,27 @@ func normalizeCascade(c Cascade) (Cascade, error) {
 func validateAndNormalizeCascadeState(state *CascadeState) error {
 	if state.Cascades == nil {
 		state.Cascades = []Cascade{}
+	}
+	if state.Operations == nil {
+		state.Operations = []CascadeOperationRecord{}
+	}
+	seenOps := make(map[string]bool, len(state.Operations))
+	for i := range state.Operations {
+		op := &state.Operations[i]
+		if op.OperationID == "" || seenOps[op.OperationID] || !op.Protocol.Valid() ||
+			len(op.RequestHash) != sha256.Size*2 || op.Version == 0 || op.At.IsZero() {
+			return fmt.Errorf("%w: invalid cascade operation record", ErrCascadeStateInvalid)
+		}
+		if _, err := hex.DecodeString(op.RequestHash); err != nil {
+			return fmt.Errorf("%w: invalid cascade operation hash", ErrCascadeStateInvalid)
+		}
+		seenOps[op.OperationID] = true
+		result, err := normalizeCascade(op.Result)
+		if err != nil || result.Protocol != op.Protocol || result.Version != op.Version {
+			return fmt.Errorf("%w: invalid cascade operation result", ErrCascadeStateInvalid)
+		}
+		op.Result = result
+		op.At = op.At.UTC()
 	}
 	seen := make(map[CascadeProtocol]bool, len(state.Cascades))
 	out := make([]Cascade, len(state.Cascades))
@@ -433,11 +566,25 @@ func (s *CascadeState) Validate() error {
 }
 
 func cloneCascadeState(state CascadeState) CascadeState {
-	cp := CascadeState{Generation: state.Generation, Cascades: make([]Cascade, len(state.Cascades))}
+	cp := CascadeState{
+		Generation: state.Generation,
+		Cascades:   make([]Cascade, len(state.Cascades)),
+		Operations: make([]CascadeOperationRecord, len(state.Operations)),
+	}
 	copy(cp.Cascades, state.Cascades)
+	copy(cp.Operations, state.Operations)
+	for i := range cp.Operations {
+		op := &cp.Operations[i]
+		op.Result = cloneCascade(op.Result)
+	}
 	for i := range cp.Cascades {
 		c := &cp.Cascades[i]
 		c.Exits = slices.Clone(c.Exits)
+		c.SplitPolicy.Rules = slices.Clone(c.SplitPolicy.Rules)
+		if c.LastSwitch != nil {
+			last := *c.LastSwitch
+			c.LastSwitch = &last
+		}
 		c.ExitHealth = slices.Clone(c.ExitHealth)
 		for j := range c.ExitHealth {
 			if c.ExitHealth[j].CheckedAt != nil {
@@ -536,7 +683,7 @@ func readCascadeState(path string) (CascadeState, error) {
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return CascadeState{Cascades: []Cascade{}}, nil
+		return CascadeState{Cascades: []Cascade{}, Operations: []CascadeOperationRecord{}}, nil
 	}
 	if err != nil {
 		return CascadeState{}, err

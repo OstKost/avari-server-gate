@@ -143,6 +143,14 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /v1/amneziawg/clients/{name}", s.handleDeleteAmneziaWGClient)
 	s.mux.HandleFunc("POST /v1/amneziawg/service", s.handleAmneziaWGServiceControl)
 
+	// Cascade handlers
+	s.mux.HandleFunc("GET /v1/cascades", s.handleListCascades)
+	s.mux.HandleFunc("GET /v1/cascades/{protocol}", s.handleGetCascade)
+	s.mux.HandleFunc("PUT /v1/cascades/{protocol}", s.handleApplyCascade)
+	s.mux.HandleFunc("POST /v1/cascades/{protocol}/switch", s.handleSwitchCascade)
+	s.mux.HandleFunc("POST /v1/cascades/{protocol}/block", s.handleBlockCascade)
+	s.mux.HandleFunc("POST /v1/cascades/{protocol}/refresh", s.handleRefreshCascade)
+
 	// VLESS + Reality handlers
 	s.mux.HandleFunc("GET /v1/vless/status", s.handleGetVlessStatus)
 	s.mux.HandleFunc("POST /v1/vless/install", s.handleInstallVless)

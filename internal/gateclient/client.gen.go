@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -39,6 +40,46 @@ const (
 	AWGStatusInstallPhaseInstalling           AWGStatusInstallPhase = "installing"
 	AWGStatusInstallPhasePausedRebootRequired AWGStatusInstallPhase = "paused_reboot_required"
 	AWGStatusInstallPhaseVerifying            AWGStatusInstallPhase = "verifying"
+)
+
+// Defines values for CascadePhase.
+const (
+	CascadePhaseActive      CascadePhase = "active"
+	CascadePhaseApplying    CascadePhase = "applying"
+	CascadePhaseConfigured  CascadePhase = "configured"
+	CascadePhaseUnavailable CascadePhase = "unavailable"
+	CascadePhaseUnknown     CascadePhase = "unknown"
+)
+
+// Defines values for CascadeProtocol.
+const (
+	Awg   CascadeProtocol = "awg"
+	Hy2   CascadeProtocol = "hy2"
+	Mieru CascadeProtocol = "mieru"
+)
+
+// Defines values for CascadeExitHealthState.
+const (
+	CascadeExitHealthStateHealthy   CascadeExitHealthState = "healthy"
+	CascadeExitHealthStateUnhealthy CascadeExitHealthState = "unhealthy"
+	CascadeExitHealthStateUnknown   CascadeExitHealthState = "unknown"
+)
+
+// Defines values for CascadeSplitPolicyDefaultAction.
+const (
+	CascadeSplitPolicyDefaultActionCascade CascadeSplitPolicyDefaultAction = "cascade"
+)
+
+// Defines values for CascadeSplitRuleAction.
+const (
+	CascadeSplitRuleActionCascade CascadeSplitRuleAction = "cascade"
+	CascadeSplitRuleActionDirect  CascadeSplitRuleAction = "direct"
+)
+
+// Defines values for CascadeSplitRuleTransport.
+const (
+	Tcp CascadeSplitRuleTransport = "tcp"
+	Udp CascadeSplitRuleTransport = "udp"
 )
 
 // Defines values for ClientProfileTransport.
@@ -181,6 +222,116 @@ type BundleResponse struct {
 	SelectedProfileId string                 `json:"selected_profile_id"`
 	Settings          map[string]interface{} `json:"settings"`
 	Version           int                    `json:"version"`
+}
+
+// Cascade defines model for Cascade.
+type Cascade struct {
+	ActiveExit     *string              `json:"active_exit,omitempty"`
+	ExitHealth     []CascadeExitHealth  `json:"exit_health"`
+	Exits          []CascadeExit        `json:"exits"`
+	HealthPolicy   CascadeHealthPolicy  `json:"health_policy"`
+	LastSwitch     *CascadeSwitchRecord `json:"last_switch,omitempty"`
+	ManualExit     *string              `json:"manual_exit,omitempty"`
+	PendingBlocked *bool                `json:"pending_blocked,omitempty"`
+	PendingExit    *string              `json:"pending_exit,omitempty"`
+	Phase          CascadePhase         `json:"phase"`
+	Protocol       CascadeProtocol      `json:"protocol"`
+	SplitPolicy    CascadeSplitPolicy   `json:"split_policy"`
+	UpdatedAt      time.Time            `json:"updated_at"`
+	Version        int                  `json:"version"`
+}
+
+// CascadePhase defines model for Cascade.Phase.
+type CascadePhase string
+
+// CascadeProtocol defines model for Cascade.Protocol.
+type CascadeProtocol string
+
+// CascadeApplyRequest defines model for CascadeApplyRequest.
+type CascadeApplyRequest struct {
+	Exits        []CascadeExit        `json:"exits"`
+	HealthPolicy *CascadeHealthPolicy `json:"health_policy,omitempty"`
+	OperationId  string               `json:"operation_id"`
+	SplitPolicy  *CascadeSplitPolicy  `json:"split_policy,omitempty"`
+	Version      int                  `json:"version"`
+}
+
+// CascadeExit defines model for CascadeExit.
+type CascadeExit struct {
+	Enabled  bool   `json:"enabled"`
+	Endpoint string `json:"endpoint"`
+	Id       string `json:"id"`
+	Priority int    `json:"priority"`
+}
+
+// CascadeExitHealth defines model for CascadeExitHealth.
+type CascadeExitHealth struct {
+	CheckedAt            *time.Time             `json:"checked_at,omitempty"`
+	ConsecutiveFailures  int                    `json:"consecutive_failures"`
+	ConsecutiveSuccesses int                    `json:"consecutive_successes"`
+	CooldownUntil        *time.Time             `json:"cooldown_until,omitempty"`
+	ExitId               string                 `json:"exit_id"`
+	State                CascadeExitHealthState `json:"state"`
+}
+
+// CascadeExitHealthState defines model for CascadeExitHealth.State.
+type CascadeExitHealthState string
+
+// CascadeHealthPolicy defines model for CascadeHealthPolicy.
+type CascadeHealthPolicy struct {
+	CooldownSeconds  int `json:"cooldown_seconds"`
+	FailureThreshold int `json:"failure_threshold"`
+	IntervalSeconds  int `json:"interval_seconds"`
+	SuccessThreshold int `json:"success_threshold"`
+	TimeoutSeconds   int `json:"timeout_seconds"`
+}
+
+// CascadeList defines model for CascadeList.
+type CascadeList struct {
+	Cascades   []Cascade `json:"cascades"`
+	Generation int       `json:"generation"`
+}
+
+// CascadeSplitPolicy defines model for CascadeSplitPolicy.
+type CascadeSplitPolicy struct {
+	DefaultAction CascadeSplitPolicyDefaultAction `json:"default_action"`
+	Rules         []CascadeSplitRule              `json:"rules"`
+	Version       int                             `json:"version"`
+}
+
+// CascadeSplitPolicyDefaultAction defines model for CascadeSplitPolicy.DefaultAction.
+type CascadeSplitPolicyDefaultAction string
+
+// CascadeSplitRule defines model for CascadeSplitRule.
+type CascadeSplitRule struct {
+	Action       CascadeSplitRuleAction     `json:"action"`
+	Cidr         *string                    `json:"cidr,omitempty"`
+	DomainSuffix *string                    `json:"domain_suffix,omitempty"`
+	Id           string                     `json:"id"`
+	Port         *int                       `json:"port,omitempty"`
+	Transport    *CascadeSplitRuleTransport `json:"transport,omitempty"`
+}
+
+// CascadeSplitRuleAction defines model for CascadeSplitRule.Action.
+type CascadeSplitRuleAction string
+
+// CascadeSplitRuleTransport defines model for CascadeSplitRule.Transport.
+type CascadeSplitRuleTransport string
+
+// CascadeSwitchRecord defines model for CascadeSwitchRecord.
+type CascadeSwitchRecord struct {
+	At     time.Time `json:"at"`
+	Forced *bool     `json:"forced,omitempty"`
+	From   *string   `json:"from,omitempty"`
+	Manual *bool     `json:"manual,omitempty"`
+	Reason string    `json:"reason"`
+	To     *string   `json:"to,omitempty"`
+}
+
+// CascadeSwitchRequest defines model for CascadeSwitchRequest.
+type CascadeSwitchRequest struct {
+	Force      *bool  `json:"force,omitempty"`
+	TargetExit string `json:"target_exit"`
 }
 
 // ClientNames defines model for ClientNames.
@@ -601,6 +752,12 @@ type PostAmneziawgInstallJSONRequestBody PostAmneziawgInstallJSONBody
 // PostAmneziawgServiceJSONRequestBody defines body for PostAmneziawgService for application/json ContentType.
 type PostAmneziawgServiceJSONRequestBody PostAmneziawgServiceJSONBody
 
+// ApplyCascadeJSONRequestBody defines body for ApplyCascade for application/json ContentType.
+type ApplyCascadeJSONRequestBody = CascadeApplyRequest
+
+// SwitchCascadeJSONRequestBody defines body for SwitchCascade for application/json ContentType.
+type SwitchCascadeJSONRequestBody = CascadeSwitchRequest
+
 // ApplyServerConfigJSONRequestBody defines body for ApplyServerConfig for application/json ContentType.
 type ApplyServerConfigJSONRequestBody = ApplyConfigRequest
 
@@ -751,6 +908,28 @@ type ClientInterface interface {
 
 	// GetCapabilities request
 	GetCapabilities(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListCascades request
+	ListCascades(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCascade request
+	GetCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ApplyCascadeWithBody request with any body
+	ApplyCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ApplyCascade(ctx context.Context, protocol string, body ApplyCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BlockCascade request
+	BlockCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RefreshCascade request
+	RefreshCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SwitchCascadeWithBody request with any body
+	SwitchCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SwitchCascade(ctx context.Context, protocol string, body SwitchCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetConfig request
 	GetConfig(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -997,6 +1176,102 @@ func (c *Client) GetAmneziawgStatus(ctx context.Context, reqEditors ...RequestEd
 
 func (c *Client) GetCapabilities(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetCapabilitiesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListCascades(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListCascadesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCascadeRequest(c.Server, protocol)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ApplyCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApplyCascadeRequestWithBody(c.Server, protocol, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ApplyCascade(ctx context.Context, protocol string, body ApplyCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewApplyCascadeRequest(c.Server, protocol, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) BlockCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBlockCascadeRequest(c.Server, protocol)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RefreshCascade(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRefreshCascadeRequest(c.Server, protocol)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SwitchCascadeWithBody(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSwitchCascadeRequestWithBody(c.Server, protocol, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SwitchCascade(ctx context.Context, protocol string, body SwitchCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSwitchCascadeRequest(c.Server, protocol, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1824,6 +2099,229 @@ func NewGetCapabilitiesRequest(server string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewListCascadesRequest generates requests for ListCascades
+func NewListCascadesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/cascades")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetCascadeRequest generates requests for GetCascade
+func NewGetCascadeRequest(server string, protocol string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "protocol", runtime.ParamLocationPath, protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/cascades/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewApplyCascadeRequest calls the generic ApplyCascade builder with application/json body
+func NewApplyCascadeRequest(server string, protocol string, body ApplyCascadeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewApplyCascadeRequestWithBody(server, protocol, "application/json", bodyReader)
+}
+
+// NewApplyCascadeRequestWithBody generates requests for ApplyCascade with any type of body
+func NewApplyCascadeRequestWithBody(server string, protocol string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "protocol", runtime.ParamLocationPath, protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/cascades/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewBlockCascadeRequest generates requests for BlockCascade
+func NewBlockCascadeRequest(server string, protocol string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "protocol", runtime.ParamLocationPath, protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/cascades/%s/block", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRefreshCascadeRequest generates requests for RefreshCascade
+func NewRefreshCascadeRequest(server string, protocol string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "protocol", runtime.ParamLocationPath, protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/cascades/%s/refresh", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSwitchCascadeRequest calls the generic SwitchCascade builder with application/json body
+func NewSwitchCascadeRequest(server string, protocol string, body SwitchCascadeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSwitchCascadeRequestWithBody(server, protocol, "application/json", bodyReader)
+}
+
+// NewSwitchCascadeRequestWithBody generates requests for SwitchCascade with any type of body
+func NewSwitchCascadeRequestWithBody(server string, protocol string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "protocol", runtime.ParamLocationPath, protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/cascades/%s/switch", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -3007,6 +3505,28 @@ type ClientWithResponsesInterface interface {
 	// GetCapabilitiesWithResponse request
 	GetCapabilitiesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetCapabilitiesResponse, error)
 
+	// ListCascadesWithResponse request
+	ListCascadesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListCascadesResponse, error)
+
+	// GetCascadeWithResponse request
+	GetCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*GetCascadeResponse, error)
+
+	// ApplyCascadeWithBodyWithResponse request with any body
+	ApplyCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ApplyCascadeResponse, error)
+
+	ApplyCascadeWithResponse(ctx context.Context, protocol string, body ApplyCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*ApplyCascadeResponse, error)
+
+	// BlockCascadeWithResponse request
+	BlockCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error)
+
+	// RefreshCascadeWithResponse request
+	RefreshCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error)
+
+	// SwitchCascadeWithBodyWithResponse request with any body
+	SwitchCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SwitchCascadeResponse, error)
+
+	SwitchCascadeWithResponse(ctx context.Context, protocol string, body SwitchCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*SwitchCascadeResponse, error)
+
 	// GetConfigWithResponse request
 	GetConfigWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetConfigResponse, error)
 
@@ -3315,7 +3835,10 @@ type GetCapabilitiesResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		// AwgDirectClients Standalone lifecycle contract version. Check installed and peers_observed separately.
-		AwgDirectClients  *int `json:"awg_direct_clients,omitempty"`
+		AwgDirectClients *int `json:"awg_direct_clients,omitempty"`
+
+		// Cascade Versioned cascade ApplyCascade/ObserveCascade contract version.
+		Cascade           *int `json:"cascade,omitempty"`
 		HysteriaHttpAuth  int  `json:"hysteria_http_auth"`
 		VlessClients      int  `json:"vless_clients"`
 		VlessEmptyClients int  `json:"vless_empty_clients"`
@@ -3333,6 +3856,170 @@ func (r GetCapabilitiesResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetCapabilitiesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListCascadesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CascadeList
+	JSON401      *Unauthorized
+	JSON500      *ServerError
+	JSON503      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r ListCascadesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListCascadesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetCascadeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Cascade
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *NotFound
+	JSON500      *ServerError
+	JSON503      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCascadeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCascadeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ApplyCascadeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Cascade
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *NotFound
+	JSON409      *Conflict
+	JSON500      *ServerError
+	JSON503      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r ApplyCascadeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ApplyCascadeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type BlockCascadeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Cascade
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *NotFound
+	JSON409      *Conflict
+	JSON500      *ServerError
+	JSON503      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r BlockCascadeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BlockCascadeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RefreshCascadeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Cascade
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *NotFound
+	JSON409      *Conflict
+	JSON500      *ServerError
+	JSON503      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r RefreshCascadeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RefreshCascadeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SwitchCascadeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Cascade
+	JSON400      *BadRequest
+	JSON401      *Unauthorized
+	JSON404      *NotFound
+	JSON409      *Conflict
+	JSON500      *ServerError
+	JSON503      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r SwitchCascadeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SwitchCascadeResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -4185,6 +4872,76 @@ func (c *ClientWithResponses) GetCapabilitiesWithResponse(ctx context.Context, r
 	return ParseGetCapabilitiesResponse(rsp)
 }
 
+// ListCascadesWithResponse request returning *ListCascadesResponse
+func (c *ClientWithResponses) ListCascadesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListCascadesResponse, error) {
+	rsp, err := c.ListCascades(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListCascadesResponse(rsp)
+}
+
+// GetCascadeWithResponse request returning *GetCascadeResponse
+func (c *ClientWithResponses) GetCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*GetCascadeResponse, error) {
+	rsp, err := c.GetCascade(ctx, protocol, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCascadeResponse(rsp)
+}
+
+// ApplyCascadeWithBodyWithResponse request with arbitrary body returning *ApplyCascadeResponse
+func (c *ClientWithResponses) ApplyCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ApplyCascadeResponse, error) {
+	rsp, err := c.ApplyCascadeWithBody(ctx, protocol, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApplyCascadeResponse(rsp)
+}
+
+func (c *ClientWithResponses) ApplyCascadeWithResponse(ctx context.Context, protocol string, body ApplyCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*ApplyCascadeResponse, error) {
+	rsp, err := c.ApplyCascade(ctx, protocol, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseApplyCascadeResponse(rsp)
+}
+
+// BlockCascadeWithResponse request returning *BlockCascadeResponse
+func (c *ClientWithResponses) BlockCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*BlockCascadeResponse, error) {
+	rsp, err := c.BlockCascade(ctx, protocol, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBlockCascadeResponse(rsp)
+}
+
+// RefreshCascadeWithResponse request returning *RefreshCascadeResponse
+func (c *ClientWithResponses) RefreshCascadeWithResponse(ctx context.Context, protocol string, reqEditors ...RequestEditorFn) (*RefreshCascadeResponse, error) {
+	rsp, err := c.RefreshCascade(ctx, protocol, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRefreshCascadeResponse(rsp)
+}
+
+// SwitchCascadeWithBodyWithResponse request with arbitrary body returning *SwitchCascadeResponse
+func (c *ClientWithResponses) SwitchCascadeWithBodyWithResponse(ctx context.Context, protocol string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SwitchCascadeResponse, error) {
+	rsp, err := c.SwitchCascadeWithBody(ctx, protocol, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSwitchCascadeResponse(rsp)
+}
+
+func (c *ClientWithResponses) SwitchCascadeWithResponse(ctx context.Context, protocol string, body SwitchCascadeJSONRequestBody, reqEditors ...RequestEditorFn) (*SwitchCascadeResponse, error) {
+	rsp, err := c.SwitchCascade(ctx, protocol, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSwitchCascadeResponse(rsp)
+}
+
 // GetConfigWithResponse request returning *GetConfigResponse
 func (c *ClientWithResponses) GetConfigWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetConfigResponse, error) {
 	rsp, err := c.GetConfig(ctx, reqEditors...)
@@ -4964,7 +5721,10 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			// AwgDirectClients Standalone lifecycle contract version. Check installed and peers_observed separately.
-			AwgDirectClients  *int `json:"awg_direct_clients,omitempty"`
+			AwgDirectClients *int `json:"awg_direct_clients,omitempty"`
+
+			// Cascade Versioned cascade ApplyCascade/ObserveCascade contract version.
+			Cascade           *int `json:"cascade,omitempty"`
 			HysteriaHttpAuth  int  `json:"hysteria_http_auth"`
 			VlessClients      int  `json:"vless_clients"`
 			VlessEmptyClients int  `json:"vless_empty_clients"`
@@ -4980,6 +5740,386 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListCascadesResponse parses an HTTP response from a ListCascadesWithResponse call
+func ParseListCascadesResponse(rsp *http.Response) (*ListCascadesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListCascadesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CascadeList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetCascadeResponse parses an HTTP response from a GetCascadeWithResponse call
+func ParseGetCascadeResponse(rsp *http.Response) (*GetCascadeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCascadeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Cascade
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseApplyCascadeResponse parses an HTTP response from a ApplyCascadeWithResponse call
+func ParseApplyCascadeResponse(rsp *http.Response) (*ApplyCascadeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ApplyCascadeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Cascade
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseBlockCascadeResponse parses an HTTP response from a BlockCascadeWithResponse call
+func ParseBlockCascadeResponse(rsp *http.Response) (*BlockCascadeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BlockCascadeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Cascade
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRefreshCascadeResponse parses an HTTP response from a RefreshCascadeWithResponse call
+func ParseRefreshCascadeResponse(rsp *http.Response) (*RefreshCascadeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RefreshCascadeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Cascade
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSwitchCascadeResponse parses an HTTP response from a SwitchCascadeWithResponse call
+func ParseSwitchCascadeResponse(rsp *http.Response) (*SwitchCascadeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SwitchCascadeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Cascade
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

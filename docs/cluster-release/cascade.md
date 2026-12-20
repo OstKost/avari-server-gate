@@ -55,9 +55,9 @@
 | GATE-CASCADE-02 | 1. Модель и durable state | Локальная модель `mieru`/`hy2`/`awg`, строгая проверка Exit ID/endpoint/priority, фазы и health-поля без секретов, атомарный файл `0600` с checksum, `fsync`, one-writer lock, optimistic generation, идемпотентная запись определения, тесты рестарта/сбоев | Выполнено 20.12.2026 — `internal/service/cascade.go`, `cascade_test.go` |
 | GATE-CASCADE-03 | 2. Контроллер намерения и восстановления | Durable intent до actuator, подтверждение только через observe, потеря ответа, частичный сбой, fail closed target, `Recover` после рестарта, operation lock; без выбора health-политики и без реального datapath | Выполнено 20.12.2026 — `internal/service/cascade_controller.go`, `cascade_controller_test.go`; actuator синтетический |
 | GATE-CASCADE-04 | 3. Три Entry и реальный actuator | Один Entry endpoint на протокол, пользовательские профили отдельно, пул Exit, конкретный datapath-адаптер для Mieru/Hysteria 2/AmneziaWG, сохранение Direct-маршрутов, запрет второго писателя конфигураций | Разблокировано ADR-036 (D1/C1); следующий этап реализации |
-| GATE-CASCADE-05 | 4. Health/failover API | Локальный egress health-check с порогами/cooldown, sticky failover без failback, ручное переключение и break-glass, `/v1/cascades*`, capability `cascade`, OpenAPI и сгенерированный клиент | Разблокировано ADR-036 (H1/M1/F1/S1/G1); следующий этап реализации |
-| GATE-CASCADE-06 | 5. Безопасность и изоляция | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables, отсутствие WAN-утечки, `no-store` для экспорта | Независимая часть хранилища выполнена в GATE-CASCADE-02/03; datapath-часть заблокирована GATE-CASCADE-04/05 |
-| GATE-CASCADE-07 | 6. Тесты | Синтетические проверки модели/сбоев/рестарта; затем failover, независимость протоколов, отказ всех Exit, ручной switch, Linux VM | Синтетические тесты GATE-CASCADE-02/03 выполнены; остальные заблокированы datapath-этапами |
+| GATE-CASCADE-05 | 4. Политика, health/failover и API | Health-политика и split-rules, `RecordHealth` с гистерезисом/cooldown, sticky `Failover` без failback, `ManualSwitch` с break-glass, `ProbeAndFailover`, версионируемый `ApplyCascade` с operation log, `/v1/cascades*`, capability `cascade`, OpenAPI и сгенерированный клиент | Частично выполнено 21.12.2026 — `cascade_policy.go`, `cascade_failover.go`, `cascade_operations.go`, `cascade_handlers.go`, OpenAPI/client и синтетические тесты; реальный egress-probe и split datapath зависят от GATE-CASCADE-04 |
+| GATE-CASCADE-06 | 5. Безопасность и изоляция | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables, отсутствие WAN-утечки, `no-store` для экспорта | Независимая часть хранилища/контроллера/API выполнена в GATE-CASCADE-02/03/05; datapath-часть заблокирована GATE-CASCADE-04 |
+| GATE-CASCADE-07 | 6. Тесты | Синтетические проверки модели/сбоев/рестарта; затем failover, независимость протоколов, отказ всех Exit, ручной switch, Linux VM | Синтетические тесты GATE-CASCADE-02/03/05 выполнены; реальный probe/actuator, split datapath и Linux VM зависят от GATE-CASCADE-04 |
 | GATE-CASCADE-08 | 7. Миграция и документация | 3 каскадных профиля вместо 12, lab-режим отдельно, обновление `cluster-v2` каталога, схемы, профилей и матрицы | Заблокировано GATE-CASCADE-04/05 и Linux-приёмкой |
 
 ## GATE-CASCADE-02: что реализовано
@@ -119,23 +119,52 @@
   crash-состояния до/после применения, fail closed и восстановление, изоляцию
   протоколов, повторные операции, operation lock и symlink на lock-файле.
 
+## GATE-CASCADE-05: что реализовано
+
+Добавлена независимая от конкретного datapath политика и публичный контракт:
+
+- `internal/service/cascade_policy.go` — версионируемая health-политика с
+  параметрами ADR-036 по умолчанию (5 с / 2 с / 3 ошибки / 2 успеха / 30 с),
+  упорядоченные split-правила `domain-suffix`/`CIDR`/`port`/`transport` с
+  действием `direct`/`cascade`, обязательный default `cascade` и
+  `EvaluateCascadeSplit`, отклоняющий невалидную политику (fail closed);
+- `internal/service/cascade_failover.go` — `RecordHealth` с гистерезисом,
+  cooldown и отказом от устаревших наблюдений; `Failover` сохраняет здоровый
+  активный Exit (sticky, без автоматического failback), выбирает следующий по
+  приоритету здоровый Exit вне cooldown и блокирует каскад при отсутствии
+  кандидатов; `ManualSwitch` разрешает только здоровый enabled Exit и отдельный
+  `force` break-glass; `ProbeAndFailover` обновляет здоровье и применяет
+  решение; операции изолированы по протоколам;
+- `Cascade` хранит `version`, `health_policy`, `split_policy`,
+  `last_switch` (публичная причина/время/ручной или forced признак);
+- `internal/service/cascade_operations.go` — `ApplyCascade(operation_id,
+  version, ...)`: одинаковый OperationID с тем же содержимым идемпотентен,
+  другое содержимое даёт конфликт, устаревшая или конфликтующая версия
+  отклоняется, журнал операций ограничен 64 записями и сохраняется атомарно;
+  `ObserveCascade` возвращает публичное состояние без секретов;
+- `/v1/cascades`, `/v1/cascades/{protocol}`, `PUT /v1/cascades/{protocol}`,
+  `POST /v1/cascades/{protocol}/switch`, `/block`, `/refresh`; capability
+  `cascade: 1`; строгий JSON-декодер отклоняет неизвестные и секретные поля;
+  ответы имеют `Cache-Control: no-store`; `api/openapi.yaml` и
+  `internal/gateclient/client.gen.go` синхронизированы;
+- синтетические тесты покрывают валидацию политик, split-evaluation,
+  гистерезис/cooldown, sticky без failback, fail closed, ручной switch и
+  force, probe/failover, изоляцию протоколов, version/operation conflicts,
+  bounded operation log, HTTP lifecycle, no-store, capability и отклонение
+  секретных полей.
+
 ### Чего ещё нет
 
-- Нет конкретного системного `CascadeActuator` для Mieru/Hysteria 2/AWG и
-  изменения их конфигураций/Entry-listener'ов: это GATE-CASCADE-04,
-  разблокировано ADR-036 (D1/C1) и OQ-12 A1.
-- Нет health-check, выбора Exit, порогов/cooldown, failover и manual switch:
-  контроллер только безопасно применяет переданную цель и восстанавливает
-  состояние. Политика — GATE-CASCADE-05; решения H1/M1/F1/S1/G1 зафиксированы
-  в ADR-036.
-- Нет HTTP endpoints `/v1/cascades*`, изменений OpenAPI, сгенерированного
-  клиента и capability: API появится вместе с подтверждаемым runtime-действием,
-  чтобы не возвращать успех при неизвестном результате.
-- `ManualExit`, `PendingExit`, `PendingBlocked` и health-поля — durable модель
-  для будущего контроллера; семантика ручного выбора и автоматического
-  failover не выбрана.
-- `AdminService` пока не создаёт системный контроллер с actuator; используется
-  только синтетический actuator в тестах.
-- Скрипты `ops/cluster-v2`, 12 лабораторных профилей и топология пока не
-  менялись.
-
+- Нет реального системного `CascadeActuator` и egress-probe для Mieru,
+  Hysteria 2 и AmneziaWG, а также Entry-listener'ов: `AdminService` создаёт
+  контроллер с `nil` actuator/probe, поэтому `switch`, `block` и `refresh` в
+  реальном бинарнике возвращают `503`, пока не выполнен GATE-CASCADE-04.
+- `PUT /v1/cascades/{protocol}` сохраняет desired state и подтверждает запись,
+  но не меняет datapath; реальное применение остаётся за GATE-CASCADE-04.
+- `ApplyCascade` версионирован и идемпотентен; для `switch`, `block` и
+  `refresh` OperationID-дедупликация и version fencing ещё не перенесены —
+  это следующий срез GATE-CASCADE-05.
+- Split-правила валидируются и вычисляются, но их фактическое применение к
+  TCP/UDP/DNS на Entry появится вместе с datapath-адаптером.
+- Нет Linux VM-проверок POC-001/004/005 и миграции `ops/cluster-v2` на 3
+  целевых каскада; 12 лабораторных профилей и топология не менялись.

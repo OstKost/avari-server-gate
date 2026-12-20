@@ -31,6 +31,9 @@ paths:
                   awg_direct_clients:
                     type: integer
                     description: Standalone lifecycle contract version. Check installed and peers_observed separately.
+                  cascade:
+                    type: integer
+                    description: Versioned cascade ApplyCascade/ObserveCascade contract version.
                   hysteria_http_auth:
                     type: integer
                   vless_clients:
@@ -39,6 +42,179 @@ paths:
                     type: integer
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /cascades:
+    get:
+      summary: List cascade pools and observed runtime state
+      operationId: listCascades
+      responses:
+        '200':
+          description: Cascade state without credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CascadeList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /cascades/{protocol}:
+    parameters:
+      - name: protocol
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [mieru, hy2, awg]
+    get:
+      summary: Observe one cascade's desired and confirmed state
+      operationId: getCascade
+      responses:
+        '200':
+          description: Cascade state without credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cascade'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    put:
+      summary: Apply versioned cascade desired state
+      description: Same operation_id with the same content is idempotent; different content or stale version conflicts. Exit credentials are never accepted or returned here.
+      operationId: applyCascade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CascadeApplyRequest'
+      responses:
+        '200':
+          description: Confirmed desired-state record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cascade'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /cascades/{protocol}/switch:
+    parameters:
+      - name: protocol
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [mieru, hy2, awg]
+    post:
+      summary: Manually switch the active cascade Exit
+      description: Target must be enabled and confirmed healthy unless explicit force break-glass is set. Success requires observation confirmation.
+      operationId: switchCascade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CascadeSwitchRequest'
+      responses:
+        '200':
+          description: Confirmed cascade state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cascade'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /cascades/{protocol}/block:
+    parameters:
+      - name: protocol
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [mieru, hy2, awg]
+    post:
+      summary: Fail closed cascade traffic for one protocol
+      operationId: blockCascade
+      responses:
+        '200':
+          description: Confirmed blocked cascade state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cascade'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /cascades/{protocol}/refresh:
+    parameters:
+      - name: protocol
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [mieru, hy2, awg]
+    post:
+      summary: Run health probes and apply sticky failover
+      description: Requires a configured probe and actuator; returns an error instead of a guessed state when observation is unavailable.
+      operationId: refreshCascade
+      responses:
+        '200':
+          description: Confirmed cascade state after probe and failover
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cascade'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
   /status:
     get:
       summary: Get system, service, and mita proxy status
@@ -1040,6 +1216,172 @@ components:
         masquerade_url:
           type: string
         configured:
+          type: boolean
+    CascadeExit:
+      type: object
+      required: [id, endpoint, priority, enabled]
+      properties:
+        id:
+          type: string
+        endpoint:
+          type: string
+        priority:
+          type: integer
+        enabled:
+          type: boolean
+    CascadeHealthPolicy:
+      type: object
+      required: [interval_seconds, timeout_seconds, failure_threshold, success_threshold, cooldown_seconds]
+      properties:
+        interval_seconds:
+          type: integer
+        timeout_seconds:
+          type: integer
+        failure_threshold:
+          type: integer
+        success_threshold:
+          type: integer
+        cooldown_seconds:
+          type: integer
+    CascadeSplitRule:
+      type: object
+      required: [id, action]
+      properties:
+        id:
+          type: string
+        domain_suffix:
+          type: string
+        cidr:
+          type: string
+        port:
+          type: integer
+        transport:
+          type: string
+          enum: [tcp, udp]
+        action:
+          type: string
+          enum: [direct, cascade]
+    CascadeSplitPolicy:
+      type: object
+      required: [version, default_action, rules]
+      properties:
+        version:
+          type: integer
+        default_action:
+          type: string
+          enum: [cascade]
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/CascadeSplitRule'
+    CascadeExitHealth:
+      type: object
+      required: [exit_id, state, consecutive_failures, consecutive_successes]
+      properties:
+        exit_id:
+          type: string
+        state:
+          type: string
+          enum: [unknown, healthy, unhealthy]
+        consecutive_failures:
+          type: integer
+        consecutive_successes:
+          type: integer
+        cooldown_until:
+          type: string
+          format: date-time
+        checked_at:
+          type: string
+          format: date-time
+    CascadeSwitchRecord:
+      type: object
+      required: [reason, at]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        reason:
+          type: string
+        manual:
+          type: boolean
+        forced:
+          type: boolean
+        at:
+          type: string
+          format: date-time
+    Cascade:
+      type: object
+      required: [protocol, version, exits, phase, health_policy, split_policy, exit_health, updated_at]
+      properties:
+        protocol:
+          type: string
+          enum: [mieru, hy2, awg]
+        version:
+          type: integer
+        exits:
+          type: array
+          items:
+            $ref: '#/components/schemas/CascadeExit'
+        phase:
+          type: string
+          enum: [configured, applying, active, unavailable, unknown]
+        active_exit:
+          type: string
+        pending_exit:
+          type: string
+        pending_blocked:
+          type: boolean
+        manual_exit:
+          type: string
+        health_policy:
+          $ref: '#/components/schemas/CascadeHealthPolicy'
+        split_policy:
+          $ref: '#/components/schemas/CascadeSplitPolicy'
+        exit_health:
+          type: array
+          items:
+            $ref: '#/components/schemas/CascadeExitHealth'
+        last_switch:
+          $ref: '#/components/schemas/CascadeSwitchRecord'
+        updated_at:
+          type: string
+          format: date-time
+    CascadeList:
+      type: object
+      required: [generation, cascades]
+      properties:
+        generation:
+          type: integer
+        cascades:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cascade'
+    CascadeApplyRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, version, exits]
+      properties:
+        operation_id:
+          type: string
+        version:
+          type: integer
+        exits:
+          type: array
+          items:
+            $ref: '#/components/schemas/CascadeExit'
+        health_policy:
+          $ref: '#/components/schemas/CascadeHealthPolicy'
+        split_policy:
+          $ref: '#/components/schemas/CascadeSplitPolicy'
+    CascadeSwitchRequest:
+      type: object
+      additionalProperties: false
+      required: [target_exit]
+      properties:
+        target_exit:
+          type: string
+        force:
           type: boolean
     ActionResponse:
       type: object
