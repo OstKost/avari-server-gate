@@ -9,18 +9,20 @@
 | Entry | moria | moria.avari.dev | 62.173.150.20 |
 | Exit | narsil | narsil.avari.dev | 48.102.170.106 |
 | Exit | bree | bree.avari.dev | 31.76.11.189 |
+| Exit | fangorn | fangorn.avari.dev | 13.143.234.80 |
+| Exit | angmar | angmar.avari.dev | 179.253.183.133 |
 
 ## Схема
 
-На каждом узле настроены прямые подключения Mieru/TCP 28443, Hysteria 2/UDP 8443 и AmneziaWG/UDP 51820. VLESS + REALITY/TCP 443 оставлен только на `moria` (planetahost); на узлах Play2Go `narsil` и `bree` VLESS отключён и исключён из развёртывания и выдачи профилей, а TCP/443 отдаёт легитимный HTTPS с собственным доверенным сертификатом узла (nginx).
+На каждом узле настроены прямые подключения Mieru/TCP 28443, Hysteria 2/UDP 8443 и AmneziaWG/UDP 51820. VLESS + REALITY/TCP 443 работает на `moria`, `fangorn` и `angmar`; на узлах Play2Go `narsil` и `bree` VLESS отключён и исключён из развёртывания и выдачи профилей, а TCP/443 отдаёт легитимный HTTPS с собственным доверенным сертификатом узла (nginx).
 
 На `moria` дополнительно работают каскады:
 
-- Mieru: клиент → `moria:28501` → `narsil:28621` и клиент → `moria:28502` → `bree:28621`.
-- Hysteria 2: клиент → `moria:8451` → `narsil:8461` и клиент → `moria:8452` → `bree:8461`.
-- AmneziaWG: клиент → `moria:51820` → `awg-narsil` → `narsil:51821` и клиент → `moria:51820` → `awg-bree` → `bree:51821`.
+- Mieru: порты `28501` → `narsil:28621`, `28502` → `bree:28621`, `28503` → `fangorn:28621`, `28504` → `angmar:28621`.
+- Hysteria 2: порты `8451` → `narsil:8461`, `8452` → `bree:8461`, `8453` → `fangorn:8461`, `8454` → `angmar:8461`.
+- AmneziaWG: клиент → `moria:51820` → `awg-narsil`/`awg-bree`/`awg-fangorn`/`awg-angmar` → соответствующий exit `:51821`.
 
-VLESS + REALITY в каскаде не участвует и на узлах Play2Go отключён. Каталог развёртывания — `ops/cluster-v2/catalog.json`.
+VLESS + REALITY в каскаде не участвует. Каталог развёртывания — `ops/cluster-v2/catalog.json`. Для `fangorn` из-за потери payload-пакетов на маршруте `moria → fangorn` служебный трафик идёт через `awg-bree` (`relay_via: bree` в каталоге); прямые подключения к `fangorn` идут напрямую. Служебные туннели Entry → Exit используют MTU 1400, чтобы пропускать ответы Hysteria 2 размером 1280 байт. Подробности — в [issues.md](issues.md).
 
 Клиентский профиль каскада содержит только адрес, порт и учётные данные `moria`. Служебные учётные данные Entry → Exit и параметры туннелей на устройства не выдаются.
 

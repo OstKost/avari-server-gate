@@ -23,9 +23,13 @@ ensure_user cv2egress
 if [ "$ROLE" = entry ]; then
   ensure_user_uid cv2mn 9101 9101 /var/lib/cv2-mieru-narsil
   ensure_user_uid cv2mb 9102 9102 /var/lib/cv2-mieru-bree
+  ensure_user_uid cv2mf 9103 9103 /var/lib/cv2-mieru-fangorn
+  ensure_user_uid cv2ma 9104 9104 /var/lib/cv2-mieru-angmar
   ensure_user_uid cv2hn 9201 9201 /var/lib/cv2-hysteria-narsil
   ensure_user_uid cv2hb 9202 9202 /var/lib/cv2-hysteria-bree
-  for u in hysteria cv2hn cv2hb; do usermod -aG cv2-cert "$u"; done
+  ensure_user_uid cv2hf 9203 9203 /var/lib/cv2-hysteria-fangorn
+  ensure_user_uid cv2ha 9204 9204 /var/lib/cv2-hysteria-angmar
+  for u in hysteria cv2hn cv2hb cv2hf cv2ha; do usermod -aG cv2-cert "$u"; done
 else
   ensure_user_uid cv2hsvc 9210 9210 /var/lib/cv2-hysteria-service
   for u in hysteria cv2hsvc; do usermod -aG cv2-cert "$u"; done

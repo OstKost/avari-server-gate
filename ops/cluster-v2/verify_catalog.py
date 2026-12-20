@@ -20,4 +20,4 @@ for p in manifest["profiles"]:
         errors.append(f"profile manifest still has VLESS for {p['node']}")
 if errors:
     print("FAIL"); print("\n".join(errors)); sys.exit(1)
-print("PASS catalog/render/profiles agree: Play2Go nodes exclude VLESS config, unit and profile")
+print("PASS catalog/render/profiles agree: VLESS config, unit and profile follow has_vless")

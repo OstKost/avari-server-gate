@@ -22,13 +22,27 @@
 | VLESS + REALITY | прямой moria | 62.173.150.20 | PASS | SNI www.github.com, не Play2Go |
 | VLESS + REALITY | прямой narsil | — | ОТКЛЮЧЕНО | Play2Go, Xray удалён, каталог has_vless=false |
 | VLESS + REALITY | прямой bree | — | ОТКЛЮЧЕНО | Play2Go, Xray удалён, каталог has_vless=false |
+| Mieru | прямой fangorn | 13.143.234.80 | PASS | TCP, DNS, HTTPS |
+| Mieru | прямой angmar | 179.253.183.133 | PASS | TCP, DNS, HTTPS |
+| Mieru | каскад moria → fangorn | 13.143.234.80 | PASS | через relay `awg-bree`, обход маршрута |
+| Mieru | каскад moria → angmar | 179.253.183.133 | PASS | отдельный listener и UID |
+| Hysteria 2 | прямой fangorn | 13.143.234.80 | PASS | клиент Hysteria 2, доверенный сертификат |
+| Hysteria 2 | прямой angmar | 179.253.183.133 | PASS | клиент Hysteria 2, доверенный сертификат |
+| Hysteria 2 | каскад moria → fangorn | 13.143.234.80 | PASS | MTU 1400 служебного туннеля |
+| Hysteria 2 | каскад moria → angmar | 179.253.183.133 | PASS | MTU 1400 служебного туннеля |
+| AmneziaWG | прямой fangorn | 13.143.234.80 | PASS | handshake, HTTPS в netns |
+| AmneziaWG | прямой angmar | 179.253.183.133 | PASS | handshake, HTTPS в netns |
+| AmneziaWG | каскад moria → fangorn | 13.143.234.80 | PASS | через `awg-bree`, MTU 1400 |
+| AmneziaWG | каскад moria → angmar | 179.253.183.133 | PASS | policy routing, NAT |
+| VLESS + REALITY | прямой fangorn | 13.143.234.80 | PASS | SNI www.github.com, Xray 25.10.15 |
+| VLESS + REALITY | прямой angmar | 179.253.183.133 | PASS | SNI www.github.com, Xray 25.10.15 |
 
 ## Дополнительные проверки
 
 - **Неверные учётные данные:** Mieru и Hysteria 2 (прямые и каскадные), VLESS с чужим UUID — отклонены.
 - **Fail-closed:** остановка egress-клиента Mieru или интерфейса `awg-bree` переводит таблицу в `unreachable`, каскадный запрос завершается ошибкой без выхода через IP moria; прямой профиль moria продолжает работать.
 - **Изоляция портов:** служебные порты exit с адреса bree недоступны, публичный прямой порт доступен; UFW активен на всех узлах.
-- **Перезагрузка:** все три узла перезагружены. После загрузки активны протоколы, nftables, policy routing, egress и каскады; проверки Mieru/Hysteria/VLESS и каскадные AWG повторно пройдены.
+- **Перезагрузка:** `moria`, `narsil`, `bree` перезагружены в исходном прогоне; после добавления `fangorn` и `angmar` полный перезапуск новых узлов не выполнялся, службы включены в автозапуск.
 - **После отключения VLESS на Play2Go:** moria VLESS работает; старые профили narsil/bree не подключаются; TCP/443 на bree/narsil отвечает HTTPS с собственными доверенными сертификатами узлов (Let's Encrypt/ZeroSSL), без сертификата чужого домена. Mieru, Hysteria 2 и AWG, включая каскады через bree, проходят внешнюю проверку. См. [vless-disable.md](vless-disable.md).
 - **Сертификаты:** Hysteria 2 использует доверенные сертификаты Let's Encrypt/ZeroSSL на домены узлов, без `insecure`. Mieru и AWG не используют TLS.
 

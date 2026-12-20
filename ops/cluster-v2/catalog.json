@@ -13,5 +13,18 @@
     "provider": "play2go",
     "role": "exit",
     "has_vless": false
+  },
+  "fangorn": {
+    "provider": "onedash",
+    "role": "exit",
+    "has_vless": true,
+    "wan": "eth0",
+    "relay_via": "bree"
+  },
+  "angmar": {
+    "provider": "onedash",
+    "role": "exit",
+    "has_vless": true,
+    "wan": "eth0"
   }
 }

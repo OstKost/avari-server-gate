@@ -7,6 +7,8 @@
 - `profiles/` (0600) — импортируемые профили для устройств;
 - `profiles-manifest.json` — перечень профилей без секретов.
 
+Каталог поддерживает произвольный список узлов с ролями `entry`/`exit`, флагами `has_vless`, сетевым интерфейсом `wan` и необязательным `relay_via` (служебный трафик к узлу идёт через туннель другого exit). `render_configs.py` и `generate_profiles.py` читают список exit из `catalog.json`; `setup_user_common.sh` создаёт отдельных пользователей для четырёх exit. Для `fangorn` используется `relay_via: bree`, службы `fangorn` разрешены в UFW с адресов `moria` и `bree`, а служебные туннели Entry → Exit используют MTU 1400. Секретный `secrets.json` расширен вне репозитория без изменения существующих credentials.
+
 ## Каталог развёртывания
 
 `catalog.json` — источник истины по узлам кластера и доступности VLESS + REALITY. Узлы Play2Go (`narsil`, `bree`) имеют `"has_vless": false`. Это исключает для них:

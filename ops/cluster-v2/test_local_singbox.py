@@ -58,10 +58,18 @@ def run_one(protocol, subdir, filename, expect_ip, wrong_password=False):
 
 if __name__ == "__main__":
     tests = []
-    # direct tests (narsil included; reported separately if server unavailable)
-    for node, ip in (("moria","62.173.150.20"),("bree","31.76.11.189"),("narsil","48.102.170.106")):
-        tests += [("mieru",f"mieru-direct-{node}.json","mieru",ip),("hy2",f"hy2-direct-{node}.uri","hy2",ip),("vless",f"vless-direct-{node}.uri","vless",ip)]
-    for ex,ip in (("bree","31.76.11.189"),("narsil","48.102.170.106")):
+    catalog = json.loads(Path(__file__).with_name("catalog.json").read_text())
+    secrets_data = json.loads((ROOT / "secrets.json").read_text())
+    # direct tests (all catalog nodes; unreachable nodes reported separately)
+    for node, meta in catalog.items():
+        ip = secrets_data["nodes"][node]["ip"]
+        tests += [("mieru",f"mieru-direct-{node}.json","mieru",ip),("hy2",f"hy2-direct-{node}.uri","hy2",ip)]
+        if meta.get("has_vless"):
+            tests += [("vless",f"vless-direct-{node}.uri","vless",ip)]
+    for ex, meta in catalog.items():
+        if meta.get("role") != "exit":
+            continue
+        ip = secrets_data["nodes"][ex]["ip"]
         tests += [("mieru",f"mieru-cascade-moria-{ex}.json","mieru",ip),("hy2",f"hy2-cascade-moria-{ex}.uri","hy2",ip)]
     only = sys.argv[1:] 
     for proto,fn,sub,ip in tests:

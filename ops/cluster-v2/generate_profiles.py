@@ -22,7 +22,7 @@ def main():
     manifest = []
     nodes = S["nodes"]
     # Direct profiles for each node.
-    for node in ("moria", "narsil", "bree"):
+    for node in nodes:
         n = nodes[node]; dom = n["domain"]; d = n["direct"]
         # Mieru
         prof = {"server": dom, "server_port": n["ports"]["mieru_direct"], "transport": "TCP",
@@ -68,7 +68,7 @@ PersistentKeepalive = 25
         manifest += items
     # Cascade profiles terminate at moria; exit and service credentials are not included.
     m = nodes["moria"]; moria = m["domain"]
-    for ex in ("narsil", "bree"):
+    for ex in [name for name, meta in CATALOG.items() if meta.get("role") == "exit"]:
         # Mieru cascade
         c = m["cascade"]["mieru"][ex]
         prof = {"server": moria, "server_port": c["port"], "transport": "TCP", "username": c["user"], "password": c["password"]}

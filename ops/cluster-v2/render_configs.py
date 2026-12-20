@@ -10,6 +10,7 @@ RENDER = ROOT / "render"
 SECRETS = json.loads((ROOT / "secrets.json").read_text())
 CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_text())
 ENTRY = "moria"
+EXIT_NAMES = [name for name, meta in CATALOG.items() if meta.get("role") == "exit"]
 MOIRA_IP = SECRETS["nodes"][ENTRY]["ip"]
 
 AWG_KEYS = ["Jc","Jmin","Jmax","S1","S2","S3","S4","H1","H2","H3","H4","I1","I2","I3","I4","I5","HeaderProtectionKey","ContentPaddingAddition"]
@@ -127,29 +128,34 @@ def egress_config(protocol, exit_name):
     return json.dumps(cfg, indent=2) + "\n"
 
 def render_common(node):
-    # nftables forwarding/NAT; loaded before UFW's filter hooks.
-    nft = '''table inet cv2 {
-  chain forward {
+    n = SECRETS["nodes"][node]
+    wan = CATALOG.get(node, {}).get("wan", "ens3")
+    upstream = sorted(v["interface"] for v in n.get("awg_upstream", {}).values())
+    awg0_out = ", ".join([f'"{wan}"'] + [f'"{iface}"' for iface in upstream])
+    output_lines = []
+    for proto in ("mieru", "hy2"):
+        for ex, c in n.get("cascade", {}).get(proto, {}).items():
+            output_lines.append(f'    meta skuid {c["uid"]} ct direction original meta mark set 0x{c["table"]}')
+    post_lines = [f'    oifname "{wan}" ip saddr {{ 10.66.66.0/24, 10.67.0.0/16 }} masquerade']
+    for iface in upstream:
+        post_lines.append(f'    oifname "{iface}" ip saddr 10.66.66.0/24 masquerade')
+    nft = f'''table inet cv2 {{
+  chain forward {{
     type filter hook forward priority -20; policy accept;
     tcp flags syn tcp option maxseg size set 1100
     ct state established,related accept
-    iifname "awg0" oifname { "ens3", "awg-narsil", "awg-bree" } accept
-    iifname "awg1" oifname "ens3" accept
-  }
-  chain output {
+    iifname "awg0" oifname {{ {awg0_out} }} accept
+    iifname "awg1" oifname "{wan}" accept
+  }}
+  chain output {{
     type route hook output priority -150; policy accept;
-    meta skuid 9101 ct direction original meta mark set 0x2211
-    meta skuid 9102 ct direction original meta mark set 0x2212
-    meta skuid 9201 ct direction original meta mark set 0x2221
-    meta skuid 9202 ct direction original meta mark set 0x2222
-  }
-  chain postrouting {
+{chr(10).join(output_lines)}
+  }}
+  chain postrouting {{
     type nat hook postrouting priority 110; policy accept;
-    oifname "ens3" ip saddr { 10.66.66.0/24, 10.67.0.0/16 } masquerade
-    oifname "awg-narsil" ip saddr 10.66.66.0/24 masquerade
-    oifname "awg-bree" ip saddr 10.66.66.0/24 masquerade
-  }
-}
+{chr(10).join(post_lines)}
+  }}
+}}
 '''
     write(node, "/etc/cv2/nftables.conf", nft, 0o600)
     # wait helper for tun routes
@@ -218,7 +224,7 @@ def render_entry(node):
             "Xray VLESS Reality", "/usr/local/bin/xray run -config /etc/xray/config.json", user="xray", group="xray",
             ambient="CAP_NET_BIND_SERVICE", env={"XRAY_LOCATION_ASSET": "/usr/local/share/xray"}, after="network-online.target"))
     # Mieru cascade listeners (dedicated UID each)
-    for ex in ("narsil", "bree"):
+    for ex in EXIT_NAMES:
         c = n["cascade"]["mieru"][ex]
         unit = f"cv2-mieru-{ex}"
         write(node, f"/etc/cv2/mieru-{ex}/server_config.json", mita_config([(c["port"], [(c["user"], c["password"])])]))
@@ -251,7 +257,7 @@ def render_entry(node):
     peers = [
         {"name": "direct", "public": n["direct"]["awg"]["public"], "preshared": n["direct"]["awg"]["preshared"], "allowed": n["direct"]["awg"]["client_ip"] + "/32"},
     ]
-    for ex in ("narsil", "bree"):
+    for ex in EXIT_NAMES:
         up = n["awg_upstream"][ex]
         peers.append({"name": f"cascade-{ex}", "public": up["public"], "preshared": up["preshared"], "allowed": up["client_ip"] + "/32"})
         exn = SECRETS["nodes"][ex]
@@ -260,22 +266,27 @@ def render_entry(node):
             exsvc = exn["awg_service"]
             ep = [("PostUp", f"/usr/local/sbin/cv2-route-awg up {up['interface']} {up['table']}"),
                   ("PostDown", f"/usr/local/sbin/cv2-route-awg down {up['interface']} {up['table']}")]
+            for relayed, relay_meta in CATALOG.items():
+                if relay_meta.get("role") == "exit" and relay_meta.get("relay_via") == ex:
+                    rip = SECRETS["nodes"][relayed]["ip"]
+                    ep += [("PostUp", f"ip -4 route replace {rip}/32 dev {up['interface']}"),
+                           ("PostDown", f"ip -4 route del {rip}/32 dev {up['interface']} 2>/dev/null || true")]
             cfg = awg_config(up["private"], up["address"], None, ex_params,
                              [{"public": exsvc["public"], "preshared": up["preshared"], "allowed": "0.0.0.0/0",
                                "endpoint": f"{exn['domain']}:{exn['ports']['awg_service']}", "keepalive": 25}],
-                             table_off=True, extra_interface=ep)
+                             table_off=True, mtu=1400, extra_interface=ep)
             write(node, f"/etc/amnezia/amneziawg/{up['interface']}.conf", cfg)
     cfg0 = awg_config(p["PrivateKey"], "10.66.66.1/24", n["ports"]["awg_direct"], p, peers)
     write(node, "/etc/amnezia/amneziawg/awg0.conf", cfg0)
     # Policy routing setup
     rules = []
-    for ex in ("narsil", "bree"):
+    for ex in EXIT_NAMES:
         up = n["awg_upstream"][ex]
         rules += [f"ip -4 route replace unreachable default table {up['table']} metric 1000",
                   f"ip -4 rule del pref {up['table']} 2>/dev/null || true",
                   f"ip -4 rule add from {up['client_ip']}/32 lookup {up['table']} pref {up['table']}"]
     for proto in ("mieru", "hy2"):
-        for ex in ("narsil", "bree"):
+        for ex in EXIT_NAMES:
             c = n["cascade"][proto][ex]; t=c["table"]; u=c["uid"]
             rules += [f"ip -4 route replace unreachable default table {t} metric 1000",
                       f"ip -6 route replace unreachable default table {t}",
@@ -326,7 +337,7 @@ def render_exit(node):
     svc = n["awg_service"]
     up = SECRETS["nodes"][ENTRY]["awg_upstream"][node]
     cfg1 = awg_config(svc["private"], svc["address"], svc["port"], p,
-                      [{"public": up["public"], "preshared": up["preshared"], "allowed": up["address"].split("/")[0] + "/32"}], table_off=True)
+                      [{"public": up["public"], "preshared": up["preshared"], "allowed": up["address"].split("/")[0] + "/32"}], table_off=True, mtu=1400)
     write(node, "/etc/amnezia/amneziawg/awg1.conf", cfg1)
 
 def main():
