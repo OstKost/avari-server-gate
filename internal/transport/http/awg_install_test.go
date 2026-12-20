@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"avari-server-gate/internal/service"
 )
@@ -127,5 +129,31 @@ func TestHTTP_AWGInstallErrorStatusCodes(t *testing.T) {
 				t.Fatalf("client error = %v, want code %s", err, tc.wantCode)
 			}
 		})
+	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	d.deadline = deadline
+	return nil
+}
+
+func TestAWGInstallExtendsWriteDeadline(t *testing.T) {
+	srv, _, _ := setupTestServer(t)
+	srv.adminSvc.SetAmneziaWGController(&testAmneziaWGCtrl{clients: make(map[string]*service.AmneziaWGClient)})
+	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	wrapped := &responseWriterWrapper{ResponseWriter: rec, statusCode: http.StatusOK}
+	req := httptest.NewRequest(http.MethodPost, "/v1/amneziawg/install", strings.NewReader(`{"port":51820,"protocol":"3.1"}`))
+	before := time.Now()
+	srv.handleInstallAmneziaWG(wrapped, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("install status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if rec.deadline.IsZero() || rec.deadline.Before(before.Add(service.DefaultAWGInstallTimeout)) {
+		t.Fatalf("install write deadline was not extended: %v", rec.deadline)
 	}
 }

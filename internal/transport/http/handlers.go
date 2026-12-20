@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"avari-server-gate/internal/domain"
 	"avari-server-gate/internal/service"
@@ -403,6 +404,10 @@ func (s *Server) handleExportHysteria(w http.ResponseWriter, r *http.Request) {
 // --- AmneziaWG Handlers ---
 
 func (s *Server) handleInstallAmneziaWG(w http.ResponseWriter, r *http.Request) {
+	// The daemon has a 15s default write timeout for regular API calls. An AWG
+	// install legitimately runs for minutes; keep the connection open long
+	// enough to deliver the final result instead of returning an empty reply.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(service.ConfiguredAWGInstallTimeout() + 2*time.Minute))
 	var req struct {
 		Port     int    `json:"port"`
 		Protocol string `json:"protocol"`
@@ -417,15 +422,19 @@ func (s *Server) handleInstallAmneziaWG(w http.ResponseWriter, r *http.Request) 
 
 	result, err := s.adminSvc.InstallAmneziaWG(r.Context(), req.Port, req.Protocol)
 	if err != nil {
+		message := err.Error()
+		if result != nil && result.Message != "" {
+			message = result.Message
+		}
 		switch {
 		case errors.Is(err, service.ErrAWGInstallInProgress):
-			writeError(w, http.StatusConflict, "AWG_INSTALL_IN_PROGRESS", err.Error())
+			writeError(w, http.StatusConflict, "AWG_INSTALL_IN_PROGRESS", message)
 		case errors.Is(err, service.ErrAWGInstallTimeout):
-			writeError(w, http.StatusGatewayTimeout, "AWG_INSTALL_TIMEOUT", err.Error())
+			writeError(w, http.StatusGatewayTimeout, "AWG_INSTALL_TIMEOUT", message)
 		case errors.Is(err, service.ErrAWGInstallVerification):
-			writeError(w, http.StatusInternalServerError, "AWG_INSTALL_VERIFICATION_FAILED", err.Error())
+			writeError(w, http.StatusInternalServerError, "AWG_INSTALL_VERIFICATION_FAILED", message)
 		default:
-			writeError(w, http.StatusInternalServerError, "AWG_INSTALL_FAILED", err.Error())
+			writeError(w, http.StatusInternalServerError, "AWG_INSTALL_FAILED", message)
 		}
 		return
 	}

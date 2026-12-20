@@ -56,10 +56,9 @@ func (c *SystemAmneziaWGController) installStatePath() string {
 	return DefaultAWGInstallState
 }
 
-func (c *SystemAmneziaWGController) installTimeout() time.Duration {
-	if c.InstallTimeout > 0 {
-		return c.InstallTimeout
-	}
+// ConfiguredAWGInstallTimeout returns the install timeout configured on the
+// Gate host, also used to extend the HTTP write deadline for the install call.
+func ConfiguredAWGInstallTimeout() time.Duration {
 	if raw := strings.TrimSpace(os.Getenv("AVARI_AWG_INSTALL_TIMEOUT")); raw != "" {
 		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
 			return d
@@ -69,6 +68,13 @@ func (c *SystemAmneziaWGController) installTimeout() time.Duration {
 		}
 	}
 	return DefaultAWGInstallTimeout
+}
+
+func (c *SystemAmneziaWGController) installTimeout() time.Duration {
+	if c.InstallTimeout > 0 {
+		return c.InstallTimeout
+	}
+	return ConfiguredAWGInstallTimeout()
 }
 
 func (c *SystemAmneziaWGController) readInstallStateLocked() (awgInstallState, error) {
