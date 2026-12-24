@@ -67,82 +67,89 @@ func (a *App) handleAdminApproveRegistration(w http.ResponseWriter, r *http.Requ
 	}
 	regID := r.PathValue("registration_id")
 	a.runIdempotent(w, r, ac, body, true, func() (int, any, string, *apiError) {
-		ctx := r.Context()
-		now := a.now()
-		var opID string
-		err := a.Store.WithTx(ctx, func(tx store.Store) error {
-			reg, err := tx.GetRegistration(ctx, regID)
-			if err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					return errNotFound("REGISTRATION_NOT_FOUND")
-				}
-				return err
+		status, resp, opID, ae := a.approveRegistration(r.Context(), r, ac, regID, req.Note)
+		return status, resp, opID, ae
+	})
+}
+
+// approveRegistration одобряет заявку и запускает bootstrap AWG Direct.
+// Используется веб-админкой (после step-up) и bot API (после allowlist-
+// проверки Telegram ID); audit и решение фиксируют переданного администратора.
+func (a *App) approveRegistration(ctx context.Context, r *http.Request, ac *authContext, regID, note string) (int, map[string]any, string, *apiError) {
+	now := a.now()
+	var opID string
+	err := a.Store.WithTx(ctx, func(tx store.Store) error {
+		reg, err := tx.GetRegistration(ctx, regID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return errNotFound("REGISTRATION_NOT_FOUND")
 			}
-			if reg.Status != "pending" {
+			return err
+		}
+		if reg.Status != "pending" {
+			return errf(http.StatusConflict, "REGISTRATION_ALREADY_DECIDED", "Registration is already decided")
+		}
+		user, err := tx.GetUserByID(ctx, reg.UserID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.DecideRegistration(ctx, regID, true, note, ac.User.ID, now); err != nil {
+			if errors.Is(err, store.ErrConflict) {
 				return errf(http.StatusConflict, "REGISTRATION_ALREADY_DECIDED", "Registration is already decided")
 			}
-			user, err := tx.GetUserByID(ctx, reg.UserID)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.DecideRegistration(ctx, regID, true, req.Note, ac.User.ID, now); err != nil {
-				if errors.Is(err, store.ErrConflict) {
-					return errf(http.StatusConflict, "REGISTRATION_ALREADY_DECIDED", "Registration is already decided")
-				}
-				return err
-			}
-			oldRev := user.Revision
-			user.Status = "active"
-			user.Revision++
-			user.UpdatedAt = now
-			if err := tx.UpdateUser(ctx, user, oldRev); err != nil {
-				return err
-			}
-			// Bootstrap AWG Direct: при отсутствии узла заявка всё равно одобрена,
-			// bootstrap.status=awaiting_node без частичных записей.
-			node, ae := a.selectBootstrapNode(ctx, tx, user, "awg")
-			if ae != nil {
-				return tx.UpdateRegistrationBootstrap(ctx, regID, "awaiting_node", "", "", ae.Code, now)
-			}
-			profile, op, ae := a.createProfileTx(ctx, tx, user, createProfileInput{
-				Protocol: "awg", Route: "direct", NodeID: node.Node.ID,
-			}, "", now)
-			if ae != nil {
-				// нет ёмкости/квоты — bootstrap ожидает узел, без частичных записей
-				return tx.UpdateRegistrationBootstrap(ctx, regID, "awaiting_node", "", "", ae.Code, now)
-			}
-			opID = op.ID
-			if err := tx.UpdateRegistrationBootstrap(ctx, regID, "provisioning", profile.ID, op.ID, "", now); err != nil {
-				return err
-			}
-			return nil
-		})
-		if err != nil {
-			var ae *apiError
-			if errors.As(err, &ae) {
-				return 0, nil, "", ae
-			}
-			a.Log.Error("approve registration failed", "error", err.Error(), "request_id", requestIDFrom(ctx))
-			return 0, nil, "", errf(500, "INTERNAL_ERROR", "Internal error")
+			return err
 		}
-		reg, _ := a.Store.GetRegistration(ctx, regID)
-		boot := a.bootstrapJSON(ctx, reg)
-		if reg.BootstrapOperationID != nil {
-			opID = *reg.BootstrapOperationID
+		oldRev := user.Revision
+		user.Status = "active"
+		user.Revision++
+		user.UpdatedAt = now
+		if err := tx.UpdateUser(ctx, user, oldRev); err != nil {
+			return err
 		}
-		var outOp any
-		if opID != "" {
-			outOp = opID
+		// Bootstrap AWG Direct: при отсутствии узла заявка всё равно одобрена,
+		// bootstrap.status=awaiting_node без частичных записей.
+		node, ae := a.selectBootstrapNode(ctx, tx, user, "awg")
+		if ae != nil {
+			return tx.UpdateRegistrationBootstrap(ctx, regID, "awaiting_node", "", "", ae.Code, now)
 		}
-		a.audit(ctx, r, ac, "registration.approve", "registration", regID, opID, "success", auditMeta{
-			"user_id": reg.UserID, "bootstrap_status": boot["status"], "reason": boot["reason"],
-		})
-		return http.StatusAccepted, map[string]any{
-			"registration": registrationJSON(reg),
-			"bootstrap":    boot,
-			"operation_id": outOp,
-		}, opID, nil
+		profile, op, ae := a.createProfileTx(ctx, tx, user, createProfileInput{
+			Protocol: "awg", Route: "direct", NodeID: node.Node.ID,
+		}, "", now)
+		if ae != nil {
+			// нет ёмкости/квоты — bootstrap ожидает узел, без частичных записей
+			return tx.UpdateRegistrationBootstrap(ctx, regID, "awaiting_node", "", "", ae.Code, now)
+		}
+		opID = op.ID
+		if err := tx.UpdateRegistrationBootstrap(ctx, regID, "provisioning", profile.ID, op.ID, "", now); err != nil {
+			return err
+		}
+		return nil
 	})
+	if err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) {
+			return 0, nil, "", ae
+		}
+		a.Log.Error("approve registration failed", "error", err.Error(), "request_id", requestIDFrom(ctx))
+		return 0, nil, "", errf(500, "INTERNAL_ERROR", "Internal error")
+	}
+	reg, _ := a.Store.GetRegistration(ctx, regID)
+	boot := a.bootstrapJSON(ctx, reg)
+	if reg.BootstrapOperationID != nil {
+		opID = *reg.BootstrapOperationID
+	}
+	var outOp any
+	if opID != "" {
+		outOp = opID
+	}
+	a.audit(ctx, r, ac, "registration.approve", "registration", regID, opID, "success", auditMeta{
+		"user_id": reg.UserID, "bootstrap_status": boot["status"], "reason": boot["reason"],
+	})
+	return http.StatusAccepted, map[string]any{
+		"registration": registrationJSON(reg),
+		"bootstrap":    boot,
+		"operation_id": outOp,
+	}, opID, nil
 }
 
 func (a *App) handleAdminBootstrapRegistration(w http.ResponseWriter, r *http.Request) {
@@ -266,49 +273,55 @@ func (a *App) handleAdminRejectRegistration(w http.ResponseWriter, r *http.Reque
 	}
 	regID := r.PathValue("registration_id")
 	a.runIdempotent(w, r, ac, body, true, func() (int, any, string, *apiError) {
-		ctx := r.Context()
-		now := a.now()
-		var reg *store.Registration
-		err := a.Store.WithTx(ctx, func(tx store.Store) error {
-			existing, err := tx.GetRegistration(ctx, regID)
-			if err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					return errNotFound("REGISTRATION_NOT_FOUND")
-				}
-				return err
+		status, resp, opID, ae := a.rejectRegistration(r.Context(), r, ac, regID, req.Reason)
+		return status, resp, opID, ae
+	})
+}
+
+// rejectRegistration отклоняет pending-заявку и переводит пользователя в
+// rejected. Используется веб-админкой и bot API.
+func (a *App) rejectRegistration(ctx context.Context, r *http.Request, ac *authContext, regID, reason string) (int, map[string]any, string, *apiError) {
+	now := a.now()
+	var reg *store.Registration
+	err := a.Store.WithTx(ctx, func(tx store.Store) error {
+		existing, err := tx.GetRegistration(ctx, regID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return errNotFound("REGISTRATION_NOT_FOUND")
 			}
-			if existing.Status != "pending" {
+			return err
+		}
+		if existing.Status != "pending" {
+			return errf(http.StatusConflict, "REGISTRATION_ALREADY_DECIDED", "Registration is already decided")
+		}
+		reg, err = tx.DecideRegistration(ctx, regID, false, reason, ac.User.ID, now)
+		if err != nil {
+			if errors.Is(err, store.ErrConflict) {
 				return errf(http.StatusConflict, "REGISTRATION_ALREADY_DECIDED", "Registration is already decided")
 			}
-			reg, err = tx.DecideRegistration(ctx, regID, false, req.Reason, ac.User.ID, now)
-			if err != nil {
-				if errors.Is(err, store.ErrConflict) {
-					return errf(http.StatusConflict, "REGISTRATION_ALREADY_DECIDED", "Registration is already decided")
-				}
+			return err
+		}
+		user, err := tx.GetUserByID(ctx, existing.UserID)
+		if err == nil {
+			oldRev := user.Revision
+			user.Status = "rejected"
+			user.Revision++
+			user.UpdatedAt = now
+			if err := tx.UpdateUser(ctx, user, oldRev); err != nil {
 				return err
 			}
-			user, err := tx.GetUserByID(ctx, existing.UserID)
-			if err == nil {
-				oldRev := user.Revision
-				user.Status = "rejected"
-				user.Revision++
-				user.UpdatedAt = now
-				if err := tx.UpdateUser(ctx, user, oldRev); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			var ae *apiError
-			if errors.As(err, &ae) {
-				return 0, nil, "", ae
-			}
-			return 0, nil, "", errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
 		}
-		a.audit(ctx, r, ac, "registration.reject", "registration", regID, "", "success", auditMeta{"user_id": reg.UserID, "reason": req.Reason})
-		return http.StatusOK, registrationJSON(reg), "", nil
+		return nil
 	})
+	if err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) {
+			return 0, nil, "", ae
+		}
+		return 0, nil, "", errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
+	}
+	a.audit(ctx, r, ac, "registration.reject", "registration", regID, "", "success", auditMeta{"user_id": reg.UserID, "reason": reason})
+	return http.StatusOK, registrationJSON(reg), "", nil
 }
 
 // selectBootstrapNode выбирает здоровый direct-узел с AWG по политике размещения.

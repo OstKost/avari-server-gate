@@ -21,6 +21,7 @@ type Config struct {
 	WebAuthnRPID             string       `yaml:"webauthn_rp_id"`
 	WebAuthnRPName           string       `yaml:"webauthn_rp_name"`
 	TelegramBotTokenFile     string       `yaml:"telegram_bot_token_file"`
+	TelegramBot              TelegramBot  `yaml:"telegram_bot"`
 	BootstrapAdminTelegramID string       `yaml:"bootstrap_admin_telegram_id"`
 	BootstrapAdminLogin      string       `yaml:"bootstrap_admin_login"`
 	Settings                 Settings     `yaml:"settings"`
@@ -31,6 +32,13 @@ type Config struct {
 	// Не сериализуются в YAML; заполняются Load.
 	TelegramBotToken string `yaml:"-"`
 	JWTKey           []byte `yaml:"-"`
+}
+
+// TelegramBot configures the CP side of the standalone Telegram bot API.
+// The bot authenticates with a key derived from the Bot Token; admin actions
+// are additionally limited to explicitly allowed Telegram user IDs.
+type TelegramBot struct {
+	AllowedUserIDs []int64 `yaml:"allowed_user_ids"`
 }
 
 type Settings struct {
@@ -151,6 +159,16 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("parse config: %w", err)
 		}
 	}
+	seenTG := map[int64]bool{}
+	for _, id := range cfg.TelegramBot.AllowedUserIDs {
+		if id <= 0 {
+			return nil, fmt.Errorf("telegram_bot.allowed_user_ids must contain positive Telegram user IDs")
+		}
+		if seenTG[id] {
+			return nil, fmt.Errorf("telegram_bot.allowed_user_ids contains duplicate ID")
+		}
+		seenTG[id] = true
+	}
 	if v := os.Getenv("AVARI_CP_MASTER_KEY_FILE"); v != "" {
 		cfg.MasterKeyFile = v
 	}
@@ -201,4 +219,16 @@ func (c *Config) AuthDateMaxAge() time.Duration {
 }
 func (c *Config) OrphanGrace() time.Duration {
 	return time.Duration(c.Settings.OrphanGraceHours) * time.Hour
+}
+
+func (c *Config) TelegramBotAdminAllowed(tgID int64) bool {
+	if tgID <= 0 {
+		return false
+	}
+	for _, id := range c.TelegramBot.AllowedUserIDs {
+		if id == tgID {
+			return true
+		}
+	}
+	return false
 }

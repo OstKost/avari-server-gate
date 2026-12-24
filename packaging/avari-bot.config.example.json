@@ -2,6 +2,12 @@
   "token_file": "/etc/avari-bot/bot-token",
   "start_url": "https://cp.avari.dev/tma",
   "web_lk_url": "https://cp.avari.dev/app",
+  "control_plane_url": "https://cp.avari.dev",
+  "admin": {
+    "allowed_user_ids": [
+      132058094
+    ]
+  },
   "menu_button_text": "Открыть Avari Keys",
   "poll_timeout_seconds": 25,
   "max_update_age_seconds": 600,

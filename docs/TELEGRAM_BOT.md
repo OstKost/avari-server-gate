@@ -8,6 +8,11 @@
 ## Что умеет
 
 - Команды `/start`, `/help`, `/url`; `/app` — скрытый алиас `/start`.
+- Команды администратора: `/status`, `/requests`, `/approve <ID> [комментарий]`,
+  `/reject <ID> <причина>`. Доступны только в private-чате Telegram ID из
+  `admin.allowed_user_ids`; CP дополнительно проверяет
+  `telegram_bot.allowed_user_ids`. `/approve` и `/reject` понимают полный ID
+  заявки и однозначный префикс (минимум 4 символа).
 - На неизвестную команду или обычный текст отвечает подсказкой и кнопкой Mini App.
 - Нативное состояние `typing` на время обработки.
 - Фирменный беззвучный стикер-лоадер (`assets/avari-loader.webm`, 512×512, VP9 с
@@ -17,8 +22,8 @@
   дополнительно применяет имя, описания, аватар, privacy-настройки и команды.
 
 Сценарии из `avari-cluster`, для которых в текущем Control Plane нет API
-(deep-link привязка/вход через бота, MCP-подтверждения, админские команды),
-намеренно не включены.
+(deep-link привязка/вход через бота, MCP-подтверждения), пока не включены.
+План их реализации и расширения CP API: [`TELEGRAM_BOT_ROADMAP.md`](TELEGRAM_BOT_ROADMAP.md).
 
 ## Конфигурация
 
@@ -26,6 +31,13 @@
 Секреты в конфиге не хранятся: `token_file` указывает на отдельный файл `0600`
 (обычный файл, не symlink). `profile` используется только командой
 `setup-profile`.
+
+Для админских команд задаются `control_plane_url` (например
+`https://cp.avari.dev`) и `admin.allowed_user_ids` (сейчас `[132058094]`).
+Бот вызывает `/v1/bot/admin/*` с ключом
+`HMAC-SHA256(bot_token, "avari-control-plane:bot-api:v1")` и заголовком
+`X-Telegram-User-Id`; CP проверяет `telegram_bot.allowed_user_ids` в
+`/etc/avari-control-plane/config.yaml`.
 
 ## Сборка и тесты
 
@@ -47,6 +59,12 @@ Systemd unit: [`packaging/avari-bot.service`](../packaging/avari-bot.service).
 с `config.json` (0640 `root:avari-bot`), `bot-token` (0600 `avari-bot:avari-bot`)
 и `avatar.jpg`. Бинарь ставится в `/usr/local/bin/avari-bot` (0755 `root:root`).
 Сервис не пишет на диск; `ProtectSystem=strict`, без capabilities.
+
+Текущая площадка бота — **Mithlond**: он одновременно достаёт
+`api.telegram.org` и `cp.avari.dev`. На Bree бот работать не может (нет
+маршрута к CP), на Moria — нет доступа к Telegram API. Рядом с CP на Moria
+задан `telegram_bot.allowed_user_ids: [132058094]`; без этого админские
+маршруты `/v1/bot/admin/*` возвращают `403 BOT_ADMIN_FORBIDDEN`.
 
 ## BotFather-only
 

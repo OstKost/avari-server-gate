@@ -16,6 +16,12 @@ webauthn_rp_name: Avari Control Plane
 # Необязательно: OTP через Telegram-бота (файл 0600 с токеном бота).
 telegram_bot_token_file: /etc/avari-control-plane/telegram_bot_token
 
+# Telegram-бот (avari-bot): админские команды через /v1/bot/admin/*.
+# Список обязателен и на стороне CP: бот не может расширить его сам.
+telegram_bot:
+  allowed_user_ids:
+    - 132058094
+
 # Первичный администратор (opt-in): задаётся только при первом деплое и только
 # если БД пуста. Пароль передаётся через env AVARI_CP_BOOTSTRAP_ADMIN_PASSWORD,
 # в репозитории и конфиге не хранится. После создания удалить эти поля.

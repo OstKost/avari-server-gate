@@ -127,6 +127,11 @@ tags:
       не дублируется в `api/gate-credentials.openapi.yaml`.
   - name: AdminAudit
     description: Операции и аудит без секретов
+  - name: BotAdmin
+    description: |
+      Bot API для админских команд Telegram-бота. Аутентификация: ключ, производный
+      от Bot Token (`X-Avari-Bot-Key`), плюс Telegram ID из `X-Telegram-User-Id`,
+      который должен входить в `telegram_bot.allowed_user_ids` на CP.
   - name: Service
     description: Health/readiness проверки
 
@@ -1842,6 +1847,212 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /v1/bot/admin/status:
+    get:
+      tags: [BotAdmin]
+      summary: Сводка Control Plane для админских команд Telegram-бота
+      description: |
+        Возвращает статус CP, число pending-заявок и счётчики узлов по health.
+        Доступно только с ключом бота и Telegram ID из `telegram_bot.allowed_user_ids`.
+      operationId: botAdminStatus
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      responses:
+        '200':
+          description: Сводка для админского бота
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, checked_at, pending_registrations, nodes]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  checked_at:
+                    type: string
+                    format: date-time
+                  pending_registrations:
+                    type: integer
+                    minimum: 0
+                  nodes:
+                    type: object
+                    required: [healthy, unhealthy, unknown, total]
+                    properties:
+                      healthy:
+                        type: integer
+                      unhealthy:
+                        type: integer
+                      unknown:
+                        type: integer
+                      total:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/bot/admin/registrations:
+    get:
+      tags: [BotAdmin]
+      summary: Pending-заявки на регистрацию для админского Telegram-бота
+      description: |
+        Возвращает до 10 последних pending-заявок в безопасной проекции
+        (без паролей и хешей) и общее число pending-заявок.
+      operationId: botAdminListRegistrations
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      responses:
+        '200':
+          description: Список pending-заявок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, pending_total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RegistrationRequest'
+                  pending_total:
+                    type: integer
+                    minimum: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/bot/admin/registrations/{registration_id}/approve:
+    post:
+      tags: [BotAdmin]
+      summary: Одобрить заявку из админского Telegram-бота
+      description: |
+        Выполняет тот же сценарий, что веб-одобрение (активация пользователя,
+        bootstrap AWG Direct), от имени `telegram:<id>`. Вместо веб-step-up
+        используется allowlist Telegram ID и bot API key.
+      operationId: botAdminApproveRegistration
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationIdPath'
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '202':
+          description: Заявка одобрена, bootstrap запущен
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registration, bootstrap]
+                properties:
+                  registration:
+                    $ref: '#/components/schemas/RegistrationRequest'
+                  bootstrap:
+                    type: object
+                    additionalProperties: true
+                  operation_id:
+                    type: string
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/bot/admin/registrations/{registration_id}/reject:
+    post:
+      tags: [BotAdmin]
+      summary: Отклонить заявку из админского Telegram-бота
+      description: |
+        Отклоняет pending-заявку с обязательной причиной от имени `telegram:<id>`.
+      operationId: botAdminRejectRegistration
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationIdPath'
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: Заявка отклонена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registration]
+                properties:
+                  registration:
+                    $ref: '#/components/schemas/RegistrationRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /v1/admin/audit:
     get:
       tags: [AdminAudit]
@@ -1919,6 +2130,16 @@ components:
         Устанавливается на login/passkey login verify/telegram initdata/refresh;
         очищается на logout, reuse-detection и невалидном/просроченном refresh.
         Значение не логируется.
+    botApiKey:
+      type: apiKey
+      in: header
+      name: X-Avari-Bot-Key
+      description: |
+        Ключ Bot API, производный от Bot Token:
+        `hex(HMAC-SHA256(key=bot_token, msg="avari-control-plane:bot-api:v1"))`.
+        Передаётся только по HTTPS; сам Bot Token в CP не передаётся и не логируется.
+        Для админских маршрутов дополнительно обязателен `X-Telegram-User-Id`,
+        входящий в `telegram_bot.allowed_user_ids`.
   parameters:
     CursorParam:
       name: cursor
@@ -1937,6 +2158,17 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    TelegramUserIdHeader:
+      name: X-Telegram-User-Id
+      in: header
+      required: true
+      description: |
+        Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+        проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+      schema:
+        type: string
+        pattern: '^[0-9]{1,20}$'
+      example: '132058094'
     IdempotencyKeyHeader:
       name: Idempotency-Key
       in: header
@@ -2172,6 +2404,8 @@ components:
         - STEP_UP_REQUIRED
         - APPROVAL_REQUIRED
         - ADMIN_ONLY
+        - BOT_ADMIN_FORBIDDEN
+        - BOT_API_DISABLED
         - FORBIDDEN
         - TELEGRAM_NOT_LINKED
         - TELEGRAM_ALREADY_LINKED

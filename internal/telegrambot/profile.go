@@ -23,10 +23,35 @@ var defaultCommands = []botCommand{
 	{Command: "url", Description: "Ссылка на Mini App"},
 }
 
+var adminCommands = []botCommand{
+	{Command: "start", Description: "Открыть Avari Keys"},
+	{Command: "help", Description: "Помощь и команды"},
+	{Command: "url", Description: "Ссылка на Mini App"},
+	{Command: "status", Description: "Состояние Control Plane"},
+	{Command: "requests", Description: "Заявки на регистрацию"},
+	{Command: "approve", Description: "Одобрить заявку по ID"},
+	{Command: "reject", Description: "Отклонить заявку с причиной"},
+}
+
 func (b *Bot) setMyCommands(ctx context.Context) error {
 	return b.callJSON(ctx, "setMyCommands", map[string]any{
 		"commands": defaultCommands,
 	}, nil, defaultRequestTime)
+}
+
+func (b *Bot) setAdminCommands(ctx context.Context) {
+	if b.cfg.Admin == nil {
+		return
+	}
+	for _, userID := range b.cfg.Admin.AllowedUserIDs {
+		payload := map[string]any{
+			"scope":    map[string]any{"type": "chat", "chat_id": userID},
+			"commands": adminCommands,
+		}
+		if err := b.callJSON(ctx, "setMyCommands", payload, nil, defaultRequestTime); err != nil {
+			b.logger.Printf("telegram setMyCommands admin scope failed: %v", err)
+		}
+	}
 }
 
 func (b *Bot) setMenuButton(ctx context.Context) error {
@@ -43,6 +68,7 @@ func (b *Bot) applyRuntimeConfig(ctx context.Context) error {
 	if err := b.setMyCommands(ctx); err != nil {
 		return fmt.Errorf("telegram setMyCommands failed: %w", err)
 	}
+	b.setAdminCommands(ctx)
 	if err := b.setMenuButton(ctx); err != nil {
 		return fmt.Errorf("telegram setChatMenuButton failed: %w", err)
 	}

@@ -23,6 +23,9 @@ type Bot struct {
 	username string
 	selfID   int64
 
+	controlPlaneURL string
+	controlPlaneKey string
+
 	stickerMu     sync.Mutex
 	stickerFileID string
 }
@@ -39,12 +42,18 @@ func New(cfg Config, token string, logger *log.Logger) (*Bot, error) {
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
+	cpKey := ""
+	if cfg.ControlPlaneURL != "" {
+		cpKey = deriveBotAPIKey(token)
+	}
 	return &Bot{
-		cfg:        cfg,
-		token:      token,
-		logger:     logger,
-		httpClient: &http.Client{},
-		now:        time.Now,
+		cfg:             cfg,
+		token:           token,
+		logger:          logger,
+		httpClient:      &http.Client{},
+		now:             time.Now,
+		controlPlaneURL: cfg.ControlPlaneURL,
+		controlPlaneKey: cpKey,
 	}, nil
 }
 
@@ -134,9 +143,16 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 	if text == "" {
 		return
 	}
-	command, mention, isCommand := parseCommand(msg.Text)
+	command, mention, args, isCommand := parseCommand(msg.Text)
+	isAdmin := b.cfg.adminAllowed(msg.From.ID)
 	if isCommand {
 		if mention != "" && !strings.EqualFold(mention, b.username) {
+			return
+		}
+		switch command {
+		case "status", "requests", "approve", "reject":
+			b.handleAdminCommand(ctx, msg, command, args)
+			b.logger.Printf("telegram admin command handled command=%s user_id=%d", command, msg.From.ID)
 			return
 		}
 		kind := "unknown"
@@ -148,21 +164,21 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 		case "url":
 			kind = "url"
 		}
-		b.sendReply(ctx, msg.Chat.ID, kind)
+		b.sendReply(ctx, msg.Chat.ID, kind, isAdmin)
 		b.logger.Printf("telegram command handled command=%s user_id=%d", command, msg.From.ID)
 		return
 	}
-	b.sendReply(ctx, msg.Chat.ID, "unknown")
+	b.sendReply(ctx, msg.Chat.ID, "unknown", isAdmin)
 	b.logger.Printf("telegram message handled kind=unknown user_id=%d", msg.From.ID)
 }
 
-func (b *Bot) sendReply(ctx context.Context, chatID int64, kind string) {
+func (b *Bot) sendReply(ctx context.Context, chatID int64, kind string, isAdmin bool) {
 	var text string
 	switch kind {
 	case "start":
 		text = b.startMessageText()
 	case "help":
-		text = b.helpMessageText()
+		text = b.helpMessageText(isAdmin)
 	case "url":
 		text = b.urlMessageText()
 	default:
@@ -180,18 +196,19 @@ func (b *Bot) sendReply(ctx context.Context, chatID int64, kind string) {
 	}
 }
 
-func parseCommand(text string) (command, mention string, ok bool) {
+func parseCommand(text string) (command, mention, args string, ok bool) {
 	trimmed := strings.TrimSpace(text)
 	if !strings.HasPrefix(trimmed, "/") {
-		return "", "", false
+		return "", "", "", false
 	}
 	trimmed = strings.TrimPrefix(trimmed, "/")
 	token := trimmed
 	if index := strings.IndexAny(trimmed, " \t\r\n"); index >= 0 {
 		token = trimmed[:index]
+		args = strings.TrimSpace(trimmed[index:])
 	}
 	if token == "" {
-		return "", "", false
+		return "", "", "", false
 	}
 	if index := strings.IndexByte(token, '@'); index >= 0 {
 		mention = token[index+1:]
@@ -199,9 +216,9 @@ func parseCommand(text string) (command, mention string, ok bool) {
 	}
 	command = strings.ToLower(token)
 	if command == "" {
-		return "", "", false
+		return "", "", "", false
 	}
-	return command, mention, true
+	return command, mention, args, true
 }
 
 func (b *Bot) hasFallback() bool {
@@ -219,12 +236,20 @@ func (b *Bot) startMessageText() string {
 	return text
 }
 
-func (b *Bot) helpMessageText() string {
-	return "Что умеет бот:\n" +
+func (b *Bot) helpMessageText(isAdmin bool) string {
+	text := "Что умеет бот:\n" +
 		"• /start — открыть Avari Keys\n" +
 		"• /help — эта справка\n" +
 		"• /url — ссылка на Mini App\n\n" +
 		"Привязка Telegram — в разделе «Профиль» Web ЛК, после этого Mini App открывается с вашим аккаунтом."
+	if isAdmin {
+		text += "\n\nАдминистрирование:\n" +
+			"• /status — состояние Control Plane\n" +
+			"• /requests — заявки на регистрацию\n" +
+			"• /approve <ID> [комментарий] — одобрить заявку\n" +
+			"• /reject <ID> <причина> — отклонить заявку"
+	}
+	return text
 }
 
 func (b *Bot) urlMessageText() string {

@@ -106,6 +106,46 @@ func TestLoadConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
+func TestAdminConfigValidation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := `"token_file":"/etc/avari-bot/bot-token","start_url":"https://cp.avari.dev/tma"`
+	write(`{` + base + `,"control_plane_url":"https://cp.avari.dev","admin":{"allowed_user_ids":[132058094]}}`)
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.adminAllowed(132058094) || cfg.adminAllowed(4242) {
+		t.Fatalf("adminAllowed mismatch: %+v", cfg.Admin)
+	}
+	write(`{` + base + `,"admin":{"allowed_user_ids":[132058094]}}`)
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("admin without control_plane_url accepted")
+	}
+	write(`{` + base + `,"control_plane_url":"http://example.com","admin":{"allowed_user_ids":[132058094]}}`)
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("non-loopback http control_plane_url accepted")
+	}
+	write(`{` + base + `,"control_plane_url":"http://127.0.0.1:8099","admin":{"allowed_user_ids":[132058094]}}`)
+	if _, err := LoadConfig(path); err != nil {
+		t.Fatalf("loopback http control_plane_url rejected: %v", err)
+	}
+	write(`{` + base + `,"control_plane_url":"https://cp.avari.dev","admin":{"allowed_user_ids":[132058094,132058094]}}`)
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("duplicate admin id accepted")
+	}
+	write(`{` + base + `,"control_plane_url":"https://cp.avari.dev","admin":{"allowed_user_ids":[0]}}`)
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("non-positive admin id accepted")
+	}
+}
+
 func TestLoadAvatar(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "avatar.jpg")

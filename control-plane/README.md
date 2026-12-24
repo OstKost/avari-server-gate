@@ -186,6 +186,30 @@ avari-control-plane keys reencrypt --config ...   # перешифровка т�
 avari-control-plane init --config ...             # генерация master.key и jwt.key (0600)
 ```
 
+## Telegram-бот и Bot API
+
+`avari-bot` (`avari-server-gate/cmd/avari-bot`) работает как отдельный клиент
+Telegram Bot API и вызывает CP по HTTPS. Доступ к `/v1/bot/*` подтверждается
+заголовком `X-Avari-Bot-Key` (HMAC-SHA256 от Bot Token) и
+`X-Telegram-User-Id`; сам Bot Token в CP не передаётся. Для админских команд
+Telegram ID дополнительно должен входить в `telegram_bot.allowed_user_ids`
+(в production: `132058094`).
+
+Реализованные маршруты:
+
+- `GET /v1/bot/admin/status` — статус CP, число pending-заявок, health узлов;
+- `GET /v1/bot/admin/registrations` — до 10 pending-заявок в безопасной проекции;
+- `POST /v1/bot/admin/registrations/{registration_id}/approve` — одобрение
+  (активация пользователя + bootstrap AWG Direct, как в веб-админке);
+- `POST /v1/bot/admin/registrations/{registration_id}/reject` — отклонение с
+  обязательной причиной.
+
+Действия пишутся в аудит от имени `telegram:<id>`; веб-маршруты
+`/v1/admin/*` и их step-up не изменены. Команды бота: `/status`, `/requests`,
+`/approve <ID> [комментарий]`, `/reject <ID> <причина>`. Deep-link
+привязка/вход и MCP пока не реализованы; план расширения контракта —
+[`docs/TELEGRAM_BOT_ROADMAP.md`](../../docs/TELEGRAM_BOT_ROADMAP.md).
+
 ## Известные ограничения волны 1
 
 - Telegram-бот для OTP: есть интерфейс `Notifier` и HTTP-реализация `TelegramBotNotifier`

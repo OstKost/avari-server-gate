@@ -43,6 +43,8 @@ type Config struct {
 	WebLKURL            string         `json:"web_lk_url,omitempty"`
 	MenuButtonText      string         `json:"menu_button_text,omitempty"`
 	APIBase             string         `json:"api_base,omitempty"`
+	ControlPlaneURL     string         `json:"control_plane_url,omitempty"`
+	Admin               *AdminConfig   `json:"admin,omitempty"`
 	PollTimeoutSeconds  int            `json:"poll_timeout_seconds,omitempty"`
 	MaxUpdateAgeSeconds int            `json:"max_update_age_seconds,omitempty"`
 	LoaderDelayMS       int            `json:"loader_delay_ms,omitempty"`
@@ -51,6 +53,14 @@ type Config struct {
 	pollTimeout  time.Duration
 	maxUpdateAge time.Duration
 	loaderDelay  time.Duration
+}
+
+// AdminConfig enables administrator-only commands in the bot. The same
+// Telegram IDs must also be listed in Control Plane telegram_bot.allowed_user_ids;
+// CP is the security boundary and rejects other IDs even if the bot is
+// misconfigured.
+type AdminConfig struct {
+	AllowedUserIDs []int64 `json:"allowed_user_ids"`
 }
 
 // ProfileConfig describes public bot profile fields applied by the
@@ -122,6 +132,27 @@ func (c *Config) normalize() error {
 		return errors.New("api_base must be an https URL or an http loopback URL")
 	}
 	c.APIBase = strings.TrimRight(c.APIBase, "/")
+	if c.ControlPlaneURL != "" {
+		if err := validateServiceURL("control_plane_url", c.ControlPlaneURL); err != nil {
+			return err
+		}
+		c.ControlPlaneURL = strings.TrimRight(c.ControlPlaneURL, "/")
+	}
+	if c.Admin != nil {
+		seen := map[int64]bool{}
+		for _, id := range c.Admin.AllowedUserIDs {
+			if id <= 0 {
+				return errors.New("admin.allowed_user_ids must contain positive Telegram user IDs")
+			}
+			if seen[id] {
+				return errors.New("admin.allowed_user_ids contains duplicate ID")
+			}
+			seen[id] = true
+		}
+		if len(c.Admin.AllowedUserIDs) > 0 && c.ControlPlaneURL == "" {
+			return errors.New("control_plane_url is required when admin.allowed_user_ids is configured")
+		}
+	}
 	if c.PollTimeoutSeconds == 0 {
 		c.PollTimeoutSeconds = defaultPollTimeoutSeconds
 	}
@@ -185,6 +216,33 @@ func validateHTTPSURL(name, value string) error {
 
 func isLoopbackHost(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+func validateServiceURL(name, value string) error {
+	if strings.ContainsAny(value, " \t\r\n") {
+		return fmt.Errorf("%s contains whitespace", name)
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost(u.Hostname()))) {
+		return fmt.Errorf("%s must be an https URL (http is allowed only for loopback)", name)
+	}
+	if u.Path != "" && u.Path != "/" {
+		return fmt.Errorf("%s must not contain a path", name)
+	}
+	return nil
+}
+
+func (c *Config) adminAllowed(tgID int64) bool {
+	if c.Admin == nil || tgID <= 0 {
+		return false
+	}
+	for _, id := range c.Admin.AllowedUserIDs {
+		if id == tgID {
+			return true
+		}
+	}
+	return false
 }
 
 // LoadToken reads the Bot Token from a private regular file. The file must not

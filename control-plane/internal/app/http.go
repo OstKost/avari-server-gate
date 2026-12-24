@@ -29,6 +29,13 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /v1/auth/password/forgot", a.handlePasswordForgot)
 	mux.HandleFunc("POST /v1/auth/password/reset", a.handlePasswordReset)
 
+	// Bot API: authenticated by a key derived from the Bot Token plus the
+	// Telegram user ID; admin routes additionally enforce allowed_user_ids.
+	mux.HandleFunc("GET /v1/bot/admin/status", a.handleBotAdminStatus)
+	mux.HandleFunc("GET /v1/bot/admin/registrations", a.handleBotAdminListRegistrations)
+	mux.HandleFunc("POST /v1/bot/admin/registrations/{registration_id}/approve", a.handleBotAdminApproveRegistration)
+	mux.HandleFunc("POST /v1/bot/admin/registrations/{registration_id}/reject", a.handleBotAdminRejectRegistration)
+
 	mux.HandleFunc("GET /v1/me", a.handleGetMe)
 	mux.HandleFunc("GET /v1/me/registration", a.handleGetMyRegistration)
 	mux.HandleFunc("GET /v1/me/passkeys", a.handleListMyPasskeys)
