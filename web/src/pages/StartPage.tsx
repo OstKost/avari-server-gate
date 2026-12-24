@@ -6,7 +6,7 @@ import { Button, ErrorBanner, Field, Notice, Spinner } from '../components/ui';
 import { Link, Navigate, useRouter } from '../lib/router';
 
 export function StartPage() {
-  const { api, status, user, login } = useAuth();
+  const { api, status, user, login, refreshMe } = useAuth();
   const { navigate } = useRouter();
   const [loginName, setLoginName] = useState('');
   const [password, setPassword] = useState('');
@@ -40,7 +40,12 @@ export function StartPage() {
           <p className="muted">
             Вы вошли как <strong>{user.login}</strong>. Доступ к профилям откроется после одобрения заявки.
           </p>
-          <OnboardingStatus api={api} onOpenCabinet={() => navigate('/app')} />
+          <OnboardingStatus
+            api={api}
+            onOpenCabinet={() => {
+              void refreshMe().then(() => navigate('/app'));
+            }}
+          />
         </div>
       </AppLayout>
     );

@@ -150,7 +150,12 @@ export function TmaPage() {
                   Telegram ID привязан к аккаунту <strong>{user.login}</strong>. Доступ откроется после одобрения
                   заявки.
                 </p>
-                <OnboardingStatus api={api} onOpenCabinet={() => navigate('/app')} />
+                <OnboardingStatus
+                  api={api}
+                  onOpenCabinet={() => {
+                    void refreshMe().then(() => navigate('/app'));
+                  }}
+                />
               </div>
             ) : (
               <div className="tma-content">

@@ -250,7 +250,6 @@ export function ProfileDetailPanel({
         {secretError !== null && !secret && (
           <div className="secret-error">
             <ErrorBanner error={secretError} title="Секрет недоступен:" />
-            {retryLeft > 0 && <span className="muted">Повторить можно через {retryLeft} с.</span>}
           </div>
         )}
       </div>

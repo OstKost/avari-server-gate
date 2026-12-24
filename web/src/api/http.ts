@@ -216,6 +216,11 @@ export class HttpClient {
       }
 
       if (res.status === 401 && auth && !refreshed && !NO_REFRESH_PATHS.some((p) => path.startsWith(p))) {
+        // 401 из-за неверного пароля/кода в step-up или другом защищённом действии не лечится refresh.
+        const peek = await this.toApiError(res.clone());
+        if (peek.code === 'INVALID_CREDENTIALS' || peek.code === 'INVALID_INIT_DATA' || peek.code === 'INVALID_CODE') {
+          throw peek;
+        }
         refreshed = true;
         try {
           await this.refreshSession();

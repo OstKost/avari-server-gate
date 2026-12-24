@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EXAMPLE_PASSWORDS, IDS, setupHarness } from './helpers';
 
-function authCalls(calls: Array<{ method: string; path: string; headers: Record<string, string> }>, path: string) {
+function authCalls(calls: Array<{ method: string; path: string; headers: Record<string, string>; body?: string }>, path: string) {
   return calls.filter((c) => c.path.startsWith(path));
 }
 

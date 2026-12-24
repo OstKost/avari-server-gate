@@ -1,0 +1,338 @@
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { EXAMPLE_PASSWORDS, IDS, ORIGIN, setupHarness } from './helpers';
+
+describe('RBAC: role=user cannot see or access admin screens', () => {
+  it('hides admin nav for user, blocks /admin route with 403 screen and makes no admin API calls', async () => {
+    const h = setupHarness();
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    const view = h.renderApp('/app');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+    expect(screen.queryByRole('link', { name: 'Админ-панель' })).not.toBeInTheDocument();
+    view.unmount();
+
+    h.mockFetch.calls.length = 0;
+    h.renderApp('/admin/users');
+    expect(await screen.findByRole('heading', { name: '403 · Доступ запрещён' })).toBeInTheDocument();
+    expect(screen.getByText(/Административные разделы доступны только/)).toBeInTheDocument();
+    expect(screen.getByText('admin')).toBeInTheDocument();
+    expect(screen.getByText('403 ADMIN_ONLY')).toBeInTheDocument();
+    expect(h.mockFetch.calls.filter((c) => c.path.startsWith('/v1/admin/'))).toHaveLength(0);
+    expect(screen.queryByRole('heading', { name: 'Пользователи и роли' })).not.toBeInTheDocument();
+  });
+});
+
+describe('admin registrations: approve/reject with reason, step-up, confirm, idempotency', () => {
+  it('approves pending request (bootstrap AWG Direct) and rejects another with mandatory reason', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    // Вторая pending-заявка для отклонения
+    h.engine.handle({
+      method: 'POST',
+      path: '/v1/auth/register',
+      headers: { origin: ORIGIN },
+      body: { login: 'to_reject', password: 'EXAMPLE_NEW_PASS_123', note: 'На проверке' },
+    });
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/registrations');
+    await screen.findByRole('heading', { name: 'Очередь заявок' });
+    expect(await screen.findByTestId(`registration-${IDS.registrationWaiting}`)).toHaveTextContent('waiting_user');
+
+    h.mockFetch.calls.length = 0;
+    const waitingCard = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
+    await user.click(within(waitingCard).getByRole('button', { name: 'Одобрить' }));
+    const approveDialog = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    expect(approveDialog).toHaveTextContent('Mithlond исключён для обычного пользователя');
+    await user.type(within(approveDialog).getByLabelText('Комментарий администратора (необязательно)'), 'Добро пожаловать');
+    await user.click(within(approveDialog).getByRole('button', { name: 'Одобрить' }));
+
+    const approveCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.path.endsWith('/approve'))!, { timeout: 3000 })) as {
+      method: string;
+      body?: string;
+      headers: Record<string, string>;
+    };
+    expect(approveCall.method).toBe('POST');
+    expect(JSON.parse(approveCall.body!)).toEqual({ confirm: true, note: 'Добро пожаловать' });
+    expect(approveCall.headers['idempotency-key']).toBeTruthy();
+    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
+    expect(h.engine.state.users.find((u) => u.login === 'waiting_user')!.status).toBe('active');
+    const bootProfile = h.engine.state.profiles.find((p) => p.user_id === IDS.waiting)!;
+    expect(bootProfile.protocol).toBe('awg');
+    expect(bootProfile.route).toBe('direct');
+
+    // Отклонение: причина обязательна
+    const rejectCard = (await screen.findByText('to_reject')).closest('article') as HTMLElement;
+    await user.click(within(rejectCard).getByRole('button', { name: 'Отклонить' }));
+    const rejectDialog = await screen.findByRole('dialog', { name: /Отклонить заявку to_reject/ });
+    const confirmBtn = within(rejectDialog).getByRole('button', { name: 'Отклонить' });
+    expect(confirmBtn).toBeDisabled();
+    await user.type(within(rejectDialog).getByLabelText('Причина отклонения'), 'Закрытая бета: мест нет');
+    expect(confirmBtn).toBeEnabled();
+    await user.click(confirmBtn);
+
+    const rejectCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.path.endsWith('/reject'))!, { timeout: 3000 })) as {
+      body?: string;
+    };
+    expect(JSON.parse(rejectCall.body!)).toEqual({ confirm: true, reason: 'Закрытая бета: мест нет' });
+    await screen.findByText(/Заявка to_reject отклонена/);
+    const rejReg = h.engine.state.registrations.find((r) => r.login === 'to_reject')!;
+    expect(rejReg.status).toBe('rejected');
+    expect(rejReg.reason).toBe('Закрытая бета: мест нет');
+    expect(h.engine.state.users.find((u) => u.login === 'to_reject')!.status).toBe('rejected');
+  });
+
+  it('handles 401 refresh and 403 STEP_UP_REQUIRED: opens step-up dialog and retries after password confirmation', async () => {
+    const user = userEvent.setup();
+    let now = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const h = setupHarness({ now: () => now, applyDelayMs: 20 });
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/registrations');
+    await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
+
+    // Уходим на 31 минуту: access истёк (15 мин), auth_time устарел (30 мин).
+    now += 31 * 60_000;
+    h.mockFetch.calls.length = 0;
+    const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
+    await user.click(within(card).getByRole('button', { name: 'Одобрить' }));
+    const dialog1 = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await user.click(within(dialog1).getByRole('button', { name: 'Одобрить' }));
+
+    const stepUpDialog = await screen.findByRole('dialog', { name: 'Подтверждение личности (step-up)' }, { timeout: 3000 });
+    // 401 → refresh, затем 403 STEP_UP_REQUIRED
+    expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/refresh')).toHaveLength(1);
+
+    const passwordInput = within(stepUpDialog).getByLabelText('Пароль');
+    await user.type(passwordInput, 'WRONG_PASSWORD_EXAMPLE');
+    await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить' }));
+    expect(await within(stepUpDialog).findByRole('alert')).toHaveTextContent('Неверный логин или пароль');
+    expect(screen.getByRole('dialog', { name: 'Подтверждение личности (step-up)' })).toBeInTheDocument();
+
+    await user.clear(passwordInput);
+    await user.type(passwordInput, EXAMPLE_PASSWORDS.admin);
+    await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить' }));
+
+    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение личности (step-up)' })).not.toBeInTheDocument());
+    expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/step-up')).toHaveLength(2);
+    // approve: 401 (expired access) → refresh → 403 STEP_UP_REQUIRED → step-up → повтор → 202
+    expect(h.mockFetch.calls.filter((c) => c.path.endsWith('/approve'))).toHaveLength(3);
+    expect(h.engine.state.users.find((u) => u.login === 'waiting_user')!.status).toBe('active');
+  });
+});
+
+describe('admin users: reset code one-time display, session revoke, role/quota edit', () => {
+  it('issues recovery code with no-store, clears it on close, resets password; edits quota; revokes sessions', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/users');
+    await screen.findByRole('heading', { name: 'Пользователи и роли' });
+    const demoCard = await screen.findByTestId('user-demo');
+
+    await user.click(within(demoCard).getByRole('button', { name: 'Код восстановления' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: /Выдать код восстановления demo/ });
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Выдать код' }));
+    const codeDialog = await screen.findByRole('dialog', { name: 'Одноразовый код восстановления' });
+    expect(codeDialog).toHaveTextContent('no-store');
+    const code = within(codeDialog).getByTestId('recovery-code').textContent!.trim();
+    expect(code).toMatch(/^RC-/);
+    await user.click(within(codeDialog).getByRole('button', { name: 'Закрыть и очистить' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Одноразовый код восстановления' })).not.toBeInTheDocument());
+    expect(document.body.innerHTML).not.toContain(code);
+
+    // Изменение квоты (до сброса пароля, который увеличивает revision пользователя)
+    h.mockFetch.calls.length = 0;
+    await user.click(within(demoCard).getByRole('button', { name: 'Изменить' }));
+    const editDialog = await screen.findByRole('dialog', { name: 'Изменить пользователя demo' });
+    const maxActive = within(editDialog).getByLabelText('Лимит активных профилей (override)');
+    await user.clear(maxActive);
+    await user.type(maxActive, '7');
+    await user.click(within(editDialog).getByRole('button', { name: 'Сохранить' }));
+    const patchCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.method === 'PATCH' && c.path === `/v1/admin/users/${IDS.demo}`)!, { timeout: 3000 })) as {
+      body?: string;
+      headers: Record<string, string>;
+    };
+    const patchBody = JSON.parse(patchCall.body!);
+    expect(patchBody.confirm).toBe(true);
+    expect(patchBody.expected_revision).toBe(4);
+    expect(patchBody.quota_override.max_active_profiles).toBe(7);
+    expect(patchCall.headers['idempotency-key']).toBeTruthy();
+    expect(h.engine.state.users.find((u) => u.user_id === IDS.demo)!.quota_override?.max_active_profiles).toBe(7);
+    await waitFor(() => expect(within(screen.getByTestId('user-demo')).getByText(/\/7/)).toBeInTheDocument());
+
+    // Код работает для сброса пароля (одноразовый)
+    const reset = h.engine.handle({
+      method: 'POST',
+      path: '/v1/auth/password/reset',
+      headers: { origin: ORIGIN },
+      body: { login: 'demo', code, new_password: 'EXAMPLE_RESET_PASS_123' },
+    });
+    expect(reset.status).toBe(200);
+    expect(h.engine.state.users.find((u) => u.user_id === IDS.demo)!.password).toBe('EXAMPLE_RESET_PASS_123');
+
+    // Отзыв сессий demo (создаём сессию demo отдельным логином)
+    h.engine.handle({
+      method: 'POST',
+      path: '/v1/auth/login',
+      headers: { origin: ORIGIN },
+      body: { login: 'demo', password: 'EXAMPLE_RESET_PASS_123' },
+    });
+    await user.click(within(screen.getByTestId('user-demo')).getByRole('button', { name: 'Отозвать сессии' }));
+    const revokeDialog = await screen.findByRole('dialog', { name: /Отозвать все сессии demo/ });
+    await user.click(within(revokeDialog).getByRole('button', { name: 'Отозвать сессии' }));
+    await screen.findByText(/Сессии demo отозваны: 1/);
+    expect(h.engine.state.sessions.filter((s) => s.user_id === IDS.demo).every((s) => s.revoked)).toBe(true);
+  });
+});
+
+describe('admin nodes: rename without changing credential_id, capabilities PUT', () => {
+  it('renames Bree, updates capabilities and reflects new name in user profile card', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    const view = h.renderApp('/admin/nodes');
+    await screen.findByRole('heading', { name: 'Узлы и capabilities' });
+    const breeCard = await screen.findByTestId('node-bree');
+    const angmarCard = screen.getByTestId('node-angmar');
+    // 410/500 = 82% → предупреждение о ёмкости
+    expect(within(angmarCard).getByText(/82% ≥ 80%/)).toBeInTheDocument();
+    // Mithlond помечен admin_only
+    expect(within(screen.getByTestId('node-mithlond')).getByText('admin_only')).toBeInTheDocument();
+
+    h.mockFetch.calls.length = 0;
+    await user.click(within(breeCard).getByRole('button', { name: 'Изменить' }));
+    const editDialog = await screen.findByRole('dialog', { name: 'Изменить узел Bree' });
+    const nameInput = within(editDialog).getByLabelText('Отображаемое имя');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Bree-West');
+    await user.click(within(editDialog).getByRole('button', { name: 'Сохранить' }));
+    const patchCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.method === 'PATCH' && c.path === `/v1/admin/nodes/${IDS.bree}`)!, { timeout: 3000 })) as {
+      body?: string;
+      headers: Record<string, string>;
+    };
+    expect(JSON.parse(patchCall.body!)).toEqual({
+      confirm: true,
+      expected_revision: 1,
+      display_name: 'Bree-West',
+      country: 'NL',
+      enabled: true,
+      admin_only: false,
+    });
+    expect(patchCall.headers['idempotency-key']).toBeTruthy();
+    expect(await screen.findByTestId('node-bree')).toHaveTextContent('Bree-West');
+
+    // Capabilities: отключаем awg у Angmar
+    await user.click(within(screen.getByTestId('node-angmar')).getByRole('button', { name: 'Capabilities' }));
+    const capDialog = await screen.findByRole('dialog', { name: 'Capabilities: Angmar' });
+    const awgEnabled = within(capDialog).getByLabelText('awg включён');
+    expect(awgEnabled).toBeChecked();
+    await user.click(awgEnabled);
+    await user.click(within(capDialog).getByRole('button', { name: 'Сохранить capabilities' }));
+    const putCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.method === 'PUT' && c.path === `/v1/admin/nodes/${IDS.angmar}/capabilities`)!, { timeout: 3000 })) as {
+      body?: string;
+    };
+    const putBody = JSON.parse(putCall.body!);
+    expect(putBody.confirm).toBe(true);
+    expect(putBody.expected_revision).toBe(1);
+    expect(putBody.capabilities.map((c: { protocol: string }) => c.protocol)).toEqual(['mieru', 'hy2']);
+    expect(h.engine.state.nodes.find((n) => n.slug === 'angmar')!.capabilities.map((c) => c.protocol)).toEqual(['mieru', 'hy2']);
+    view.unmount();
+
+    // Профиль demo на Bree показывает новое имя, credential_id не изменился
+    expect(h.engine.state.profiles.find((p) => p.profile_id === IDS.profileLaptop)!.credential_id).toBe(
+      '0192f0a0-7b3c-7d4e-8f60-000000000701',
+    );
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app');
+    await screen.findByText('Ноутбук');
+    expect(screen.getByTestId(`profile-${IDS.profileLaptop}`)).toHaveTextContent('Bree-West');
+  });
+});
+
+describe('admin cascades: gate unknown, manual switch with confirm, operations & audit', () => {
+  it('shows unknown cascade state when Gate is unreachable and disables switch', async () => {
+    const h = setupHarness();
+    h.engine.setGateUnreachable(true);
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/cascades');
+    await screen.findByRole('heading', { name: 'Каскады и активный Exit' });
+    expect(await screen.findAllByText('Каскад: состояние неизвестно')).toHaveLength(3);
+    expect(screen.queryAllByRole('button', { name: 'Переключить Exit' })).toHaveLength(0);
+    expect(screen.getAllByText(/gate: unknown/)).toHaveLength(3);
+    expect(screen.queryByText(/Активный Exit:/)).not.toBeInTheDocument();
+  });
+
+  it('switches active Exit for one protocol (202 + polling), keeps other protocols/profiles intact, logs audit', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    h.engine.setNodeHealthy('isengard');
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/cascades');
+    await screen.findByRole('heading', { name: 'Каскады и активный Exit' });
+    const mieruCard = await screen.findByTestId('cascade-mieru');
+    expect(mieruCard).toHaveTextContent('здоровых: 2 / всего: 2');
+    expect(mieruCard).toHaveTextContent('Активный Exit: Bree (NL)');
+    expect(mieruCard).toHaveTextContent('owner: gate');
+    expect(mieruCard).toHaveTextContent('auto_failback: false');
+    expect(mieruCard).not.toHaveTextContent('1 Exit — резервный Exit недоступен');
+
+    const select = within(mieruCard).getByLabelText('Целевой Exit') as HTMLSelectElement;
+    await user.selectOptions(select, IDS.isengard);
+    await user.type(within(mieruCard).getByLabelText('Причина (необязательно)'), 'Плановое обслуживание');
+    h.mockFetch.calls.length = 0;
+    await user.click(within(mieruCard).getByRole('button', { name: 'Переключить Exit' }));
+
+    const confirm = await screen.findByRole('dialog', { name: 'Переключить Exit для Mieru?' });
+    expect(confirm).toHaveTextContent('Маршрут изменится для всех пользователей протокола');
+    await user.click(within(confirm).getByRole('button', { name: 'Переключить' }));
+
+    const switchCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.path === '/v1/admin/cascades/mieru/switch')!, { timeout: 3000 })) as {
+      method: string;
+      body?: string;
+      headers: Record<string, string>;
+    };
+    expect(switchCall.method).toBe('POST');
+    expect(JSON.parse(switchCall.body!)).toEqual({
+      confirm: true,
+      expected_revision: 1,
+      target_exit_node_id: IDS.isengard,
+      reason: 'Плановое обслуживание',
+    });
+    expect(switchCall.headers['idempotency-key']).toBeTruthy();
+    expect(await screen.findByText(/Switch Mieru → Isengard принят \(202\)/)).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(h.engine.state.cascades.mieru.active_node_id).toBe(IDS.isengard);
+        expect(h.engine.state.cascades.mieru.source).toBe('manual');
+      },
+      { timeout: 3000 },
+    );
+    await waitFor(
+      () => {
+        const activeLine = screen.getByTestId('cascade-mieru').querySelector('.cascade-active-line');
+        expect(activeLine?.textContent).toContain('Isengard (FI)');
+      },
+      { timeout: 4000 },
+    );
+    expect(within(screen.getByTestId('cascade-mieru')).getByText('manual')).toBeInTheDocument();
+    // Другие протоколы не изменились
+    expect(h.engine.state.cascades.hy2.active_node_id).toBe(IDS.bree);
+    expect(h.engine.state.cascades.awg.active_node_id).toBe(IDS.bree);
+    // credential_id профилей не изменился
+    expect(h.engine.state.profiles.find((p) => p.profile_id === IDS.profilePhone)!.credential_id).toBe(
+      '0192f0a0-7b3c-7d4e-8f60-000000000702',
+    );
+
+    // Операции
+    await user.click(screen.getByRole('link', { name: 'Операции' }));
+    await screen.findByRole('heading', { name: 'Операции' });
+    expect(await screen.findByText('switch_cascade_exit')).toBeInTheDocument();
+    // Аудит
+    await user.click(screen.getByRole('link', { name: 'Аудит' }));
+    await screen.findByRole('heading', { name: 'Журнал аудита' });
+    expect((await screen.findAllByText('cascade.switch')).length).toBeGreaterThanOrEqual(1);
+    expect(document.body.innerHTML).not.toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
+  });
+});

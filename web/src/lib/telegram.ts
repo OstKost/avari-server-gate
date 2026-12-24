@@ -33,8 +33,23 @@ function loadScript(src: string, doc: Document): Promise<void> {
     if (existing) {
       if (existing.dataset.loaded === '1') resolve();
       else {
-        existing.addEventListener('load', () => resolve(), { once: true });
-        existing.addEventListener('error', () => reject(new Error('Telegram SDK load failed')), { once: true });
+        const timer = setTimeout(() => reject(new Error('Telegram SDK load timeout')), 8000);
+        existing.addEventListener(
+          'load',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+        existing.addEventListener(
+          'error',
+          () => {
+            clearTimeout(timer);
+            reject(new Error('Telegram SDK load failed'));
+          },
+          { once: true },
+        );
       }
       return;
     }
@@ -42,15 +57,24 @@ function loadScript(src: string, doc: Document): Promise<void> {
     script.src = src;
     script.async = true;
     script.dataset.telegramSdk = '1';
+    const timer = setTimeout(() => reject(new Error('Telegram SDK load timeout')), 8000);
     script.addEventListener(
       'load',
       () => {
+        clearTimeout(timer);
         script.dataset.loaded = '1';
         resolve();
       },
       { once: true },
     );
-    script.addEventListener('error', () => reject(new Error('Telegram SDK load failed')), { once: true });
+    script.addEventListener(
+      'error',
+      () => {
+        clearTimeout(timer);
+        reject(new Error('Telegram SDK load failed'));
+      },
+      { once: true },
+    );
     doc.head.appendChild(script);
   });
 }

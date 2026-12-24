@@ -40,7 +40,6 @@ export function AuthProvider({
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<MeResponse | null>(null);
   const [expiredNotice, setExpiredNotice] = useState(false);
-  const bootstrappedRef = useRef(false);
 
   const clearTokens = useCallback(() => {
     accessTokenRef.current = null;
@@ -49,6 +48,7 @@ export function AuthProvider({
 
   const [api] = useState<Api>(() => {
     const http = new HttpClient({
+      baseUrl: import.meta.env.VITE_API_BASE_URL ?? '',
       fetchImpl,
       getAccessToken: () => accessTokenRef.current,
       getCsrfToken: () => csrfTokenRef.current ?? readCookie('avari_csrf'),
@@ -91,8 +91,8 @@ export function AuthProvider({
       setStatus('anonymous');
       return;
     }
-    if (bootstrappedRef.current) return;
-    bootstrappedRef.current = true;
+    // Без ref-гварда: в StrictMode эффект монтируется дважды; single-flight refresh в HttpClient
+    // безопасно объединяет параллельные refresh, а cleanup отменяет устаревший результат.
     const csrf = readCookie('avari_csrf');
     if (!csrf) {
       setStatus('anonymous');

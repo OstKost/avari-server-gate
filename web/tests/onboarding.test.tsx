@@ -131,7 +131,7 @@ describe('web onboarding without Telegram (/start)', () => {
 
     await screen.findByText('Заявка одобрена', {}, { timeout: 4000 });
     await screen.findByText('Ожидает доступный узел', {}, { timeout: 4000 });
-    expect(screen.getByText(/нет подходящего здорового direct-узла с AWG/)).toBeInTheDocument();
+    expect(screen.getByText(/узлы временно недоступны/)).toBeInTheDocument();
     // Частичных профилей нет
     const userRecord = h.engine.state.users.find((u) => u.login === 'node_waiter')!;
     expect(h.engine.state.profiles.filter((p) => p.user_id === userRecord.user_id)).toHaveLength(0);
