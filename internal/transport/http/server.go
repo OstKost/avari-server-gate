@@ -21,9 +21,10 @@ import (
 )
 
 type ServerConfig struct {
-	Addr       string
-	TokenPath  string
-	TokenValue string // Optional in-memory override for tests
+	Addr          string
+	TokenPath     string
+	TokenValue    string // Optional in-memory override for tests
+	CredentialSvc *service.CredentialService
 }
 
 type Server struct {
@@ -114,6 +115,15 @@ func (s *Server) registerRoutes() {
 	// API v1 handlers
 	s.mux.HandleFunc("GET /v1/status", s.handleGetStatus)
 	s.mux.HandleFunc("GET /v1/capabilities", s.handleCapabilities)
+
+	// Per-user credential API (CP-2)
+	s.mux.HandleFunc("GET /v1/credentials", s.handleListCredentials)
+	s.mux.HandleFunc("POST /v1/credentials", s.handleCreateCredential)
+	s.mux.HandleFunc("GET /v1/credentials/{credential_id}", s.handleGetCredential)
+	s.mux.HandleFunc("POST /v1/credentials/{credential_id}/rotate", s.handleRotateCredential)
+	s.mux.HandleFunc("POST /v1/credentials/{credential_id}/revoke", s.handleRevokeCredential)
+	s.mux.HandleFunc("POST /v1/credentials/{credential_id}/secret", s.handleGetCredentialSecret)
+	s.mux.HandleFunc("GET /v1/operations/{operation_id}", s.handleGetOperation)
 	s.mux.HandleFunc("POST /v1/installation", s.handleInstallMita)
 	s.mux.HandleFunc("GET /v1/config", s.handleGetConfig)
 	s.mux.HandleFunc("PUT /v1/config", s.handleApplyConfig)
@@ -166,8 +176,25 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /v1/vless/clients/{name}", s.handleDeleteVlessClient)
 }
 
+func (s *Server) credentialService() *service.CredentialService {
+	if s.cfg.CredentialSvc != nil {
+		return s.cfg.CredentialSvc
+	}
+	if s.adminSvc != nil {
+		return s.adminSvc.CredentialService()
+	}
+	return nil
+}
+
+func (s *Server) SetCredentialService(svc *service.CredentialService) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.CredentialSvc = svc
+}
+
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		credentialPath := isCredentialAPIPath(r.URL.Path)
 		// Read token
 		expectedToken := s.cfg.TokenValue
 		if expectedToken == "" {
@@ -177,25 +204,41 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		}
 
 		if expectedToken == "" {
-			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Token file missing or empty on server")
+			if credentialPath {
+				writeCredentialError(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "Token file missing or empty on server")
+			} else {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Token file missing or empty on server")
+			}
 			return
 		}
 
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
-			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authorization header is required")
+			if credentialPath {
+				writeCredentialError(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "Authorization header is required")
+			} else {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authorization header is required")
+			}
 			return
 		}
 
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authorization scheme must be Bearer")
+			if credentialPath {
+				writeCredentialError(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "Authorization scheme must be Bearer")
+			} else {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authorization scheme must be Bearer")
+			}
 			return
 		}
 
 		providedToken := strings.TrimSpace(parts[1])
 		if subtle.ConstantTimeCompare([]byte(providedToken), []byte(expectedToken)) != 1 {
-			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid authorization token")
+			if credentialPath {
+				writeCredentialError(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", "Invalid authorization token")
+			} else {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid authorization token")
+			}
 			return
 		}
 
