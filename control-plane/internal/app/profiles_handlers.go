@@ -616,7 +616,14 @@ func (a *App) handleProfileSecret(w http.ResponseWriter, r *http.Request) {
 			case http.StatusNotFound:
 				a.writeError(w, r, errf(http.StatusServiceUnavailable, "SECRET_UNAVAILABLE", "Secret is unavailable"))
 			case http.StatusConflict:
-				a.writeError(w, r, errf(http.StatusConflict, "SECRET_UNAVAILABLE", "Secret is unavailable"))
+				msg := "Secret is unavailable"
+				if ae.Code == "NODE_DOMAIN_UNAVAILABLE" {
+					msg = ae.Message
+					if msg == "" {
+						msg = "Node domain is not configured for client profiles"
+					}
+				}
+				a.writeError(w, r, errf(http.StatusConflict, "SECRET_UNAVAILABLE", msg))
 			default:
 				a.writeError(w, r, errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "Gate is unavailable"))
 			}

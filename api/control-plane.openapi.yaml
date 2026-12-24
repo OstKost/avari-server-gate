@@ -493,7 +493,9 @@ paths:
       summary: Вход в TMA по Telegram initData
       description: |
         Сервер проверяет сырой `init_data` по HMAC-SHA256 (Telegram bot token),
-        constant-time, свежесть `auth_date` не более 15 минут, `user.id` и `query_id`.
+        constant-time, свежесть `auth_date` не более 15 минут и `user.id`.
+        `query_id` необязателен (Telegram не присылает его при запуске Main Mini App
+        или из меню), но при наличии участвует в HMAC и дублироваться не должен.
         `initDataUnsafe` не используется и не принимается. Вход разрешён только для
         Telegram ID, уже привязанного к веб-аккаунту через link-code; неподтверждённый
         контакт `telegram_user_id` из регистрации не даёт TMA-входа. Иначе
@@ -524,7 +526,7 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           description: |
-            Невалидная подпись initData, просроченный auth_date, отсутствует user.id/query_id.
+            Невалидная подпись initData, просроченный auth_date, отсутствует user.id.
             Код `INVALID_INIT_DATA`.
           headers:
             WWW-Authenticate:
@@ -550,7 +552,7 @@ paths:
       summary: Привязка Telegram ID к существующему веб-аккаунту
       description: |
         TMA отправляет свежий `init_data` и одноразовый код, полученный в веб-кабинете.
-        Сервер проверяет initData (HMAC, свежесть 15 минут, user.id, query_id) и код
+        Сервер проверяет initData (HMAC, свежесть 15 минут, user.id; query_id необязателен) и код
         (срок действия, одноразовость), после чего привязывает Telegram ID. Автопривязка
         по `telegram_username` и по контакту из регистрации запрещена. Повторная привязка
         Telegram ID, уже привязанного к другому аккаунту, — `409 TELEGRAM_ALREADY_LINKED`
@@ -2562,7 +2564,8 @@ components:
           minLength: 1
           description: |
             Сырая строка Telegram WebApp initData (query-string). Проверяется на сервере
-            HMAC-SHA256, auth_date ≤ 15 мин, user.id, query_id. initDataUnsafe не принимается.
+            HMAC-SHA256, auth_date ≤ 15 мин, user.id; query_id необязателен.
+            initDataUnsafe не принимается.
           example: user=EXAMPLE&auth_date=EXAMPLE&query_id=EXAMPLE&hash=EXAMPLE
     TelegramLinkRequest:
       type: object

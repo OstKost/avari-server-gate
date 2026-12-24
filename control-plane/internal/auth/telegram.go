@@ -46,11 +46,16 @@ func ValidateInitData(raw, botToken string, now time.Time, maxAge time.Duration)
 		return nil, ErrInvalidInitData
 	}
 	// Защита от дублирующихся ключей: url.ParseQuery склеивает значения, но
-	// для security-полей это недопустимо.
-	for _, key := range []string{"hash", "auth_date", "user", "query_id"} {
+	// для security-полей это недопустимо. query_id необязателен по документации
+	// Telegram (отсутствует, например, при запуске Main Mini App / из меню),
+	// поэтому повторяться он не должен, но его отсутствие допустимо.
+	for _, key := range []string{"hash", "auth_date", "user"} {
 		if len(values[key]) != 1 {
 			return nil, ErrInvalidInitData
 		}
+	}
+	if len(values["query_id"]) > 1 {
+		return nil, ErrInvalidInitData
 	}
 	gotHash := values.Get("hash")
 	if len(gotHash) != 64 {
@@ -95,9 +100,6 @@ func ValidateInitData(raw, botToken string, now time.Time, maxAge time.Duration)
 		return nil, ErrInvalidInitData
 	}
 	queryID := values.Get("query_id")
-	if queryID == "" {
-		return nil, ErrInvalidInitData
-	}
 	return &InitData{AuthDate: authTime, User: user, QueryID: queryID, RawFields: len(keys)}, nil
 }
 
