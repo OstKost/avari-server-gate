@@ -14,7 +14,7 @@ import (
 
 // handleCapabilities advertises protocol contracts, independently of release version.
 func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"awg_direct_clients": 1, "cascade": 1, "hysteria_http_auth": 1, "vless_clients": 1, "vless_empty_clients": 1})
+	s.handleCapabilitiesWithCredentials(w, r)
 }
 
 func (s *Server) handleGetStatus(w http.ResponseWriter, r *http.Request) {

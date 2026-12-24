@@ -208,20 +208,28 @@ func normalizeAWGBinding(binding *CascadeAWGBinding) (*CascadeAWGBinding, error)
 		len(binding.ExitTables) != len(binding.ExitInterfaces) {
 		return nil, ErrCascadeSystemConfig
 	}
-	peer := net.ParseIP(strings.TrimSpace(binding.PeerCIDR))
-	if peer == nil || peer.To4() == nil {
-		_, network, err := net.ParseCIDR(strings.TrimSpace(binding.PeerCIDR))
-		if err != nil || network.IP.To4() == nil {
+	trimmed := strings.TrimSpace(binding.PeerCIDR)
+	peerCIDR := ""
+	if peer := net.ParseIP(trimmed); peer != nil && peer.To4() != nil {
+		peerCIDR = peer.String() + "/32"
+	} else {
+		_, network, err := net.ParseCIDR(trimmed)
+		if err != nil || network.IP.To4() == nil || trimmed != network.String() {
 			return nil, ErrCascadeSystemConfig
 		}
 		ones, _ := network.Mask.Size()
-		if ones != 32 || strings.TrimSpace(binding.PeerCIDR) != network.String() {
+		// Legacy single-peer configs use /32; CP-2 AWG cascade peers share the
+		// dedicated 10.66.66.128/25 cascade pool. Other subnets stay rejected.
+		if ones == 32 {
+			peerCIDR = network.IP.String() + "/32"
+		} else if ones == 25 && network.String() == awgCascadeNetwork {
+			peerCIDR = awgCascadeNetwork
+		} else {
 			return nil, ErrCascadeSystemConfig
 		}
-		peer = network.IP
 	}
 	out := &CascadeAWGBinding{
-		PeerCIDR:       peer.String() + "/32",
+		PeerCIDR:       peerCIDR,
 		Table:          binding.Table,
 		ExitInterfaces: make(map[string]string, len(binding.ExitInterfaces)),
 		ExitTables:     make(map[string]int, len(binding.ExitTables)),

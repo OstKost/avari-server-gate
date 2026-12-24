@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -123,6 +124,10 @@ Flags for 'serve':
   --listen          Listen address (strictly loopback, default: 127.0.0.1:9081)
   --token-file      Token file path (default: /etc/avari-server-gate/token)
   --config-file     Server config path (default: /etc/mita/server_config.json)
+  --credentials-file  Credential state path (default: /var/lib/avari-server-gate/credentials.json)
+  --node-domain     Public node domain used in client profiles
+  --hysteria-auth-listen  Loopback Hysteria 2 HTTP auth address (default: 127.0.0.1:8081)
+  --breakglass-file Optional bootstrap breakglass seed JSON (outside API)
 
 Flags for 'tui':
   --api-url         Avari Server Gate API URL (default: http://127.0.0.1:9081/v1)
@@ -424,11 +429,70 @@ func copyBinary(src, dst string) error {
 	return os.Rename(tmpDst, dst)
 }
 
+func loadBreakglassSeeds(ctx context.Context, svc *service.CredentialService, path string) {
+	if path == "" || svc == nil {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("Breakglass seed file is unreadable: %v", err)
+		}
+		return
+	}
+	var seeds []struct {
+		CredentialID string `json:"credential_id"`
+		Protocol     string `json:"protocol"`
+		Route        string `json:"route"`
+		Label        string `json:"label"`
+		Username     string `json:"username"`
+		ClientIP     string `json:"client_ip"`
+		Password     string `json:"password"`
+		PrivateKey   string `json:"private_key"`
+		PresharedKey string `json:"preshared_key"`
+	}
+	if err := json.Unmarshal(data, &seeds); err != nil {
+		log.Printf("Breakglass seed file is invalid JSON")
+		return
+	}
+	for _, seed := range seeds {
+		var label *string
+		if seed.Label != "" {
+			v := seed.Label
+			label = &v
+		}
+		sec := &service.BreakglassSecret{
+			Password:     seed.Password,
+			PrivateKey:   seed.PrivateKey,
+			PresharedKey: seed.PresharedKey,
+		}
+		if seed.Password == "" && seed.PrivateKey == "" && seed.PresharedKey == "" {
+			sec = nil
+		}
+		_, err := svc.SeedBreakglass(service.BreakglassSeed{
+			CredentialID: seed.CredentialID,
+			Protocol:     service.CredentialProtocol(seed.Protocol),
+			Route:        service.CredentialRoute(seed.Route),
+			Label:        label,
+			Spec:         service.CredentialSpec{Username: seed.Username, ClientIP: seed.ClientIP},
+			Secret:       sec,
+		})
+		if err != nil {
+			log.Printf("Breakglass seed %s was not applied: %v", seed.CredentialID, err)
+		}
+	}
+	_ = ctx
+}
+
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listenAddr := fs.String("listen", "127.0.0.1:9081", "Listen address (loopback only)")
 	tokenPath := fs.String("token-file", "/etc/avari-server-gate/token", "Path to token file")
 	configPath := fs.String("config-file", "/etc/mita/server_config.json", "Path to server config file")
+	credentialsPath := fs.String("credentials-file", service.DefaultCredentialPath, "Path to Gate credential state file")
+	nodeDomain := fs.String("node-domain", os.Getenv("AVARI_NODE_DOMAIN"), "Public node domain used in client profiles")
+	hysteriaAuthListen := fs.String("hysteria-auth-listen", "127.0.0.1:8081", "Loopback address for Hysteria 2 HTTP auth endpoint")
+	breakglassFile := fs.String("breakglass-file", "/etc/avari-server-gate/breakglass.json", "Optional bootstrap breakglass seed file")
 	_ = fs.Parse(args)
 
 	cfgMgr := domain.NewConfigManager(*configPath)
@@ -440,6 +504,17 @@ func runServe(args []string) {
 		log.Printf("VLESS recovery is ambiguous; keeping VLESS mutations disabled: %v", err)
 	}
 
+	nodeCfg := service.DefaultCredentialNodeConfig()
+	if strings.TrimSpace(*nodeDomain) != "" {
+		nodeCfg.Domain = strings.TrimSpace(*nodeDomain)
+	}
+	credSvc := service.NewCredentialService(
+		service.NewCredentialStore(*credentialsPath),
+		service.NewSystemCredentialAdapters(nodeCfg, nil),
+	)
+	loadBreakglassSeeds(context.Background(), credSvc, *breakglassFile)
+	adminSvc.SetCredentialService(credSvc)
+
 	// Ensure token exists with strict permissions
 	_, err := apihttp.GenerateOrReadToken(*tokenPath)
 	if err != nil {
@@ -447,9 +522,11 @@ func runServe(args []string) {
 	}
 
 	srv := apihttp.NewServer(apihttp.ServerConfig{
-		Addr:      *listenAddr,
-		TokenPath: *tokenPath,
+		Addr:          *listenAddr,
+		TokenPath:     *tokenPath,
+		CredentialSvc: credSvc,
 	}, adminSvc)
+	hysteriaAuth := apihttp.NewHysteriaAuthServer(*hysteriaAuthListen, credSvc)
 
 	// Start the server before handling shutdown so an early signal cannot be lost.
 	sigChan := make(chan os.Signal, 1)
@@ -461,12 +538,22 @@ func runServe(args []string) {
 	monitorCtx, cancelMonitor := context.WithCancel(context.Background())
 	defer cancelMonitor()
 	go monitor.Run(monitorCtx)
+	hysteriaDone := make(chan error, 1)
+	go func() {
+		log.Printf("Starting Gate Hysteria HTTP auth endpoint on %s", *hysteriaAuthListen)
+		hysteriaDone <- hysteriaAuth.Start()
+	}()
 	go func() { serverDone <- srv.Start() }()
 	select {
 	case err := <-serverDone:
 		if err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Server failed: %v", err)
 		}
+	case err := <-hysteriaDone:
+		if err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Hysteria auth server failed: %v", err)
+		}
+		log.Fatalf("Hysteria auth server stopped unexpectedly")
 	case <-sigChan:
 		log.Println("Shutting down management daemon...")
 		cancelMonitor()
@@ -476,6 +563,7 @@ func runServe(args []string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
+		_ = hysteriaAuth.Shutdown(ctx)
 		select {
 		case <-serverDone:
 		case <-ctx.Done():
