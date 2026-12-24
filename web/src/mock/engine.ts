@@ -1,0 +1,2792 @@
+import type {
+  ActiveExit,
+  AdminUser,
+  AuditEvent,
+  AvailabilityReason,
+  AvailabilityResponse,
+  BootstrapProvisioning,
+  CascadeAvailability,
+  CascadeProtocolView,
+  DirectAvailability,
+  ExitPoolState,
+  ExitState,
+  ErrorCode,
+  Node,
+  NodeCapability,
+  NodeDisplay,
+  Operation,
+  Profile,
+  ProfileStatus,
+  Protocol,
+  QuotaSummary,
+  RegistrationRequest,
+  SecretResponse,
+  SessionResponse,
+  User,
+} from '../api/types';
+import { PROTOCOLS } from '../api/types';
+import {
+  createInitialState,
+  EXAMPLE_PASSWORDS,
+  type MockAccessToken,
+  type MockNode,
+  type MockOperation,
+  type MockProfile,
+  type MockRegistration,
+  type MockSession,
+  type MockState,
+  type MockUser,
+} from './fixtures';
+
+export interface MockRequest {
+  method: string;
+  path: string;
+  headers: Record<string, string | string[] | undefined>;
+  body?: unknown;
+}
+
+export interface MockResponse {
+  status: number;
+  headers: Record<string, string | string[]>;
+  body?: unknown;
+}
+
+export interface MockFailure {
+  status: number;
+  code: ErrorCode;
+  message?: string;
+  retryAfter?: number;
+  details?: unknown;
+}
+
+export interface MockEngineOptions {
+  now?: () => number;
+  applyDelayMs?: number;
+  allowedOrigins?: string[];
+  state?: MockState;
+}
+
+const ACCESS_TTL_MS = 15 * 60 * 1000;
+const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const STEP_UP_TTL_MS = 30 * 60 * 1000;
+const INIT_DATA_TTL_SECONDS = 15 * 60;
+type AuthOk = {
+  ok: true;
+  user: MockUser;
+  token: MockAccessToken;
+  session: MockSession;
+};
+
+const DEFAULT_ORIGINS = [
+  'https://cp.avari.dev',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  'http://localhost:4174',
+];
+
+const CODE_MESSAGES: Partial<Record<ErrorCode, string>> = {
+  VALIDATION_ERROR: 'Validation error',
+  UNAUTHENTICATED: 'Authentication required',
+  INVALID_CREDENTIALS: 'Invalid login or password',
+  INVALID_INIT_DATA: 'Invalid or expired Telegram initData',
+  INVALID_CODE: 'Invalid or expired code',
+  SESSION_EXPIRED: 'Session expired',
+  STEP_UP_REQUIRED: 'Fresh authentication required (step-up)',
+  APPROVAL_REQUIRED: 'Account approval required',
+  ADMIN_ONLY: 'Administrator role required',
+  FORBIDDEN: 'Forbidden',
+  TELEGRAM_NOT_LINKED: 'Telegram ID is not linked',
+  TELEGRAM_ALREADY_LINKED: 'Telegram ID is already linked',
+  USERNAME_TAKEN: 'Login is already taken',
+  RATE_LIMITED: 'Too many requests',
+  NOT_FOUND: 'Resource not found',
+  REGISTRATION_NOT_FOUND: 'Registration not found',
+  PROFILE_NOT_FOUND: 'Profile not found',
+  OPERATION_NOT_FOUND: 'Operation not found',
+  NODE_NOT_FOUND: 'Node not found',
+  USER_NOT_FOUND: 'User not found',
+  PASSKEY_NOT_FOUND: 'Passkey not found',
+  PROFILE_QUOTA_EXCEEDED: 'Profile quota exceeded',
+  NODE_CAPACITY_EXCEEDED: 'Node capacity exceeded',
+  NO_ELIGIBLE_NODE: 'No eligible node',
+  CASCADE_UNAVAILABLE: 'Cascade is unavailable',
+  SECRET_UNAVAILABLE: 'Secret is unavailable',
+  NODE_UNAVAILABLE: 'Node is unavailable',
+  OPERATION_PENDING: 'Operation is still pending',
+  CREDENTIAL_CONFLICT: 'Credential state conflict',
+  REVISION_CONFLICT: 'Revision conflict',
+  IDEMPOTENCY_CONFLICT: 'Idempotency conflict',
+  REGISTRATION_ALREADY_DECIDED: 'Registration already decided',
+  REGISTRATION_NOT_APPROVED: 'Registration is not approved',
+  INTERNAL_ERROR: 'Internal error',
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function headerValue(headers: MockRequest['headers'], name: string): string | undefined {
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== target) continue;
+    if (Array.isArray(value)) return value[0];
+    return value;
+  }
+  return undefined;
+}
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    const key = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    if (key) out[key] = value;
+  }
+  return out;
+}
+
+function base64Url(value: string): string {
+  if (typeof btoa === 'function') return btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return Buffer.from(value, 'utf8').toString('base64url');
+}
+
+export class MockControlPlane {
+  readonly state: MockState;
+  private readonly now: () => number;
+  private readonly applyDelayMs: number;
+  private readonly allowedOrigins: string[];
+  private readonly idempotency = new Map<string, { bodyHash: string; response: MockResponse }>();
+  private readonly failures = new Map<string, MockFailure>();
+
+  constructor(options: MockEngineOptions = {}) {
+    this.now = options.now ?? Date.now;
+    this.applyDelayMs = options.applyDelayMs ?? 150;
+    this.allowedOrigins = options.allowedOrigins ?? DEFAULT_ORIGINS;
+    this.state = options.state ?? createInitialState(new Date(this.now()).toISOString());
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test / demo scenario helpers (not part of the OpenAPI contract)
+  // ---------------------------------------------------------------------------
+
+  setNodeUnavailable(slugOrId: string): void {
+    const node = this.findNode(slugOrId);
+    if (!node) throw new Error(`Unknown node: ${slugOrId}`);
+    node.health_state = 'unhealthy';
+    node.gate_reachable = false;
+    node.last_error_class = 'timeout';
+    node.last_checked = this.iso();
+    node.egress_health = 'unknown';
+  }
+
+  setNodeHealthy(slugOrId: string): void {
+    const node = this.findNode(slugOrId);
+    if (!node) throw new Error(`Unknown node: ${slugOrId}`);
+    node.health_state = 'healthy';
+    node.gate_reachable = true;
+    node.last_error_class = null;
+    node.last_checked = this.iso();
+    node.egress_health = 'healthy';
+  }
+
+  setNodeEnabled(slugOrId: string, enabled: boolean): void {
+    const node = this.findNode(slugOrId);
+    if (!node) throw new Error(`Unknown node: ${slugOrId}`);
+    node.enabled = enabled;
+    node.updated_at = this.iso();
+  }
+
+  setEgressHealth(slugOrId: string, state: 'healthy' | 'unhealthy' | 'unknown'): void {
+    const node = this.findNode(slugOrId);
+    if (!node) throw new Error(`Unknown node: ${slugOrId}`);
+    node.egress_health = state;
+  }
+
+  setGateUnreachable(unreachable: boolean): void {
+    this.state.gate_reachable = !unreachable;
+  }
+
+  setNodeCapacity(slugOrId: string, protocol: Protocol, current: number, max?: number): void {
+    const node = this.findNode(slugOrId);
+    const cap = node ? this.nodeCap(node, protocol) : undefined;
+    if (!cap) throw new Error(`Unknown node/protocol: ${slugOrId}/${protocol}`);
+    cap.current_credentials = current;
+    if (max !== undefined) cap.max_credentials = max;
+  }
+
+  failNext(action: 'secret' | 'login' | 'refresh' | 'create_profile' | 'availability' | 'telegram', failure: MockFailure): void {
+    this.failures.set(action, failure);
+  }
+
+  findNode(slugOrId: string): MockNode | undefined {
+    return this.state.nodes.find((n) => n.slug === slugOrId || n.node_id === slugOrId);
+  }
+
+  describe(): Record<string, unknown> {
+    return {
+      nodes: this.state.nodes.map((n) => ({
+        slug: n.slug,
+        health: n.health_state,
+        enabled: n.enabled,
+        egress: n.egress_health,
+      })),
+      gate_reachable: this.state.gate_reachable,
+      cascades: this.state.cascades,
+      profiles: this.state.profiles.length,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Entry point
+  // ---------------------------------------------------------------------------
+
+  handle(req: MockRequest): MockResponse {
+    this.reconcile();
+    const method = req.method.toUpperCase();
+    const url = new URL(req.path, 'http://mock.local');
+    const path = url.pathname;
+    const query = url.searchParams;
+    let body = req.body;
+    if (typeof body === 'string') {
+      const text = body.trim();
+      if (text) {
+        try {
+          body = JSON.parse(text) as unknown;
+        } catch {
+          body = undefined;
+        }
+      } else {
+        body = undefined;
+      }
+    }
+    const requestId = `req_mock_${this.state.sequence++}`;
+    const ctx = { method, path, query, body, requestId };
+
+    try {
+      // Service
+      if (method === 'GET' && path === '/healthz') return this.json(200, { status: 'ok', checked_at: this.iso() });
+      if (method === 'GET' && path === '/readyz') return this.json(200, { status: 'ok', checked_at: this.iso() });
+
+      // Auth
+      if (method === 'POST' && path === '/v1/auth/register') return this.handleRegister(ctx);
+      if (method === 'POST' && path === '/v1/auth/login') return this.handleLogin(ctx);
+      if (method === 'POST' && path === '/v1/auth/refresh') return this.handleRefresh(req, ctx);
+      if (method === 'POST' && path === '/v1/auth/logout') return this.handleLogout(req, ctx);
+      if (method === 'POST' && path === '/v1/auth/step-up') return this.handleStepUp(req, ctx);
+      if (method === 'POST' && path === '/v1/auth/passkey/login/options') return this.handlePasskeyLoginOptions(ctx);
+      if (method === 'POST' && path === '/v1/auth/passkey/login/verify') return this.handlePasskeyLoginVerify(ctx);
+      if (method === 'POST' && path === '/v1/auth/passkey/register/options') return this.handlePasskeyRegisterOptions(req, ctx);
+      if (method === 'POST' && path === '/v1/auth/passkey/register/verify') return this.handlePasskeyRegisterVerify(req, ctx);
+      if (method === 'POST' && path === '/v1/auth/telegram/initdata') return this.handleTelegramInitData(ctx);
+      if (method === 'POST' && path === '/v1/auth/telegram/link') return this.handleTelegramLink(ctx);
+      if (method === 'POST' && path === '/v1/auth/password/forgot') return this.handlePasswordForgot(ctx);
+      if (method === 'POST' && path === '/v1/auth/password/reset') return this.handlePasswordReset(ctx);
+
+      // Account
+      if (method === 'GET' && path === '/v1/me') return this.handleGetMe(req, ctx);
+      if (method === 'GET' && path === '/v1/me/registration') return this.handleGetMyRegistration(req, ctx);
+      if (method === 'GET' && path === '/v1/me/passkeys') return this.handleListPasskeys(req, ctx);
+      if (method === 'DELETE' && /^\/v1\/me\/passkeys\/[^/]+$/.test(path)) {
+        return this.handleDeletePasskey(req, ctx, decodeURIComponent(path.split('/')[4]!));
+      }
+      if (method === 'POST' && path === '/v1/me/telegram/link-code') return this.handleCreateTelegramLinkCode(req, ctx);
+      if (method === 'DELETE' && path === '/v1/me/telegram') return this.handleUnlinkTelegram(req, ctx);
+
+      // Availability & profiles
+      if (method === 'GET' && path === '/v1/availability') return this.handleAvailability(req, ctx);
+      if (method === 'GET' && path === '/v1/profiles') return this.handleListProfiles(req, ctx);
+      if (method === 'POST' && path === '/v1/profiles') return this.handleCreateProfile(req, ctx);
+      let m = path.match(/^\/v1\/profiles\/([^/]+)\/rotate$/);
+      if (method === 'POST' && m) return this.handleRotateProfile(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/profiles\/([^/]+)\/revoke$/);
+      if (method === 'POST' && m) return this.handleRevokeProfile(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/profiles\/([^/]+)\/secret$/);
+      if (method === 'POST' && m) return this.handleGetProfileSecret(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/profiles\/([^/]+)$/);
+      if (method === 'GET' && m) return this.handleGetProfile(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/operations\/([^/]+)$/);
+      if (method === 'GET' && m) return this.handleGetOperation(req, ctx, decodeURIComponent(m[1]!));
+
+      // Admin: registrations
+      if (method === 'GET' && path === '/v1/admin/registrations') return this.handleAdminListRegistrations(req, ctx);
+      m = path.match(/^\/v1\/admin\/registrations\/([^/]+)\/approve$/);
+      if (method === 'POST' && m) return this.handleAdminApproveRegistration(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/registrations\/([^/]+)\/bootstrap$/);
+      if (method === 'POST' && m) return this.handleAdminRetryBootstrap(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/registrations\/([^/]+)\/reject$/);
+      if (method === 'POST' && m) return this.handleAdminRejectRegistration(req, ctx, decodeURIComponent(m[1]!));
+
+      // Admin: users
+      if (method === 'GET' && path === '/v1/admin/users') return this.handleAdminListUsers(req, ctx);
+      m = path.match(/^\/v1\/admin\/users\/([^/]+)\/reset-code$/);
+      if (method === 'POST' && m) return this.handleAdminIssueRecoveryCode(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/users\/([^/]+)\/revoke-sessions$/);
+      if (method === 'POST' && m) return this.handleAdminRevokeUserSessions(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/users\/([^/]+)$/);
+      if (method === 'GET' && m) return this.handleAdminGetUser(req, ctx, decodeURIComponent(m[1]!));
+      if (method === 'PATCH' && m) return this.handleAdminUpdateUser(req, ctx, decodeURIComponent(m[1]!));
+
+      // Admin: profiles / nodes / cascades / ops / audit
+      if (method === 'GET' && path === '/v1/admin/profiles') return this.handleAdminListProfiles(req, ctx);
+      if (method === 'GET' && path === '/v1/admin/nodes') return this.handleAdminListNodes(req);
+      m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/capabilities$/);
+      if (method === 'PUT' && m) return this.handleAdminPutNodeCapabilities(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/nodes\/([^/]+)$/);
+      if (method === 'GET' && m) return this.handleAdminGetNode(req, ctx, decodeURIComponent(m[1]!));
+      if (method === 'PATCH' && m) return this.handleAdminUpdateNode(req, ctx, decodeURIComponent(m[1]!));
+      if (method === 'GET' && path === '/v1/admin/cascades') return this.handleAdminGetCascades(req);
+      m = path.match(/^\/v1\/admin\/cascades\/([^/]+)\/switch$/);
+      if (method === 'POST' && m) return this.handleAdminSwitchCascadeExit(req, ctx, decodeURIComponent(m[1]!));
+      if (method === 'GET' && path === '/v1/admin/operations') return this.handleAdminListOperations(req, ctx);
+      if (method === 'GET' && path === '/v1/admin/audit') return this.handleAdminListAudit(req, ctx);
+
+      return this.error(404, 'NOT_FOUND', 'Route not found', { requestId });
+    } catch {
+      return this.error(500, 'INTERNAL_ERROR', 'Mock internal error', { requestId });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Low-level helpers
+  // ---------------------------------------------------------------------------
+
+  private ms(): number {
+    return this.now();
+  }
+
+  private iso(at = this.now()): string {
+    return new Date(at).toISOString();
+  }
+
+  private nextUuid(): string {
+    const seq = (this.state.sequence++).toString(16).padStart(12, '0');
+    return `0192f0a0-7b3c-7d4e-8f60-${seq.slice(-12)}`;
+  }
+
+  private json(status: number, body: unknown, headers: Record<string, string | string[]> = {}): MockResponse {
+    return { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers }, body };
+  }
+
+  private error(
+    status: number,
+    code: ErrorCode,
+    message?: string,
+    opts: { requestId?: string; headers?: Record<string, string | string[]>; details?: unknown; retryAfter?: number } = {},
+  ): MockResponse {
+    const headers: Record<string, string | string[]> = { ...(opts.headers ?? {}) };
+    if (opts.retryAfter !== undefined) headers['Retry-After'] = String(opts.retryAfter);
+    if (status === 401 && !headers['WWW-Authenticate']) {
+      headers['WWW-Authenticate'] = 'Bearer realm="avari-cp", error="invalid_token"';
+    }
+    return this.json(
+      status,
+      {
+        error: {
+          code,
+          message: message ?? CODE_MESSAGES[code] ?? code,
+          request_id: opts.requestId ?? `req_mock_${this.state.sequence++}`,
+          details: opts.details ?? null,
+        },
+      },
+      headers,
+    );
+  }
+
+  private failResponse(action: Parameters<MockControlPlane['failNext']>[0], requestId: string): MockResponse | null {
+    const failure = this.failures.get(action);
+    if (!failure) return null;
+    this.failures.delete(action);
+    return this.error(failure.status, failure.code, failure.message, {
+      requestId,
+      retryAfter: failure.retryAfter,
+      details: failure.details,
+    });
+  }
+
+  private cookieHeaders(session: MockSession): string[] {
+    return [
+      `avari_refresh=${session.refresh_token}; HttpOnly; Secure; SameSite=Lax; Path=/v1/auth; Max-Age=${Math.floor(REFRESH_TTL_MS / 1000)}`,
+      `avari_csrf=${session.csrf_token}; Secure; SameSite=Lax; Path=/; Max-Age=${Math.floor(REFRESH_TTL_MS / 1000)}`,
+    ];
+  }
+
+  private clearCookieHeaders(): string[] {
+    return [
+      'avari_refresh=; HttpOnly; Secure; SameSite=Lax; Path=/v1/auth; Max-Age=0',
+      'avari_csrf=; Secure; SameSite=Lax; Path=/; Max-Age=0',
+    ];
+  }
+
+  private cloneResponse(res: MockResponse): MockResponse {
+    const headers: Record<string, string | string[]> = {};
+    for (const [k, v] of Object.entries(res.headers)) headers[k] = Array.isArray(v) ? [...v] : v;
+    return {
+      status: res.status,
+      headers,
+      body: res.body === undefined ? undefined : (JSON.parse(JSON.stringify(res.body)) as unknown),
+    };
+  }
+
+  private userById(userId: string): MockUser | undefined {
+    return this.state.users.find((u) => u.user_id === userId);
+  }
+
+  private profileById(profileId: string): MockProfile | undefined {
+    return this.state.profiles.find((p) => p.profile_id === profileId);
+  }
+
+  private registrationById(registrationId: string): MockRegistration | undefined {
+    return this.state.registrations.find((r) => r.registration_id === registrationId);
+  }
+
+  private registrationByUser(userId: string): MockRegistration | undefined {
+    return this.state.registrations.find((r) => r.user_id === userId);
+  }
+
+  private nodeById(nodeId: string): MockNode | undefined {
+    return this.state.nodes.find((n) => n.node_id === nodeId);
+  }
+
+  private nodeCap(node: MockNode, protocol: Protocol) {
+    return node.capabilities.find((c) => c.protocol === protocol);
+  }
+
+  private nodeUsable(node: MockNode | undefined | null): boolean {
+    return !!node && node.enabled && node.health_state === 'healthy' && node.gate_reachable;
+  }
+
+  private visibleTo(node: MockNode, role: 'user' | 'admin'): boolean {
+    return !node.admin_only || role === 'admin';
+  }
+
+  private addAudit(
+    actor: { user_id: string; login?: string; role?: 'user' | 'admin' } | null,
+    action: string,
+    target: { type: string; id: string },
+    result: 'success' | 'failure' | 'denied',
+    requestId: string,
+    extra: { operationId?: string | null; metadata?: Record<string, unknown> } = {},
+  ): void {
+    const event: AuditEvent = {
+      audit_id: this.nextUuid(),
+      at: this.iso(),
+      actor: {
+        user_id: actor?.user_id ?? '00000000-0000-0000-0000-000000000000',
+        ...(actor?.login ? { login: actor.login } : {}),
+        ...(actor?.role ? { role: actor.role } : {}),
+      },
+      action,
+      target,
+      operation_id: extra.operationId ?? null,
+      result,
+      request_id: requestId,
+      ...(extra.metadata ? { metadata: extra.metadata } : {}),
+    };
+    this.state.audit.unshift(event);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auth primitives
+  // ---------------------------------------------------------------------------
+
+  private createSession(user: MockUser, authTime = this.ms()): { session: MockSession; accessToken: string } {
+    const now = this.ms();
+    const sessionId = this.nextUuid();
+    const session: MockSession = {
+      session_id: sessionId,
+      family_id: sessionId,
+      user_id: user.user_id,
+      refresh_token: `EXAMPLE_ONLY_REFRESH_${sessionId}_${this.state.sequence++}`,
+      csrf_token: `EXAMPLE_CSRF_${this.nextUuid()}`,
+      auth_time: authTime,
+      created_at: now,
+      expires_at: now + REFRESH_TTL_MS,
+      revoked: false,
+      used_refresh_tokens: [],
+    };
+    this.state.sessions.push(session);
+    const accessToken = this.issueAccessToken(user, session, authTime);
+    return { session, accessToken };
+  }
+
+  private issueAccessToken(user: MockUser, session: MockSession, authTime: number): string {
+    const token = `EXAMPLE_ONLY_ACCESS_${session.session_id}_${this.state.sequence++}`;
+    this.state.accessTokens.push({
+      token,
+      user_id: user.user_id,
+      session_id: session.session_id,
+      auth_time: authTime,
+      expires_at: this.ms() + ACCESS_TTL_MS,
+    });
+    return token;
+  }
+
+  private sessionResponse(user: MockUser, accessToken: string, session: MockSession): SessionResponse {
+    return {
+      access_token: accessToken,
+      token_type: 'Bearer',
+      expires_in: Math.floor(ACCESS_TTL_MS / 1000),
+      csrf_token: session.csrf_token,
+      user: this.publicUser(user),
+    };
+  }
+
+  private resolveAuth(req: MockRequest): AuthOk | { ok: false; response: MockResponse } {
+    const raw = headerValue(req.headers, 'authorization');
+    const match = raw ? /^Bearer\s+(.+)$/i.exec(raw.trim()) : null;
+    if (!match) return { ok: false, response: this.error(401, 'UNAUTHENTICATED', 'Authorization: Bearer token required') };
+    const token = this.state.accessTokens.find((t) => t.token === match[1]);
+    if (!token) return { ok: false, response: this.error(401, 'UNAUTHENTICATED', 'Unknown access token') };
+    if (token.expires_at <= this.ms()) return { ok: false, response: this.error(401, 'SESSION_EXPIRED', 'Access token expired') };
+    const session = this.state.sessions.find((s) => s.session_id === token.session_id);
+    if (!session || session.revoked) return { ok: false, response: this.error(401, 'SESSION_EXPIRED', 'Session revoked') };
+    const user = this.userById(token.user_id);
+    if (!user) return { ok: false, response: this.error(401, 'UNAUTHENTICATED', 'User not found') };
+    return { ok: true, user, token, session };
+  }
+
+  private requireApproved(user: MockUser): MockResponse | null {
+    if (user.status === 'pending_approval') return this.error(403, 'APPROVAL_REQUIRED', 'Account is awaiting approval');
+    if (user.status === 'rejected') return this.error(403, 'FORBIDDEN', 'Account registration was rejected');
+    if (user.status === 'suspended') return this.error(403, 'FORBIDDEN', 'Account is suspended');
+    return null;
+  }
+
+  private requireAdmin(user: MockUser): MockResponse | null {
+    if (user.role !== 'admin') return this.error(403, 'ADMIN_ONLY', 'Administrator role required');
+    return null;
+  }
+
+  private requireStepUp(authTime: number): MockResponse | null {
+    if (this.ms() - authTime > STEP_UP_TTL_MS) {
+      return this.error(403, 'STEP_UP_REQUIRED', 'Fresh authentication (step-up) is required');
+    }
+    return null;
+  }
+
+  private requireConfirm(body: unknown): MockResponse | null {
+    if (!isRecord(body) || body.confirm !== true) {
+      return this.error(400, 'VALIDATION_ERROR', 'confirm: true is required');
+    }
+    return null;
+  }
+
+  private withIdempotency(
+    auth: { user: MockUser },
+    ctx: { method: string; path: string; body: unknown; requestId: string },
+    req: MockRequest,
+    handler: () => MockResponse,
+  ): MockResponse {
+    const rawKey = headerValue(req.headers, 'idempotency-key');
+    if (!rawKey || rawKey.length < 8) {
+      return this.error(400, 'VALIDATION_ERROR', 'Idempotency-Key header is required (min 8 chars)', { requestId: ctx.requestId });
+    }
+    const key = `${auth.user.user_id}:${ctx.method}:${ctx.path}:${rawKey}`;
+    const bodyHash = JSON.stringify(ctx.body ?? null);
+    const existing = this.idempotency.get(key);
+    if (existing) {
+      if (existing.bodyHash !== bodyHash) {
+        return this.error(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key was reused with a different body', {
+          requestId: ctx.requestId,
+        });
+      }
+      return this.cloneResponse(existing.response);
+    }
+    const response = handler();
+    if (response.status >= 200 && response.status < 300) {
+      this.idempotency.set(key, { bodyHash, response: this.cloneResponse(response) });
+    }
+    return response;
+  }
+
+  private assertOriginAndCsrf(req: MockRequest, session: MockSession | undefined, requestId: string): MockResponse | null {
+    const origin = headerValue(req.headers, 'origin');
+    const referer = headerValue(req.headers, 'referer');
+    let candidate = origin;
+    if (!candidate && referer) {
+      try {
+        candidate = new URL(referer).origin;
+      } catch {
+        candidate = undefined;
+      }
+    }
+    if (candidate && !this.allowedOrigins.includes(candidate)) {
+      return this.error(403, 'FORBIDDEN', 'Origin is not allowed', { requestId });
+    }
+    const csrf = headerValue(req.headers, 'x-csrf-token');
+    if (!session || !csrf || csrf !== session.csrf_token) {
+      return this.error(403, 'FORBIDDEN', 'CSRF token missing or invalid', { requestId });
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Serializers
+  // ---------------------------------------------------------------------------
+
+  private quotaSummary(user: MockUser): QuotaSummary {
+    const isAdmin = user.role === 'admin';
+    const override = user.quota_override;
+    const maxActive = override?.max_active_profiles ?? (isAdmin ? 20 : 10);
+    const maxPer = override?.max_per_protocol ?? (isAdmin ? 10 : 3);
+    const owned = this.state.profiles.filter(
+      (p) => p.user_id === user.user_id && p.base_status !== 'revoked' && p.base_status !== 'failed',
+    );
+    const byProtocol = { mieru: 0, hy2: 0, awg: 0 } as Record<Protocol, number>;
+    for (const p of owned) byProtocol[p.protocol] += 1;
+    const source: QuotaSummary['source'] =
+      override?.max_active_profiles != null || override?.max_per_protocol != null
+        ? 'user_override'
+        : isAdmin
+          ? 'role_default'
+          : 'default';
+    return {
+      max_active_profiles: maxActive,
+      max_per_protocol: maxPer,
+      active_profiles: owned.length,
+      profiles_by_protocol: byProtocol,
+      source,
+    };
+  }
+
+  private publicUser(user: MockUser): User {
+    return {
+      user_id: user.user_id,
+      login: user.login,
+      role: user.role,
+      status: user.status,
+      telegram: {
+        linked: user.telegram_user_id !== null,
+        telegram_user_id: user.telegram_user_id,
+        telegram_username: user.telegram_username,
+        linked_at: user.telegram_linked_at,
+      },
+      quotas: this.quotaSummary(user),
+      revision: user.revision,
+      created_at: user.created_at,
+      updated_at: user.updated_at,
+    };
+  }
+
+  private adminUser(user: MockUser): AdminUser {
+    const activeProfiles = this.state.profiles.filter(
+      (p) => p.user_id === user.user_id && p.base_status !== 'revoked' && p.base_status !== 'failed',
+    ).length;
+    const sessionCount = this.state.sessions.filter((s) => s.user_id === user.user_id && !s.revoked && s.expires_at > this.ms()).length;
+    return {
+      ...this.publicUser(user),
+      passkeys_count: user.passkeys.length,
+      active_profiles: activeProfiles,
+      session_count: sessionCount,
+      last_login_at: user.last_login_at,
+      ...(user.quota_override ? { quota_override: user.quota_override } : {}),
+    };
+  }
+
+  private effectiveStatus(profile: MockProfile): ProfileStatus {
+    if (profile.base_status === 'active') {
+      const node = this.nodeById(profile.node_id);
+      if (!node || !this.nodeUsable(node) || !this.state.gate_reachable) return 'unavailable';
+      return 'active';
+    }
+    return profile.base_status;
+  }
+
+  private publicProfile(profile: MockProfile, opts: { admin?: boolean } = {}): Profile {
+    const node = this.nodeById(profile.node_id);
+    return {
+      profile_id: profile.profile_id,
+      credential_id: profile.credential_id,
+      ...(opts.admin ? { user_id: profile.user_id } : {}),
+      label: profile.label,
+      protocol: profile.protocol,
+      route: profile.route,
+      node: {
+        node_id: profile.node_id,
+        display_name: node?.display_name ?? 'unknown',
+        slug: node?.slug,
+      },
+      country: node?.country ?? '',
+      admin_only: profile.admin_only,
+      status: this.effectiveStatus(profile),
+      revision: profile.revision,
+      created_at: profile.created_at,
+      updated_at: profile.updated_at,
+      last_observed_at: profile.last_observed_at,
+    };
+  }
+
+  private publicOperation(op: MockOperation): Operation {
+    return {
+      operation_id: op.operation_id,
+      type: op.type,
+      status: op.status,
+      ...(op.user_id ? { user_id: op.user_id } : {}),
+      profile_id: op.profile_id,
+      credential_id: op.credential_id,
+      node_id: op.node_id,
+      protocol: op.protocol,
+      error: op.error,
+      attempts: op.attempts,
+      created_at: op.created_at,
+      updated_at: op.updated_at,
+    };
+  }
+
+  private publicRegistration(reg: MockRegistration): RegistrationRequest {
+    return {
+      registration_id: reg.registration_id,
+      user_id: reg.user_id,
+      login: reg.login,
+      note: reg.note,
+      telegram_username: reg.telegram_username,
+      telegram_user_id: reg.telegram_user_id,
+      status: reg.status,
+      reason: reg.reason,
+      decided_by: reg.decided_by,
+      submitted_at: reg.submitted_at,
+      decided_at: reg.decided_at,
+    };
+  }
+
+  private publicBootstrap(reg: MockRegistration): BootstrapProvisioning {
+    return { ...reg.bootstrap };
+  }
+
+  private publicNode(node: MockNode): Node {
+    const capabilities: NodeCapability[] = node.capabilities.map((c) => ({
+      protocol: c.protocol,
+      direct: c.direct,
+      cascade_entry: c.cascade_entry,
+      cascade_exit: c.cascade_exit,
+      split_enabled: c.split_enabled,
+      max_credentials: c.max_credentials,
+      current_credentials: c.current_credentials,
+      capacity_warning_percent: 80,
+    }));
+    return {
+      node_id: node.node_id,
+      slug: node.slug,
+      display_name: node.display_name,
+      country: node.country,
+      enabled: node.enabled,
+      admin_only: node.admin_only,
+      health: {
+        state: node.health_state,
+        gate_reachable: node.gate_reachable,
+        last_checked: node.last_checked,
+        last_error_class: node.last_error_class,
+      },
+      capabilities,
+      revision: node.revision,
+      updated_at: node.updated_at,
+    };
+  }
+
+  private nodeDisplay(node: MockNode): NodeDisplay {
+    return {
+      node_id: node.node_id,
+      display_name: node.display_name,
+      country: node.country,
+      health: node.health_state,
+      last_checked: node.last_checked,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reconciliation / operations / availability
+  // ---------------------------------------------------------------------------
+
+  private reconcile(): void {
+    const now = this.ms();
+    const iso = this.iso(now);
+    for (const op of this.state.operations) {
+      if (op.status !== 'pending' && op.status !== 'dispatched') continue;
+      if (op._apply_at > now) continue;
+
+      if (op._action === 'switch_cascade') {
+        if (!this.state.gate_reachable) continue;
+        const proto = op._target_protocol;
+        const nodeId = op._target_node_id;
+        const node = nodeId ? this.nodeById(nodeId) : undefined;
+        if (!proto || !node || !this.nodeUsable(node) || !this.nodeCap(node, proto)?.cascade_exit) {
+          op.status = 'failed';
+          op.error = { code: 'NODE_UNAVAILABLE', message: 'Target Exit is unavailable' };
+          op.attempts = Math.max(1, op.attempts + 1);
+          op.updated_at = iso;
+          continue;
+        }
+        const cascade = this.state.cascades[proto];
+        cascade.active_node_id = nodeId!;
+        cascade.source = 'manual';
+        cascade.revision += 1;
+        cascade.last_checked = iso;
+        op.status = 'applied';
+        op.error = null;
+        op.attempts = Math.max(1, op.attempts);
+        op.updated_at = iso;
+        continue;
+      }
+
+      const node = op._target_node_id ? this.nodeById(op._target_node_id) : undefined;
+      if (!node || !this.nodeUsable(node) || !this.state.gate_reachable) {
+        // Узел/Gate недоступен: операция ждёт в очереди, частичных применений нет.
+        if (op.status === 'pending') op.status = 'dispatched';
+        op.attempts = Math.max(1, op.attempts);
+        op.updated_at = iso;
+        continue;
+      }
+      const profile = op._target_profile_id ? this.profileById(op._target_profile_id) : undefined;
+      if (!profile) {
+        op.status = 'failed';
+        op.error = { code: 'PROFILE_NOT_FOUND', message: 'Profile missing' };
+        op.updated_at = iso;
+        continue;
+      }
+      if (op._action === 'create') {
+        profile.base_status = 'active';
+      } else if (op._action === 'rotate') {
+        if (profile.base_status === 'revocation_pending' || profile.base_status === 'revoked') {
+          op.status = 'failed';
+          op.error = { code: 'CREDENTIAL_CONFLICT', message: 'Profile is being revoked' };
+          op.updated_at = iso;
+          continue;
+        }
+        profile.base_status = 'active';
+      } else if (op._action === 'revoke') {
+        profile.base_status = 'revoked';
+      }
+      profile.updated_at = iso;
+      profile.last_observed_at = iso;
+      op.status = 'applied';
+      op.error = null;
+      op.attempts = Math.max(1, op.attempts);
+      op.updated_at = iso;
+    }
+
+    for (const reg of this.state.registrations) {
+      if (reg.status !== 'approved' || !reg.bootstrap.profile_id) continue;
+      const profile = this.profileById(reg.bootstrap.profile_id);
+      if (!profile) {
+        reg.bootstrap.status = 'failed';
+        reg.bootstrap.reason = 'PROFILE_NOT_FOUND';
+        continue;
+      }
+      const status = this.effectiveStatus(profile);
+      if (status === 'active') {
+        reg.bootstrap.status = 'ready';
+      } else if (status === 'revoked' || status === 'failed') {
+        reg.bootstrap.status = 'failed';
+        reg.bootstrap.reason = reg.bootstrap.reason ?? 'PROFILE_FAILED';
+      } else if (status === 'provisioning' || status === 'rotation_pending' || status === 'revocation_pending' || status === 'unavailable') {
+        reg.bootstrap.status = 'provisioning';
+      }
+    }
+  }
+
+  private reconcileCascades(role: 'user' | 'admin'): void {
+    if (!this.state.gate_reachable) return;
+    const nowIso = this.iso();
+    for (const protocol of PROTOCOLS) {
+      const exits = this.state.nodes.filter(
+        (n) =>
+          n.enabled &&
+          this.visibleTo(n, role) &&
+          this.nodeCap(n, protocol)?.cascade_exit === true &&
+          this.nodeUsable(n) &&
+          n.egress_health === 'healthy',
+      );
+      const cascade = this.state.cascades[protocol];
+      const currentHealthy = cascade.active_node_id
+        ? exits.some((n) => n.node_id === cascade.active_node_id)
+        : false;
+      if (exits.length === 0) {
+        if (cascade.active_node_id !== null) {
+          cascade.active_node_id = null;
+          cascade.revision += 1;
+          cascade.last_checked = nowIso;
+        }
+        continue;
+      }
+      if (!currentHealthy) {
+        const next = exits[0]!;
+        if (cascade.active_node_id !== next.node_id) {
+          cascade.active_node_id = next.node_id;
+          cascade.source = 'gate_failover';
+          cascade.revision += 1;
+          cascade.last_checked = nowIso;
+        }
+      }
+    }
+  }
+
+  private cascadeAvailability(protocol: Protocol, role: 'user' | 'admin'): CascadeAvailability {
+    const gateKnown = this.state.gate_reachable;
+    const entries = this.state.nodes.filter(
+      (n) => n.enabled && this.visibleTo(n, role) && this.nodeCap(n, protocol)?.cascade_entry === true && this.nodeUsable(n),
+    );
+    const split_enabled = entries.some((n) => this.nodeCap(n, protocol)?.split_enabled === true);
+    const entryNodes = entries.map((n) => this.nodeDisplay(n));
+    const exitCapable = this.state.nodes.filter(
+      (n) => n.enabled && this.visibleTo(n, role) && this.nodeCap(n, protocol)?.cascade_exit === true,
+    );
+    const healthyExits = exitCapable.filter((n) => this.nodeUsable(n) && n.egress_health === 'healthy');
+    const cascade = this.state.cascades[protocol];
+
+    if (!gateKnown) {
+      const reason: AvailabilityReason = {
+        code: 'GATE_UNREACHABLE',
+        message: 'Gate state is unknown',
+        node_id: null,
+      };
+      const exitPool: ExitPoolState = {
+        healthy_count: 0,
+        degraded: true,
+        warning: reason,
+        exits: [],
+        observed_at: null,
+      };
+      return {
+        available: false,
+        degraded: false,
+        reason,
+        gate_state: 'unknown',
+        entry_nodes: entryNodes,
+        exit_pool: exitPool,
+        active_exit: null,
+        split_enabled,
+      };
+    }
+
+    const exits: ExitState[] = exitCapable.map((n) => ({
+      node_id: n.node_id,
+      display_name: n.display_name,
+      country: n.country,
+      node_health: n.health_state,
+      egress_health: n.egress_health,
+      active: cascade.active_node_id === n.node_id,
+      last_checked: n.last_checked,
+    }));
+
+    const healthyCount = healthyExits.length;
+    let reason: AvailabilityReason | null = null;
+    if (entries.length === 0) {
+      reason = { code: 'NO_CASCADE_ENTRY', message: 'No healthy cascade entry node', node_id: null };
+    } else if (healthyCount === 0) {
+      reason = { code: 'NO_HEALTHY_EXIT', message: 'No healthy Exit in pool', node_id: null };
+    } else if (healthyCount === 1) {
+      reason = {
+        code: 'SINGLE_EXIT_NO_RESERVE',
+        message: 'Only one healthy Exit is available; reserve is absent',
+        node_id: healthyExits[0]!.node_id,
+      };
+    }
+    const available = entries.length > 0 && healthyCount > 0;
+    const poolReason: AvailabilityReason | null =
+      healthyCount === 0
+        ? { code: 'NO_HEALTHY_EXIT', message: 'No healthy Exit in pool', node_id: null }
+        : healthyCount === 1
+          ? {
+              code: 'SINGLE_EXIT_NO_RESERVE',
+              message: 'Only one healthy Exit is available; reserve is absent',
+              node_id: healthyExits[0]!.node_id,
+            }
+          : null;
+    const exitPool: ExitPoolState = {
+      healthy_count: healthyCount,
+      degraded: healthyCount <= 1,
+      warning: poolReason,
+      exits,
+      observed_at: this.iso(),
+    };
+    const activeNode = cascade.active_node_id ? this.nodeById(cascade.active_node_id) : undefined;
+    const activeExit: ActiveExit | null =
+      activeNode && healthyExits.some((n) => n.node_id === activeNode.node_id)
+        ? {
+            node_id: activeNode.node_id,
+            display_name: activeNode.display_name,
+            country: activeNode.country,
+            source: cascade.source,
+            egress_health: activeNode.egress_health,
+            last_checked: activeNode.last_checked,
+          }
+        : null;
+    return {
+      available,
+      degraded: healthyCount <= 1,
+      reason,
+      gate_state: 'known',
+      entry_nodes: entryNodes,
+      exit_pool: exitPool,
+      active_exit: activeExit,
+      split_enabled,
+    };
+  }
+
+  private directAvailability(protocol: Protocol, role: 'user' | 'admin'): DirectAvailability {
+    const capable = this.state.nodes.filter(
+      (n) => n.enabled && this.visibleTo(n, role) && this.nodeCap(n, protocol)?.direct === true,
+    );
+    const healthy = capable.filter((n) => this.nodeUsable(n));
+    const available = healthy.length > 0;
+    const reason: AvailabilityReason | null = available
+      ? null
+      : capable.length > 0
+        ? { code: 'ALL_DIRECT_UNAVAILABLE', message: 'All direct nodes are unavailable', node_id: null }
+        : { code: 'NO_HEALTHY_NODE', message: 'No eligible node for this protocol', node_id: null };
+    return {
+      available,
+      degraded: false,
+      reason,
+      nodes: healthy.map((n) => this.nodeDisplay(n)),
+    };
+  }
+
+  private availabilityFor(role: 'user' | 'admin'): AvailabilityResponse {
+    this.reconcileCascades(role);
+    return {
+      generated_at: this.iso(),
+      role,
+      protocols: PROTOCOLS.map((protocol) => ({
+        protocol,
+        direct: this.directAvailability(protocol, role),
+        cascade: this.cascadeAvailability(protocol, role),
+      })),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auth handlers
+  // ---------------------------------------------------------------------------
+
+  private handleRegister(ctx: { body: unknown; requestId: string }): MockResponse {
+    if (!isRecord(ctx.body)) return this.error(400, 'VALIDATION_ERROR', 'Body must be an object', { requestId: ctx.requestId });
+    const { login, password, note, telegram_username, telegram_user_id } = ctx.body;
+    if (typeof login !== 'string' || !/^[a-zA-Z0-9._-]{3,64}$/.test(login)) {
+      return this.error(400, 'VALIDATION_ERROR', 'login must match ^[a-zA-Z0-9._-]{3,64}$', { requestId: ctx.requestId });
+    }
+    if (typeof password !== 'string' || password.length < 12 || password.length > 256) {
+      return this.error(400, 'VALIDATION_ERROR', 'password must be 12..256 chars', { requestId: ctx.requestId });
+    }
+    if (note !== undefined && (typeof note !== 'string' || note.length > 500)) {
+      return this.error(400, 'VALIDATION_ERROR', 'note must be <= 500 chars', { requestId: ctx.requestId });
+    }
+    if (telegram_username !== undefined && (typeof telegram_username !== 'string' || telegram_username.length > 64)) {
+      return this.error(400, 'VALIDATION_ERROR', 'telegram_username must be <= 64 chars', { requestId: ctx.requestId });
+    }
+    if (telegram_user_id !== undefined && (typeof telegram_user_id !== 'string' || !/^[0-9]{1,32}$/.test(telegram_user_id))) {
+      return this.error(400, 'VALIDATION_ERROR', 'telegram_user_id must be digits', { requestId: ctx.requestId });
+    }
+    if (this.state.users.some((u) => u.login === login)) {
+      return this.error(409, 'USERNAME_TAKEN', 'Login is already taken', { requestId: ctx.requestId });
+    }
+    if (
+      telegram_user_id !== undefined &&
+      this.state.users.some((u) => u.telegram_user_id === telegram_user_id && u.telegram_linked_at !== null)
+    ) {
+      return this.error(409, 'TELEGRAM_ALREADY_LINKED', 'Telegram ID is already linked', { requestId: ctx.requestId });
+    }
+    const nowIso = this.iso();
+    const userId = this.nextUuid();
+    const user: MockUser = {
+      user_id: userId,
+      login,
+      password,
+      role: 'user',
+      status: 'pending_approval',
+      telegram_user_id: null,
+      telegram_username: typeof telegram_username === 'string' ? telegram_username : null,
+      telegram_linked_at: null,
+      passkeys: [],
+      quota_override: null,
+      revision: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_login_at: null,
+    };
+    this.state.users.push(user);
+    const reg: MockRegistration = {
+      registration_id: this.nextUuid(),
+      user_id: userId,
+      login,
+      note: typeof note === 'string' ? note : null,
+      telegram_username: typeof telegram_username === 'string' ? telegram_username : null,
+      telegram_user_id: typeof telegram_user_id === 'string' ? telegram_user_id : null,
+      status: 'pending',
+      reason: null,
+      decided_by: null,
+      submitted_at: nowIso,
+      decided_at: null,
+      bootstrap: {
+        status: 'awaiting_node',
+        protocol: 'awg',
+        route: 'direct',
+        profile_id: null,
+        node_id: null,
+        node_display_name: null,
+        country: null,
+        operation_id: null,
+        reason: null,
+      },
+    };
+    this.state.registrations.push(reg);
+    this.addAudit(null, 'registration.submit', { type: 'registration', id: reg.registration_id }, 'success', ctx.requestId, {
+      metadata: { login },
+    });
+    return this.json(201, {
+      user_id: userId,
+      login,
+      status: 'pending_approval',
+      registration: this.publicRegistration(reg),
+    });
+  }
+
+  private handleLogin(ctx: { body: unknown; requestId: string }): MockResponse {
+    const fail = this.failResponse('login', ctx.requestId);
+    if (fail) return fail;
+    if (!isRecord(ctx.body) || typeof ctx.body.login !== 'string' || typeof ctx.body.password !== 'string') {
+      return this.error(400, 'VALIDATION_ERROR', 'login and password are required', { requestId: ctx.requestId });
+    }
+    const login = ctx.body.login;
+    const password = ctx.body.password;
+    const user = this.state.users.find((u) => u.login === login);
+    if (!user || user.password !== password) {
+      return this.error(401, 'INVALID_CREDENTIALS', 'Invalid login or password', { requestId: ctx.requestId });
+    }
+    if (user.status === 'suspended' || user.status === 'rejected') {
+      return this.error(403, 'FORBIDDEN', 'Account is suspended or rejected', { requestId: ctx.requestId });
+    }
+    user.last_login_at = this.iso();
+    const { session, accessToken } = this.createSession(user, this.ms());
+    this.addAudit({ user_id: user.user_id, login: user.login, role: user.role }, 'auth.login', { type: 'session', id: session.session_id }, 'success', ctx.requestId);
+    return this.json(200, this.sessionResponse(user, accessToken, session), {
+      'Set-Cookie': this.cookieHeaders(session),
+      'Cache-Control': 'no-store',
+    });
+  }
+
+  private sessionFromRefreshCookie(req: MockRequest): { session?: MockSession; rawToken?: string } {
+    const cookies = parseCookies(headerValue(req.headers, 'cookie'));
+    const rawToken = cookies.avari_refresh;
+    if (!rawToken) return {};
+    const session = this.state.sessions.find(
+      (s) => s.refresh_token === rawToken || s.used_refresh_tokens.includes(rawToken),
+    );
+    return { session, rawToken };
+  }
+
+  private revokeFamily(familyId: string): void {
+    for (const s of this.state.sessions) {
+      if (s.family_id === familyId) {
+        s.revoked = true;
+      }
+    }
+  }
+
+  private handleRefresh(req: MockRequest, ctx: { requestId: string }): MockResponse {
+    const fail = this.failResponse('refresh', ctx.requestId);
+    if (fail) return fail;
+    const { session, rawToken } = this.sessionFromRefreshCookie(req);
+    if (!session || !rawToken) {
+      return this.error(401, 'UNAUTHENTICATED', 'Refresh cookie is missing or unknown', { requestId: ctx.requestId });
+    }
+    const csrfError = this.assertOriginAndCsrf(req, session, ctx.requestId);
+    if (csrfError) return csrfError;
+    if (session.revoked || session.expires_at <= this.ms()) {
+      return this.error(401, 'SESSION_EXPIRED', 'Session is revoked or expired', {
+        requestId: ctx.requestId,
+        headers: { 'Set-Cookie': this.clearCookieHeaders() },
+      });
+    }
+    if (session.used_refresh_tokens.includes(rawToken)) {
+      // Refresh reuse detection: отзываем всё семейство сессии.
+      this.revokeFamily(session.family_id);
+      return this.error(401, 'SESSION_EXPIRED', 'Refresh token reuse detected; session family revoked', {
+        requestId: ctx.requestId,
+        headers: { 'Set-Cookie': this.clearCookieHeaders() },
+      });
+    }
+    if (session.refresh_token !== rawToken) {
+      return this.error(401, 'UNAUTHENTICATED', 'Refresh token does not match session', { requestId: ctx.requestId });
+    }
+    const user = this.userById(session.user_id);
+    if (!user) return this.error(401, 'SESSION_EXPIRED', 'User not found', { requestId: ctx.requestId });
+
+    session.used_refresh_tokens.push(rawToken);
+    session.refresh_token = `EXAMPLE_ONLY_REFRESH_${session.session_id}_${this.state.sequence++}`;
+    session.csrf_token = `EXAMPLE_CSRF_${this.nextUuid()}`;
+    const accessToken = this.issueAccessToken(user, session, session.auth_time);
+    return this.json(200, this.sessionResponse(user, accessToken, session), {
+      'Set-Cookie': this.cookieHeaders(session),
+      'Cache-Control': 'no-store',
+    });
+  }
+
+  private handleLogout(req: MockRequest, ctx: { requestId: string }): MockResponse {
+    const { session, rawToken } = this.sessionFromRefreshCookie(req);
+    if (!session || !rawToken) {
+      return this.error(401, 'UNAUTHENTICATED', 'Refresh cookie is missing', { requestId: ctx.requestId });
+    }
+    const csrfError = this.assertOriginAndCsrf(req, session, ctx.requestId);
+    if (csrfError) return csrfError;
+    if (session.revoked) {
+      return this.error(401, 'SESSION_EXPIRED', 'Session already revoked', { requestId: ctx.requestId });
+    }
+    session.revoked = true;
+    this.revokeFamily(session.family_id);
+    return {
+      status: 204,
+      headers: { 'Set-Cookie': this.clearCookieHeaders(), 'Cache-Control': 'no-store' },
+    };
+  }
+
+  private handleStepUp(req: MockRequest, ctx: { body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    if (!isRecord(ctx.body) || (ctx.body.method !== 'password' && ctx.body.method !== 'passkey')) {
+      return this.error(400, 'VALIDATION_ERROR', 'method must be password or passkey', { requestId: ctx.requestId });
+    }
+    if (ctx.body.method === 'password') {
+      if (typeof ctx.body.password !== 'string' || ctx.body.password !== auth.user.password) {
+        return this.error(401, 'INVALID_CREDENTIALS', 'Invalid password for step-up', { requestId: ctx.requestId });
+      }
+    } else {
+      const challengeId = ctx.body.challenge_id;
+      const credential = ctx.body.credential;
+      const challenge =
+        typeof challengeId === 'string'
+          ? this.state.challenges.find(
+              (c) =>
+                c.challenge_id === challengeId &&
+                c.purpose === 'login' &&
+                c.user_id === auth.user.user_id &&
+                !c.used &&
+                c.expires_at > this.ms(),
+            )
+          : undefined;
+      if (!challenge || !isRecord(credential) || typeof credential.id !== 'string' || auth.user.passkeys.length === 0) {
+        return this.error(401, 'INVALID_CREDENTIALS', 'Passkey assertion for step-up is invalid or expired', {
+          requestId: ctx.requestId,
+        });
+      }
+      challenge.used = true;
+    }
+    const now = this.ms();
+    auth.session.auth_time = now;
+    const accessToken = this.issueAccessToken(auth.user, auth.session, now);
+    this.addAudit(
+      { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+      'auth.step_up',
+      { type: 'user', id: auth.user.user_id },
+      'success',
+      ctx.requestId,
+    );
+    return this.json(
+      200,
+      { access_token: accessToken, token_type: 'Bearer', expires_in: Math.floor(ACCESS_TTL_MS / 1000), auth_time: this.iso(now) },
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+
+  private handleGetMe(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const reg = this.registrationByUser(auth.user.user_id);
+    const registrationStatus = reg
+      ? reg.status === 'pending'
+        ? 'pending'
+        : reg.status === 'approved'
+          ? 'approved'
+          : 'rejected'
+      : 'not_required';
+    return this.json(200, {
+      ...this.publicUser(auth.user),
+      auth_time: this.iso(auth.token.auth_time),
+      registration_status: registrationStatus,
+    });
+  }
+
+  private handleGetMyRegistration(req: MockRequest, ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const reg = this.registrationByUser(auth.user.user_id);
+    if (!reg) return this.error(404, 'REGISTRATION_NOT_FOUND', 'Registration not found', { requestId: ctx.requestId });
+    return this.json(200, { registration: this.publicRegistration(reg), bootstrap: this.publicBootstrap(reg) });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Passkeys / Telegram / password recovery
+  // ---------------------------------------------------------------------------
+
+  private handlePasskeyLoginOptions(ctx: { body: unknown; requestId: string }): MockResponse {
+    const login = isRecord(ctx.body) && typeof ctx.body.login === 'string' ? ctx.body.login : undefined;
+    const user = login ? this.state.users.find((u) => u.login === login) : undefined;
+    const challengeId = this.nextUuid();
+    this.state.challenges.push({
+      challenge_id: challengeId,
+      user_id: user?.user_id ?? null,
+      purpose: 'login',
+      expires_at: this.ms() + 5 * 60_000,
+      used: false,
+    });
+    return this.json(
+      200,
+      {
+        challenge_id: challengeId,
+        publicKey: {
+          challenge: `EXAMPLE_CHALLENGE_${challengeId}`,
+          rpId: 'cp.avari.dev',
+          timeout: 60_000,
+          userVerification: 'preferred',
+          allowCredentials: user
+            ? user.passkeys.map((p) => ({ type: 'public-key', id: base64Url(p.passkey_id) }))
+            : [],
+          _mock: true,
+        },
+        expires_at: this.iso(this.ms() + 5 * 60_000),
+      },
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+
+  private handlePasskeyLoginVerify(ctx: { body: unknown; requestId: string }): MockResponse {
+    if (!isRecord(ctx.body) || typeof ctx.body.challenge_id !== 'string' || !isRecord(ctx.body.credential)) {
+      return this.error(400, 'VALIDATION_ERROR', 'challenge_id and credential are required', { requestId: ctx.requestId });
+    }
+    const challengeId = ctx.body.challenge_id;
+    const challenge = this.state.challenges.find((c) => c.challenge_id === challengeId && c.purpose === 'login');
+    if (!challenge || challenge.used || challenge.expires_at <= this.ms() || !challenge.user_id) {
+      return this.error(401, 'INVALID_CREDENTIALS', 'Passkey assertion is invalid or expired', { requestId: ctx.requestId });
+    }
+    const user = this.userById(challenge.user_id);
+    if (!user || user.passkeys.length === 0) {
+      return this.error(401, 'INVALID_CREDENTIALS', 'No passkey registered', { requestId: ctx.requestId });
+    }
+    if (user.status === 'suspended') return this.error(403, 'FORBIDDEN', 'Account is suspended', { requestId: ctx.requestId });
+    challenge.used = true;
+    user.passkeys[0]!.last_used_at = this.iso();
+    user.last_login_at = this.iso();
+    const { session, accessToken } = this.createSession(user, this.ms());
+    return this.json(200, this.sessionResponse(user, accessToken, session), {
+      'Set-Cookie': this.cookieHeaders(session),
+      'Cache-Control': 'no-store',
+    });
+  }
+
+  private handlePasskeyRegisterOptions(req: MockRequest, ctx: { body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    if (isRecord(ctx.body) && ctx.body.label !== undefined && (typeof ctx.body.label !== 'string' || ctx.body.label.length > 64)) {
+      return this.error(400, 'VALIDATION_ERROR', 'label must be <= 64 chars', { requestId: ctx.requestId });
+    }
+    const challengeId = this.nextUuid();
+    this.state.challenges.push({
+      challenge_id: challengeId,
+      user_id: auth.user.user_id,
+      purpose: 'register',
+      expires_at: this.ms() + 5 * 60_000,
+      used: false,
+    });
+    return this.json(
+      200,
+      {
+        challenge_id: challengeId,
+        publicKey: {
+          challenge: `EXAMPLE_CHALLENGE_${challengeId}`,
+          rp: { name: 'Avari Control Plane', id: 'cp.avari.dev' },
+          user: { id: base64Url(auth.user.user_id), name: auth.user.login, displayName: auth.user.login },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          timeout: 60_000,
+          attestation: 'none',
+          authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+          _mock: true,
+        },
+        expires_at: this.iso(this.ms() + 5 * 60_000),
+      },
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+
+  private handlePasskeyRegisterVerify(req: MockRequest, ctx: { body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    if (!isRecord(ctx.body) || typeof ctx.body.challenge_id !== 'string' || !isRecord(ctx.body.credential)) {
+      return this.error(400, 'VALIDATION_ERROR', 'challenge_id and credential are required', { requestId: ctx.requestId });
+    }
+    const challengeId = ctx.body.challenge_id;
+    const rawLabel = ctx.body.label;
+    const challenge = this.state.challenges.find(
+      (c) => c.challenge_id === challengeId && c.purpose === 'register' && c.user_id === auth.user.user_id,
+    );
+    if (!challenge || challenge.used || challenge.expires_at <= this.ms()) {
+      return this.error(401, 'INVALID_CREDENTIALS', 'Passkey attestation is invalid or expired', { requestId: ctx.requestId });
+    }
+    const label = typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim() : 'Passkey';
+    challenge.used = true;
+    const passkey = {
+      passkey_id: this.nextUuid(),
+      label,
+      created_at: this.iso(),
+      last_used_at: null,
+    };
+    auth.user.passkeys.push(passkey);
+    this.addAudit({ user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role }, 'passkey.register', { type: 'passkey', id: passkey.passkey_id }, 'success', ctx.requestId);
+    return this.json(201, passkey);
+  }
+
+  private handleListPasskeys(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    return this.json(200, { items: auth.user.passkeys });
+  }
+
+  private handleDeletePasskey(req: MockRequest, ctx: { requestId: string; method: string }, passkeyId: string): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const idx = auth.user.passkeys.findIndex((p) => p.passkey_id === passkeyId);
+    if (idx < 0) return this.error(404, 'PASSKEY_NOT_FOUND', 'Passkey not found', { requestId: ctx.requestId });
+    auth.user.passkeys.splice(idx, 1);
+    this.addAudit({ user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role }, 'passkey.delete', { type: 'passkey', id: passkeyId }, 'success', ctx.requestId);
+    return { status: 204, headers: {} };
+  }
+
+  private validateInitData(initData: unknown): { ok: true; userId: string; username: string | null; authDate: number } | { ok: false } {
+    if (typeof initData !== 'string' || !initData.trim()) return { ok: false };
+    const params = new URLSearchParams(initData);
+    const userRaw = params.get('user');
+    const hash = params.get('hash');
+    const queryId = params.get('query_id');
+    const authDateRaw = params.get('auth_date');
+    if (!userRaw || !hash || !queryId || !authDateRaw) return { ok: false };
+    // Mock проверяет структуру и свежесть; реальный CP проверяет HMAC-SHA256(bot token).
+    if (!hash.startsWith('mock-')) return { ok: false };
+    const authDate = Number.parseInt(authDateRaw, 10);
+    if (!Number.isFinite(authDate)) return { ok: false };
+    const nowSec = Math.floor(this.ms() / 1000);
+    if (nowSec - authDate > INIT_DATA_TTL_SECONDS || authDate - nowSec > 60) return { ok: false };
+    let user: unknown;
+    try {
+      user = JSON.parse(userRaw);
+    } catch {
+      return { ok: false };
+    }
+    if (!isRecord(user) || user.id === undefined || user.id === null) return { ok: false };
+    const userId = String(user.id);
+    if (!/^[0-9]+$/.test(userId)) return { ok: false };
+    return { ok: true, userId, username: typeof user.username === 'string' ? user.username : null, authDate };
+  }
+
+  private handleTelegramInitData(ctx: { body: unknown; requestId: string }): MockResponse {
+    const fail = this.failResponse('telegram', ctx.requestId);
+    if (fail) return fail;
+    if (!isRecord(ctx.body) || typeof ctx.body.init_data !== 'string') {
+      return this.error(400, 'VALIDATION_ERROR', 'init_data is required', { requestId: ctx.requestId });
+    }
+    const parsed = this.validateInitData(ctx.body.init_data);
+    if (!parsed.ok) {
+      return this.error(401, 'INVALID_INIT_DATA', 'Invalid or expired Telegram initData', { requestId: ctx.requestId });
+    }
+    const user = this.state.users.find((u) => u.telegram_user_id === parsed.userId);
+    if (!user) {
+      return this.error(409, 'TELEGRAM_NOT_LINKED', 'Telegram ID is not linked to a web account', { requestId: ctx.requestId });
+    }
+    if (user.status === 'suspended') return this.error(403, 'FORBIDDEN', 'Account is suspended', { requestId: ctx.requestId });
+    user.last_login_at = this.iso();
+    const { session, accessToken } = this.createSession(user, this.ms());
+    this.addAudit({ user_id: user.user_id, login: user.login, role: user.role }, 'auth.telegram', { type: 'session', id: session.session_id }, 'success', ctx.requestId);
+    return this.json(200, this.sessionResponse(user, accessToken, session), {
+      'Set-Cookie': this.cookieHeaders(session),
+      'Cache-Control': 'no-store',
+    });
+  }
+
+  private handleTelegramLink(ctx: { body: unknown; requestId: string }): MockResponse {
+    if (!isRecord(ctx.body) || typeof ctx.body.init_data !== 'string' || typeof ctx.body.code !== 'string') {
+      return this.error(400, 'VALIDATION_ERROR', 'init_data and code are required', { requestId: ctx.requestId });
+    }
+    const parsed = this.validateInitData(ctx.body.init_data);
+    if (!parsed.ok) {
+      return this.error(401, 'INVALID_INIT_DATA', 'Invalid or expired Telegram initData', { requestId: ctx.requestId });
+    }
+    const rawCode = ctx.body.code;
+    if (rawCode.length < 6 || rawCode.length > 64) {
+      return this.error(400, 'VALIDATION_ERROR', 'code length is invalid', { requestId: ctx.requestId });
+    }
+    const code = this.state.codes.find(
+      (c) => c.purpose === 'telegram_link' && c.code === rawCode && !c.used && c.expires_at > this.ms(),
+    );
+    if (!code) return this.error(401, 'INVALID_CODE', 'Invalid or expired link code', { requestId: ctx.requestId });
+    const owner = this.userById(code.user_id);
+    if (!owner) return this.error(401, 'INVALID_CODE', 'Link code owner not found', { requestId: ctx.requestId });
+    const occupied = this.state.users.find(
+      (u) => u.telegram_user_id === parsed.userId && u.user_id !== owner.user_id,
+    );
+    if (occupied) {
+      return this.error(409, 'TELEGRAM_ALREADY_LINKED', 'Telegram ID is already linked to another account', { requestId: ctx.requestId });
+    }
+    code.used = true;
+    const nowIso = this.iso();
+    owner.telegram_user_id = parsed.userId;
+    owner.telegram_username = parsed.username;
+    owner.telegram_linked_at = nowIso;
+    owner.updated_at = nowIso;
+    owner.revision += 1;
+    this.addAudit({ user_id: owner.user_id, login: owner.login, role: owner.role }, 'telegram.link', { type: 'user', id: owner.user_id }, 'success', ctx.requestId);
+    return this.json(200, {
+      user_id: owner.user_id,
+      linked: true,
+      telegram_user_id: parsed.userId,
+      telegram_username: parsed.username,
+      linked_at: nowIso,
+    });
+  }
+
+  private handleCreateTelegramLinkCode(req: MockRequest, ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const code = `LINK-${this.nextUuid().replace(/-/g, '').slice(-6).toUpperCase()}`;
+    const expiresAt = this.ms() + 10 * 60_000;
+    this.state.codes.push({ code, purpose: 'telegram_link', user_id: auth.user.user_id, expires_at: expiresAt, used: false });
+    this.addAudit({ user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role }, 'telegram.link_code', { type: 'user', id: auth.user.user_id }, 'success', ctx.requestId);
+    return this.json(201, { code, expires_at: this.iso(expiresAt) }, { 'Cache-Control': 'no-store' });
+  }
+
+  private handleUnlinkTelegram(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    return this.withIdempotency(auth, ctx, req, () => {
+      if (!auth.user.telegram_user_id) {
+        return this.error(409, 'TELEGRAM_NOT_LINKED', 'Telegram ID is not linked', { requestId: ctx.requestId });
+      }
+      auth.user.telegram_user_id = null;
+      auth.user.telegram_username = null;
+      auth.user.telegram_linked_at = null;
+      auth.user.updated_at = this.iso();
+      auth.user.revision += 1;
+      this.addAudit({ user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role }, 'telegram.unlink', { type: 'user', id: auth.user.user_id }, 'success', ctx.requestId);
+      return { status: 204, headers: {} };
+    });
+  }
+
+  private handlePasswordForgot(ctx: { body: unknown; requestId: string }): MockResponse {
+    if (
+      !isRecord(ctx.body) ||
+      typeof ctx.body.login !== 'string' ||
+      (ctx.body.channel !== 'telegram_bot' && ctx.body.channel !== 'admin')
+    ) {
+      return this.error(400, 'VALIDATION_ERROR', 'login and channel (telegram_bot|admin) are required', { requestId: ctx.requestId });
+    }
+    const login = ctx.body.login;
+    const channel = ctx.body.channel;
+    const user = this.state.users.find((u) => u.login === login);
+    // Ответ не раскрывает существование аккаунта. Для канала admin код выдаёт администратор
+    // в админке (POST /v1/admin/users/{user_id}/reset-code); для telegram_bot mock не отправляет
+    // реальное сообщение (реальный CP шлёт OTP через бота).
+    if (user && channel === 'telegram_bot' && user.telegram_user_id) {
+      const code = `TG-${this.nextUuid().replace(/-/g, '').slice(-6).toUpperCase()}`;
+      this.state.codes.push({ code, purpose: 'recovery', user_id: user.user_id, expires_at: this.ms() + 10 * 60_000, used: false });
+    }
+    return this.json(202, {
+      request_id: this.nextUuid(),
+      channel,
+      message: 'If the account exists, a recovery code will be delivered',
+    });
+  }
+
+  private handlePasswordReset(ctx: { body: unknown; requestId: string }): MockResponse {
+    if (
+      !isRecord(ctx.body) ||
+      typeof ctx.body.login !== 'string' ||
+      typeof ctx.body.code !== 'string' ||
+      typeof ctx.body.new_password !== 'string'
+    ) {
+      return this.error(400, 'VALIDATION_ERROR', 'login, code and new_password are required', { requestId: ctx.requestId });
+    }
+    const login = ctx.body.login;
+    const rawCode = ctx.body.code;
+    const newPassword = ctx.body.new_password;
+    if (newPassword.length < 12 || newPassword.length > 256) {
+      return this.error(400, 'VALIDATION_ERROR', 'new_password must be 12..256 chars', { requestId: ctx.requestId });
+    }
+    const user = this.state.users.find((u) => u.login === login);
+    const code = user
+      ? this.state.codes.find(
+          (c) => c.purpose === 'recovery' && c.code === rawCode && c.user_id === user.user_id && !c.used && c.expires_at > this.ms(),
+        )
+      : undefined;
+    if (!user || !code) return this.error(401, 'INVALID_CODE', 'Invalid or expired recovery code', { requestId: ctx.requestId });
+    code.used = true;
+    user.password = newPassword;
+    user.updated_at = this.iso();
+    user.revision += 1;
+    const revoked = this.revokeUserSessions(user.user_id);
+    this.addAudit({ user_id: user.user_id, login: user.login, role: user.role }, 'auth.password_reset', { type: 'user', id: user.user_id }, 'success', ctx.requestId);
+    return this.json(200, { success: true, sessions_revoked: revoked });
+  }
+
+  private revokeUserSessions(userId: string): number {
+    let count = 0;
+    for (const s of this.state.sessions) {
+      if (s.user_id === userId && !s.revoked) {
+        s.revoked = true;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Availability / profiles / operations
+  // ---------------------------------------------------------------------------
+
+  private handleAvailability(req: MockRequest, ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const fail = this.failResponse('availability', ctx.requestId);
+    if (fail) return fail;
+    return this.json(200, this.availabilityFor(auth.user.role));
+  }
+
+  private handleListProfiles(req: MockRequest, ctx: { requestId: string; query: URLSearchParams }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const protocol = ctx.query.get('protocol');
+    const route = ctx.query.get('route');
+    const status = ctx.query.get('status');
+    const items = this.state.profiles
+      .filter((p) => p.user_id === auth.user.user_id)
+      .map((p) => this.publicProfile(p))
+      .filter((p) => (!protocol || p.protocol === protocol) && (!route || p.route === route) && (!status || p.status === status));
+    return this.json(200, { items, next_cursor: null });
+  }
+
+  private handleGetProfile(req: MockRequest, ctx: { requestId: string }, profileId: string): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const profile = this.profileById(profileId);
+    if (!profile) return this.error(404, 'PROFILE_NOT_FOUND', 'Profile not found', { requestId: ctx.requestId });
+    if (profile.user_id !== auth.user.user_id) {
+      return this.error(403, 'FORBIDDEN', 'Profile belongs to another user', { requestId: ctx.requestId });
+    }
+    return this.json(200, this.publicProfile(profile));
+  }
+
+  private quotaError(user: MockUser, protocol: Protocol, requestId: string): MockResponse | null {
+    const quota = this.quotaSummary(user);
+    if (quota.active_profiles >= quota.max_active_profiles) {
+      return this.error(409, 'PROFILE_QUOTA_EXCEEDED', `Active profile limit ${quota.max_active_profiles} reached`, {
+        requestId,
+      });
+    }
+    if ((quota.profiles_by_protocol[protocol] ?? 0) >= quota.max_per_protocol) {
+      return this.error(409, 'PROFILE_QUOTA_EXCEEDED', `Per-protocol profile limit ${quota.max_per_protocol} reached`, {
+        requestId,
+      });
+    }
+    return null;
+  }
+
+  private capFull(node: MockNode, protocol: Protocol): boolean {
+    const cap = this.nodeCap(node, protocol);
+    return !!cap && cap.current_credentials >= cap.max_credentials;
+  }
+
+  private selectNode(
+    user: MockUser,
+    protocol: Protocol,
+    route: 'direct' | 'cascade',
+    explicitNodeId: string | undefined,
+    requestId: string,
+  ): { ok: true; node: MockNode } | { ok: false; response: MockResponse } {
+    const role = user.role;
+    if (explicitNodeId) {
+      const node = this.nodeById(explicitNodeId);
+      if (!node) return { ok: false, response: this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId }) };
+      if (node.admin_only && role !== 'admin') {
+        return { ok: false, response: this.error(403, 'ADMIN_ONLY', 'Mithlond is available to administrators only', { requestId }) };
+      }
+      if (!node.enabled || !this.nodeUsable(node)) {
+        return { ok: false, response: this.error(503, 'NODE_UNAVAILABLE', 'Selected node is unavailable', { requestId }) };
+      }
+      const cap = this.nodeCap(node, protocol);
+      if (!cap || (route === 'direct' ? !cap.direct : !cap.cascade_entry)) {
+        return { ok: false, response: this.error(409, 'NO_ELIGIBLE_NODE', 'Node does not support requested route/protocol', { requestId }) };
+      }
+      if (route === 'cascade') {
+        const exits = this.state.nodes.filter(
+          (n) =>
+            n.enabled &&
+            this.visibleTo(n, role) &&
+            this.nodeCap(n, protocol)?.cascade_exit === true &&
+            this.nodeUsable(n) &&
+            n.egress_health === 'healthy',
+        );
+        if (exits.length === 0) {
+          return { ok: false, response: this.error(409, 'CASCADE_UNAVAILABLE', 'No healthy Exit in pool', { requestId }) };
+        }
+      }
+      if (this.capFull(node, protocol)) {
+        return { ok: false, response: this.error(422, 'NODE_CAPACITY_EXCEEDED', 'Node capacity exceeded', { requestId }) };
+      }
+      return { ok: true, node };
+    }
+
+    if (route === 'direct') {
+      const capable = this.state.nodes.filter(
+        (n) => n.enabled && this.visibleTo(n, role) && this.nodeCap(n, protocol)?.direct === true,
+      );
+      if (capable.length === 0) {
+        return { ok: false, response: this.error(409, 'NO_ELIGIBLE_NODE', 'No node supports this protocol', { requestId }) };
+      }
+      const healthy = capable.filter((n) => this.nodeUsable(n));
+      if (healthy.length === 0) {
+        return { ok: false, response: this.error(503, 'NODE_UNAVAILABLE', 'All direct nodes are unavailable', { requestId }) };
+      }
+      const withCapacity = healthy
+        .filter((n) => !this.capFull(n, protocol))
+        .sort((a, b) => {
+          const ca = this.nodeCap(a, protocol)!;
+          const cb = this.nodeCap(b, protocol)!;
+          return ca.current_credentials / ca.max_credentials - cb.current_credentials / cb.max_credentials;
+        });
+      if (withCapacity.length === 0) {
+        return { ok: false, response: this.error(422, 'NODE_CAPACITY_EXCEEDED', 'Node capacity exceeded', { requestId }) };
+      }
+      return { ok: true, node: withCapacity[0]! };
+    }
+
+    const entries = this.state.nodes.filter(
+      (n) => n.enabled && this.visibleTo(n, role) && this.nodeCap(n, protocol)?.cascade_entry === true,
+    );
+    if (entries.length === 0) {
+      return { ok: false, response: this.error(409, 'CASCADE_UNAVAILABLE', 'No cascade entry node', { requestId }) };
+    }
+    const healthyEntries = entries.filter((n) => this.nodeUsable(n));
+    if (healthyEntries.length === 0) {
+      return { ok: false, response: this.error(409, 'CASCADE_UNAVAILABLE', 'No healthy cascade entry node', { requestId }) };
+    }
+    const exits = this.state.nodes.filter(
+      (n) =>
+        n.enabled &&
+        this.visibleTo(n, role) &&
+        this.nodeCap(n, protocol)?.cascade_exit === true &&
+        this.nodeUsable(n) &&
+        n.egress_health === 'healthy',
+    );
+    if (exits.length === 0) {
+      return { ok: false, response: this.error(409, 'CASCADE_UNAVAILABLE', 'No healthy Exit in pool', { requestId }) };
+    }
+    const withCapacity = healthyEntries.filter((n) => !this.capFull(n, protocol));
+    if (withCapacity.length === 0) {
+      return { ok: false, response: this.error(422, 'NODE_CAPACITY_EXCEEDED', 'Node capacity exceeded', { requestId }) };
+    }
+    return { ok: true, node: withCapacity[0]! };
+  }
+
+  private createProfileRecord(
+    user: MockUser,
+    protocol: Protocol,
+    route: 'direct' | 'cascade',
+    node: MockNode,
+    label: string | null,
+  ): { profile: MockProfile; operation: MockOperation } {
+    const nowIso = this.iso();
+    const cap = this.nodeCap(node, protocol);
+    if (cap) cap.current_credentials += 1;
+    const profileId = this.nextUuid();
+    const credentialId = this.nextUuid();
+    const profile: MockProfile = {
+      profile_id: profileId,
+      credential_id: credentialId,
+      user_id: user.user_id,
+      label,
+      protocol,
+      route,
+      node_id: node.node_id,
+      admin_only: node.admin_only,
+      base_status: 'provisioning',
+      revision: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_observed_at: null,
+    };
+    const operation: MockOperation = {
+      operation_id: this.nextUuid(),
+      type: 'create_profile',
+      status: 'pending',
+      user_id: user.user_id,
+      profile_id: profileId,
+      credential_id: credentialId,
+      node_id: node.node_id,
+      protocol,
+      error: null,
+      attempts: 0,
+      created_at: nowIso,
+      updated_at: nowIso,
+      _apply_at: this.ms() + this.applyDelayMs,
+      _action: 'create',
+      _target_node_id: node.node_id,
+      _target_profile_id: profileId,
+      _target_protocol: protocol,
+    };
+    this.state.profiles.push(profile);
+    this.state.operations.push(operation);
+    return { profile, operation };
+  }
+
+  private handleCreateProfile(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const fail = this.failResponse('create_profile', ctx.requestId);
+    if (fail) return fail;
+    return this.withIdempotency(auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body)) return this.error(400, 'VALIDATION_ERROR', 'Body must be an object', { requestId: ctx.requestId });
+      const protocol = body.protocol;
+      const route = body.route;
+      if (protocol !== 'mieru' && protocol !== 'hy2' && protocol !== 'awg') {
+        return this.error(400, 'VALIDATION_ERROR', 'protocol must be mieru|hy2|awg', { requestId: ctx.requestId });
+      }
+      if (route !== 'direct' && route !== 'cascade') {
+        return this.error(400, 'VALIDATION_ERROR', 'route must be direct|cascade', { requestId: ctx.requestId });
+      }
+      if (body.label !== undefined && (typeof body.label !== 'string' || body.label.length > 64)) {
+        return this.error(400, 'VALIDATION_ERROR', 'label must be <= 64 chars', { requestId: ctx.requestId });
+      }
+      if (body.node_id !== undefined && typeof body.node_id !== 'string') {
+        return this.error(400, 'VALIDATION_ERROR', 'node_id must be a string', { requestId: ctx.requestId });
+      }
+      const quotaErr = this.quotaError(auth.user, protocol, ctx.requestId);
+      if (quotaErr) return quotaErr;
+      const selected = this.selectNode(auth.user, protocol, route, body.node_id, ctx.requestId);
+      if (!selected.ok) return selected.response;
+      const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim() : null;
+      const { profile, operation } = this.createProfileRecord(auth.user, protocol, route, selected.node, label);
+      this.addAudit(
+        { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+        'profile.create',
+        { type: 'profile', id: profile.profile_id },
+        'success',
+        ctx.requestId,
+        { operationId: operation.operation_id, metadata: { protocol, route, display_name: selected.node.display_name } },
+      );
+      return this.json(
+        202,
+        { profile: this.publicProfile(profile), operation_id: operation.operation_id },
+        { 'Cache-Control': 'no-store' },
+      );
+    });
+  }
+
+  private ownerProfileForMutation(
+    req: MockRequest,
+    profileId: string,
+    requestId: string,
+  ): { ok: true; auth: Extract<ReturnType<MockControlPlane['resolveAuth']>, { ok: true }>; profile: MockProfile } | { ok: false; response: MockResponse } {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return { ok: false, response: auth.response };
+    const denied = this.requireApproved(auth.user);
+    if (denied) return { ok: false, response: denied };
+    const profile = this.profileById(profileId);
+    if (!profile) return { ok: false, response: this.error(404, 'PROFILE_NOT_FOUND', 'Profile not found', { requestId }) };
+    if (profile.user_id !== auth.user.user_id) {
+      return { ok: false, response: this.error(403, 'FORBIDDEN', 'Profile belongs to another user', { requestId }) };
+    }
+    return { ok: true, auth, profile };
+  }
+
+  private handleRotateProfile(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, profileId: string): MockResponse {
+    const owned = this.ownerProfileForMutation(req, profileId, ctx.requestId);
+    if (!owned.ok) return owned.response;
+    const { auth, profile } = owned;
+    return this.withIdempotency(auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body) || typeof body.expected_revision !== 'number') {
+        return this.error(400, 'VALIDATION_ERROR', 'expected_revision is required', { requestId: ctx.requestId });
+      }
+      if (body.expected_revision !== profile.revision) {
+        return this.error(409, 'REVISION_CONFLICT', 'Profile revision mismatch', { requestId: ctx.requestId });
+      }
+      const pending = this.state.operations.find(
+        (op) => op._target_profile_id === profile.profile_id && (op.status === 'pending' || op.status === 'dispatched'),
+      );
+      if (pending) return this.error(409, 'OPERATION_PENDING', 'Another operation is already pending', { requestId: ctx.requestId });
+      if (profile.base_status === 'revoked' || profile.base_status === 'failed') {
+        return this.error(409, 'CREDENTIAL_CONFLICT', 'Revoked profile cannot be rotated', { requestId: ctx.requestId });
+      }
+      const nowIso = this.iso();
+      profile.base_status = 'rotation_pending';
+      profile.revision += 1;
+      profile.updated_at = nowIso;
+      const op: MockOperation = {
+        operation_id: this.nextUuid(),
+        type: 'rotate_profile',
+        status: 'pending',
+        user_id: auth.user.user_id,
+        profile_id: profile.profile_id,
+        credential_id: profile.credential_id,
+        node_id: profile.node_id,
+        protocol: profile.protocol,
+        error: null,
+        attempts: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+        _apply_at: this.ms() + this.applyDelayMs,
+        _action: 'rotate',
+        _target_node_id: profile.node_id,
+        _target_profile_id: profile.profile_id,
+        _target_protocol: profile.protocol,
+      };
+      this.state.operations.push(op);
+      this.addAudit(
+        { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+        'profile.rotate',
+        { type: 'profile', id: profile.profile_id },
+        'success',
+        ctx.requestId,
+        { operationId: op.operation_id },
+      );
+      return this.json(202, { operation_id: op.operation_id, status: 'pending' }, { 'Cache-Control': 'no-store' });
+    });
+  }
+
+  private handleRevokeProfile(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, profileId: string): MockResponse {
+    const owned = this.ownerProfileForMutation(req, profileId, ctx.requestId);
+    if (!owned.ok) return owned.response;
+    const { auth, profile } = owned;
+    return this.withIdempotency(auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body) || typeof body.expected_revision !== 'number') {
+        return this.error(400, 'VALIDATION_ERROR', 'expected_revision is required', { requestId: ctx.requestId });
+      }
+      if (body.expected_revision !== profile.revision) {
+        return this.error(409, 'REVISION_CONFLICT', 'Profile revision mismatch', { requestId: ctx.requestId });
+      }
+      const pending = this.state.operations.find(
+        (op) => op._target_profile_id === profile.profile_id && (op.status === 'pending' || op.status === 'dispatched'),
+      );
+      if (pending) return this.error(409, 'OPERATION_PENDING', 'Another operation is already pending', { requestId: ctx.requestId });
+      if (profile.base_status === 'revoked') {
+        return this.error(409, 'CREDENTIAL_CONFLICT', 'Profile is already revoked', { requestId: ctx.requestId });
+      }
+      const nowIso = this.iso();
+      profile.base_status = 'revocation_pending';
+      profile.revision += 1;
+      profile.updated_at = nowIso;
+      const op: MockOperation = {
+        operation_id: this.nextUuid(),
+        type: 'revoke_profile',
+        status: 'pending',
+        user_id: auth.user.user_id,
+        profile_id: profile.profile_id,
+        credential_id: profile.credential_id,
+        node_id: profile.node_id,
+        protocol: profile.protocol,
+        error: null,
+        attempts: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+        _apply_at: this.ms() + this.applyDelayMs,
+        _action: 'revoke',
+        _target_node_id: profile.node_id,
+        _target_profile_id: profile.profile_id,
+        _target_protocol: profile.protocol,
+      };
+      this.state.operations.push(op);
+      this.addAudit(
+        { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+        'profile.revoke',
+        { type: 'profile', id: profile.profile_id },
+        'success',
+        ctx.requestId,
+        { operationId: op.operation_id, metadata: typeof body.reason === 'string' ? { reason: body.reason.slice(0, 200) } : {} },
+      );
+      return this.json(202, { operation_id: op.operation_id, status: 'pending' }, { 'Cache-Control': 'no-store' });
+    });
+  }
+
+  private secretPayload(profile: MockProfile): SecretResponse {
+    const node = this.nodeById(profile.node_id);
+    const host = `example-${node?.slug ?? 'node'}.invalid`;
+    const marker = 'EXAMPLE_ONLY_NOT_A_REAL_SECRET';
+    if (profile.protocol === 'awg') {
+      return {
+        format: 'awg_conf',
+        content_type: 'text/plain; charset=utf-8',
+        payload: `[Interface]\nPrivateKey = ${marker}\nAddress = 10.66.66.32/32\nDNS = 10.66.66.1\n\n[Peer]\nPublicKey = ${marker}_PEER\nEndpoint = ${host}:51820\nAllowedIPs = 0.0.0.0/0, ::/0\n# Avari ${profile.route} / ${profile.label ?? 'profile'} (mock fixture)`,
+      };
+    }
+    if (profile.protocol === 'mieru') {
+      return {
+        format: 'mieru_json',
+        content_type: 'application/json',
+        payload: JSON.stringify(
+          {
+            servers: [{ endpoint: `${host}:28443`, transport: 'TCP' }],
+            profiles: [
+              {
+                profileName: `avari-${profile.route}`,
+                userName: `u-${profile.credential_id.slice(-6)}`,
+                password: marker,
+                portBindings: {},
+              },
+            ],
+            rpc: {},
+            splicing: {},
+          },
+          null,
+          2,
+        ),
+      };
+    }
+    if (profile.route === 'cascade') {
+      return {
+        format: 'hysteria2_yaml',
+        content_type: 'application/yaml; charset=utf-8',
+        payload: `server: ${host}:443\n# split-routing: RU -> Rivendell, foreign -> active Exit (mock fixture)\nauth: "${marker}"\nsocks5:\n  listen: 127.0.0.1:1080\ntls:\n  sni: ${host}\n`,
+      };
+    }
+    return {
+      format: 'hysteria2_uri',
+      content_type: 'text/plain; charset=utf-8',
+      payload: `hy2://${marker}@${host}:443/?sni=${host}&insecure=0#avari-direct`,
+    };
+  }
+
+  private handleGetProfileSecret(req: MockRequest, ctx: { requestId: string }, profileId: string): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const fail = this.failResponse('secret', ctx.requestId);
+    if (fail) return fail;
+    const profile = this.profileById(profileId);
+    if (!profile) {
+      return this.error(404, 'PROFILE_NOT_FOUND', 'Profile not found', { requestId: ctx.requestId, headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (profile.user_id !== auth.user.user_id) {
+      return this.error(403, 'FORBIDDEN', 'Secret is available only to the profile owner', {
+        requestId: ctx.requestId,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    const status = this.effectiveStatus(profile);
+    const baseStatus = profile.base_status;
+    if (baseStatus === 'provisioning' || baseStatus === 'rotation_pending' || baseStatus === 'revocation_pending') {
+      return this.error(409, 'OPERATION_PENDING', 'Secret is not available while operation is pending', {
+        requestId: ctx.requestId,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    if (baseStatus === 'revoked' || baseStatus === 'failed') {
+      return this.error(409, 'SECRET_UNAVAILABLE', 'Secret is unavailable for revoked profile', {
+        requestId: ctx.requestId,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    if (status === 'unavailable') {
+      if (!this.state.gate_reachable) {
+        return this.error(503, 'SECRET_UNAVAILABLE', 'Gate is unreachable; secret cannot be fetched', {
+          requestId: ctx.requestId,
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
+      return this.error(503, 'NODE_UNAVAILABLE', 'Node is unavailable; secret cannot be fetched', {
+        requestId: ctx.requestId,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    this.addAudit(
+      { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+      'profile.secret.view',
+      { type: 'profile', id: profile.profile_id },
+      'success',
+      ctx.requestId,
+    );
+    return this.json(200, this.secretPayload(profile), {
+      'Cache-Control': 'no-store',
+      Pragma: 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+    });
+  }
+
+  private handleGetOperation(req: MockRequest, ctx: { requestId: string }, operationId: string): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const op = this.state.operations.find((o) => o.operation_id === operationId);
+    if (!op) return this.error(404, 'OPERATION_NOT_FOUND', 'Operation not found', { requestId: ctx.requestId });
+    const profile = op.profile_id ? this.profileById(op.profile_id) : undefined;
+    if (auth.user.role !== 'admin' && op.user_id !== auth.user.user_id && profile?.user_id !== auth.user.user_id) {
+      return this.error(403, 'FORBIDDEN', 'Operation belongs to another user', { requestId: ctx.requestId });
+    }
+    return this.json(200, this.publicOperation(op));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin: registrations
+  // ---------------------------------------------------------------------------
+
+  private adminGuard(req: MockRequest): { ok: true; auth: AuthOk } | { ok: false; response: MockResponse } {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return { ok: false, response: auth.response };
+    const admin = this.requireAdmin(auth.user);
+    if (admin) return { ok: false, response: admin };
+    return { ok: true, auth };
+  }
+
+  private handleAdminListRegistrations(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const status = ctx.query.get('status');
+    const items = this.state.registrations
+      .filter((r) => !status || r.status === status)
+      .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))
+      .map((r) => this.publicRegistration(r));
+    return this.json(200, { items, next_cursor: null });
+  }
+
+  private pickBootstrapNode(): MockNode | undefined {
+    const candidates = this.state.nodes.filter(
+      (n) =>
+        n.enabled &&
+        !n.admin_only &&
+        this.nodeUsable(n) &&
+        this.nodeCap(n, 'awg')?.direct === true &&
+        !this.capFull(n, 'awg'),
+    );
+    return candidates.sort((a, b) => {
+      const ca = this.nodeCap(a, 'awg')!;
+      const cb = this.nodeCap(b, 'awg')!;
+      return ca.current_credentials / ca.max_credentials - cb.current_credentials / cb.max_credentials;
+    })[0];
+  }
+
+  private bootstrapForApprovedRegistration(reg: MockRegistration, requestId: string): { bootstrap: BootstrapProvisioning; operationId: string | null } {
+    const user = this.userById(reg.user_id);
+    if (!user) return { bootstrap: reg.bootstrap, operationId: null };
+    const quotaErr = this.quotaError(user, 'awg', requestId);
+    if (quotaErr) {
+      reg.bootstrap = {
+        ...reg.bootstrap,
+        status: 'awaiting_node',
+        profile_id: null,
+        node_id: null,
+        node_display_name: null,
+        country: null,
+        operation_id: null,
+        reason: 'PROFILE_QUOTA_EXCEEDED',
+      };
+      return { bootstrap: reg.bootstrap, operationId: null };
+    }
+    const node = this.pickBootstrapNode();
+    if (!node) {
+      const hasCapable = this.state.nodes.some(
+        (n) => n.enabled && !n.admin_only && this.nodeCap(n, 'awg')?.direct === true,
+      );
+      reg.bootstrap = {
+        ...reg.bootstrap,
+        status: 'awaiting_node',
+        profile_id: null,
+        node_id: null,
+        node_display_name: null,
+        country: null,
+        operation_id: null,
+        reason: hasCapable ? 'NODE_UNAVAILABLE' : 'NO_ELIGIBLE_NODE',
+      };
+      return { bootstrap: reg.bootstrap, operationId: null };
+    }
+    const { profile, operation } = this.createProfileRecord(user, 'awg', 'direct', node, 'Bootstrap AWG Direct');
+    reg.bootstrap = {
+      status: 'provisioning',
+      protocol: 'awg',
+      route: 'direct',
+      profile_id: profile.profile_id,
+      node_id: node.node_id,
+      node_display_name: node.display_name,
+      country: node.country,
+      operation_id: operation.operation_id,
+      reason: null,
+    };
+    return { bootstrap: reg.bootstrap, operationId: operation.operation_id };
+  }
+
+  private handleAdminApproveRegistration(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, registrationId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const reg = this.registrationById(registrationId);
+      if (!reg) return this.error(404, 'REGISTRATION_NOT_FOUND', 'Registration not found', { requestId: ctx.requestId });
+      if (reg.status !== 'pending') {
+        return this.error(409, 'REGISTRATION_ALREADY_DECIDED', 'Registration is already decided', { requestId: ctx.requestId });
+      }
+      const user = this.userById(reg.user_id);
+      if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+      reg.status = 'approved';
+      reg.decided_by = guard.auth.user.user_id;
+      reg.decided_at = this.iso();
+      reg.reason = null;
+      user.status = 'active';
+      user.updated_at = this.iso();
+      user.revision += 1;
+      const { bootstrap, operationId } = this.bootstrapForApprovedRegistration(reg, ctx.requestId);
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'registration.approve',
+        { type: 'registration', id: reg.registration_id },
+        'success',
+        ctx.requestId,
+        { operationId, metadata: { bootstrap_status: bootstrap.status, reason: bootstrap.reason } },
+      );
+      return this.json(202, {
+        registration: this.publicRegistration(reg),
+        bootstrap: this.publicBootstrap(reg),
+        operation_id: operationId,
+      });
+    });
+  }
+
+  private handleAdminRetryBootstrap(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, registrationId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const reg = this.registrationById(registrationId);
+      if (!reg) return this.error(404, 'REGISTRATION_NOT_FOUND', 'Registration not found', { requestId: ctx.requestId });
+      if (reg.status !== 'approved') {
+        return this.error(409, 'REGISTRATION_NOT_APPROVED', 'Registration is not approved', { requestId: ctx.requestId });
+      }
+      if (reg.bootstrap.status === 'provisioning' || reg.bootstrap.status === 'ready') {
+        return this.json(200, {
+          registration: this.publicRegistration(reg),
+          bootstrap: this.publicBootstrap(reg),
+          operation_id: reg.bootstrap.operation_id,
+        });
+      }
+      const { bootstrap, operationId } = this.bootstrapForApprovedRegistration(reg, ctx.requestId);
+      if (!operationId) {
+        return this.error(
+          409,
+          bootstrap.reason === 'PROFILE_QUOTA_EXCEEDED' ? 'PROFILE_QUOTA_EXCEEDED' : 'NO_ELIGIBLE_NODE',
+          'No suitable healthy AWG direct node is available',
+          { requestId: ctx.requestId },
+        );
+      }
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'registration.bootstrap',
+        { type: 'registration', id: reg.registration_id },
+        'success',
+        ctx.requestId,
+        { operationId },
+      );
+      return this.json(202, {
+        registration: this.publicRegistration(reg),
+        bootstrap: this.publicBootstrap(reg),
+        operation_id: operationId,
+      });
+    });
+  }
+
+  private handleAdminRejectRegistration(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, registrationId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body) || typeof body.reason !== 'string' || body.reason.trim().length === 0 || body.reason.length > 500) {
+        return this.error(400, 'VALIDATION_ERROR', 'reason is required (1..500 chars)', { requestId: ctx.requestId });
+      }
+      const reg = this.registrationById(registrationId);
+      if (!reg) return this.error(404, 'REGISTRATION_NOT_FOUND', 'Registration not found', { requestId: ctx.requestId });
+      if (reg.status !== 'pending') {
+        return this.error(409, 'REGISTRATION_ALREADY_DECIDED', 'Registration is already decided', { requestId: ctx.requestId });
+      }
+      const nowIso = this.iso();
+      reg.status = 'rejected';
+      reg.reason = body.reason.trim();
+      reg.decided_by = guard.auth.user.user_id;
+      reg.decided_at = nowIso;
+      const user = this.userById(reg.user_id);
+      if (user) {
+        user.status = 'rejected';
+        user.updated_at = nowIso;
+        user.revision += 1;
+      }
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'registration.reject',
+        { type: 'registration', id: reg.registration_id },
+        'success',
+        ctx.requestId,
+        { metadata: { reason: reg.reason } },
+      );
+      return this.json(200, this.publicRegistration(reg));
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin: users
+  // ---------------------------------------------------------------------------
+
+  private handleAdminListUsers(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const role = ctx.query.get('role');
+    const status = ctx.query.get('status');
+    const items = this.state.users
+      .filter((u) => (!role || u.role === role) && (!status || u.status === status))
+      .map((u) => this.adminUser(u));
+    return this.json(200, { items, next_cursor: null });
+  }
+
+  private handleAdminGetUser(req: MockRequest, ctx: { requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const user = this.userById(userId);
+    if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+    return this.json(200, this.adminUser(user));
+  }
+
+  private handleAdminUpdateUser(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body) || typeof body.expected_revision !== 'number') {
+        return this.error(400, 'VALIDATION_ERROR', 'expected_revision is required', { requestId: ctx.requestId });
+      }
+      const user = this.userById(userId);
+      if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+      if (body.expected_revision !== user.revision) {
+        return this.error(409, 'REVISION_CONFLICT', 'User revision mismatch', { requestId: ctx.requestId });
+      }
+      if (body.role !== undefined && body.role !== 'user' && body.role !== 'admin') {
+        return this.error(400, 'VALIDATION_ERROR', 'role must be user|admin', { requestId: ctx.requestId });
+      }
+      if (body.status !== undefined && !['pending_approval', 'active', 'rejected', 'suspended'].includes(String(body.status))) {
+        return this.error(400, 'VALIDATION_ERROR', 'Invalid status', { requestId: ctx.requestId });
+      }
+      if (body.role === 'user' && user.user_id === guard.auth.user.user_id && user.role === 'admin') {
+        return this.error(409, 'VALIDATION_ERROR', 'Admin cannot demote own account in mock', { requestId: ctx.requestId });
+      }
+      if (body.role !== undefined) user.role = body.role as 'user' | 'admin';
+      if (body.status !== undefined) user.status = body.status as MockUser['status'];
+      if (body.quota_override !== undefined) {
+        if (body.quota_override === null) user.quota_override = null;
+        else if (isRecord(body.quota_override)) {
+          const override: NonNullable<MockUser['quota_override']> = {};
+          if (body.quota_override.max_active_profiles !== undefined && body.quota_override.max_active_profiles !== null) {
+            if (typeof body.quota_override.max_active_profiles !== 'number') {
+              return this.error(400, 'VALIDATION_ERROR', 'quota_override.max_active_profiles must be integer', { requestId: ctx.requestId });
+            }
+            override.max_active_profiles = body.quota_override.max_active_profiles;
+          }
+          if (body.quota_override.max_per_protocol !== undefined && body.quota_override.max_per_protocol !== null) {
+            if (typeof body.quota_override.max_per_protocol !== 'number') {
+              return this.error(400, 'VALIDATION_ERROR', 'quota_override.max_per_protocol must be integer', { requestId: ctx.requestId });
+            }
+            override.max_per_protocol = body.quota_override.max_per_protocol;
+          }
+          user.quota_override = override;
+        } else {
+          return this.error(400, 'VALIDATION_ERROR', 'quota_override must be object or null', { requestId: ctx.requestId });
+        }
+      }
+      user.revision += 1;
+      user.updated_at = this.iso();
+      if (user.status === 'suspended' || user.status === 'rejected') this.revokeUserSessions(user.user_id);
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'user.update',
+        { type: 'user', id: user.user_id },
+        'success',
+        ctx.requestId,
+        { metadata: { role: user.role, status: user.status } },
+      );
+      return this.json(200, this.adminUser(user));
+    });
+  }
+
+  private handleAdminIssueRecoveryCode(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const user = this.userById(userId);
+      if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+      const code = `RC-${this.nextUuid().replace(/-/g, '').slice(-8).toUpperCase()}`;
+      const expiresAt = this.ms() + 30 * 60_000;
+      this.state.codes.push({ code, purpose: 'recovery', user_id: user.user_id, expires_at: expiresAt, used: false });
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'user.reset_code',
+        { type: 'user', id: user.user_id },
+        'success',
+        ctx.requestId,
+      );
+      return this.json(
+        201,
+        { user_id: user.user_id, code, expires_at: this.iso(expiresAt) },
+        { 'Cache-Control': 'no-store' },
+      );
+    });
+  }
+
+  private handleAdminRevokeUserSessions(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const user = this.userById(userId);
+      if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+      const revoked = this.revokeUserSessions(user.user_id);
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'user.revoke_sessions',
+        { type: 'user', id: user.user_id },
+        'success',
+        ctx.requestId,
+        { metadata: { revoked_sessions: revoked } },
+      );
+      return this.json(200, { revoked_sessions: revoked });
+    });
+  }
+
+  private handleAdminListProfiles(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const userId = ctx.query.get('user_id');
+    const status = ctx.query.get('status');
+    const protocol = ctx.query.get('protocol');
+    const items = this.state.profiles
+      .filter((p) => !userId || p.user_id === userId)
+      .map((p) => this.publicProfile(p, { admin: true }))
+      .filter((p) => (!status || p.status === status) && (!protocol || p.protocol === protocol));
+    return this.json(200, { items, next_cursor: null });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin: nodes & cascades
+  // ---------------------------------------------------------------------------
+
+  private handleAdminListNodes(req: MockRequest): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    return this.json(200, { items: this.state.nodes.map((n) => this.publicNode(n)), next_cursor: null });
+  }
+
+  private handleAdminGetNode(req: MockRequest, ctx: { requestId: string }, nodeId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const node = this.nodeById(nodeId);
+    if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId: ctx.requestId });
+    return this.json(200, this.publicNode(node));
+  }
+
+  private handleAdminUpdateNode(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, nodeId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body) || typeof body.expected_revision !== 'number') {
+        return this.error(400, 'VALIDATION_ERROR', 'expected_revision is required', { requestId: ctx.requestId });
+      }
+      const node = this.nodeById(nodeId);
+      if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId: ctx.requestId });
+      if (body.expected_revision !== node.revision) {
+        return this.error(409, 'REVISION_CONFLICT', 'Node revision mismatch', { requestId: ctx.requestId });
+      }
+      if (body.display_name !== undefined) {
+        if (typeof body.display_name !== 'string' || body.display_name.length < 1 || body.display_name.length > 64) {
+          return this.error(400, 'VALIDATION_ERROR', 'display_name must be 1..64 chars', { requestId: ctx.requestId });
+        }
+        node.display_name = body.display_name;
+      }
+      if (body.country !== undefined) {
+        if (typeof body.country !== 'string' || !/^[A-Za-z]{2}$/.test(body.country)) {
+          return this.error(400, 'VALIDATION_ERROR', 'country must be 2 letters', { requestId: ctx.requestId });
+        }
+        node.country = body.country.toUpperCase();
+      }
+      if (body.enabled !== undefined) {
+        if (typeof body.enabled !== 'boolean') return this.error(400, 'VALIDATION_ERROR', 'enabled must be boolean', { requestId: ctx.requestId });
+        node.enabled = body.enabled;
+      }
+      if (body.admin_only !== undefined) {
+        if (typeof body.admin_only !== 'boolean') return this.error(400, 'VALIDATION_ERROR', 'admin_only must be boolean', { requestId: ctx.requestId });
+        node.admin_only = body.admin_only;
+      }
+      node.revision += 1;
+      node.updated_at = this.iso();
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'node.update',
+        { type: 'node', id: node.node_id },
+        'success',
+        ctx.requestId,
+        { metadata: { display_name: node.display_name, enabled: node.enabled, admin_only: node.admin_only } },
+      );
+      return this.json(200, this.publicNode(node));
+    });
+  }
+
+  private handleAdminPutNodeCapabilities(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, nodeId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body) || typeof body.expected_revision !== 'number' || !Array.isArray(body.capabilities) || body.capabilities.length === 0) {
+        return this.error(400, 'VALIDATION_ERROR', 'expected_revision and non-empty capabilities are required', { requestId: ctx.requestId });
+      }
+      const node = this.nodeById(nodeId);
+      if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId: ctx.requestId });
+      if (body.expected_revision !== node.revision) {
+        return this.error(409, 'REVISION_CONFLICT', 'Node revision mismatch', { requestId: ctx.requestId });
+      }
+      const nextCaps: MockNode['capabilities'] = [];
+      for (const raw of body.capabilities) {
+        if (!isRecord(raw)) return this.error(400, 'VALIDATION_ERROR', 'Invalid capability item', { requestId: ctx.requestId });
+        const protocol = raw.protocol;
+        if (protocol !== 'mieru' && protocol !== 'hy2' && protocol !== 'awg') {
+          return this.error(400, 'VALIDATION_ERROR', 'Invalid protocol in capabilities', { requestId: ctx.requestId });
+        }
+        if (nextCaps.some((c) => c.protocol === protocol)) {
+          return this.error(400, 'VALIDATION_ERROR', 'Duplicate protocol in capabilities', { requestId: ctx.requestId });
+        }
+        const existing = node.capabilities.find((c) => c.protocol === protocol);
+        const bool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+        const direct = bool(raw.direct);
+        const cascade_entry = bool(raw.cascade_entry);
+        const cascade_exit = bool(raw.cascade_exit);
+        const split_enabled = bool(raw.split_enabled);
+        if (direct === null || cascade_entry === null || cascade_exit === null || split_enabled === null) {
+          return this.error(400, 'VALIDATION_ERROR', 'Capability flags must be boolean', { requestId: ctx.requestId });
+        }
+        let max = existing?.max_credentials ?? 500;
+        if (raw.max_credentials !== undefined) {
+          if (typeof raw.max_credentials !== 'number' || raw.max_credentials < 1) {
+            return this.error(400, 'VALIDATION_ERROR', 'max_credentials must be >= 1', { requestId: ctx.requestId });
+          }
+          max = raw.max_credentials;
+        }
+        nextCaps.push({
+          protocol,
+          direct,
+          cascade_entry,
+          cascade_exit,
+          split_enabled,
+          max_credentials: max,
+          current_credentials: existing?.current_credentials ?? 0,
+        });
+      }
+      node.capabilities = nextCaps;
+      node.revision += 1;
+      node.updated_at = this.iso();
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'node.capabilities',
+        { type: 'node', id: node.node_id },
+        'success',
+        ctx.requestId,
+        { metadata: { protocols: nextCaps.map((c) => c.protocol) } },
+      );
+      return this.json(200, this.publicNode(node));
+    });
+  }
+
+  private handleAdminGetCascades(req: MockRequest): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const availability = this.availabilityFor('admin');
+    const protocols: CascadeProtocolView[] = availability.protocols.map((pa) => {
+      const cascade = this.state.cascades[pa.protocol];
+      return {
+        protocol: pa.protocol,
+        gate_state: pa.cascade.gate_state,
+        revision: cascade.revision,
+        available: pa.cascade.available,
+        degraded: pa.cascade.degraded,
+        reason: pa.cascade.reason ?? null,
+        entry_nodes: pa.cascade.entry_nodes,
+        exit_pool: pa.cascade.exit_pool,
+        active_exit: pa.cascade.active_exit ?? null,
+        failover_policy: {
+          owner: 'gate',
+          probe_interval_seconds: 10,
+          timeout_seconds: 3,
+          failure_threshold: 3,
+          success_threshold: 3,
+          cooldown_seconds: 60,
+          auto_failback: false,
+        },
+        last_checked: this.state.gate_reachable ? cascade.last_checked : null,
+      };
+    });
+    return this.json(200, { observed_at: this.iso(), protocols });
+  }
+
+  private handleAdminSwitchCascadeExit(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, protocolRaw: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = ctx.body;
+      if (protocolRaw !== 'mieru' && protocolRaw !== 'hy2' && protocolRaw !== 'awg') {
+        return this.error(400, 'VALIDATION_ERROR', 'Unknown protocol', { requestId: ctx.requestId });
+      }
+      const protocol: Protocol = protocolRaw;
+      if (!isRecord(body) || typeof body.expected_revision !== 'number' || typeof body.target_exit_node_id !== 'string') {
+        return this.error(400, 'VALIDATION_ERROR', 'expected_revision and target_exit_node_id are required', { requestId: ctx.requestId });
+      }
+      if (!this.state.gate_reachable) {
+        return this.error(503, 'NODE_UNAVAILABLE', 'Gate is unreachable; switch is unavailable', { requestId: ctx.requestId });
+      }
+      const cascade = this.state.cascades[protocol];
+      if (body.expected_revision !== cascade.revision) {
+        return this.error(409, 'REVISION_CONFLICT', 'Cascade revision mismatch', { requestId: ctx.requestId });
+      }
+      const node = this.nodeById(body.target_exit_node_id);
+      if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Target Exit node not found', { requestId: ctx.requestId });
+      const cap = this.nodeCap(node, protocol);
+      if (!cap || !cap.cascade_exit) {
+        return this.error(409, 'NO_ELIGIBLE_NODE', 'Target node is not a cascade Exit for this protocol', { requestId: ctx.requestId });
+      }
+      if (!node.enabled || !this.nodeUsable(node) || node.egress_health !== 'healthy') {
+        return this.error(503, 'NODE_UNAVAILABLE', 'Target Exit node is not healthy', { requestId: ctx.requestId });
+      }
+      const nowIso = this.iso();
+      const op: MockOperation = {
+        operation_id: this.nextUuid(),
+        type: 'switch_cascade_exit',
+        status: 'pending',
+        user_id: guard.auth.user.user_id,
+        profile_id: null,
+        credential_id: null,
+        node_id: node.node_id,
+        protocol,
+        error: null,
+        attempts: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+        _apply_at: this.ms() + this.applyDelayMs,
+        _action: 'switch_cascade',
+        _target_node_id: node.node_id,
+        _target_profile_id: null,
+        _target_protocol: protocol,
+      };
+      this.state.operations.push(op);
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'cascade.switch',
+        { type: 'cascade', id: protocol },
+        'success',
+        ctx.requestId,
+        {
+          operationId: op.operation_id,
+          metadata: {
+            target_exit_node_id: node.node_id,
+            display_name: node.display_name,
+            ...(typeof body.reason === 'string' ? { reason: body.reason.slice(0, 200) } : {}),
+          },
+        },
+      );
+      return this.json(
+        202,
+        { operation_id: op.operation_id, protocol, accepted_at: nowIso },
+        { 'Cache-Control': 'no-store' },
+      );
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin: operations & audit
+  // ---------------------------------------------------------------------------
+
+  private handleAdminListOperations(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const status = ctx.query.get('status');
+    const userId = ctx.query.get('user_id');
+    const type = ctx.query.get('type');
+    const items = this.state.operations
+      .filter((op) => (!status || op.status === status) && (!userId || op.user_id === userId) && (!type || op.type === type))
+      .slice()
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((op) => this.publicOperation(op));
+    return this.json(200, { items, next_cursor: null });
+  }
+
+  private handleAdminListAudit(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const actorId = ctx.query.get('actor_id');
+    const action = ctx.query.get('action');
+    const items = this.state.audit
+      .filter((e) => (!actorId || e.actor.user_id === actorId) && (!action || e.action === action))
+      .slice()
+      .sort((a, b) => b.at.localeCompare(a.at));
+    return this.json(200, { items, next_cursor: null });
+  }
+}
+
+export { EXAMPLE_PASSWORDS };

@@ -1,0 +1,12 @@
+# dependencies
+node_modules/
+dist/
+dist-mock/
+coverage/
+*.local
+.vite/
+
+# test / tooling
+.playwright/
+test-results/
+playwright-report/
