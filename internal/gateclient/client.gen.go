@@ -53,9 +53,9 @@ const (
 
 // Defines values for CascadeProtocol.
 const (
-	Awg   CascadeProtocol = "awg"
-	Hy2   CascadeProtocol = "hy2"
-	Mieru CascadeProtocol = "mieru"
+	CascadeProtocolAwg   CascadeProtocol = "awg"
+	CascadeProtocolHy2   CascadeProtocol = "hy2"
+	CascadeProtocolMieru CascadeProtocol = "mieru"
 )
 
 // Defines values for CascadeExitHealthState.
@@ -88,10 +88,81 @@ const (
 	ClientProfileTransportUDP ClientProfileTransport = "UDP"
 )
 
+// Defines values for CredentialErrorCode.
+const (
+	APPLYFAILED           CredentialErrorCode = "APPLY_FAILED"
+	CAPACITYEXCEEDED      CredentialErrorCode = "CAPACITY_EXCEEDED"
+	CREDENTIALCONFLICT    CredentialErrorCode = "CREDENTIAL_CONFLICT"
+	CREDENTIALNOTFOUND    CredentialErrorCode = "CREDENTIAL_NOT_FOUND"
+	INTERNALERROR         CredentialErrorCode = "INTERNAL_ERROR"
+	INVALIDSPEC           CredentialErrorCode = "INVALID_SPEC"
+	NODEDOMAINUNAVAILABLE CredentialErrorCode = "NODE_DOMAIN_UNAVAILABLE"
+	OPERATIONNOTFOUND     CredentialErrorCode = "OPERATION_NOT_FOUND"
+	PROTOCOLNOTSUPPORTED  CredentialErrorCode = "PROTOCOL_NOT_SUPPORTED"
+	REVISIONCONFLICT      CredentialErrorCode = "REVISION_CONFLICT"
+	SECRETUNAVAILABLE     CredentialErrorCode = "SECRET_UNAVAILABLE"
+	UNAUTHENTICATED       CredentialErrorCode = "UNAUTHENTICATED"
+	VALIDATIONERROR       CredentialErrorCode = "VALIDATION_ERROR"
+)
+
+// Defines values for CredentialKind.
+const (
+	Breakglass CredentialKind = "breakglass"
+	Managed    CredentialKind = "managed"
+)
+
+// Defines values for CredentialState.
+const (
+	Active  CredentialState = "active"
+	Revoked CredentialState = "revoked"
+)
+
+// Defines values for GateOperationState.
+const (
+	Applied GateOperationState = "applied"
+	Failed  GateOperationState = "failed"
+	Pending GateOperationState = "pending"
+)
+
+// Defines values for GateOperationType.
+const (
+	Create GateOperationType = "create"
+	Revoke GateOperationType = "revoke"
+	Rotate GateOperationType = "rotate"
+)
+
 // Defines values for PortBindingProtocol.
 const (
 	PortBindingProtocolTCP PortBindingProtocol = "TCP"
 	PortBindingProtocolUDP PortBindingProtocol = "UDP"
+)
+
+// Defines values for ProfileFormat.
+const (
+	AwgConf       ProfileFormat = "awg_conf"
+	Hysteria2Uri  ProfileFormat = "hysteria2_uri"
+	Hysteria2Yaml ProfileFormat = "hysteria2_yaml"
+	MieruJson     ProfileFormat = "mieru_json"
+)
+
+// Defines values for Protocol.
+const (
+	ProtocolAwg   Protocol = "awg"
+	ProtocolHy2   Protocol = "hy2"
+	ProtocolMieru Protocol = "mieru"
+)
+
+// Defines values for Route.
+const (
+	RouteCascade Route = "cascade"
+	RouteDirect  Route = "direct"
+)
+
+// Defines values for SecretResponseContentType.
+const (
+	Applicationjson      SecretResponseContentType = "application/json"
+	TextplainCharsetUtf8 SecretResponseContentType = "text/plain; charset=utf-8"
+	TextyamlCharsetUtf8  SecretResponseContentType = "text/yaml; charset=utf-8"
 )
 
 // Defines values for ServiceControlRequestAction.
@@ -385,11 +456,126 @@ type ConfigResponse struct {
 	Users          []SanitizedUser `json:"users"`
 }
 
-// ErrorResponse defines model for ErrorResponse.
+// CreateCredentialRequest defines model for CreateCredentialRequest.
+type CreateCredentialRequest struct {
+	// CredentialId Идентификатор, сгенерированный CP (UUIDv7).
+	CredentialId openapi_types.UUID `json:"credential_id"`
+	Label        *string            `json:"label,omitempty"`
+
+	// OperationId Идемпотентный идентификатор операции.
+	OperationId openapi_types.UUID `json:"operation_id"`
+
+	// Protocol Канонический протокол.
+	Protocol Protocol `json:"protocol"`
+	Route    Route    `json:"route"`
+
+	// Spec Несекретные параметры credential. Секреты (пароли, токены, приватные ключи,
+	// PSK) здесь запрещены и генерируются/хранятся только на Gate.
+	// Для AWG используется `client_ip` из пула direct (10.66.66.32–127) или
+	// cascade (10.66.66.128–239), резерв `.1/.11/.21/.22/.200` не выделяется.
+	// Для Mieru/Hysteria 2 может содержать `username` и/или `listener` (имя
+	// listener'а/инстанса).
+	Spec *CredentialSpec `json:"spec,omitempty"`
+}
+
+// Credential defines model for Credential.
+type Credential struct {
+	CreatedAt    time.Time          `json:"created_at"`
+	CredentialId openapi_types.UUID `json:"credential_id"`
+
+	// Kind `managed` — пользовательский credential под управлением CP.
+	// `breakglass` — один зарезервированный статический direct-доступ на узел,
+	// создаётся вне API/CP, исключается из reconcile-orphan и квот CP.
+	Kind          CredentialKind `json:"kind"`
+	Label         *string        `json:"label"`
+	LastAppliedAt *time.Time     `json:"last_applied_at"`
+
+	// Protocol Канонический протокол.
+	Protocol Protocol `json:"protocol"`
+	Revision int      `json:"revision"`
+	Route    Route    `json:"route"`
+
+	// SecretVersion Версия секрета; увеличивается при ротации. `0` допустим только для breakglass до первичного секрета.
+	SecretVersion int `json:"secret_version"`
+
+	// Spec Несекретные параметры credential. Секреты (пароли, токены, приватные ключи,
+	// PSK) здесь запрещены и генерируются/хранятся только на Gate.
+	// Для AWG используется `client_ip` из пула direct (10.66.66.32–127) или
+	// cascade (10.66.66.128–239), резерв `.1/.11/.21/.22/.200` не выделяется.
+	// Для Mieru/Hysteria 2 может содержать `username` и/или `listener` (имя
+	// listener'а/инстанса).
+	Spec      CredentialSpec  `json:"spec"`
+	State     CredentialState `json:"state"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+// CredentialErrorCode Машиночитаемый код ошибки.
+type CredentialErrorCode string
+
+// CredentialErrorResponse defines model for CredentialErrorResponse.
+type CredentialErrorResponse struct {
+	Error struct {
+		// Code Машиночитаемый код ошибки.
+		Code CredentialErrorCode `json:"code"`
+
+		// Details Необязательные структурированные детали (без секретов).
+		Details *map[string]interface{} `json:"details"`
+
+		// Message Человекочитаемое описание без секретов.
+		Message string `json:"message"`
+
+		// RequestId Идентификатор запроса Gate для корреляции.
+		RequestId string `json:"request_id"`
+	} `json:"error"`
+}
+
+// CredentialKind `managed` — пользовательский credential под управлением CP.
+// `breakglass` — один зарезервированный статический direct-доступ на узел,
+// создаётся вне API/CP, исключается из reconcile-orphan и квот CP.
+type CredentialKind string
+
+// CredentialListResponse defines model for CredentialListResponse.
+type CredentialListResponse struct {
+	Items      []Credential `json:"items"`
+	NextCursor *string      `json:"next_cursor"`
+}
+
+// CredentialMutationResponse defines model for CredentialMutationResponse.
+type CredentialMutationResponse struct {
+	Credential Credential    `json:"credential"`
+	Operation  GateOperation `json:"operation"`
+}
+
+// CredentialSpec Несекретные параметры credential. Секреты (пароли, токены, приватные ключи,
+// PSK) здесь запрещены и генерируются/хранятся только на Gate.
+// Для AWG используется `client_ip` из пула direct (10.66.66.32–127) или
+// cascade (10.66.66.128–239), резерв `.1/.11/.21/.22/.200` не выделяется.
+// Для Mieru/Hysteria 2 может содержать `username` и/или `listener` (имя
+// listener'а/инстанса).
+type CredentialSpec struct {
+	// ClientIp Выделенный AWG-адрес клиента из разрешённого пула (не адрес узла).
+	ClientIp *string `json:"client_ip,omitempty"`
+
+	// Listener Логическое имя listener'а/инстанса.
+	Listener *string `json:"listener,omitempty"`
+
+	// Username Несекретное имя пользователя/идентификатор (без пароля).
+	Username *string `json:"username,omitempty"`
+}
+
+// CredentialState defines model for CredentialState.
+type CredentialState string
+
+// ErrorResponse Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
 type ErrorResponse struct {
-	Code    string  `json:"code"`
+	// Code Machine-readable failure code, see x-error-codes of the operation
+	Code string `json:"code"`
+
+	// Details Optional additional context; currently never populated by the runtime
 	Details *string `json:"details,omitempty"`
-	Message string  `json:"message"`
+
+	// Message Sanitized human-readable message without secrets
+	Message string `json:"message"`
 }
 
 // ExportProfileRequest defines model for ExportProfileRequest.
@@ -401,6 +587,37 @@ type ExportProfileRequest struct {
 	ServerPort *int    `json:"server_port,omitempty"`
 	Username   string  `json:"username"`
 }
+
+// GateOperation defines model for GateOperation.
+type GateOperation struct {
+	CreatedAt    time.Time          `json:"created_at"`
+	CredentialId openapi_types.UUID `json:"credential_id"`
+
+	// Error Ошибка операции без секретов.
+	Error *struct {
+		// Code Машиночитаемый код ошибки.
+		Code    CredentialErrorCode `json:"code"`
+		Message string              `json:"message"`
+	} `json:"error"`
+	OperationId        openapi_types.UUID `json:"operation_id"`
+	RevisionAfter      *int               `json:"revision_after"`
+	SecretVersionAfter *int               `json:"secret_version_after"`
+
+	// State Состояние операции Gate. Штатные мутации применяются синхронно
+	// (`applied` или `failed`); `pending` допустим для наблюдаемого
+	// незавершённого применения/повтора после рестарта.
+	State     GateOperationState `json:"state"`
+	Type      GateOperationType  `json:"type"`
+	UpdatedAt time.Time          `json:"updated_at"`
+}
+
+// GateOperationState Состояние операции Gate. Штатные мутации применяются синхронно
+// (`applied` или `failed`); `pending` допустим для наблюдаемого
+// незавершённого применения/повтора после рестарта.
+type GateOperationState string
+
+// GateOperationType defines model for GateOperation.Type.
+type GateOperationType string
 
 // HysteriaConfig defines model for HysteriaConfig.
 type HysteriaConfig struct {
@@ -489,10 +706,34 @@ type PreviewConfigResponse struct {
 	ValidationError *string                 `json:"validation_error,omitempty"`
 }
 
+// ProfileFormat Формат клиентского профиля: Mieru JSON; Hysteria 2 URI или YAML;
+// AmneziaWG `.conf`.
+type ProfileFormat string
+
+// Protocol Канонический протокол.
+type Protocol string
+
 // ResetPasswordRequest defines model for ResetPasswordRequest.
 type ResetPasswordRequest struct {
 	Password string `json:"password"`
 }
+
+// RevokeCredentialRequest defines model for RevokeCredentialRequest.
+type RevokeCredentialRequest struct {
+	ExpectedRevision int                `json:"expected_revision"`
+	OperationId      openapi_types.UUID `json:"operation_id"`
+	Reason           *string            `json:"reason,omitempty"`
+}
+
+// RotateCredentialRequest defines model for RotateCredentialRequest.
+type RotateCredentialRequest struct {
+	ExpectedRevision int                `json:"expected_revision"`
+	OperationId      openapi_types.UUID `json:"operation_id"`
+	Reason           *string            `json:"reason,omitempty"`
+}
+
+// Route defines model for Route.
+type Route string
 
 // SanitizedUser defines model for SanitizedUser.
 type SanitizedUser struct {
@@ -501,6 +742,30 @@ type SanitizedUser struct {
 	Name            string                    `json:"name"`
 	Quotas          *[]map[string]interface{} `json:"quotas,omitempty"`
 }
+
+// SecretRequest defines model for SecretRequest.
+type SecretRequest struct {
+	// Format Формат клиентского профиля: Mieru JSON; Hysteria 2 URI или YAML;
+	// AmneziaWG `.conf`.
+	Format *ProfileFormat `json:"format,omitempty"`
+}
+
+// SecretResponse defines model for SecretResponse.
+type SecretResponse struct {
+	// ContentType MIME-тип содержимого payload.
+	ContentType SecretResponseContentType `json:"content_type"`
+
+	// Format Формат клиентского профиля: Mieru JSON; Hysteria 2 URI или YAML;
+	// AmneziaWG `.conf`.
+	Format ProfileFormat `json:"format"`
+
+	// Payload Готовый клиентский профиль. Не логируется и не кэшируется
+	// (`Cache-Control: no-store`). Пример — фиктивный заполнитель.
+	Payload string `json:"payload"`
+}
+
+// SecretResponseContentType MIME-тип содержимого payload.
+type SecretResponseContentType string
 
 // ServiceControlRequest defines model for ServiceControlRequest.
 type ServiceControlRequest struct {
@@ -631,19 +896,40 @@ type VlessStatus struct {
 	Version       *string `json:"version,omitempty"`
 }
 
-// BadRequest defines model for BadRequest.
+// CredentialIdPath defines model for CredentialIdPath.
+type CredentialIdPath = openapi_types.UUID
+
+// CursorParam defines model for CursorParam.
+type CursorParam = string
+
+// LimitParam defines model for LimitParam.
+type LimitParam = int
+
+// OperationIdPath defines model for OperationIdPath.
+type OperationIdPath = openapi_types.UUID
+
+// BadRequest Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
 type BadRequest = ErrorResponse
 
-// Conflict defines model for Conflict.
+// Conflict Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
 type Conflict = ErrorResponse
 
-// NotFound defines model for NotFound.
+// CredentialBadRequest defines model for CredentialBadRequest.
+type CredentialBadRequest = CredentialErrorResponse
+
+// CredentialServerError defines model for CredentialServerError.
+type CredentialServerError = CredentialErrorResponse
+
+// CredentialUnauthorized defines model for CredentialUnauthorized.
+type CredentialUnauthorized = CredentialErrorResponse
+
+// NotFound Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
 type NotFound = ErrorResponse
 
-// ServerError defines model for ServerError.
+// ServerError Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
 type ServerError = ErrorResponse
 
-// Unauthorized defines model for Unauthorized.
+// Unauthorized Uniform error envelope returned by writeError. The code identifies the exact failure and is stable for clients; message is sanitized and may be displayed. Every operation lists the statuses and code values it can produce in x-error-codes.
 type Unauthorized = ErrorResponse
 
 // PostAmneziawgClientsJSONBody defines parameters for PostAmneziawgClients.
@@ -665,6 +951,19 @@ type PostAmneziawgServiceJSONBody struct {
 
 // PostAmneziawgServiceJSONBodyAction defines parameters for PostAmneziawgService.
 type PostAmneziawgServiceJSONBodyAction string
+
+// ListCredentialsParams defines parameters for ListCredentials.
+type ListCredentialsParams struct {
+	// Cursor Opaque next-page cursor returned by the previous response.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size (1..100, default 50).
+	Limit    *LimitParam      `form:"limit,omitempty" json:"limit,omitempty"`
+	Protocol *Protocol        `form:"protocol,omitempty" json:"protocol,omitempty"`
+	Route    *Route           `form:"route,omitempty" json:"route,omitempty"`
+	Kind     *CredentialKind  `form:"kind,omitempty" json:"kind,omitempty"`
+	State    *CredentialState `form:"state,omitempty" json:"state,omitempty"`
+}
 
 // PutHysteriaConfigJSONBody defines parameters for PutHysteriaConfig.
 type PutHysteriaConfigJSONBody struct {
@@ -777,6 +1076,18 @@ type ApplyServerConfigJSONRequestBody = ApplyConfigRequest
 
 // PreviewServerConfigJSONRequestBody defines body for PreviewServerConfig for application/json ContentType.
 type PreviewServerConfigJSONRequestBody = PreviewConfigRequest
+
+// CreateCredentialJSONRequestBody defines body for CreateCredential for application/json ContentType.
+type CreateCredentialJSONRequestBody = CreateCredentialRequest
+
+// RevokeCredentialJSONRequestBody defines body for RevokeCredential for application/json ContentType.
+type RevokeCredentialJSONRequestBody = RevokeCredentialRequest
+
+// RotateCredentialJSONRequestBody defines body for RotateCredential for application/json ContentType.
+type RotateCredentialJSONRequestBody = RotateCredentialRequest
+
+// GetCredentialSecretJSONRequestBody defines body for GetCredentialSecret for application/json ContentType.
+type GetCredentialSecretJSONRequestBody = SecretRequest
 
 // PutHysteriaConfigJSONRequestBody defines body for PutHysteriaConfig for application/json ContentType.
 type PutHysteriaConfigJSONRequestBody PutHysteriaConfigJSONBody
@@ -962,6 +1273,32 @@ type ClientInterface interface {
 
 	PreviewServerConfig(ctx context.Context, body PreviewServerConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListCredentials request
+	ListCredentials(ctx context.Context, params *ListCredentialsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateCredentialWithBody request with any body
+	CreateCredentialWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateCredential(ctx context.Context, body CreateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCredential request
+	GetCredential(ctx context.Context, credentialId CredentialIdPath, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeCredentialWithBody request with any body
+	RevokeCredentialWithBody(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RevokeCredential(ctx context.Context, credentialId CredentialIdPath, body RevokeCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateCredentialWithBody request with any body
+	RotateCredentialWithBody(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RotateCredential(ctx context.Context, credentialId CredentialIdPath, body RotateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetCredentialSecretWithBody request with any body
+	GetCredentialSecretWithBody(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	GetCredentialSecret(ctx context.Context, credentialId CredentialIdPath, body GetCredentialSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetHysteriaConfig request
 	GetHysteriaConfig(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -990,6 +1327,9 @@ type ClientInterface interface {
 
 	// GetLogs request
 	GetLogs(ctx context.Context, params *GetLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetGateOperation request
+	GetGateOperation(ctx context.Context, operationId OperationIdPath, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExportProfileWithBody request with any body
 	ExportProfileWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1384,6 +1724,126 @@ func (c *Client) PreviewServerConfig(ctx context.Context, body PreviewServerConf
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListCredentials(ctx context.Context, params *ListCredentialsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListCredentialsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateCredentialWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateCredentialRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateCredential(ctx context.Context, body CreateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateCredentialRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetCredential(ctx context.Context, credentialId CredentialIdPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCredentialRequest(c.Server, credentialId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeCredentialWithBody(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeCredentialRequestWithBody(c.Server, credentialId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeCredential(ctx context.Context, credentialId CredentialIdPath, body RevokeCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeCredentialRequest(c.Server, credentialId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateCredentialWithBody(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateCredentialRequestWithBody(c.Server, credentialId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateCredential(ctx context.Context, credentialId CredentialIdPath, body RotateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateCredentialRequest(c.Server, credentialId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetCredentialSecretWithBody(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCredentialSecretRequestWithBody(c.Server, credentialId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetCredentialSecret(ctx context.Context, credentialId CredentialIdPath, body GetCredentialSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetCredentialSecretRequest(c.Server, credentialId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetHysteriaConfig(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetHysteriaConfigRequest(c.Server)
 	if err != nil {
@@ -1506,6 +1966,18 @@ func (c *Client) InstallMita(ctx context.Context, body InstallMitaJSONRequestBod
 
 func (c *Client) GetLogs(ctx context.Context, params *GetLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLogsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetGateOperation(ctx context.Context, operationId OperationIdPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetGateOperationRequest(c.Server, operationId)
 	if err != nil {
 		return nil, err
 	}
@@ -2501,6 +2973,350 @@ func NewPreviewServerConfigRequestWithBody(server string, contentType string, bo
 	return req, nil
 }
 
+// NewListCredentialsRequest generates requests for ListCredentials
+func NewListCredentialsRequest(server string, params *ListCredentialsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/credentials")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "cursor", runtime.ParamLocationQuery, *params.Cursor); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "limit", runtime.ParamLocationQuery, *params.Limit); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Protocol != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "protocol", runtime.ParamLocationQuery, *params.Protocol); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Route != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "route", runtime.ParamLocationQuery, *params.Route); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Kind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "kind", runtime.ParamLocationQuery, *params.Kind); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.State != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "state", runtime.ParamLocationQuery, *params.State); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateCredentialRequest calls the generic CreateCredential builder with application/json body
+func NewCreateCredentialRequest(server string, body CreateCredentialJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateCredentialRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateCredentialRequestWithBody generates requests for CreateCredential with any type of body
+func NewCreateCredentialRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/credentials")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetCredentialRequest generates requests for GetCredential
+func NewGetCredentialRequest(server string, credentialId CredentialIdPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "credential_id", runtime.ParamLocationPath, credentialId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/credentials/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRevokeCredentialRequest calls the generic RevokeCredential builder with application/json body
+func NewRevokeCredentialRequest(server string, credentialId CredentialIdPath, body RevokeCredentialJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRevokeCredentialRequestWithBody(server, credentialId, "application/json", bodyReader)
+}
+
+// NewRevokeCredentialRequestWithBody generates requests for RevokeCredential with any type of body
+func NewRevokeCredentialRequestWithBody(server string, credentialId CredentialIdPath, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "credential_id", runtime.ParamLocationPath, credentialId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/credentials/%s/revoke", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRotateCredentialRequest calls the generic RotateCredential builder with application/json body
+func NewRotateCredentialRequest(server string, credentialId CredentialIdPath, body RotateCredentialJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateCredentialRequestWithBody(server, credentialId, "application/json", bodyReader)
+}
+
+// NewRotateCredentialRequestWithBody generates requests for RotateCredential with any type of body
+func NewRotateCredentialRequestWithBody(server string, credentialId CredentialIdPath, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "credential_id", runtime.ParamLocationPath, credentialId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/credentials/%s/rotate", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetCredentialSecretRequest calls the generic GetCredentialSecret builder with application/json body
+func NewGetCredentialSecretRequest(server string, credentialId CredentialIdPath, body GetCredentialSecretJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewGetCredentialSecretRequestWithBody(server, credentialId, "application/json", bodyReader)
+}
+
+// NewGetCredentialSecretRequestWithBody generates requests for GetCredentialSecret with any type of body
+func NewGetCredentialSecretRequestWithBody(server string, credentialId CredentialIdPath, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "credential_id", runtime.ParamLocationPath, credentialId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/credentials/%s/secret", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetHysteriaConfigRequest generates requests for GetHysteriaConfig
 func NewGetHysteriaConfigRequest(server string) (*http.Request, error) {
 	var err error
@@ -2754,6 +3570,40 @@ func NewGetLogsRequest(server string, params *GetLogsParams) (*http.Request, err
 		}
 
 		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetGateOperationRequest generates requests for GetGateOperation
+func NewGetGateOperationRequest(server string, operationId OperationIdPath) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "operation_id", runtime.ParamLocationPath, operationId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/operations/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
@@ -3612,6 +4462,32 @@ type ClientWithResponsesInterface interface {
 
 	PreviewServerConfigWithResponse(ctx context.Context, body PreviewServerConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewServerConfigResponse, error)
 
+	// ListCredentialsWithResponse request
+	ListCredentialsWithResponse(ctx context.Context, params *ListCredentialsParams, reqEditors ...RequestEditorFn) (*ListCredentialsResponse, error)
+
+	// CreateCredentialWithBodyWithResponse request with any body
+	CreateCredentialWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateCredentialResponse, error)
+
+	CreateCredentialWithResponse(ctx context.Context, body CreateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateCredentialResponse, error)
+
+	// GetCredentialWithResponse request
+	GetCredentialWithResponse(ctx context.Context, credentialId CredentialIdPath, reqEditors ...RequestEditorFn) (*GetCredentialResponse, error)
+
+	// RevokeCredentialWithBodyWithResponse request with any body
+	RevokeCredentialWithBodyWithResponse(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeCredentialResponse, error)
+
+	RevokeCredentialWithResponse(ctx context.Context, credentialId CredentialIdPath, body RevokeCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeCredentialResponse, error)
+
+	// RotateCredentialWithBodyWithResponse request with any body
+	RotateCredentialWithBodyWithResponse(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateCredentialResponse, error)
+
+	RotateCredentialWithResponse(ctx context.Context, credentialId CredentialIdPath, body RotateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateCredentialResponse, error)
+
+	// GetCredentialSecretWithBodyWithResponse request with any body
+	GetCredentialSecretWithBodyWithResponse(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetCredentialSecretResponse, error)
+
+	GetCredentialSecretWithResponse(ctx context.Context, credentialId CredentialIdPath, body GetCredentialSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*GetCredentialSecretResponse, error)
+
 	// GetHysteriaConfigWithResponse request
 	GetHysteriaConfigWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHysteriaConfigResponse, error)
 
@@ -3640,6 +4516,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetLogsWithResponse request
 	GetLogsWithResponse(ctx context.Context, params *GetLogsParams, reqEditors ...RequestEditorFn) (*GetLogsResponse, error)
+
+	// GetGateOperationWithResponse request
+	GetGateOperationWithResponse(ctx context.Context, operationId OperationIdPath, reqEditors ...RequestEditorFn) (*GetGateOperationResponse, error)
 
 	// ExportProfileWithBodyWithResponse request with any body
 	ExportProfileWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExportProfileResponse, error)
@@ -3726,7 +4605,6 @@ type GetAmneziawgClientsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ClientNames
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3881,7 +4759,6 @@ type GetAmneziawgStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *AWGStatus
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -3907,15 +4784,31 @@ type GetCapabilitiesResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *struct {
 		// AwgDirectClients Standalone lifecycle contract version. Check installed and peers_observed separately.
-		AwgDirectClients *int `json:"awg_direct_clients,omitempty"`
+		AwgDirectClients int `json:"awg_direct_clients"`
+
+		// AwgPools Version of AWG direct/cascade IP pools and split rules.
+		AwgPools int `json:"awg_pools"`
 
 		// Cascade Versioned cascade ApplyCascade/ObserveCascade contract version.
-		Cascade           *int `json:"cascade,omitempty"`
-		HysteriaHttpAuth  int  `json:"hysteria_http_auth"`
-		VlessClients      int  `json:"vless_clients"`
-		VlessEmptyClients int  `json:"vless_empty_clients"`
+		Cascade int `json:"cascade"`
+
+		// CredentialApi Version of the per-user credential API contract.
+		CredentialApi int `json:"credential_api"`
+
+		// GateVersion Gate build version (secret-free).
+		GateVersion *string `json:"gate_version,omitempty"`
+
+		// HysteriaHttpAuth Version of Gate-owned loopback HTTP auth support for Hysteria 2.
+		HysteriaHttpAuth int `json:"hysteria_http_auth"`
+
+		// MieruCascade Version of the separate Gate-managed Mieru cascade instance.
+		MieruCascade      int              `json:"mieru_cascade"`
+		SupportedFormats  *[]ProfileFormat `json:"supported_formats,omitempty"`
+		VlessClients      int              `json:"vless_clients"`
+		VlessEmptyClients int              `json:"vless_empty_clients"`
 	}
 	JSON401 *Unauthorized
+	JSON500 *ServerError
 }
 
 // Status returns HTTPResponse.Status
@@ -4173,11 +5066,172 @@ func (r PreviewServerConfigResponse) StatusCode() int {
 	return 0
 }
 
+type ListCredentialsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CredentialListResponse
+	JSON400      *CredentialBadRequest
+	JSON401      *CredentialUnauthorized
+	JSON500      *CredentialServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r ListCredentialsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListCredentialsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CredentialMutationResponse
+	JSON201      *CredentialMutationResponse
+	JSON400      *CredentialErrorResponse
+	JSON401      *CredentialUnauthorized
+	JSON409      *CredentialErrorResponse
+	JSON422      *CredentialErrorResponse
+	JSON500      *CredentialServerError
+	JSON503      *CredentialErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Credential
+	JSON401      *CredentialUnauthorized
+	JSON404      *CredentialErrorResponse
+	JSON500      *CredentialServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevokeCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CredentialMutationResponse
+	JSON400      *CredentialBadRequest
+	JSON401      *CredentialUnauthorized
+	JSON404      *CredentialErrorResponse
+	JSON409      *CredentialErrorResponse
+	JSON500      *CredentialServerError
+	JSON503      *CredentialErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RotateCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CredentialMutationResponse
+	JSON400      *CredentialBadRequest
+	JSON401      *CredentialUnauthorized
+	JSON404      *CredentialErrorResponse
+	JSON409      *CredentialErrorResponse
+	JSON500      *CredentialServerError
+	JSON503      *CredentialErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RotateCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotateCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetCredentialSecretResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *SecretResponse
+	JSON400      *CredentialErrorResponse
+	JSON401      *CredentialUnauthorized
+	JSON404      *CredentialErrorResponse
+	JSON409      *CredentialErrorResponse
+	JSON500      *CredentialServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r GetCredentialSecretResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetCredentialSecretResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetHysteriaConfigResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *HysteriaConfig
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -4227,7 +5281,6 @@ type GetHysteriaExportResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *HysteriaExport
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -4252,7 +5305,6 @@ type PostHysteriaInstallResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *InstallResponse
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -4347,6 +5399,31 @@ func (r GetLogsResponse) StatusCode() int {
 	return 0
 }
 
+type GetGateOperationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *GateOperation
+	JSON401      *CredentialUnauthorized
+	JSON404      *CredentialErrorResponse
+	JSON500      *CredentialServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r GetGateOperationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetGateOperationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ExportProfileResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4378,7 +5455,8 @@ type PostProfilesExportBundleResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *BundleResponse
 	JSON400      *BadRequest
-	JSON401      *Unauthorized
+	JSON401      *ErrorResponse
+	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -4501,6 +5579,7 @@ type DeleteUserResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *UserMutationResponse
+	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON404      *NotFound
 	JSON500      *ServerError
@@ -4554,7 +5633,6 @@ type GetVlessClientsResponse struct {
 	JSON200      *struct {
 		Clients []string `json:"clients"`
 	}
-	JSON400 *BadRequest
 	JSON401 *Unauthorized
 	JSON500 *ServerError
 }
@@ -4605,6 +5683,7 @@ type DeleteVlessClientsNameResponse struct {
 	HTTPResponse *http.Response
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
+	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -4630,6 +5709,7 @@ type GetVlessClientsNameResponse struct {
 	JSON200      *VlessClientProfile
 	JSON400      *BadRequest
 	JSON401      *Unauthorized
+	JSON404      *NotFound
 	JSON500      *ServerError
 }
 
@@ -4653,7 +5733,6 @@ type GetVlessConfigResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *VlessConfig
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -4703,7 +5782,6 @@ type GetVlessExportResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *VlessExport
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -4728,7 +5806,6 @@ type PostVlessInstallResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ActionResponse
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -4753,6 +5830,7 @@ type CommitVlessMigrationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON401      *Unauthorized
+	JSON500      *ServerError
 	JSON503      *ErrorResponse
 }
 
@@ -4827,7 +5905,6 @@ type GetVlessStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *VlessStatus
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON500      *ServerError
 }
@@ -5073,6 +6150,92 @@ func (c *ClientWithResponses) PreviewServerConfigWithResponse(ctx context.Contex
 	return ParsePreviewServerConfigResponse(rsp)
 }
 
+// ListCredentialsWithResponse request returning *ListCredentialsResponse
+func (c *ClientWithResponses) ListCredentialsWithResponse(ctx context.Context, params *ListCredentialsParams, reqEditors ...RequestEditorFn) (*ListCredentialsResponse, error) {
+	rsp, err := c.ListCredentials(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListCredentialsResponse(rsp)
+}
+
+// CreateCredentialWithBodyWithResponse request with arbitrary body returning *CreateCredentialResponse
+func (c *ClientWithResponses) CreateCredentialWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateCredentialResponse, error) {
+	rsp, err := c.CreateCredentialWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateCredentialResponse(rsp)
+}
+
+func (c *ClientWithResponses) CreateCredentialWithResponse(ctx context.Context, body CreateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateCredentialResponse, error) {
+	rsp, err := c.CreateCredential(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateCredentialResponse(rsp)
+}
+
+// GetCredentialWithResponse request returning *GetCredentialResponse
+func (c *ClientWithResponses) GetCredentialWithResponse(ctx context.Context, credentialId CredentialIdPath, reqEditors ...RequestEditorFn) (*GetCredentialResponse, error) {
+	rsp, err := c.GetCredential(ctx, credentialId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCredentialResponse(rsp)
+}
+
+// RevokeCredentialWithBodyWithResponse request with arbitrary body returning *RevokeCredentialResponse
+func (c *ClientWithResponses) RevokeCredentialWithBodyWithResponse(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RevokeCredentialResponse, error) {
+	rsp, err := c.RevokeCredentialWithBody(ctx, credentialId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeCredentialResponse(rsp)
+}
+
+func (c *ClientWithResponses) RevokeCredentialWithResponse(ctx context.Context, credentialId CredentialIdPath, body RevokeCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeCredentialResponse, error) {
+	rsp, err := c.RevokeCredential(ctx, credentialId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeCredentialResponse(rsp)
+}
+
+// RotateCredentialWithBodyWithResponse request with arbitrary body returning *RotateCredentialResponse
+func (c *ClientWithResponses) RotateCredentialWithBodyWithResponse(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateCredentialResponse, error) {
+	rsp, err := c.RotateCredentialWithBody(ctx, credentialId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateCredentialResponse(rsp)
+}
+
+func (c *ClientWithResponses) RotateCredentialWithResponse(ctx context.Context, credentialId CredentialIdPath, body RotateCredentialJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateCredentialResponse, error) {
+	rsp, err := c.RotateCredential(ctx, credentialId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateCredentialResponse(rsp)
+}
+
+// GetCredentialSecretWithBodyWithResponse request with arbitrary body returning *GetCredentialSecretResponse
+func (c *ClientWithResponses) GetCredentialSecretWithBodyWithResponse(ctx context.Context, credentialId CredentialIdPath, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GetCredentialSecretResponse, error) {
+	rsp, err := c.GetCredentialSecretWithBody(ctx, credentialId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCredentialSecretResponse(rsp)
+}
+
+func (c *ClientWithResponses) GetCredentialSecretWithResponse(ctx context.Context, credentialId CredentialIdPath, body GetCredentialSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*GetCredentialSecretResponse, error) {
+	rsp, err := c.GetCredentialSecret(ctx, credentialId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetCredentialSecretResponse(rsp)
+}
+
 // GetHysteriaConfigWithResponse request returning *GetHysteriaConfigResponse
 func (c *ClientWithResponses) GetHysteriaConfigWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHysteriaConfigResponse, error) {
 	rsp, err := c.GetHysteriaConfig(ctx, reqEditors...)
@@ -5166,6 +6329,15 @@ func (c *ClientWithResponses) GetLogsWithResponse(ctx context.Context, params *G
 		return nil, err
 	}
 	return ParseGetLogsResponse(rsp)
+}
+
+// GetGateOperationWithResponse request returning *GetGateOperationResponse
+func (c *ClientWithResponses) GetGateOperationWithResponse(ctx context.Context, operationId OperationIdPath, reqEditors ...RequestEditorFn) (*GetGateOperationResponse, error) {
+	rsp, err := c.GetGateOperation(ctx, operationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetGateOperationResponse(rsp)
 }
 
 // ExportProfileWithBodyWithResponse request with arbitrary body returning *ExportProfileResponse
@@ -5448,13 +6620,6 @@ func ParseGetAmneziawgClientsResponse(rsp *http.Response) (*GetAmneziawgClientsR
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -5766,13 +6931,6 @@ func ParseGetAmneziawgStatusResponse(rsp *http.Response) (*GetAmneziawgStatusRes
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -5809,13 +6967,28 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
 			// AwgDirectClients Standalone lifecycle contract version. Check installed and peers_observed separately.
-			AwgDirectClients *int `json:"awg_direct_clients,omitempty"`
+			AwgDirectClients int `json:"awg_direct_clients"`
+
+			// AwgPools Version of AWG direct/cascade IP pools and split rules.
+			AwgPools int `json:"awg_pools"`
 
 			// Cascade Versioned cascade ApplyCascade/ObserveCascade contract version.
-			Cascade           *int `json:"cascade,omitempty"`
-			HysteriaHttpAuth  int  `json:"hysteria_http_auth"`
-			VlessClients      int  `json:"vless_clients"`
-			VlessEmptyClients int  `json:"vless_empty_clients"`
+			Cascade int `json:"cascade"`
+
+			// CredentialApi Version of the per-user credential API contract.
+			CredentialApi int `json:"credential_api"`
+
+			// GateVersion Gate build version (secret-free).
+			GateVersion *string `json:"gate_version,omitempty"`
+
+			// HysteriaHttpAuth Version of Gate-owned loopback HTTP auth support for Hysteria 2.
+			HysteriaHttpAuth int `json:"hysteria_http_auth"`
+
+			// MieruCascade Version of the separate Gate-managed Mieru cascade instance.
+			MieruCascade      int              `json:"mieru_cascade"`
+			SupportedFormats  *[]ProfileFormat `json:"supported_formats,omitempty"`
+			VlessClients      int              `json:"vless_clients"`
+			VlessEmptyClients int              `json:"vless_empty_clients"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -5828,6 +7001,13 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 
@@ -6355,6 +7535,372 @@ func ParsePreviewServerConfigResponse(rsp *http.Response) (*PreviewServerConfigR
 	return response, nil
 }
 
+// ParseListCredentialsResponse parses an HTTP response from a ListCredentialsWithResponse call
+func ParseListCredentialsResponse(rsp *http.Response) (*ListCredentialsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListCredentialsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CredentialListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest CredentialBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest CredentialUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest CredentialServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateCredentialResponse parses an HTTP response from a CreateCredentialWithResponse call
+func ParseCreateCredentialResponse(rsp *http.Response) (*CreateCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CredentialMutationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CredentialMutationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest CredentialUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest CredentialServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetCredentialResponse parses an HTTP response from a GetCredentialWithResponse call
+func ParseGetCredentialResponse(rsp *http.Response) (*GetCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Credential
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest CredentialUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest CredentialServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeCredentialResponse parses an HTTP response from a RevokeCredentialWithResponse call
+func ParseRevokeCredentialResponse(rsp *http.Response) (*RevokeCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CredentialMutationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest CredentialBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest CredentialUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest CredentialServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRotateCredentialResponse parses an HTTP response from a RotateCredentialWithResponse call
+func ParseRotateCredentialResponse(rsp *http.Response) (*RotateCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotateCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CredentialMutationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest CredentialBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest CredentialUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest CredentialServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetCredentialSecretResponse parses an HTTP response from a GetCredentialSecretWithResponse call
+func ParseGetCredentialSecretResponse(rsp *http.Response) (*GetCredentialSecretResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetCredentialSecretResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SecretResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest CredentialUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest CredentialServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetHysteriaConfigResponse parses an HTTP response from a GetHysteriaConfigWithResponse call
 func ParseGetHysteriaConfigResponse(rsp *http.Response) (*GetHysteriaConfigResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6375,13 +7921,6 @@ func ParseGetHysteriaConfigResponse(rsp *http.Response) (*GetHysteriaConfigRespo
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -6470,13 +8009,6 @@ func ParseGetHysteriaExportResponse(rsp *http.Response) (*GetHysteriaExportRespo
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -6516,13 +8048,6 @@ func ParsePostHysteriaInstallResponse(rsp *http.Response) (*PostHysteriaInstallR
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -6677,6 +8202,53 @@ func ParseGetLogsResponse(rsp *http.Response) (*GetLogsResponse, error) {
 	return response, nil
 }
 
+// ParseGetGateOperationResponse parses an HTTP response from a GetGateOperationWithResponse call
+func ParseGetGateOperationResponse(rsp *http.Response) (*GetGateOperationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetGateOperationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GateOperation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest CredentialUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest CredentialErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest CredentialServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseExportProfileResponse parses an HTTP response from a ExportProfileWithResponse call
 func ParseExportProfileResponse(rsp *http.Response) (*ExportProfileResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6760,11 +8332,18 @@ func ParsePostProfilesExportBundleResponse(rsp *http.Response) (*PostProfilesExp
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
+		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
@@ -6980,6 +8559,13 @@ func ParseDeleteUserResponse(rsp *http.Response) (*DeleteUserResponse, error) {
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7083,13 +8669,6 @@ func ParseGetVlessClientsResponse(rsp *http.Response) (*GetVlessClientsResponse,
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7184,6 +8763,13 @@ func ParseDeleteVlessClientsNameResponse(rsp *http.Response) (*DeleteVlessClient
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7231,6 +8817,13 @@ func ParseGetVlessClientsNameResponse(rsp *http.Response) (*GetVlessClientsNameR
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7263,13 +8856,6 @@ func ParseGetVlessConfigResponse(rsp *http.Response) (*GetVlessConfigResponse, e
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
@@ -7358,13 +8944,6 @@ func ParseGetVlessExportResponse(rsp *http.Response) (*GetVlessExportResponse, e
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7405,13 +8984,6 @@ func ParsePostVlessInstallResponse(rsp *http.Response) (*PostVlessInstallRespons
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -7451,6 +9023,13 @@ func ParseCommitVlessMigrationResponse(rsp *http.Response) (*CommitVlessMigratio
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -7585,13 +9164,6 @@ func ParseGetVlessStatusResponse(rsp *http.Response) (*GetVlessStatusResponse, e
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized

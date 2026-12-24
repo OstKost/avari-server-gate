@@ -2,9 +2,13 @@ openapi: 3.0.3
 info:
   title: Avari Server Gate Management API
   description: >
-    API-first management daemon for Mieru (mita) proxy server.
+    API-first management daemon for Mieru (mita), Hysteria 2, AmneziaWG and VLESS + Reality.
     Listens only on 127.0.0.1:9081. Authenticated via Bearer token stored in /etc/avari-server-gate/token (0600).
     Business rules and lifecycle management for Ubuntu 24.04 and Debian 13 x86_64.
+    Every operation requires the bearer token and can therefore fail with 401 UNAUTHORIZED before
+    the handler runs; the recovery middleware can turn an unexpected panic into 500 INTERNAL_ERROR.
+    Error bodies use ErrorResponse. Per-operation error statuses and their code values are listed
+    in x-error-codes; documenting a status or code there that the runtime cannot emit is drift.
   version: 1.0.0
 
 servers:
@@ -71,6 +75,11 @@ paths:
                       $ref: '#/components/schemas/ProfileFormat'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
   /cascades:
     get:
       summary: List cascade pools and observed runtime state
@@ -255,7 +264,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         '500':
           $ref: '#/components/responses/ServerError'
-
   /status:
     get:
       summary: Get system, service, and mita proxy status
@@ -271,6 +279,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
 
   /installation:
     post:
@@ -295,6 +306,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INSTALLATION_REJECTED]
+        '401': [UNAUTHORIZED]
+        '500': [INSTALLATION_FAILED, INTERNAL_ERROR]
 
   /config:
     get:
@@ -311,6 +326,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [LOAD_CONFIG_FAILED, INTERNAL_ERROR]
     put:
       summary: Apply configuration with optimistic locking and rollback
       operationId: applyServerConfig
@@ -339,6 +357,11 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, MISSING_CONFIG, VALIDATION_FAILED]
+        '401': [UNAUTHORIZED]
+        '409': [CONFLICT]
+        '500': [APPLY_FAILED, INTERNAL_ERROR]
 
   /config/preview:
     post:
@@ -363,6 +386,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, PREVIEW_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
 
   /users:
     get:
@@ -379,6 +406,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
     post:
       summary: Add a new user with password hashing
       operationId: addUser
@@ -407,6 +437,11 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, INVALID_ARGUMENT, VALIDATION_FAILED]
+        '401': [UNAUTHORIZED]
+        '409': [USER_EXISTS]
+        '500': [ADD_USER_FAILED, INTERNAL_ERROR]
 
   /users/{name}:
     patch:
@@ -439,6 +474,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [RESET_PASSWORD_FAILED, INTERNAL_ERROR]
     delete:
       summary: Delete user
       operationId: deleteUser
@@ -455,12 +495,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [DELETE_USER_FAILED, INTERNAL_ERROR]
 
   /service:
     post:
@@ -485,6 +532,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
 
   /logs:
     get:
@@ -509,6 +560,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [LOGS_FAILED, INTERNAL_ERROR]
 
   /profiles/export:
     post:
@@ -531,7 +585,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          description: Password does not match stored hash
+          description: Missing or invalid bearer token, or password does not match the stored hash
           content:
             application/json:
               schema:
@@ -540,6 +594,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, INVALID_ARGUMENT, EXPORT_FAILED]
+        '401': [UNAUTHORIZED, INVALID_CREDENTIALS]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
 
   /profiles/export-bundle:
     post:
@@ -571,9 +630,20 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: Missing or invalid bearer token, or password does not match the stored hash
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, INVALID_ARGUMENT, EXPORT_FAILED]
+        '401': [UNAUTHORIZED, INVALID_CREDENTIALS]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
   /hysteria/install:
     post:
       summary: Install Hysteria
@@ -594,12 +664,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/InstallResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [HYSTERIA_INSTALL_FAILED, INTERNAL_ERROR]
   /hysteria/config:
     get:
       summary: Get Hysteria configuration
@@ -611,12 +682,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HysteriaConfig'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [HYSTERIA_CONFIG_FAILED, INTERNAL_ERROR]
     put:
       summary: Apply Hysteria configuration
       operationId: put_hysteria_config
@@ -655,6 +727,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, SAVE_CONFIG_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /hysteria/service:
     post:
       summary: Control Hysteria service
@@ -683,6 +759,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /hysteria/export:
     get:
       summary: Export Hysteria client
@@ -694,12 +774,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HysteriaExport'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [EXPORT_FAILED, INTERNAL_ERROR]
   /amneziawg/install:
     post:
       summary: Install AmneziaWG
@@ -729,8 +810,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AWGInstallResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
@@ -739,6 +818,11 @@ paths:
           $ref: '#/components/responses/ServerError'
         '504':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '409': [AWG_INSTALL_IN_PROGRESS]
+        '500': [AWG_INSTALL_FAILED, AWG_INSTALL_VERIFICATION_FAILED, INTERNAL_ERROR]
+        '504': [AWG_INSTALL_TIMEOUT]
   /amneziawg/status:
     get:
       summary: Get AmneziaWG status
@@ -750,12 +834,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AWGStatus'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [AWG_STATUS_FAILED, INTERNAL_ERROR]
   /amneziawg/clients:
     get:
       summary: List AmneziaWG clients
@@ -768,12 +853,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClientNames'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [AWG_LIST_FAILED, INTERNAL_ERROR]
     post:
       summary: Add AmneziaWG client
       description: Returns the same verified active profile on retry. Names are reserved after revoke. An uncertain create requires reconciliation.
@@ -810,6 +896,11 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [CLIENT_NOT_FOUND]
+        '500': [AWG_CLIENT_OPERATION_FAILED, INTERNAL_ERROR]
   /amneziawg/clients/{name}:
     parameters:
       - name: name
@@ -835,14 +926,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AWGClient'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [CLIENT_NOT_FOUND]
+        '500': [AWG_CLIENT_OPERATION_FAILED, INTERNAL_ERROR]
     delete:
       summary: Revoke an AmneziaWG client
       description: Repeated deletion verifies absence using the retained public key. An unknown name returns 404.
@@ -858,6 +954,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [CLIENT_NOT_FOUND]
+        '500': [AWG_CLIENT_OPERATION_FAILED, INTERNAL_ERROR]
   /amneziawg/service:
     post:
       summary: Control AmneziaWG service
@@ -886,6 +987,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /vless/status:
     get:
       summary: Get VLESS status
@@ -897,12 +1002,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessStatus'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [VLESS_STATUS_FAILED, INTERNAL_ERROR]
   /vless/install:
     post:
       summary: Install VLESS
@@ -914,12 +1020,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [VLESS_INSTALL_FAILED, INTERNAL_ERROR]
   /vless/config:
     get:
       summary: Get redacted VLESS configuration
@@ -931,12 +1038,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessConfig'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [LOAD_CONFIG_FAILED, INTERNAL_ERROR]
     put:
       summary: Create VLESS configuration
       operationId: put_vless_config
@@ -981,6 +1089,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, SAVE_CONFIG_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /vless/service:
     post:
       summary: Control VLESS service
@@ -1009,6 +1121,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /vless/export:
     get:
       summary: Export VLESS profile
@@ -1029,12 +1145,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessExport'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [EXPORT_FAILED, INTERNAL_ERROR]
   /vless/migrations/prepare:
     post:
       summary: Read-only migration assessment; commit is currently unavailable
@@ -1062,13 +1179,17 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: Sanitized conflict categories
+          description: Sanitized conflict categories; the body is a plan, not ErrorResponse
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessMigrationPlan'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [MIGRATION_PREPARE_FAILED, INTERNAL_ERROR]
   /vless/migrations/commit:
     post:
       summary: Commit is disabled pending durable recovery and legacy-writer exclusion
@@ -1086,12 +1207,18 @@ paths:
       responses:
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
         '503':
           description: Commit is unavailable and has made no changes
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
+        '503': [MIGRATION_DISABLED]
   /vless/clients:
     get:
       summary: List VLESS clients
@@ -1109,12 +1236,13 @@ paths:
                     type: array
                     items:
                       type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [VLESS_CLIENTS_FAILED, INTERNAL_ERROR]
     post:
       summary: Create or return existing VLESS client
       operationId: post_vless_clients
@@ -1141,6 +1269,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT, VLESS_CLIENT_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
   /vless/clients/{name}:
     parameters:
       - name: name
@@ -1158,28 +1290,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessClientProfile'
-        '404':
-          description: Client not found
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [VLESS_CLIENT_FAILED]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
     delete:
       summary: Delete VLESS client
       operationId: delete_vless_clients_name
       responses:
         '204':
           description: Operation succeeded
-        '404':
-          description: Client not found
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [VLESS_CLIENT_FAILED]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
 
   /credentials:
     get:
@@ -1606,7 +1748,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
-      description: Authentication failed or token missing
+      description: Authentication failed or token missing; the body code is always UNAUTHORIZED
       content:
         application/json:
           schema:
@@ -1624,7 +1766,9 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     ServerError:
-      description: Internal server error (sanitized, no raw stderr)
+      description: >
+        Internal server error (sanitized, no raw stderr). Also covers the recovery middleware
+        turning an unexpected panic into INTERNAL_ERROR for any operation.
       content:
         application/json:
           schema:
@@ -2104,18 +2248,25 @@ components:
           type: string
     ErrorResponse:
       type: object
+      description: >
+        Uniform error envelope returned by writeError. The code identifies the exact failure and is
+        stable for clients; message is sanitized and may be displayed. Every operation lists the
+        statuses and code values it can produce in x-error-codes.
       required:
         - code
         - message
       properties:
         code:
           type: string
+          description: Machine-readable failure code, see x-error-codes of the operation
           example: INVALID_ARGUMENT
         message:
           type: string
+          description: Sanitized human-readable message without secrets
           example: Invalid port specified
         details:
           type: string
+          description: Optional additional context; currently never populated by the runtime
           example: Port must be between 1 and 65535
 
     StatusResponse:
@@ -2533,7 +2684,8 @@ components:
               description: Идентификатор запроса Gate для корреляции.
               example: req_0192f0a0-7b3c-7d4e-8f60-123456789abc
             details:
-              type: [object, 'null']
+              type: object
+              nullable: true
               additionalProperties: true
               description: Необязательные структурированные детали (без секретов).
     CapabilitiesResponse:
@@ -2646,7 +2798,8 @@ components:
           example: 2
           description: Версия секрета; увеличивается при ротации. `0` допустим только для breakglass до первичного секрета.
         label:
-          type: [string, 'null']
+          type: string
+          nullable: true
           example: Пример профиля
         spec:
           $ref: '#/components/schemas/CredentialSpec'
@@ -2657,7 +2810,8 @@ components:
           type: string
           format: date-time
         last_applied_at:
-          type: [string, 'null']
+          type: string
+          nullable: true
           format: date-time
     CreateCredentialRequest:
       type: object
@@ -2765,21 +2919,22 @@ components:
             (`applied` или `failed`); `pending` допустим для наблюдаемого
             незавершённого применения/повтора после рестарта.
         revision_after:
-          type: [integer, 'null']
+          type: integer
+          nullable: true
           minimum: 1
         secret_version_after:
-          type: [integer, 'null']
+          type: integer
+          nullable: true
           minimum: 0
         error:
-          anyOf:
-            - type: object
-              required: [code, message]
-              properties:
-                code:
-                  $ref: '#/components/schemas/CredentialErrorCode'
-                message:
-                  type: string
-            - type: 'null'
+          type: object
+          nullable: true
+          required: [code, message]
+          properties:
+            code:
+              $ref: '#/components/schemas/CredentialErrorCode'
+            message:
+              type: string
           description: Ошибка операции без секретов.
         created_at:
           type: string
@@ -2796,4 +2951,5 @@ components:
           items:
             $ref: '#/components/schemas/Credential'
         next_cursor:
-          type: [string, 'null']
+          type: string
+          nullable: true

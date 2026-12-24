@@ -454,6 +454,9 @@ func (s *Server) handleGetAmneziaWGStatus(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "AWG_STATUS_FAILED", err.Error())
 		return
 	}
+	if status.Clients == nil {
+		status.Clients = []string{}
+	}
 	writeJSON(w, http.StatusOK, status)
 }
 
@@ -462,6 +465,9 @@ func (s *Server) handleListAmneziaWGClients(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "AWG_LIST_FAILED", err.Error())
 		return
+	}
+	if clients == nil {
+		clients = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"clients": clients,
@@ -628,6 +634,9 @@ func (s *Server) handleListVlessClients(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "VLESS_CLIENTS_FAILED", "Unable to list clients")
 		return
+	}
+	if names == nil {
+		names = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"clients": names})
 }
