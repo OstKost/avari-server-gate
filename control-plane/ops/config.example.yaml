@@ -1,0 +1,70 @@
+# Пример конфигурации Control Plane (Moria, https://cp.avari.dev).
+# Установить в /etc/avari-control-plane/config.yaml с правами 0600.
+# Секреты в этом файле не хранятся: мастер-ключ и JWT-ключ — отдельные файлы 0600,
+# Telegram bot token — отдельный файл 0600 или env AVARI_CP_TELEGRAM_BOT_TOKEN.
+
+listen_addr: 127.0.0.1:8099
+db_path: /var/lib/avari-control-plane/cp.db
+master_key_file: /etc/avari-control-plane/master.key
+jwt_key_file: /etc/avari-control-plane/jwt.key
+public_base_url: https://cp.avari.dev
+allowed_origins:
+  - https://cp.avari.dev
+webauthn_rp_id: cp.avari.dev
+webauthn_rp_name: Avari Control Plane
+
+# Необязательно: OTP через Telegram-бота (файл 0600 с токеном бота).
+telegram_bot_token_file: /etc/avari-control-plane/telegram_bot_token
+
+# Первичный администратор (opt-in): задаётся только при первом деплое и только
+# если БД пуста. Пароль передаётся через env AVARI_CP_BOOTSTRAP_ADMIN_PASSWORD,
+# в репозитории и конфиге не хранится. После создания удалить эти поля.
+bootstrap_admin_telegram_id: ""
+bootstrap_admin_login: ""
+
+settings:
+  max_active_profiles: 10
+  max_per_protocol: 3
+  admin_max_active_profiles: 10
+  admin_max_per_protocol: 3
+  pending_registration_limit: 100
+  registration_per_ip_per_hour: 10
+  auth_attempts_per_ip_per_minute: 30
+  auth_attempts_per_login_per_minute: 10
+  secret_requests_per_user_per_minute: 30
+  general_requests_per_user_per_minute: 240
+  orphan_grace_hours: 24
+  auth_date_max_age_seconds: 900
+  access_ttl_minutes: 15
+  refresh_ttl_hours: 720
+  step_up_max_age_minutes: 30
+  otp_ttl_minutes: 10
+  admin_code_ttl_minutes: 30
+  telegram_link_ttl_minutes: 10
+  passkey_challenge_ttl_minutes: 5
+
+gate:
+  remote_addr: 127.0.0.1:9081
+  connect_timeout_ms: 3000
+  request_timeout_ms: 10000
+  secret_timeout_ms: 15000
+  response_max_bytes: 1048576
+  max_concurrency: 10
+  health_interval_seconds: 30
+  reconcile_interval_seconds: 60
+  breaker_failure_threshold: 3
+  breaker_cooldown_seconds: 30
+  breaker_success_threshold: 2
+  poll_jitter_percent: 20
+
+worker:
+  poll_interval_ms: 500
+  lease_seconds: 30
+  base_backoff_ms: 500
+  max_backoff_ms: 30000
+  batch_size: 10
+
+argon2:
+  memory_kib: 65536
+  iterations: 1
+  parallelism: 4

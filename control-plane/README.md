@@ -1,0 +1,170 @@
+# Avari Control Plane (CP backend, CP-1/CP-3)
+
+Отдельный Go-модуль Control Plane для Avari Server Gate. Размещается на Moria,
+доступен как `https://cp.avari.dev`, слушает только `127.0.0.1:8099` (за nginx TLS 443).
+Не импортирует Go-пакеты Gate; общается с Gate узлов через SSH (`golang.org/x/crypto/ssh`,
+`direct-tcpip` к `127.0.0.1:9081`, отдельный Ed25519-ключ на узел, pin host key).
+
+> В этом репозитории только код, тесты, миграции и примеры конфигов/ops.
+> Реальные VPS/Moria не изменяются; все identifiers/токены/ключи/адреса в коде и примерах — фиктивные.
+
+## Структура
+
+```
+control-plane/
+  cmd/avari-control-plane/   CLI: serve, migrate, admin add, node seed/set-token, keys reencrypt, init
+  migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`)
+  internal/config/           YAML-конфиг + env overlays (без секретов в конфиге)
+  internal/cpsec/            AES-256-GCM токенов Gate (key_id, AAD node_id+token_version), Argon2id, коды/хэши
+  internal/auth/             JWT HS256, проверка Telegram initData HMAC-SHA256, WebAuthn verify (ES256/EdDSA)
+  internal/gate/             Gate-клиент: интерфейс Transport, SSHTransport, HTTPTransport (fake/dev),
+                             circuit breaker, таймауты, лимит конкурентности/ответа, идемпотентные операции
+  internal/fakegate/         in-process fake Gate для тестов (httptest/fake SSH)
+  internal/store/            доменные типы и интерфейс Store (абстракция для PostgreSQL)
+  internal/store/sqlite/     SQLite WAL-реализация репозитория
+  internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, outbox-воркер,
+                             reconcile, health-loop, passkey, админ-API, аудит
+  internal/testutil/         тестовые векторы WebAuthn (только для тестов)
+  ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
+  docs/openapi-discrepancies.md  допущения и расхождения по OpenAPI (контракт не редактировался)
+```
+
+## Модель данных и статусы
+
+SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql`:
+`users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`, `refresh_tokens`,
+`one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`, `credentials`,
+`operations` (outbox), `audit_events`, `settings`, `cascade_states`, `idempotency_keys`,
+`password_recovery_requests`.
+
+- Профиль: `provisioning → active|failed`; `active → unavailable|rotation_pending|revocation_pending`;
+  `unavailable → active|rotation_pending|revocation_pending`; `rotation_pending → active|failed`;
+  `revocation_pending → revoked`. Секреты профилей в CP не хранятся.
+- Операция: `pending|dispatched|applied|failed|unknown`, lease (`lease_owner`, `lease_until`),
+  single-flight на credential, backoff+jitter (детерминированный), `Idempotency-Key`.
+- Токены Gate: только шифротекст AES-256-GCM (`gate_token_ciphertext`), `key_id` в конверте,
+  AAD `node_id:token_version`, nonce уникален.
+
+## Сборка и тесты
+
+```sh
+cd control-plane
+go build ./cmd/avari-control-plane
+go test ./...
+go vet ./...
+```
+
+Тесты (unit + httptest с fake Gate и fake SSH) покрывают матрицу roadmap: initData
+(валидный/невалидный/просроченный/повтор/чужой user/подмена), JWT (expiry, ротация refresh,
+reuse → отзыв семейства, logout, step-up 30 мин), CSRF/Origin/Referer, RBAC/IDOR, rate limit
+(регистрация/вход/секрет), passkey register/login/delete, outbox (идемпотентность create/rotate/revoke,
+lost reply, lease/single-flight, retry/backoff, offline `rotation_pending`/`revocation_pending`, рестарт),
+reconcile (orphan → аудит + авто-отзыв после 24ч, breakglass игнорируется, профиль без credential
+не пересоздаёт секрет), квоты 10/3 и pending-резервирование, лимиты узла 80%/100%, availability
+(нет Entry/нет Exit/оба/1 Exit/0 Exit/Mithlond/Gate unknown), circuit breaker (3 ошибки → open 30с →
+half-open → 2 успеха → healthy), host key pin/смена ключа, secret `Cache-Control: no-store` и
+отсутствие секретов в логах/БД/аудите, bootstrap AWG Direct, ручной switch и автономный failover.
+
+## Конфигурация и секреты
+
+- `/etc/avari-control-plane/config.yaml` (`0600`) — пример: `ops/config.example.yaml`.
+- `/etc/avari-control-plane/master.key` (`0600`, каталог `0700`) — 32 случайных байта;
+  путь переопределяется `AVARI_CP_MASTER_KEY_FILE`. Для ротации ключей рядом можно положить
+  `master.key.<old>` и выполнить `keys reencrypt`.
+- `/etc/avari-control-plane/jwt.key` (`0600`) — ≥32 байт случайной строки (например hex).
+- Telegram bot token: файл `0600` (`telegram_bot_token_file`) или env `AVARI_CP_TELEGRAM_BOT_TOKEN`.
+- SSH-ключи узлов: `/etc/avari-control-plane/ssh/<slug>.key` (`0600`).
+- Токены Gate: файл `0600`, импортируются `node set-token`/`node seed` и в БД попадают только зашифрованными.
+
+Сгенерировать ключи (не перезаписывает существующие):
+
+```sh
+avari-control-plane init --config /etc/avari-control-plane/config.yaml
+```
+
+## Развёртывание CP-0 (пример; не применялось на Moria)
+
+1. Создать системного пользователя `avari-control-plane`, каталоги:
+   `/etc/avari-control-plane` (`0700`), `/etc/avari-control-plane/ssh` (`0700`),
+   `/etc/avari-control-plane/gate-tokens` (`0700`), `/var/lib/avari-control-plane` (`0700`),
+   `/var/lib/avari-control-plane/backups` (`0700`).
+2. Установить бинарь `/usr/local/bin/avari-control-plane`, `ops/config.example.yaml` → `config.yaml` (`0600`).
+3. `avari-control-plane init` (создаст `master.key`, `jwt.key`, `0600`).
+4. На каждом узле добавить публичный SSH-ключ CP в `authorized_keys` с
+   `restrict,port-forwarding,permitopen="127.0.0.1:9081",from="<MORIA_IP>"` (`ops/ssh/authorized_keys.example`),
+   снять host key pin узла, положить токен Gate в файл `0600` на Moria.
+5. Заполнить `ops/nodes.example.yaml` реальными адресами/pin (вне репозитория) и выполнить:
+   ```sh
+   avari-control-plane node seed --config /etc/avari-control-plane/config.yaml --file /etc/avari-control-plane/nodes.yaml
+   ```
+6. Создать первого администратора (CLI, пароль не в argv):
+   ```sh
+   read -rs AVARI_CP_ADMIN_PASSWORD && export AVARI_CP_ADMIN_PASSWORD
+   avari-control-plane admin add --config /etc/avari-control-plane/config.yaml \
+     --login admin --role admin --telegram-id '<telegram_user_id>'
+   unset AVARI_CP_ADMIN_PASSWORD
+   ```
+   Либо opt-in env при первом старте: `bootstrap_admin_telegram_id`, `bootstrap_admin_login`,
+   `AVARI_CP_BOOTSTRAP_ADMIN_PASSWORD` (создаётся только при пустой БД).
+7. Установить `ops/systemd/avari-control-plane.service`, `systemctl daemon-reload && systemctl enable --now avari-control-plane`.
+8. Установить `ops/nginx/cp.avari.dev.conf` (443 → `127.0.0.1:8099`), проверить, что почтовые
+   сервисы/порты Moria не затронуты, и что `https://cp.avari.dev/healthz` отвечает.
+9. Настроить бэкапы `ops/backup/` (age-ключ отдельно от архива; `master.key` в бэкап не входит).
+
+`/healthz` — liveness (200), `/readyz` — проверка БД (200/503). Секреты в логах не пишутся.
+
+## Реализованные endpoints (по `api/control-plane.openapi.yaml`)
+
+- Service: `GET /healthz`, `GET /readyz`.
+- Auth: `POST /v1/auth/register|login|refresh|logout|step-up`, passkey login/register options+verify,
+  `POST /v1/auth/telegram/initdata|link`, `POST /v1/auth/password/forgot|reset`.
+- Account: `GET /v1/me`, `GET /v1/me/registration`, passkeys list/delete, telegram link-code/unlink.
+- Availability: `GET /v1/availability` (direct/cascade по протоколам, пул Exit, активный Exit,
+  degraded/причины, имена/страны, Mithlond исключён для `role=user`).
+- Profiles: `GET/POST /v1/profiles`, `GET /v1/profiles/{id}`, `POST .../rotate|revoke|secret`,
+  `GET /v1/operations/{id}`.
+- Admin: registrations list/approve/reject/bootstrap; users list/get/patch/reset-code/revoke-sessions;
+  profiles list; nodes list/get/patch/capabilities; cascades overview/switch; operations; audit.
+
+Cookie-эндпоинты (`refresh`, `logout`) требуют `Origin`/`Referer` только `https://cp.avari.dev`
+и `X-CSRF-Token`; access JWT только `Authorization: Bearer`. CORS без wildcard.
+
+## Gate-клиент и устойчивость
+
+- SSH внутри процесса CP: отдельный ключ на узел, host key pin (пустой/несовпадающий pin → отказ,
+  auto-accept запрещён; смена ключа → узел `unhealthy`/`unavailable` + аудит `node.host_key_changed`),
+  `direct-tcpip` к `127.0.0.1:9081` без локальных портов.
+- Таймауты: connect 3с, запрос 10с, секрет/создание 15с; лимит ответа 1 MiB; конкурентность 10/узел;
+  circuit breaker 3 ошибки → open 30с → half-open 1 проба → 2 успеха → healthy.
+- Health-poll раз в 30с ±20% jitter: `capabilities`, `status`, для Entry — `cascades`; синхронизация
+  активного Exit и аудит `cascade.failover_observed`.
+- Outbox-воркер: lease 30с, single-flight по credential, retry с backoff+jitter; при потере ответа
+  проверяет `GET /v1/operations/{operation_id}` и/или повторяет идемпотентный вызов с тем же `operation_id`;
+  без открытой транзакции БД на время HTTP-вызовов.
+- Reconcile: сверка `credential_id`/статусов/capabilities; orphan managed → аудит и авто-отзыв после
+  grace 24ч (настраивается `settings`/`orphan_grace_hours`); `kind=breakglass` игнорируется;
+  профиль CP без credential на Gate → `unavailable`/`failed` без пересоздания секрета.
+
+## CLI
+
+```sh
+avari-control-plane serve --config /etc/avari-control-plane/config.yaml
+avari-control-plane migrate --config ...
+avari-control-plane admin add --login admin --telegram-id '...' [--password-file path]
+avari-control-plane node seed --file nodes.yaml --config ...
+avari-control-plane node set-token --slug bree --token-file /etc/avari-control-plane/gate-tokens/bree.token --config ...
+avari-control-plane keys reencrypt --config ...   # перешифровка токенов новым master.key (старые master.key.* рядом)
+avari-control-plane init --config ...             # генерация master.key и jwt.key (0600)
+```
+
+## Известные ограничения волны 1
+
+- Telegram-бот для OTP: есть интерфейс `Notifier` и HTTP-реализация `TelegramBotNotifier`
+  (используется, если задан bot token); при отсутствии токена работает админ-выдача кода
+  (`POST /v1/admin/users/{id}/reset-code`). Сетевые вызовы в тестах не выполняются.
+- WebAuthn: реализована серверная проверка challenge/origin/type, CBOR attestationObject,
+  COSE-ключ и подписи assert (ES256/EdDSA); attestation statement (кроме `none`) не валидируется
+  (attestation `none`); challenge одноразовый, TTL 5 мин.
+- PostgreSQL: слой репозитория абстрагирован интерфейсом `store.Store`; реализация пока SQLite WAL.
+- Ручной switch Exit использует существующий Gate API каскадов (`api/openapi.yaml`), т.к.
+  `api/gate-credentials.openapi.yaml` не описывает cascade state/switch — см. `docs/openapi-discrepancies.md`.
