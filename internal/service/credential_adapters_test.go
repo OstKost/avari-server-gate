@@ -722,6 +722,82 @@ func TestCredentialFileAtomicPreservesMetadataAndAppliesAdapterDefaults(t *testi
 	}
 }
 
+func TestCredentialNodeDomainValidationAndProfilesRefused(t *testing.T) {
+	if got := DefaultCredentialNodeConfig().Domain; got != "" {
+		t.Fatalf("default node domain = %q, want empty", got)
+	}
+	cases := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"angmar.avari.dev", "angmar.avari.dev", true},
+		{" Angmar.Avari.Dev ", "angmar.avari.dev", true},
+		{"179.253.183.133", "179.253.183.133", true},
+		{"", "", false},
+		{"localhost", "", false},
+		{"LOCALHOST", "", false},
+		{"node.localhost", "", false},
+		{"127.0.0.1", "", false},
+		{"::1", "", false},
+		{"0.0.0.0", "", false},
+		{"https://angmar.avari.dev", "", false},
+		{"angmar.avari.dev:51820", "", false},
+		{"angmar.avari.dev/path", "", false},
+		{"angmar..avari.dev", "", false},
+	}
+	for _, tc := range cases {
+		got, err := normalizeCredentialNodeDomain(tc.in)
+		if tc.ok {
+			if err != nil || got != tc.want {
+				t.Fatalf("normalize %q = %q, %v; want %q", tc.in, got, err, tc.want)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrCredentialNodeDomain) {
+			t.Fatalf("normalize %q error = %v, want ErrCredentialNodeDomain", tc.in, err)
+		}
+	}
+
+	dir := t.TempDir()
+	awgPath := filepath.Join(dir, "awg0.conf")
+	initial := "[Interface]\nPrivateKey = " + base64.StdEncoding.EncodeToString(bytesRepeat(7, 32)) +
+		"\nAddress = 10.66.66.1/24\nListenPort = 51820\nMTU = 1280\n\n[Peer]\n#_Name = legacy\nPublicKey = " +
+		base64.StdEncoding.EncodeToString(bytesRepeat(9, 32)) + "\nPresharedKey = " +
+		base64.StdEncoding.EncodeToString(bytesRepeat(8, 32)) + "\nAllowedIPs = 10.66.66.11/32\n"
+	if err := os.WriteFile(awgPath, []byte(initial), 0600); err != nil {
+		t.Fatal(err)
+	}
+	awgSecret, err := generateCredentialSecret(CredentialProtocolAWG, "10.66.66.32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mieruRec := credentialRecord{Credential: Credential{CredentialID: testCredUUID(401), Protocol: CredentialProtocolMieru, Route: CredentialRouteDirect, Spec: CredentialSpec{Username: "u-domain"}}, Secret: credentialSecret{Password: "pass"}}
+	hy2Rec := credentialRecord{Credential: Credential{CredentialID: testCredUUID(402), Protocol: CredentialProtocolHy2, Route: CredentialRouteDirect}, Secret: credentialSecret{Password: "pass"}}
+	awgRec := credentialRecord{Credential: Credential{CredentialID: testCredUUID(403), Protocol: CredentialProtocolAWG, Route: CredentialRouteDirect, Spec: CredentialSpec{Username: "u-domain", ClientIP: "10.66.66.32"}}, Secret: awgSecret}
+
+	for _, domain := range []string{"", "localhost", "127.0.0.1"} {
+		mieru := &MieruCredentialAdapter{Path: filepath.Join(dir, "missing.json"), Port: 28443, Domain: domain}
+		if resp, err := mieru.RenderSecret(mieruRec, ProfileFormatMieruJSON); !errors.Is(err, ErrCredentialNodeDomain) || resp != nil {
+			t.Fatalf("mieru domain %q: resp=%+v err=%v", domain, resp, err)
+		}
+		cfg := DefaultCredentialNodeConfig()
+		cfg.Domain = domain
+		cfg.AWGConfigPath = awgPath
+		adapters := NewSystemCredentialAdapters(cfg, newFakeCredentialRunner())
+		hy2, _ := adapters.Lookup(CredentialProtocolHy2, CredentialRouteDirect)
+		for _, format := range []ProfileFormat{ProfileFormatHysteria2URI, ProfileFormatHysteria2YAML} {
+			if resp, err := hy2.RenderSecret(hy2Rec, format); !errors.Is(err, ErrCredentialNodeDomain) || resp != nil {
+				t.Fatalf("hy2 domain %q format %s: resp=%+v err=%v", domain, format, resp, err)
+			}
+		}
+		awg, _ := adapters.Lookup(CredentialProtocolAWG, CredentialRouteDirect)
+		if resp, err := awg.RenderSecret(awgRec, ProfileFormatAWGConf); !errors.Is(err, ErrCredentialNodeDomain) || resp != nil {
+			t.Fatalf("awg domain %q: resp=%+v err=%v", domain, resp, err)
+		}
+	}
+}
+
 func pub3Of(secret credentialSecret) string {
 	pub, _ := awgPublicKey(secret.PrivateKey)
 	return pub

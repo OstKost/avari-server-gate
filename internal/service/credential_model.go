@@ -36,6 +36,7 @@ var (
 	ErrCredentialRevisionConflict  = errors.New("credential revision conflict")
 	ErrCredentialNotFound          = errors.New("credential not found")
 	ErrCredentialSecretUnavailable = errors.New("credential secret is unavailable")
+	ErrCredentialNodeDomain        = errors.New("node domain is not configured for client profiles")
 	ErrCredentialOperationNotFound = errors.New("gate operation not found")
 	ErrCredentialApplyFailed       = errors.New("credential apply failed")
 	ErrCredentialInternal          = errors.New("credential state unavailable")

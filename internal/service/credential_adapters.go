@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -124,7 +125,9 @@ type CredentialNodeConfig struct {
 
 func DefaultCredentialNodeConfig() CredentialNodeConfig {
 	return CredentialNodeConfig{
-		Domain:              "localhost",
+		// Domain intentionally has no default: client profiles must never point
+		// at localhost. It is set from --node-domain / AVARI_NODE_DOMAIN.
+		Domain:              "",
 		MieruDirectPath:     "/etc/mita/server_config.json",
 		MieruDirectPort:     28443,
 		MieruCascadePath:    "/etc/avari-cascade/mieru-cascade/server_config.json",
@@ -151,11 +154,41 @@ func DefaultCredentialNodeConfig() CredentialNodeConfig {
 	}
 }
 
+func normalizeCredentialNodeDomain(value string) (string, error) {
+	domain := strings.ToLower(strings.TrimSpace(value))
+	if domain == "" {
+		return "", fmt.Errorf("%w: set --node-domain or AVARI_NODE_DOMAIN", ErrCredentialNodeDomain)
+	}
+	if domain == "localhost" || strings.HasSuffix(domain, ".localhost") {
+		return "", fmt.Errorf("%w: %q is a loopback host", ErrCredentialNodeDomain, value)
+	}
+	if strings.ContainsAny(domain, " \t\r\n/:@?#[]") {
+		return "", fmt.Errorf("%w: %q must be a hostname or IPv4 address without scheme, port or path", ErrCredentialNodeDomain, value)
+	}
+	if ip := net.ParseIP(domain); ip != nil {
+		if ip.To4() == nil {
+			return "", fmt.Errorf("%w: %q must be a hostname or IPv4 address", ErrCredentialNodeDomain, value)
+		}
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
+			return "", fmt.Errorf("%w: %q is not a reachable public node address", ErrCredentialNodeDomain, value)
+		}
+		return domain, nil
+	}
+	if domain == "." || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") || strings.Contains(domain, "..") {
+		return "", fmt.Errorf("%w: %q is not a valid node domain", ErrCredentialNodeDomain, value)
+	}
+	return domain, nil
+}
+
+// ValidateCredentialNodeDomain reports whether value can be used as the public
+// endpoint host in exported client profiles.
+func ValidateCredentialNodeDomain(value string) error {
+	_, err := normalizeCredentialNodeDomain(value)
+	return err
+}
+
 func (c CredentialNodeConfig) withDefaults() CredentialNodeConfig {
 	d := DefaultCredentialNodeConfig()
-	if c.Domain == "" {
-		c.Domain = d.Domain
-	}
 	if c.MieruDirectPath == "" {
 		c.MieruDirectPath = d.MieruDirectPath
 	}
@@ -735,9 +768,9 @@ func (a *MieruCredentialAdapter) RenderSecret(rec credentialRecord, format Profi
 	if port <= 0 {
 		port = DefaultCredentialNodeConfig().MieruDirectPort
 	}
-	domain := a.Domain
-	if domain == "" {
-		domain = "localhost"
+	domain, err := normalizeCredentialNodeDomain(a.Domain)
+	if err != nil {
+		return nil, err
 	}
 	payload, err := json.MarshalIndent(map[string]any{
 		"server":      domain,
@@ -923,9 +956,9 @@ func (a *HysteriaCredentialAdapter) RenderSecret(rec credentialRecord, format Pr
 	if a.Route == CredentialRouteCascade {
 		port = a.cfg.HysteriaCascadePort
 	}
-	domain := a.cfg.Domain
-	if domain == "" {
-		domain = "localhost"
+	domain, err := normalizeCredentialNodeDomain(a.cfg.Domain)
+	if err != nil {
+		return nil, err
 	}
 	if format == "" {
 		format = ProfileFormatHysteria2URI
@@ -1299,9 +1332,9 @@ func (a *AWGCredentialAdapter) RenderSecret(rec credentialRecord, format Profile
 	if port <= 0 {
 		port = a.cfg.AWGPort
 	}
-	domain := a.cfg.Domain
-	if domain == "" {
-		domain = "localhost"
+	domain, err := normalizeCredentialNodeDomain(a.cfg.Domain)
+	if err != nil {
+		return nil, err
 	}
 	var b strings.Builder
 	b.WriteString("[Interface]\n")
