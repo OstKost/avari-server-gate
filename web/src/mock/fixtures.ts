@@ -1,0 +1,657 @@
+import type {
+  AuditEvent,
+  BootstrapProvisioning,
+  Operation,
+  Passkey,
+  Protocol,
+  QuotaOverride,
+  UserStatus,
+} from '../api/types';
+
+/** Внутреннее состояние mock Control Plane. Все значения — фиктивные. */
+
+export interface MockCapability {
+  protocol: Protocol;
+  direct: boolean;
+  cascade_entry: boolean;
+  cascade_exit: boolean;
+  split_enabled: boolean;
+  max_credentials: number;
+  current_credentials: number;
+}
+
+export interface MockNode {
+  node_id: string;
+  slug: string;
+  display_name: string;
+  country: string;
+  enabled: boolean;
+  admin_only: boolean;
+  gate_reachable: boolean;
+  health_state: 'healthy' | 'unhealthy' | 'unknown';
+  last_error_class: string | null;
+  last_checked: string | null;
+  egress_health: 'healthy' | 'unhealthy' | 'unknown';
+  capabilities: MockCapability[];
+  revision: number;
+  updated_at: string;
+}
+
+export interface MockUser {
+  user_id: string;
+  login: string;
+  password: string;
+  role: 'user' | 'admin';
+  status: UserStatus;
+  telegram_user_id: string | null;
+  telegram_username: string | null;
+  telegram_linked_at: string | null;
+  passkeys: Passkey[];
+  quota_override: QuotaOverride | null;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+  last_login_at: string | null;
+}
+
+export interface MockRegistration {
+  registration_id: string;
+  user_id: string;
+  login: string;
+  note: string | null;
+  telegram_username: string | null;
+  telegram_user_id: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  reason: string | null;
+  decided_by: string | null;
+  submitted_at: string;
+  decided_at: string | null;
+  bootstrap: BootstrapProvisioning;
+}
+
+export type MockBaseProfileStatus =
+  | 'active'
+  | 'provisioning'
+  | 'rotation_pending'
+  | 'revocation_pending'
+  | 'revoked'
+  | 'failed';
+
+export interface MockProfile {
+  profile_id: string;
+  credential_id: string;
+  user_id: string;
+  label: string | null;
+  protocol: Protocol;
+  route: 'direct' | 'cascade';
+  node_id: string;
+  admin_only: boolean;
+  base_status: MockBaseProfileStatus;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+  last_observed_at: string | null;
+}
+
+export type MockOperationAction = 'create' | 'rotate' | 'revoke' | 'switch_cascade';
+
+export interface MockOperation extends Operation {
+  /** Внутренние поля mock, не отдаются в API. */
+  _apply_at: number;
+  _action: MockOperationAction;
+  _target_node_id: string | null;
+  _target_profile_id: string | null;
+  _target_protocol: Protocol | null;
+}
+
+export interface MockSession {
+  session_id: string;
+  family_id: string;
+  user_id: string;
+  refresh_token: string;
+  csrf_token: string;
+  auth_time: number;
+  created_at: number;
+  expires_at: number;
+  revoked: boolean;
+  used_refresh_tokens: string[];
+}
+
+export interface MockAccessToken {
+  token: string;
+  user_id: string;
+  session_id: string;
+  auth_time: number;
+  expires_at: number;
+}
+
+export interface MockChallenge {
+  challenge_id: string;
+  user_id: string | null;
+  purpose: 'login' | 'register';
+  expires_at: number;
+  used: boolean;
+}
+
+export interface MockCode {
+  code: string;
+  purpose: 'telegram_link' | 'recovery';
+  user_id: string;
+  expires_at: number;
+  used: boolean;
+}
+
+export interface MockCascadeState {
+  active_node_id: string | null;
+  source: 'gate_failover' | 'manual';
+  revision: number;
+  last_checked: string | null;
+}
+
+export interface MockAuditRecord extends AuditEvent {}
+
+export interface MockState {
+  users: MockUser[];
+  registrations: MockRegistration[];
+  profiles: MockProfile[];
+  operations: MockOperation[];
+  sessions: MockSession[];
+  accessTokens: MockAccessToken[];
+  challenges: MockChallenge[];
+  codes: MockCode[];
+  nodes: MockNode[];
+  cascades: Record<Protocol, MockCascadeState>;
+  audit: MockAuditRecord[];
+  gate_reachable: boolean;
+  sequence: number;
+}
+
+export const IDS = {
+  admin: '0192f0a0-7b3c-7d4e-8f60-000000000101',
+  demo: '0192f0a0-7b3c-7d4e-8f60-000000000102',
+  demo2: '0192f0a0-7b3c-7d4e-8f60-000000000103',
+  waiting: '0192f0a0-7b3c-7d4e-8f60-000000000104',
+  rejected: '0192f0a0-7b3c-7d4e-8f60-000000000105',
+  rivendell: '0192f0a0-7b3c-7d4e-8f60-000000000201',
+  bree: '0192f0a0-7b3c-7d4e-8f60-000000000202',
+  narsil: '0192f0a0-7b3c-7d4e-8f60-000000000203',
+  angmar: '0192f0a0-7b3c-7d4e-8f60-000000000204',
+  isengard: '0192f0a0-7b3c-7d4e-8f60-000000000205',
+  mithlond: '0192f0a0-7b3c-7d4e-8f60-000000000206',
+  profileLaptop: '0192f0a0-7b3c-7d4e-8f60-000000000301',
+  profilePhone: '0192f0a0-7b3c-7d4e-8f60-000000000302',
+  profileRouter: '0192f0a0-7b3c-7d4e-8f60-000000000303',
+  profileOldPc: '0192f0a0-7b3c-7d4e-8f60-000000000304',
+  profileTablet: '0192f0a0-7b3c-7d4e-8f60-000000000305',
+  profileAdmin: '0192f0a0-7b3c-7d4e-8f60-000000000306',
+  registrationWaiting: '0192f0a0-7b3c-7d4e-8f60-000000000401',
+  registrationRejected: '0192f0a0-7b3c-7d4e-8f60-000000000402',
+  opCreateLaptop: '0192f0a0-7b3c-7d4e-8f60-000000000501',
+  opCreatePhone: '0192f0a0-7b3c-7d4e-8f60-000000000502',
+} as const;
+
+export const EXAMPLE_PASSWORDS = {
+  admin: 'EXAMPLE_ADMIN_PASS_123',
+  demo: 'EXAMPLE_USER_PASS_123',
+  demo2: 'EXAMPLE_USER2_PASS_123',
+  waiting: 'EXAMPLE_WAITING_PASS_123',
+  rejected: 'EXAMPLE_REJECTED_PASS_123',
+} as const;
+
+function cap(
+  protocol: Protocol,
+  flags: { direct?: boolean; entry?: boolean; exit?: boolean; split?: boolean; max?: number; current?: number },
+): MockCapability {
+  return {
+    protocol,
+    direct: flags.direct ?? false,
+    cascade_entry: flags.entry ?? false,
+    cascade_exit: flags.exit ?? false,
+    split_enabled: flags.split ?? false,
+    max_credentials: flags.max ?? 500,
+    current_credentials: flags.current ?? 0,
+  };
+}
+
+export function createInitialState(nowIso: string): MockState {
+  const nodes: MockNode[] = [
+    {
+      node_id: IDS.rivendell,
+      slug: 'rivendell',
+      display_name: 'Rivendell',
+      country: 'RU',
+      enabled: true,
+      admin_only: false,
+      gate_reachable: true,
+      health_state: 'healthy',
+      last_error_class: null,
+      last_checked: nowIso,
+      egress_health: 'healthy',
+      capabilities: [
+        cap('mieru', { direct: true, entry: true, exit: false, split: true, max: 500, current: 120 }),
+        cap('hy2', { direct: true, entry: true, exit: false, split: true, max: 500, current: 86 }),
+        cap('awg', { direct: true, entry: true, exit: false, split: true, max: 100, current: 24 }),
+      ],
+      revision: 1,
+      updated_at: nowIso,
+    },
+    {
+      node_id: IDS.bree,
+      slug: 'bree',
+      display_name: 'Bree',
+      country: 'NL',
+      enabled: true,
+      admin_only: false,
+      gate_reachable: true,
+      health_state: 'healthy',
+      last_error_class: null,
+      last_checked: nowIso,
+      egress_health: 'healthy',
+      capabilities: [
+        cap('mieru', { direct: true, exit: true, max: 500, current: 142 }),
+        cap('hy2', { direct: true, exit: true, max: 500, current: 99 }),
+        cap('awg', { direct: true, exit: true, max: 100, current: 31 }),
+      ],
+      revision: 1,
+      updated_at: nowIso,
+    },
+    {
+      node_id: IDS.narsil,
+      slug: 'narsil',
+      display_name: 'Narsil',
+      country: 'US',
+      enabled: true,
+      admin_only: false,
+      gate_reachable: true,
+      health_state: 'healthy',
+      last_error_class: null,
+      last_checked: nowIso,
+      egress_health: 'healthy',
+      capabilities: [
+        cap('mieru', { direct: true, max: 500, current: 55 }),
+        cap('hy2', { direct: true, max: 500, current: 40 }),
+        cap('awg', { direct: true, max: 100, current: 18 }),
+      ],
+      revision: 1,
+      updated_at: nowIso,
+    },
+    {
+      node_id: IDS.angmar,
+      slug: 'angmar',
+      display_name: 'Angmar',
+      country: 'SG',
+      enabled: true,
+      admin_only: false,
+      gate_reachable: true,
+      health_state: 'healthy',
+      last_error_class: null,
+      last_checked: nowIso,
+      egress_health: 'healthy',
+      capabilities: [
+        // 410/500 = 82%: демонстрирует предупреждение о ёмкости в админке.
+        cap('mieru', { direct: true, max: 500, current: 410 }),
+        cap('hy2', { direct: true, max: 500, current: 61 }),
+        cap('awg', { direct: true, max: 100, current: 44 }),
+      ],
+      revision: 1,
+      updated_at: nowIso,
+    },
+    {
+      node_id: IDS.isengard,
+      slug: 'isengard',
+      display_name: 'Isengard',
+      country: 'FI',
+      enabled: true,
+      admin_only: false,
+      gate_reachable: false,
+      health_state: 'unhealthy',
+      last_error_class: 'timeout',
+      last_checked: nowIso,
+      egress_health: 'unknown',
+      capabilities: [
+        cap('mieru', { direct: true, exit: true, max: 500, current: 71 }),
+        cap('hy2', { direct: true, exit: true, max: 500, current: 33 }),
+        cap('awg', { direct: true, exit: true, max: 100, current: 19 }),
+      ],
+      revision: 1,
+      updated_at: nowIso,
+    },
+    {
+      node_id: IDS.mithlond,
+      slug: 'mithlond',
+      display_name: 'Mithlond',
+      country: 'JP',
+      enabled: true,
+      admin_only: true,
+      gate_reachable: true,
+      health_state: 'healthy',
+      last_error_class: null,
+      last_checked: nowIso,
+      egress_health: 'healthy',
+      capabilities: [
+        cap('hy2', { direct: true, max: 500, current: 3 }),
+        cap('awg', { direct: true, max: 100, current: 2 }),
+      ],
+      revision: 1,
+      updated_at: nowIso,
+    },
+  ];
+
+  const passkey = (id: string, label: string, createdAt: string): Passkey => ({
+    passkey_id: id,
+    label,
+    created_at: createdAt,
+    last_used_at: null,
+  });
+
+  const users: MockUser[] = [
+    {
+      user_id: IDS.admin,
+      login: 'admin',
+      password: EXAMPLE_PASSWORDS.admin,
+      role: 'admin',
+      status: 'active',
+      telegram_user_id: '100000001',
+      telegram_username: 'example_admin_tg',
+      telegram_linked_at: nowIso,
+      passkeys: [passkey('0192f0a0-7b3c-7d4e-8f60-000000000601', 'YubiKey администратора', nowIso)],
+      quota_override: null,
+      revision: 2,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_login_at: nowIso,
+    },
+    {
+      user_id: IDS.demo,
+      login: 'demo',
+      password: EXAMPLE_PASSWORDS.demo,
+      role: 'user',
+      status: 'active',
+      telegram_user_id: '100000002',
+      telegram_username: 'example_demo_tg',
+      telegram_linked_at: nowIso,
+      passkeys: [passkey('0192f0a0-7b3c-7d4e-8f60-000000000602', 'Ноутбук (Touch ID)', nowIso)],
+      quota_override: null,
+      revision: 4,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_login_at: nowIso,
+    },
+    {
+      user_id: IDS.demo2,
+      login: 'demo2',
+      password: EXAMPLE_PASSWORDS.demo2,
+      role: 'user',
+      status: 'active',
+      telegram_user_id: null,
+      telegram_username: null,
+      telegram_linked_at: null,
+      passkeys: [],
+      quota_override: null,
+      revision: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_login_at: null,
+    },
+    {
+      user_id: IDS.waiting,
+      login: 'waiting_user',
+      password: EXAMPLE_PASSWORDS.waiting,
+      role: 'user',
+      status: 'pending_approval',
+      telegram_user_id: null,
+      telegram_username: 'waiting_example_tg',
+      telegram_linked_at: null,
+      passkeys: [],
+      quota_override: null,
+      revision: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_login_at: null,
+    },
+    {
+      user_id: IDS.rejected,
+      login: 'rejected_user',
+      password: EXAMPLE_PASSWORDS.rejected,
+      role: 'user',
+      status: 'rejected',
+      telegram_user_id: null,
+      telegram_username: null,
+      telegram_linked_at: null,
+      passkeys: [],
+      quota_override: null,
+      revision: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_login_at: null,
+    },
+  ];
+
+  const reg = (
+    id: string,
+    userId: string,
+    login: string,
+    status: 'pending' | 'approved' | 'rejected',
+    extra: Partial<MockRegistration> = {},
+  ): MockRegistration => ({
+    registration_id: id,
+    user_id: userId,
+    login,
+    note: null,
+    telegram_username: null,
+    telegram_user_id: null,
+    status,
+    reason: null,
+    decided_by: null,
+    submitted_at: nowIso,
+    decided_at: null,
+    bootstrap: {
+      status: 'awaiting_node',
+      protocol: 'awg',
+      route: 'direct',
+      profile_id: null,
+      node_id: null,
+      node_display_name: null,
+      country: null,
+      operation_id: null,
+      reason: null,
+    },
+    ...extra,
+  });
+
+  const registrations: MockRegistration[] = [
+    reg(IDS.registrationWaiting, IDS.waiting, 'waiting_user', 'pending', {
+      note: 'Доступ для личного ноутбука (закрытая бета)',
+      telegram_username: 'waiting_example_tg',
+    }),
+    reg(IDS.registrationRejected, IDS.rejected, 'rejected_user', 'rejected', {
+      reason: 'Закрытая бета: лимит участников исчерпан',
+      decided_by: IDS.admin,
+      decided_at: nowIso,
+    }),
+  ];
+
+  const baseProfile = (
+    profile_id: string,
+    credential_id: string,
+    user_id: string,
+    label: string,
+    protocol: Protocol,
+    route: 'direct' | 'cascade',
+    node_id: string,
+    base_status: MockBaseProfileStatus,
+    revision: number,
+    admin_only = false,
+  ): MockProfile => ({
+    profile_id,
+    credential_id,
+    user_id,
+    label,
+    protocol,
+    route,
+    node_id,
+    admin_only,
+    base_status,
+    revision,
+    created_at: nowIso,
+    updated_at: nowIso,
+    last_observed_at: base_status === 'active' ? nowIso : null,
+  });
+
+  const profiles: MockProfile[] = [
+    baseProfile(
+      IDS.profileLaptop,
+      '0192f0a0-7b3c-7d4e-8f60-000000000701',
+      IDS.demo,
+      'Ноутбук',
+      'awg',
+      'direct',
+      IDS.bree,
+      'active',
+      2,
+    ),
+    baseProfile(
+      IDS.profilePhone,
+      '0192f0a0-7b3c-7d4e-8f60-000000000702',
+      IDS.demo,
+      'Телефон',
+      'mieru',
+      'cascade',
+      IDS.rivendell,
+      'active',
+      1,
+    ),
+    baseProfile(
+      IDS.profileRouter,
+      '0192f0a0-7b3c-7d4e-8f60-000000000703',
+      IDS.demo,
+      'Роутер',
+      'hy2',
+      'direct',
+      IDS.narsil,
+      'active',
+      3,
+    ),
+    baseProfile(
+      IDS.profileOldPc,
+      '0192f0a0-7b3c-7d4e-8f60-000000000704',
+      IDS.demo,
+      'Старый ПК',
+      'hy2',
+      'direct',
+      IDS.angmar,
+      'revoked',
+      5,
+    ),
+    // Профиль на недоступном Isengard: остаётся в списке как unavailable.
+    baseProfile(
+      IDS.profileTablet,
+      '0192f0a0-7b3c-7d4e-8f60-000000000705',
+      IDS.demo,
+      'Планшет',
+      'hy2',
+      'direct',
+      IDS.isengard,
+      'active',
+      2,
+    ),
+    baseProfile(
+      IDS.profileAdmin,
+      '0192f0a0-7b3c-7d4e-8f60-000000000706',
+      IDS.admin,
+      'Админ-ключ Mithlond',
+      'awg',
+      'direct',
+      IDS.mithlond,
+      'active',
+      1,
+      true,
+    ),
+  ];
+
+  const operations: MockOperation[] = [
+    {
+      operation_id: IDS.opCreateLaptop,
+      type: 'create_profile',
+      status: 'applied',
+      user_id: IDS.demo,
+      profile_id: IDS.profileLaptop,
+      credential_id: '0192f0a0-7b3c-7d4e-8f60-000000000701',
+      node_id: IDS.bree,
+      protocol: 'awg',
+      error: null,
+      attempts: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      _apply_at: 0,
+      _action: 'create',
+      _target_node_id: IDS.bree,
+      _target_profile_id: IDS.profileLaptop,
+      _target_protocol: 'awg',
+    },
+    {
+      operation_id: IDS.opCreatePhone,
+      type: 'create_profile',
+      status: 'applied',
+      user_id: IDS.demo,
+      profile_id: IDS.profilePhone,
+      credential_id: '0192f0a0-7b3c-7d4e-8f60-000000000702',
+      node_id: IDS.rivendell,
+      protocol: 'mieru',
+      error: null,
+      attempts: 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+      _apply_at: 0,
+      _action: 'create',
+      _target_node_id: IDS.rivendell,
+      _target_profile_id: IDS.profilePhone,
+      _target_protocol: 'mieru',
+    },
+  ];
+
+  const audit: MockAuditRecord[] = [
+    {
+      audit_id: '0192f0a0-7b3c-7d4e-8f60-000000000801',
+      at: nowIso,
+      actor: { user_id: IDS.admin, login: 'admin', role: 'admin' },
+      action: 'registration.reject',
+      target: { type: 'registration', id: IDS.registrationRejected },
+      operation_id: null,
+      result: 'success',
+      request_id: 'req_example_0001',
+      metadata: { reason: 'Закрытая бета: лимит участников исчерпан' },
+    },
+    {
+      audit_id: '0192f0a0-7b3c-7d4e-8f60-000000000802',
+      at: nowIso,
+      actor: { user_id: IDS.demo, login: 'demo', role: 'user' },
+      action: 'profile.create',
+      target: { type: 'profile', id: IDS.profileLaptop },
+      operation_id: IDS.opCreateLaptop,
+      result: 'success',
+      request_id: 'req_example_0002',
+      metadata: { protocol: 'awg', route: 'direct', display_name: 'Bree' },
+    },
+  ];
+
+  return {
+    users,
+    registrations,
+    profiles,
+    operations,
+    sessions: [],
+    accessTokens: [],
+    challenges: [],
+    codes: [],
+    nodes,
+    cascades: {
+      mieru: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
+      hy2: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
+      awg: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
+    },
+    audit,
+    gate_reachable: true,
+    sequence: 1000,
+  };
+}

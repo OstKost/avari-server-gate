@@ -1,0 +1,111 @@
+/**
+ * Удобные алиасы над сгенерированными типами OpenAPI.
+ * Файл `src/generated/control-plane.d.ts` генерируется командой `npm run generate:api`
+ * из `api/control-plane.openapi.yaml` и вручную не редактируется.
+ */
+import type { components } from '../generated/control-plane';
+
+export type Schemas = components['schemas'];
+
+export type Protocol = Schemas['Protocol'];
+export type Route = Schemas['Route'];
+export type ProfileStatus = Schemas['ProfileStatus'];
+export type OperationStatus = Schemas['OperationStatus'];
+export type OperationType = Schemas['OperationType'];
+export type UserStatus = Schemas['UserStatus'];
+export type ErrorCode = Schemas['ErrorCode'];
+export type ErrorResponse = Schemas['ErrorResponse'];
+export type RegisterRequest = Schemas['RegisterRequest'];
+export type RegisterResponse = Schemas['RegisterResponse'];
+export type LoginRequest = Schemas['LoginRequest'];
+export type User = Schemas['User'];
+export type AdminUser = Schemas['AdminUser'];
+export type SessionResponse = Schemas['SessionResponse'];
+export type MeResponse = Schemas['MeResponse'];
+export type StepUpRequest = Schemas['StepUpRequest'];
+export type StepUpResponse = Schemas['StepUpResponse'];
+export type PasskeyOptionsResponse = Schemas['PasskeyOptionsResponse'];
+export type PasskeyVerifyRequest = Schemas['PasskeyVerifyRequest'];
+export type PasskeyRegisterVerifyRequest = Schemas['PasskeyRegisterVerifyRequest'];
+export type Passkey = Schemas['Passkey'];
+export type PasskeyListResponse = Schemas['PasskeyListResponse'];
+export type TelegramInitDataRequest = Schemas['TelegramInitDataRequest'];
+export type TelegramLinkRequest = Schemas['TelegramLinkRequest'];
+export type TelegramLinkCodeResponse = Schemas['TelegramLinkCodeResponse'];
+export type TelegramLinkResponse = Schemas['TelegramLinkResponse'];
+export type PasswordForgotRequest = Schemas['PasswordForgotRequest'];
+export type PasswordForgotResponse = Schemas['PasswordForgotResponse'];
+export type PasswordResetRequest = Schemas['PasswordResetRequest'];
+export type PasswordResetResponse = Schemas['PasswordResetResponse'];
+export type RegistrationRequest = Schemas['RegistrationRequest'];
+export type BootstrapProvisioning = Schemas['BootstrapProvisioning'];
+export type MyRegistrationResponse = Schemas['MyRegistrationResponse'];
+export type RegistrationListResponse = Schemas['RegistrationListResponse'];
+export type ApproveRegistrationRequest = Schemas['ApproveRegistrationRequest'];
+export type RejectRegistrationRequest = Schemas['RejectRegistrationRequest'];
+export type ApproveRegistrationResponse = Schemas['ApproveRegistrationResponse'];
+export type AdminConfirmRequest = Schemas['AdminConfirmRequest'];
+export type AdminUserUpdateRequest = Schemas['AdminUserUpdateRequest'];
+export type UserListResponse = Schemas['UserListResponse'];
+export type QuotaSummary = Schemas['QuotaSummary'];
+export type QuotaOverride = Schemas['QuotaOverride'];
+export type RecoveryCodeResponse = Schemas['RecoveryCodeResponse'];
+export type RevokeSessionsResponse = Schemas['RevokeSessionsResponse'];
+export type AvailabilityReason = Schemas['AvailabilityReason'];
+export type NodeDisplay = Schemas['NodeDisplay'];
+export type DirectAvailability = Schemas['DirectAvailability'];
+export type ExitPoolState = Schemas['ExitPoolState'];
+export type ExitState = Schemas['ExitState'];
+export type ActiveExit = Schemas['ActiveExit'];
+export type CascadeAvailability = Schemas['CascadeAvailability'];
+export type ProtocolAvailability = Schemas['ProtocolAvailability'];
+export type AvailabilityResponse = Schemas['AvailabilityResponse'];
+export type ProfileNode = Schemas['ProfileNode'];
+export type Profile = Schemas['Profile'];
+export type CreateProfileRequest = Schemas['CreateProfileRequest'];
+export type CreateProfileResponse = Schemas['CreateProfileResponse'];
+export type ProfileMutationRequest = Schemas['ProfileMutationRequest'];
+export type OperationAcceptedResponse = Schemas['OperationAcceptedResponse'];
+export type SecretResponse = Schemas['SecretResponse'];
+export type Operation = Schemas['Operation'];
+export type ProfileListResponse = Schemas['ProfileListResponse'];
+export type AdminProfileListResponse = Schemas['AdminProfileListResponse'];
+export type OperationListResponse = Schemas['OperationListResponse'];
+export type NodeHealth = Schemas['NodeHealth'];
+export type NodeCapability = Schemas['NodeCapability'];
+export type Node = Schemas['Node'];
+export type NodeListResponse = Schemas['NodeListResponse'];
+export type NodeUpdateRequest = Schemas['NodeUpdateRequest'];
+export type NodeCapabilityInput = Schemas['NodeCapabilityInput'];
+export type NodeCapabilitiesUpdateRequest = Schemas['NodeCapabilitiesUpdateRequest'];
+export type FailoverPolicyDisplay = Schemas['FailoverPolicyDisplay'];
+export type CascadeProtocolView = Schemas['CascadeProtocolView'];
+export type CascadeOverviewResponse = Schemas['CascadeOverviewResponse'];
+export type CascadeSwitchRequest = Schemas['CascadeSwitchRequest'];
+export type CascadeSwitchResponse = Schemas['CascadeSwitchResponse'];
+export type AuditEvent = Schemas['AuditEvent'];
+export type AuditListResponse = Schemas['AuditListResponse'];
+
+export const PROTOCOLS: Protocol[] = ['mieru', 'hy2', 'awg'];
+export const ROUTES: Route[] = ['direct', 'cascade'];
+
+export const PROTOCOL_LABELS: Record<Protocol, string> = {
+  mieru: 'Mieru',
+  hy2: 'Hysteria 2',
+  awg: 'AmneziaWG',
+};
+
+export const ROUTE_LABELS: Record<Route, string> = {
+  direct: 'Direct',
+  cascade: 'Cascade',
+};
+
+export const STATUS_LABELS: Record<ProfileStatus, string> = {
+  provisioning: 'создаётся',
+  active: 'активен',
+  unavailable: 'не работает / сервер недоступен',
+  rotation_pending: 'ротация выполняется',
+  revocation_pending: 'отзыв выполняется',
+  revoked: 'отозван',
+  failed: 'ошибка',
+};
