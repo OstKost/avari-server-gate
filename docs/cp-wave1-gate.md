@@ -66,13 +66,63 @@ list/observe/operations/logs.
   на весь пул `10.66.66.128/25`, правило `ip rule from 10.66.66.128/25 lookup
   2199` и `fwmark 0x51 lookup main`.
 
-## Breakglass
+## Breakglass и service-hy2 bootstrap
 
-`SeedBreakglass` / `/etc/avari-server-gate/breakglass.json` создаются вне API
-(bootstrap/оператор). API всегда создаёт только `managed`; `rotate`/`revoke`
-для `breakglass` дают `409 CREDENTIAL_CONFLICT`, `secret` —
-`409 SECRET_UNAVAILABLE`. CP при reconcile фильтрует `kind=managed` (или
-передаёт `kind=managed` в list).
+`SeedBreakglass` / `/etc/avari-server-gate/breakglass.json` (`0600`) создаются
+вне API (bootstrap/оператор): один reserved AWG direct breakglass на узел.
+Gate загружает его при старте (`--breakglass-file`). API всегда создаёт только
+`managed`; `rotate`/`revoke` для `breakglass` дают `409 CREDENTIAL_CONFLICT`,
+`secret` — `409 SECRET_UNAVAILABLE`. CP при reconcile фильтрует `kind=managed`
+(или передаёт `kind=managed` в list).
+
+Сервисные Hysteria 2 токены поставляются отдельным bootstrap-файлом
+`/etc/avari-server-gate/service-hy2.json` (`0600`, флаг
+`--service-hy2-file`). Формат — JSON-массив записей:
+
+```json
+[{"name": "hy2-service-bree", "token": "<service-token>", "username": "hy2-service-bree"}]
+```
+
+`render_configs.py` в режиме `managed` пишет этот файл на узлах рядом с
+`breakglass.json`; на cascade Exit токен совпадает с `service.hy2_password`,
+который Entry использует в `egress_config`. Отсутствующий/пустой файл — не
+ошибка старта; symlink/небезопасные права отклоняются. Токены хранятся только
+в памяти Gate, проверяются constant-time и используются только loopback
+Hysteria HTTP auth verifier. Они не попадают в credential API
+(`/v1/credentials*`, observe, secret, operations), не сохраняются в
+`credentials.json`, не считаются `managed`/orphan/breakglass, не имеют
+`credential_id` и не влияют на квоты; `rotate`/`revoke` managed credential не
+затрагивает service-токен.
+
+## Канонический Hysteria 2 HTTP auth endpoint
+
+`POST 127.0.0.1:8081/api/v1/hysteria/auth` (только loopback) с телом
+`{"addr": "<source addr>", "auth": "<token>"}` и `Cache-Control: no-store`:
+
+- `200 {"id": "<credential_id>"}` — active managed Hysteria 2 credential;
+- `200 {"id": "<service-name>"}` — bootstrap service-токен из `service-hy2.json`;
+- `401 {"error":"unauthorized"}` — иначе.
+
+Сравнение токенов constant-time, значение токена не логируется. OpenAPI этот
+loopback endpoint не описывает.
+
+## Формат ошибок и capabilities
+
+- Legacy-эндпоинты Gate возвращают плоский `{code, message, details}`.
+- `/v1/credentials*` и `/v1/operations/*` возвращают вложенный
+  `{"error":{"code","message","request_id","details"}}` (`CredentialErrorResponse`).
+- `GET /v1/capabilities` содержит только числовые поля (`credential_api`,
+  `hysteria_http_auth`, `mieru_cascade`, `awg_pools`, `cascade`,
+  `awg_direct_clients`, `vless_clients`, `vless_empty_clients`); строковые
+  `gate_version`/`supported_formats` не добавляются.
+
+## Статический AWG cascade split
+
+`render_configs.py` в managed-режиме применяет split/nft/ip rule на весь
+cascade-пул `10.66.66.128/25`, включая `ip rule from 10.66.66.128/25 lookup
+2199` и `fwmark 0x51 lookup main`; legacy `/32` сохраняется в legacy-режиме до
+плановой миграции. Gate-адаптер при create/rotate/revoke управляет только peer
+в `awg0.conf` и `awg set`, не переписывая nft/ip rule.
 
 ## Проверки
 
@@ -94,12 +144,11 @@ list/observe/operations/logs.
    существующий контракт/тест `map[string]int`; при необходимости их можно
    добавить отдельным согласованным изменением.
 4. Контракт не описывает bootstrap-источник breakglass и сервисных
-   Hysteria-токенов; реализованы `breakglass.json` и `SeedBreakglass` вне API.
-   Перед интеграцией нужно согласовать, кто и как наполняет этот файл на
-   узлах (bootstrap/оператор) и считать ли сервисные hy2-токены reserved
-   credential.
+   Hysteria-токенов; реализованы `breakglass.json` и `service-hy2.json` вне
+   API (волна 1, решения 2 и 4). Сервисные hy2-токены не являются reserved
+   credential и не отдаются через API.
 5. HTTP auth hook Hysteria 2 реализован как `POST` с JSON `{addr, auth}` →
-   `200 {"id": ...}` / `401`; контракт фиксирует только URL и коды 200/401.
+   `200 {"id": ...}` / `401`; канонический формат зафиксирован выше.
 6. Для AWG cascade split-правила и policy routing обновляются рендером
    (`render_configs.py`) и принимаются актуатором (`peer_cidr` /25);
    Gate-адаптер добавляет peer в конфиг и `awg set`, но не переписывает

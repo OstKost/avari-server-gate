@@ -128,6 +128,7 @@ Flags for 'serve':
   --node-domain     Public node domain used in client profiles
   --hysteria-auth-listen  Loopback Hysteria 2 HTTP auth address (default: 127.0.0.1:8081)
   --breakglass-file Optional bootstrap breakglass seed JSON (outside API)
+  --service-hy2-file Optional bootstrap service Hysteria token JSON (outside API)
 
 Flags for 'tui':
   --api-url         Avari Server Gate API URL (default: http://127.0.0.1:9081/v1)
@@ -484,6 +485,15 @@ func loadBreakglassSeeds(ctx context.Context, svc *service.CredentialService, pa
 	_ = ctx
 }
 
+func loadServiceHy2Tokens(svc *service.CredentialService, path string) {
+	if path == "" || svc == nil {
+		return
+	}
+	if err := svc.LoadServiceHysteriaTokensFile(path); err != nil {
+		log.Printf("Service Hysteria token file was not applied: %v", err)
+	}
+}
+
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listenAddr := fs.String("listen", "127.0.0.1:9081", "Listen address (loopback only)")
@@ -493,6 +503,7 @@ func runServe(args []string) {
 	nodeDomain := fs.String("node-domain", os.Getenv("AVARI_NODE_DOMAIN"), "Public node domain used in client profiles")
 	hysteriaAuthListen := fs.String("hysteria-auth-listen", "127.0.0.1:8081", "Loopback address for Hysteria 2 HTTP auth endpoint")
 	breakglassFile := fs.String("breakglass-file", "/etc/avari-server-gate/breakglass.json", "Optional bootstrap breakglass seed file")
+	serviceHy2File := fs.String("service-hy2-file", service.DefaultServiceHysteriaTokensPath, "Optional bootstrap service Hysteria token file")
 	_ = fs.Parse(args)
 
 	cfgMgr := domain.NewConfigManager(*configPath)
@@ -513,6 +524,7 @@ func runServe(args []string) {
 		service.NewSystemCredentialAdapters(nodeCfg, nil),
 	)
 	loadBreakglassSeeds(context.Background(), credSvc, *breakglassFile)
+	loadServiceHy2Tokens(credSvc, *serviceHy2File)
 	adminSvc.SetCredentialService(credSvc)
 
 	// Ensure token exists with strict permissions

@@ -1,16 +1,27 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+)
+
+const (
+	// DefaultServiceHysteriaTokensPath is the bootstrap file with service
+	// Hysteria 2 tokens rendered by ops/launch/render_configs.py. It stays
+	// outside the credential API and the credential store.
+	DefaultServiceHysteriaTokensPath = "/etc/avari-server-gate/service-hy2.json"
+	maxServiceHysteriaTokenLen       = 1024
 )
 
 type CredentialService struct {
@@ -18,6 +29,9 @@ type CredentialService struct {
 	store    *CredentialStore
 	adapters *CredentialAdapters
 	now      func() time.Time
+
+	serviceHy2Mu sync.RWMutex
+	serviceHy2   []ServiceHysteriaToken
 }
 
 func NewCredentialService(store *CredentialStore, adapters *CredentialAdapters) *CredentialService {
@@ -782,33 +796,145 @@ func (s *CredentialService) GetSecret(ctx context.Context, credentialID string, 
 	return resp, nil
 }
 
-// AuthenticateHysteriaToken validates a Hysteria 2 HTTP auth token against
-// active credentials without exposing or logging any secret material.
-func (s *CredentialService) AuthenticateHysteriaToken(token string) (string, bool) {
-	if s == nil || s.store == nil || token == "" {
-		return "", false
+// ServiceHysteriaToken is one service Hysteria 2 token loaded from the
+// bootstrap file (service-hy2.json). Service tokens are used only by the
+// loopback HTTP auth verifier; they are never stored as credentials, exposed
+// through the credential API, counted by pools or affected by managed revoke.
+type ServiceHysteriaToken struct {
+	Name     string `json:"name"`
+	Token    string `json:"token"`
+	Username string `json:"username,omitempty"`
+}
+
+func normalizeServiceHysteriaTokens(tokens []ServiceHysteriaToken) ([]ServiceHysteriaToken, error) {
+	out := make([]ServiceHysteriaToken, 0, len(tokens))
+	names := make(map[string]bool, len(tokens))
+	seenTokens := make(map[string]bool, len(tokens))
+	for _, entry := range tokens {
+		entry.Name = strings.TrimSpace(entry.Name)
+		entry.Username = strings.TrimSpace(entry.Username)
+		if entry.Name == "" {
+			entry.Name = entry.Username
+		}
+		if entry.Name == "" || !validCredentialText(entry.Name, maxCredentialSpecLen) {
+			return nil, fmt.Errorf("%w: invalid service Hysteria token name", ErrCredentialInvalid)
+		}
+		if entry.Token == "" || len(entry.Token) > maxServiceHysteriaTokenLen || !validCredentialText(entry.Token, maxServiceHysteriaTokenLen) {
+			return nil, fmt.Errorf("%w: invalid service Hysteria token", ErrCredentialInvalid)
+		}
+		if entry.Username != "" && !validCredentialText(entry.Username, maxCredentialSpecLen) {
+			return nil, fmt.Errorf("%w: invalid service Hysteria token username", ErrCredentialInvalid)
+		}
+		if names[entry.Name] || seenTokens[entry.Token] {
+			return nil, ErrCredentialConflict
+		}
+		names[entry.Name] = true
+		seenTokens[entry.Token] = true
+		out = append(out, entry)
 	}
-	state, err := s.store.Load()
+	return out, nil
+}
+
+// SetServiceHysteriaTokens replaces the in-memory service Hysteria token set.
+// Tokens are validated and held only in memory; errors never include token values.
+func (s *CredentialService) SetServiceHysteriaTokens(tokens []ServiceHysteriaToken) error {
+	if s == nil {
+		return ErrCredentialInvalid
+	}
+	normalized, err := normalizeServiceHysteriaTokens(tokens)
 	if err != nil {
+		return err
+	}
+	s.serviceHy2Mu.Lock()
+	s.serviceHy2 = normalized
+	s.serviceHy2Mu.Unlock()
+	return nil
+}
+
+// LoadServiceHysteriaTokensFile reads the bootstrap service-hy2.json file. A
+// missing, empty path or empty file is not an error. The file must be a regular
+// non-symlink file with 0600 permissions. Token values are never logged.
+func (s *CredentialService) LoadServiceHysteriaTokensFile(path string) error {
+	if s == nil {
+		return ErrCredentialInvalid
+	}
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s.SetServiceHysteriaTokens(nil)
+	}
+	if err != nil {
+		return errors.New("service Hysteria token file is unreadable")
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: service Hysteria token file is not a regular file", ErrCredentialStateUnsafe)
+	}
+	if info.Mode().Perm()&0077 != 0 || info.Mode().Perm()&0600 != 0600 {
+		return fmt.Errorf("%w: service Hysteria token file permissions must be 0600", ErrCredentialStateUnsafe)
+	}
+	data, existed, err := readCredentialFile(path)
+	if err != nil {
+		return err
+	}
+	if !existed || len(bytes.TrimSpace(data)) == 0 {
+		return s.SetServiceHysteriaTokens(nil)
+	}
+	var tokens []ServiceHysteriaToken
+	if err := json.Unmarshal(data, &tokens); err != nil {
+		return fmt.Errorf("%w: service Hysteria token file is invalid JSON", ErrCredentialInvalid)
+	}
+	return s.SetServiceHysteriaTokens(tokens)
+}
+
+// AuthenticateHysteriaToken validates a Hysteria 2 HTTP auth token against
+// active managed credentials and bootstrap service tokens without exposing or
+// logging any secret material. Managed credential IDs are returned as-is;
+// service tokens return their configured name (never a credential_id).
+func (s *CredentialService) AuthenticateHysteriaToken(token string) (string, bool) {
+	if s == nil || token == "" {
 		return "", false
 	}
 	provided := []byte(token)
-	var matched string
-	found := false
-	for i := range state.Credentials {
-		rec := &state.Credentials[i]
-		if rec.Protocol != CredentialProtocolHy2 || rec.State != CredentialStateActive || rec.Secret.Password == "" {
-			continue
-		}
-		if subtle.ConstantTimeCompare([]byte(rec.Secret.Password), provided) == 1 {
-			matched = rec.CredentialID
-			found = true
+	var managedID string
+	managedFound := false
+	if s.store != nil {
+		state, err := s.store.Load()
+		if err == nil {
+			for i := range state.Credentials {
+				rec := &state.Credentials[i]
+				if rec.Protocol != CredentialProtocolHy2 || rec.State != CredentialStateActive || rec.Secret.Password == "" {
+					continue
+				}
+				if subtle.ConstantTimeCompare([]byte(rec.Secret.Password), provided) == 1 {
+					managedID = rec.CredentialID
+					managedFound = true
+				}
+			}
 		}
 	}
-	if !found {
-		return "", false
+	s.serviceHy2Mu.RLock()
+	var serviceID string
+	serviceFound := false
+	for i := range s.serviceHy2 {
+		entry := s.serviceHy2[i]
+		if subtle.ConstantTimeCompare([]byte(entry.Token), provided) == 1 {
+			serviceID = entry.Name
+			if serviceID == "" {
+				serviceID = entry.Username
+			}
+			serviceFound = true
+		}
 	}
-	return matched, true
+	s.serviceHy2Mu.RUnlock()
+	if managedFound {
+		return managedID, true
+	}
+	if serviceFound {
+		return serviceID, true
+	}
+	return "", false
 }
 
 // BreakglassSeed is the bootstrap/operator input for the single reserved

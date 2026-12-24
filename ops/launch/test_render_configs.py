@@ -100,6 +100,12 @@ class RenderConfigsCP2Test(unittest.TestCase):
     def read(self, render_dir, node, path):
         return (render_dir / node / "rootfs" / path.lstrip("/")).read_text()
 
+    def path(self, render_dir, node, path):
+        return render_dir / node / "rootfs" / path.lstrip("/")
+
+    def mode(self, render_dir, node, path):
+        return self.path(render_dir, node, path).stat().st_mode & 0o777
+
     def test_managed_mode_creates_only_service_and_breakglass_credentials(self):
         render_dir, secrets = self.render("managed")
         # Direct Mieru users are not rendered; cascade listener has no shared static user.
@@ -147,6 +153,28 @@ class RenderConfigsCP2Test(unittest.TestCase):
         self.assertEqual(uuid.UUID(bg[0]["credential_id"]).version, 5)
         self.assertEqual(bg[0]["client_ip"], "10.66.66.11")
         self.assertEqual(bg[0]["private_key"], secrets["nodes"]["rivendell"]["direct"]["awg"]["private"])
+        self.assertEqual(self.mode(render_dir, "rivendell", "/etc/avari-server-gate/breakglass.json"), 0o600)
+        self.assertEqual(self.mode(render_dir, "bree", "/etc/avari-server-gate/breakglass.json"), 0o600)
+        # Bootstrap service-hy2.json is rendered 0600 alongside breakglass.
+        for node in ("rivendell", "bree", "isengard", "narsil"):
+            p = self.path(render_dir, node, "/etc/avari-server-gate/service-hy2.json")
+            self.assertTrue(p.exists(), node)
+            self.assertEqual(self.mode(render_dir, node, "/etc/avari-server-gate/service-hy2.json"), 0o600, node)
+        self.assertEqual(json.loads(self.read(render_dir, "rivendell", "/etc/avari-server-gate/service-hy2.json")), [])
+        self.assertEqual(json.loads(self.read(render_dir, "narsil", "/etc/avari-server-gate/service-hy2.json")), [])
+        bree_svc = json.loads(self.read(render_dir, "bree", "/etc/avari-server-gate/service-hy2.json"))
+        self.assertEqual(len(bree_svc), 1)
+        self.assertEqual(bree_svc[0]["name"], "hy2-service-bree")
+        self.assertEqual(bree_svc[0]["token"], secrets["nodes"]["bree"]["service"]["hy2_password"])
+        self.assertTrue(bree_svc[0]["username"])
+        # Entry egress to bree uses the same service token that Exit Gate accepts.
+        egress = json.loads(self.read(render_dir, "rivendell", "/etc/avari-cascade/egress/hy2-bree.json"))
+        self.assertEqual(egress["outbounds"][0]["password"], bree_svc[0]["token"])
+        # Exit service listener uses Gate HTTP auth, not the static token.
+        service_yaml = self.read(render_dir, "bree", "/etc/avari-cascade/hysteria/service.yaml")
+        self.assertIn("type: http", service_yaml)
+        self.assertIn(rc.HYSTERIA_AUTH_URL, service_yaml)
+        self.assertNotIn(secrets["nodes"]["bree"]["service"]["hy2_password"], service_yaml)
 
     def test_legacy_mode_preserves_static_direct_and_cascade_users(self):
         render_dir, _ = self.render("legacy")
@@ -165,13 +193,21 @@ class RenderConfigsCP2Test(unittest.TestCase):
         nft = self.read(render_dir, "rivendell", "/etc/avari-cascade/cascade-nftables.conf")
         self.assertIn("ip saddr 10.66.66.200", nft)
         self.assertFalse((render_dir / "rivendell" / "rootfs" / "etc/avari-server-gate/breakglass.json").exists())
+        for node in ("rivendell", "bree", "isengard", "narsil"):
+            self.assertFalse(self.path(render_dir, node, "/etc/avari-server-gate/service-hy2.json").exists(), node)
+        self.assertFalse(self.path(render_dir, "bree", "/etc/avari-server-gate/breakglass.json").exists())
+        service_yaml = self.read(render_dir, "bree", "/etc/avari-cascade/hysteria/service.yaml")
+        self.assertIn("type: password", service_yaml)
+        self.assertNotIn("type: http", service_yaml)
 
     def test_cli_legacy_flag_and_managed_default(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "secrets.json").write_text(json.dumps(fixture_secrets()))
-            # Use a temporary catalog.json alongside the script? main reads bundled catalog,
-            # which matches node names used by the fixture except extra node; render explicit node only.
+            # The launch catalog is not checked into the repository; reuse the
+            # synthetic catalog for the CLI path (main only loads catalog.json
+            # when none is configured yet).
+            rc.configure(catalog=CATALOG)
             rc.main(["--root", str(root), "--mode", "managed", "rivendell"])
             direct_cfg = json.loads((root / "render/rivendell/rootfs/etc/mita/server_config.json").read_text())
             self.assertEqual(direct_cfg["users"], [])
