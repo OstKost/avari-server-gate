@@ -13,8 +13,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	osuser "os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -254,7 +256,113 @@ func NewSystemCredentialAdapters(cfg CredentialNodeConfig, runner CredentialComm
 	return out
 }
 
-func readCredentialFile(path string) ([]byte, bool, error) {
+// credentialFileDefaults describes the ownership/permissions for a newly
+// created adapter config file. Existing files always keep their current owner
+// and mode across atomic rewrites.
+type credentialFileDefaults struct {
+	mode  os.FileMode
+	user  string
+	group string
+}
+
+type credentialFileMetadata struct {
+	mode     os.FileMode
+	uid      int
+	gid      int
+	hasOwner bool
+}
+
+type credentialFileSnapshot struct {
+	data    []byte
+	existed bool
+	meta    credentialFileMetadata
+}
+
+// credentialFileOps makes ownership resolution/chown injectable for tests run
+// without root privileges. Production uses os/user and os.Chown.
+type credentialFileOps struct {
+	chown           func(path string, uid, gid int) error
+	lookupUserGroup func(user, group string) (uid, gid int, err error)
+}
+
+var defaultCredentialFileOperations = &credentialFileOps{
+	chown: defaultChownCredentialFile,
+	lookupUserGroup: func(userName, groupName string) (int, int, error) {
+		u, err := osuser.Lookup(userName)
+		if err != nil {
+			return 0, 0, err
+		}
+		uid, err := strconv.Atoi(u.Uid)
+		if err != nil {
+			return 0, 0, err
+		}
+		gid := 0
+		if groupName != "" {
+			g, err := osuser.LookupGroup(groupName)
+			if err != nil {
+				return 0, 0, err
+			}
+			gid, err = strconv.Atoi(g.Gid)
+			if err != nil {
+				return 0, 0, err
+			}
+		} else {
+			gid, err = strconv.Atoi(u.Gid)
+			if err != nil {
+				return 0, 0, err
+			}
+		}
+		return uid, gid, nil
+	},
+}
+
+func resolveCredentialFileOps(ops *credentialFileOps) *credentialFileOps {
+	if ops == nil {
+		return defaultCredentialFileOperations
+	}
+	resolved := *ops
+	if resolved.chown == nil {
+		resolved.chown = defaultChownCredentialFile
+	}
+	if resolved.lookupUserGroup == nil {
+		resolved.lookupUserGroup = defaultCredentialFileOperations.lookupUserGroup
+	}
+	return &resolved
+}
+
+func defaultChownCredentialFile(path string, uid, gid int) error {
+	// Non-root rewrites of a file already owned by the current user need no
+	// ownership change; avoid an unnecessary chown syscall in that case.
+	if info, err := os.Lstat(path); err == nil {
+		if curUID, curGID, ok := credentialFileOwner(info); ok && curUID == uid && curGID == gid {
+			return nil
+		}
+	}
+	return os.Chown(path, uid, gid)
+}
+
+func credentialFileOwner(info os.FileInfo) (int, int, bool) {
+	if info == nil {
+		return 0, 0, false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || st == nil {
+		return 0, 0, false
+	}
+	return int(st.Uid), int(st.Gid), true
+}
+
+func credentialFileMetadataFromInfo(info os.FileInfo) credentialFileMetadata {
+	meta := credentialFileMetadata{mode: info.Mode().Perm()}
+	if uid, gid, ok := credentialFileOwner(info); ok {
+		meta.uid = uid
+		meta.gid = gid
+		meta.hasOwner = true
+	}
+	return meta
+}
+
+func lstatCredentialFile(path string) (os.FileInfo, bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
@@ -265,26 +373,57 @@ func readCredentialFile(path string) ([]byte, bool, error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return nil, false, ErrCredentialStateUnsafe
 	}
+	return info, true, nil
+}
+
+func readCredentialFileSnapshot(path string) (credentialFileSnapshot, error) {
+	info, existed, err := lstatCredentialFile(path)
+	if err != nil {
+		return credentialFileSnapshot{}, err
+	}
+	if !existed {
+		return credentialFileSnapshot{}, nil
+	}
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return nil, false, err
+		return credentialFileSnapshot{}, err
 	}
 	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil || !os.SameFile(info, opened) {
-		return nil, false, ErrCredentialStateUnsafe
+		return credentialFileSnapshot{}, ErrCredentialStateUnsafe
 	}
 	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
 	if err != nil {
-		return nil, false, err
+		return credentialFileSnapshot{}, err
 	}
 	if len(data) > 1<<20 {
-		return nil, false, errors.New("file exceeds size limit")
+		return credentialFileSnapshot{}, errors.New("file exceeds size limit")
 	}
-	return data, true, nil
+	return credentialFileSnapshot{
+		data:    data,
+		existed: true,
+		meta:    credentialFileMetadataFromInfo(info),
+	}, nil
 }
 
-func writeCredentialFileAtomic(path string, data []byte, perm os.FileMode) error {
+func readCredentialFile(path string) ([]byte, bool, error) {
+	snap, err := readCredentialFileSnapshot(path)
+	if err != nil {
+		return nil, false, err
+	}
+	return snap.data, snap.existed, nil
+}
+
+func writeCredentialFileAtomic(path string, data []byte, defaults credentialFileDefaults, ops *credentialFileOps) error {
+	return writeCredentialFileAtomicWithMeta(path, data, defaults, nil, ops)
+}
+
+func writeCredentialFileAtomicWithMeta(path string, data []byte, defaults credentialFileDefaults, forced *credentialFileMetadata, ops *credentialFileOps) error {
+	ops = resolveCredentialFileOps(ops)
+	if defaults.mode == 0 {
+		defaults.mode = 0600
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
@@ -292,12 +431,35 @@ func writeCredentialFileAtomic(path string, data []byte, perm os.FileMode) error
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return ErrCredentialStateUnsafe
 	}
-	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return ErrCredentialStateUnsafe
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	info, existed, err := lstatCredentialFile(path)
+	if err != nil {
 		return err
+	}
+	var target credentialFileMetadata
+	switch {
+	case forced != nil:
+		target = *forced
+		if target.mode == 0 {
+			target.mode = defaults.mode
+		}
+	case existed:
+		target = credentialFileMetadataFromInfo(info)
+	default:
+		target.mode = defaults.mode
+		if defaults.user != "" {
+			uid, gid, lookupErr := ops.lookupUserGroup(defaults.user, defaults.group)
+			if lookupErr != nil {
+				// Service users/groups are absent in some dev/test environments:
+				// keep the current process owner and still enforce the mode.
+			} else {
+				target.uid = uid
+				target.gid = gid
+				target.hasOwner = true
+			}
+		}
+	}
+	if target.mode == 0 {
+		target.mode = 0600
 	}
 	file, err := os.CreateTemp(dir, ".avari-credential-*")
 	if err != nil {
@@ -305,11 +467,17 @@ func writeCredentialFileAtomic(path string, data []byte, perm os.FileMode) error
 	}
 	tmp := file.Name()
 	defer os.Remove(tmp)
-	if err := file.Chmod(perm); err != nil {
+	if err := writeAll(file, data); err != nil {
 		file.Close()
 		return err
 	}
-	if err := writeAll(file, data); err != nil {
+	if target.hasOwner {
+		if err := ops.chown(tmp, target.uid, target.gid); err != nil {
+			file.Close()
+			return err
+		}
+	}
+	if err := file.Chmod(target.mode); err != nil {
 		file.Close()
 		return err
 	}
@@ -326,9 +494,10 @@ func writeCredentialFileAtomic(path string, data []byte, perm os.FileMode) error
 	return syncDirectory(dir)
 }
 
-func restoreCredentialFile(path string, old []byte, existed bool) error {
-	if existed {
-		return writeCredentialFileAtomic(path, old, 0600)
+func restoreCredentialFile(path string, snap credentialFileSnapshot, defaults credentialFileDefaults, ops *credentialFileOps) error {
+	if snap.existed {
+		meta := snap.meta
+		return writeCredentialFileAtomicWithMeta(path, snap.data, defaults, &meta, ops)
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -370,6 +539,7 @@ type MieruCredentialAdapter struct {
 	Cascade       bool
 	CascadeSocket string
 	runner        CredentialCommandRunner
+	fileOps       *credentialFileOps
 }
 
 func (a *MieruCredentialAdapter) commandRunner() CredentialCommandRunner {
@@ -377,6 +547,13 @@ func (a *MieruCredentialAdapter) commandRunner() CredentialCommandRunner {
 		return a.runner
 	}
 	return execCredentialCommandRunner{}
+}
+
+func (a *MieruCredentialAdapter) fileDefaults() credentialFileDefaults {
+	if a.Cascade {
+		return credentialFileDefaults{mode: 0600, user: "avari-mc", group: "avari-mc"}
+	}
+	return credentialFileDefaults{mode: 0600, user: "mita", group: "mita"}
 }
 
 func (a *MieruCredentialAdapter) runApply(ctx context.Context) error {
@@ -392,28 +569,28 @@ func (a *MieruCredentialAdapter) runApply(ctx context.Context) error {
 	return err
 }
 
-func (a *MieruCredentialAdapter) loadDoc() (map[string]any, bool, []byte, error) {
-	data, existed, err := readCredentialFile(a.Path)
+func (a *MieruCredentialAdapter) loadDoc() (map[string]any, credentialFileSnapshot, error) {
+	snap, err := readCredentialFileSnapshot(a.Path)
 	if err != nil {
-		return nil, false, nil, err
+		return nil, credentialFileSnapshot{}, err
 	}
-	if !existed {
+	if !snap.existed {
 		doc := map[string]any{
 			"portBindings": []any{map[string]any{"port": a.Port, "protocol": "TCP"}},
 			"users":        []any{},
 			"loggingLevel": "INFO",
 			"mtu":          1400,
 		}
-		return doc, false, nil, nil
+		return doc, snap, nil
 	}
 	var doc map[string]any
-	if err := json.Unmarshal(data, &doc); err != nil || doc == nil {
-		return nil, true, data, errors.New("cannot parse Mieru server config")
+	if err := json.Unmarshal(snap.data, &doc); err != nil || doc == nil {
+		return nil, snap, errors.New("cannot parse Mieru server config")
 	}
 	if _, ok := doc["users"]; !ok {
 		doc["users"] = []any{}
 	}
-	return doc, true, data, nil
+	return doc, snap, nil
 }
 
 func mieruUsers(doc map[string]any) ([]any, error) {
@@ -437,14 +614,14 @@ func mieruUserName(entry any) string {
 	return name
 }
 
-func (a *MieruCredentialAdapter) setUser(username, password string) ([]byte, []byte, bool, error) {
-	doc, existed, oldBytes, err := a.loadDoc()
+func (a *MieruCredentialAdapter) setUser(username, password string) (credentialFileSnapshot, error) {
+	doc, snap, err := a.loadDoc()
 	if err != nil {
-		return nil, nil, false, err
+		return credentialFileSnapshot{}, err
 	}
 	users, err := mieruUsers(doc)
 	if err != nil {
-		return nil, nil, false, err
+		return credentialFileSnapshot{}, err
 	}
 	replaced := false
 	for i, entry := range users {
@@ -460,13 +637,13 @@ func (a *MieruCredentialAdapter) setUser(username, password string) ([]byte, []b
 	doc["users"] = users
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return nil, nil, false, err
+		return credentialFileSnapshot{}, err
 	}
 	data = append(data, '\n')
-	if err := writeCredentialFileAtomic(a.Path, data, 0600); err != nil {
-		return nil, nil, false, err
+	if err := writeCredentialFileAtomic(a.Path, data, a.fileDefaults(), a.fileOps); err != nil {
+		return credentialFileSnapshot{}, err
 	}
-	return oldBytes, data, existed, nil
+	return snap, nil
 }
 
 func (a *MieruCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, previous *credentialRecord) error {
@@ -474,12 +651,12 @@ func (a *MieruCredentialAdapter) Apply(ctx context.Context, rec credentialRecord
 	if rec.Secret.Password == "" {
 		return ErrCredentialApplyFailed
 	}
-	oldBytes, _, existed, err := a.setUser(username, rec.Secret.Password)
+	snap, err := a.setUser(username, rec.Secret.Password)
 	if err != nil {
 		return fmt.Errorf("%w: mieru config update failed", ErrCredentialApplyFailed)
 	}
 	if err := a.runApply(ctx); err != nil {
-		_ = restoreCredentialFile(a.Path, oldBytes, existed)
+		_ = restoreCredentialFile(a.Path, snap, a.fileDefaults(), a.fileOps)
 		_ = a.runApply(ctx)
 		return fmt.Errorf("%w: mita replace config failed", ErrCredentialApplyFailed)
 	}
@@ -488,11 +665,11 @@ func (a *MieruCredentialAdapter) Apply(ctx context.Context, rec credentialRecord
 
 func (a *MieruCredentialAdapter) Remove(ctx context.Context, rec credentialRecord) error {
 	username := credentialUsername(rec)
-	doc, existed, oldBytes, err := a.loadDoc()
+	doc, snap, err := a.loadDoc()
 	if err != nil {
 		return fmt.Errorf("%w: mieru config read failed", ErrCredentialApplyFailed)
 	}
-	if !existed {
+	if !snap.existed {
 		return nil
 	}
 	users, err := mieruUsers(doc)
@@ -517,17 +694,17 @@ func (a *MieruCredentialAdapter) Remove(ctx context.Context, rec credentialRecor
 		return fmt.Errorf("%w: mieru config encode failed", ErrCredentialApplyFailed)
 	}
 	data = append(data, '\n')
-	if err := writeCredentialFileAtomic(a.Path, data, 0600); err != nil {
+	if err := writeCredentialFileAtomic(a.Path, data, a.fileDefaults(), a.fileOps); err != nil {
 		return fmt.Errorf("%w: mieru config write failed", ErrCredentialApplyFailed)
 	}
 	if err := a.runApply(ctx); err != nil {
-		_ = restoreCredentialFile(a.Path, oldBytes, true)
+		_ = restoreCredentialFile(a.Path, snap, a.fileDefaults(), a.fileOps)
 		_ = a.runApply(ctx)
 		return fmt.Errorf("%w: mita replace config failed", ErrCredentialApplyFailed)
 	}
 	verify, _, err := readCredentialFile(a.Path)
 	if err != nil {
-		_ = restoreCredentialFile(a.Path, oldBytes, true)
+		_ = restoreCredentialFile(a.Path, snap, a.fileDefaults(), a.fileOps)
 		_ = a.runApply(ctx)
 		return fmt.Errorf("%w: mieru config verification failed", ErrCredentialApplyFailed)
 	}
@@ -578,9 +755,10 @@ func (a *MieruCredentialAdapter) RenderSecret(rec credentialRecord, format Profi
 // --- Hysteria 2 adapter (Gate-owned loopback HTTP auth endpoint) ---
 
 type HysteriaCredentialAdapter struct {
-	cfg    CredentialNodeConfig
-	Route  CredentialRoute
-	runner CredentialCommandRunner
+	cfg     CredentialNodeConfig
+	Route   CredentialRoute
+	runner  CredentialCommandRunner
+	fileOps *credentialFileOps
 }
 
 func (a *HysteriaCredentialAdapter) commandRunner() CredentialCommandRunner {
@@ -588,6 +766,10 @@ func (a *HysteriaCredentialAdapter) commandRunner() CredentialCommandRunner {
 		return a.runner
 	}
 	return execCredentialCommandRunner{}
+}
+
+func (a *HysteriaCredentialAdapter) fileDefaults() credentialFileDefaults {
+	return credentialFileDefaults{mode: 0640, user: "root", group: "avari-cert"}
 }
 
 func (a *HysteriaCredentialAdapter) targetFile() string {
@@ -598,10 +780,9 @@ func (a *HysteriaCredentialAdapter) targetFile() string {
 }
 
 type hysteriaSnapshot struct {
-	path    string
-	old     []byte
-	existed bool
-	unit    string
+	path string
+	snap credentialFileSnapshot
+	unit string
 }
 
 func hysteriaAsMap(doc map[string]any, key string) map[string]any {
@@ -674,36 +855,36 @@ func (a *HysteriaCredentialAdapter) syncConfigs(ctx context.Context) error {
 	var units []string
 	for _, item := range known {
 		isTarget := item.file == target
-		old, existed, err := readCredentialFile(item.file)
+		snap, err := readCredentialFileSnapshot(item.file)
 		if err != nil {
 			return err
 		}
-		if !existed && !isTarget {
+		if !snap.existed && !isTarget {
 			continue
 		}
 		newData, err := a.configFor(item.file, item.port)
 		if err != nil {
 			return err
 		}
-		changed := !existed || !bytes.Equal(old, newData)
+		changed := !snap.existed || !bytes.Equal(snap.data, newData)
 		if !changed {
 			continue
 		}
-		if err := writeCredentialFileAtomic(item.file, newData, 0600); err != nil {
-			for _, snap := range snapshots {
-				_ = restoreCredentialFile(snap.path, snap.old, snap.existed)
+		if err := writeCredentialFileAtomic(item.file, newData, a.fileDefaults(), a.fileOps); err != nil {
+			for _, saved := range snapshots {
+				_ = restoreCredentialFile(saved.path, saved.snap, a.fileDefaults(), a.fileOps)
 			}
 			return err
 		}
-		snapshots = append(snapshots, hysteriaSnapshot{path: item.file, old: old, existed: existed, unit: item.unit})
+		snapshots = append(snapshots, hysteriaSnapshot{path: item.file, snap: snap, unit: item.unit})
 		if item.unit != "" && !slices.Contains(units, item.unit) {
 			units = append(units, item.unit)
 		}
 	}
 	for _, unit := range units {
 		if _, err := a.commandRunner().Run(ctx, "", "systemctl", "restart", unit); err != nil {
-			for _, snap := range snapshots {
-				_ = restoreCredentialFile(snap.path, snap.old, snap.existed)
+			for _, saved := range snapshots {
+				_ = restoreCredentialFile(saved.path, saved.snap, a.fileDefaults(), a.fileOps)
 			}
 			for _, unit := range units {
 				_, _ = a.commandRunner().Run(ctx, "", "systemctl", "restart", unit)
@@ -765,9 +946,10 @@ func (a *HysteriaCredentialAdapter) RenderSecret(rec credentialRecord, format Pr
 // --- AmneziaWG direct/cascade adapter ---
 
 type AWGCredentialAdapter struct {
-	cfg    CredentialNodeConfig
-	Route  CredentialRoute
-	runner CredentialCommandRunner
+	cfg     CredentialNodeConfig
+	Route   CredentialRoute
+	runner  CredentialCommandRunner
+	fileOps *credentialFileOps
 }
 
 func (a *AWGCredentialAdapter) commandRunner() CredentialCommandRunner {
@@ -775,6 +957,10 @@ func (a *AWGCredentialAdapter) commandRunner() CredentialCommandRunner {
 		return a.runner
 	}
 	return execCredentialCommandRunner{}
+}
+
+func (a *AWGCredentialAdapter) fileDefaults() credentialFileDefaults {
+	return credentialFileDefaults{mode: 0600, user: "root", group: "root"}
 }
 
 var awgParamNames = []string{
@@ -994,11 +1180,11 @@ func (a *AWGCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, 
 	if rec.Secret.PrivateKey == "" || rec.Secret.PresharedKey == "" || rec.Spec.ClientIP == "" {
 		return ErrCredentialApplyFailed
 	}
-	data, existed, err := readCredentialFile(a.cfg.AWGConfigPath)
-	if err != nil || !existed {
+	snap, err := readCredentialFileSnapshot(a.cfg.AWGConfigPath)
+	if err != nil || !snap.existed {
 		return fmt.Errorf("%w: AWG server config unavailable", ErrCredentialApplyFailed)
 	}
-	oldContent := string(data)
+	oldContent := string(snap.data)
 	if _, err := parseAWGServerInfo(oldContent); err != nil {
 		return fmt.Errorf("%w: AWG server config is invalid", ErrCredentialApplyFailed)
 	}
@@ -1014,11 +1200,11 @@ func (a *AWGCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, 
 	if oldPub == "" && previous != nil {
 		oldPub, _ = a.clientPublic(*previous)
 	}
-	if err := writeCredentialFileAtomic(a.cfg.AWGConfigPath, []byte(newContent), 0600); err != nil {
+	if err := writeCredentialFileAtomic(a.cfg.AWGConfigPath, []byte(newContent), a.fileDefaults(), a.fileOps); err != nil {
 		return fmt.Errorf("%w: AWG config write failed", ErrCredentialApplyFailed)
 	}
 	rollback := func() {
-		_ = writeCredentialFileAtomic(a.cfg.AWGConfigPath, data, 0600)
+		_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
 		if oldPub != "" && oldPub != newPub && previous != nil {
 			if pskPath, cleanup, err := a.writePSKTemp(previous.Secret.PresharedKey); err == nil {
 				_ = a.awgSetPeer(ctx, oldPub, pskPath, previous.Spec.ClientIP)
@@ -1048,11 +1234,11 @@ func (a *AWGCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, 
 }
 
 func (a *AWGCredentialAdapter) Remove(ctx context.Context, rec credentialRecord) error {
-	data, existed, err := readCredentialFile(a.cfg.AWGConfigPath)
-	if err != nil || !existed {
+	snap, err := readCredentialFileSnapshot(a.cfg.AWGConfigPath)
+	if err != nil || !snap.existed {
 		return fmt.Errorf("%w: AWG server config unavailable", ErrCredentialApplyFailed)
 	}
-	oldContent := string(data)
+	oldContent := string(snap.data)
 	pub, err := a.clientPublic(rec)
 	if err != nil {
 		return fmt.Errorf("%w: invalid AWG client key", ErrCredentialApplyFailed)
@@ -1060,22 +1246,22 @@ func (a *AWGCredentialAdapter) Remove(ctx context.Context, rec credentialRecord)
 	name := credentialUsername(rec)
 	newContent, removedInConfig := a.removePeer(oldContent, name, pub)
 	if removedInConfig {
-		if err := writeCredentialFileAtomic(a.cfg.AWGConfigPath, []byte(newContent), 0600); err != nil {
+		if err := writeCredentialFileAtomic(a.cfg.AWGConfigPath, []byte(newContent), a.fileDefaults(), a.fileOps); err != nil {
 			return fmt.Errorf("%w: AWG config write failed", ErrCredentialApplyFailed)
 		}
 	}
 	if err := a.awgRemovePeer(ctx, pub); err != nil {
-		_ = writeCredentialFileAtomic(a.cfg.AWGConfigPath, data, 0600)
+		_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
 		return fmt.Errorf("%w: awg set peer remove failed", ErrCredentialApplyFailed)
 	}
 	liveOut, err := a.commandRunner().Run(ctx, "", "awg", "show", a.cfg.AWGInterface, "peers")
 	if err != nil {
-		_ = writeCredentialFileAtomic(a.cfg.AWGConfigPath, data, 0600)
+		_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
 		return fmt.Errorf("%w: AWG runtime verification failed", ErrCredentialApplyFailed)
 	}
 	for _, field := range strings.Fields(liveOut) {
 		if field == pub {
-			_ = writeCredentialFileAtomic(a.cfg.AWGConfigPath, data, 0600)
+			_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
 			return fmt.Errorf("%w: AWG peer is still present in runtime", ErrCredentialApplyFailed)
 		}
 	}

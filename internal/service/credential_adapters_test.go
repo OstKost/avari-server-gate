@@ -499,6 +499,229 @@ func TestAWGAdapterCascadePoolLifecycle(t *testing.T) {
 	}
 }
 
+type testChownCall struct {
+	path string
+	uid  int
+	gid  int
+}
+
+type testCredentialFileOps struct {
+	mu    sync.Mutex
+	ids   map[string][2]int
+	calls []testChownCall
+}
+
+func newTestCredentialFileOps() *testCredentialFileOps {
+	return &testCredentialFileOps{
+		ids: map[string][2]int{},
+	}
+}
+
+func (f *testCredentialFileOps) ops() *credentialFileOps {
+	return &credentialFileOps{
+		chown: func(path string, uid, gid int) error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.calls = append(f.calls, testChownCall{path: path, uid: uid, gid: gid})
+			return nil
+		},
+		lookupUserGroup: func(user, group string) (int, int, error) {
+			if ids, ok := f.ids[user+":"+group]; ok {
+				return ids[0], ids[1], nil
+			}
+			return 0, 0, errors.New("unknown service user/group")
+		},
+	}
+}
+
+func (f *testCredentialFileOps) chownCalls() []testChownCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]testChownCall{}, f.calls...)
+}
+
+func filePerm(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Mode().Perm()
+}
+
+func fileOwnerUIDGID(t *testing.T, path string) (int, int) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid, gid, ok := credentialFileOwner(info)
+	if !ok {
+		t.Skip("file owner metadata is unavailable on this platform")
+	}
+	return uid, gid
+}
+
+func TestCredentialFileAtomicPreservesMetadataAndAppliesAdapterDefaults(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	hysteriaDir := filepath.Join(dir, "hysteria")
+	if err := os.MkdirAll(hysteriaDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	legacyYAML := "listen: :8443\ntls:\n  cert: /tmp/fake.crt\n  key: /tmp/fake.key\nauth:\n  type: password\n  password: \"fake-password\"\n"
+	directPath := filepath.Join(hysteriaDir, "direct.yaml")
+	if err := os.WriteFile(directPath, []byte(legacyYAML), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(directPath, 0640); err != nil {
+		t.Fatal(err)
+	}
+	ownerUID, ownerGID := fileOwnerUIDGID(t, directPath)
+	ops := newTestCredentialFileOps()
+	// Existing files must preserve metadata rather than use new-file defaults.
+	ops.ids["root:avari-cert"] = [2]int{0, 9201}
+	cfg := DefaultCredentialNodeConfig()
+	cfg.Domain = "node.example.test"
+	cfg.HysteriaDir = hysteriaDir
+	cfg.HysteriaCertPath = filepath.Join(dir, "cert.pem")
+	cfg.HysteriaKeyPath = filepath.Join(dir, "key.pem")
+	runner := newFakeCredentialRunner()
+	adapter := &HysteriaCredentialAdapter{cfg: cfg, Route: CredentialRouteDirect, runner: runner, fileOps: ops.ops()}
+	rec := credentialRecord{Credential: Credential{CredentialID: testCredUUID(301), Protocol: CredentialProtocolHy2, Route: CredentialRouteDirect}, Secret: credentialSecret{Password: "hy2-token"}}
+	if err := adapter.Apply(ctx, rec, nil); err != nil {
+		t.Fatalf("apply over existing hysteria config: %v", err)
+	}
+	if got := filePerm(t, directPath); got != 0640 {
+		t.Fatalf("existing hysteria mode = %o, want 0640", got)
+	}
+	_ = ownerUID
+	calls := ops.chownCalls()
+	if len(calls) == 0 || calls[0].uid != ownerUID || calls[0].gid != ownerGID {
+		t.Fatalf("existing file chown calls = %+v, want owner %d:%d", calls, ownerUID, ownerGID)
+	}
+	// Create + remove must keep the file readable by the avari-cert group (mode 0640).
+	if err := adapter.Remove(ctx, rec); err != nil {
+		t.Fatalf("remove hysteria credential: %v", err)
+	}
+	if got := filePerm(t, directPath); got != 0640 || got&0040 == 0 || got&0004 != 0 {
+		t.Fatalf("hysteria config mode after create/remove = %o, want group-readable 0640", got)
+	}
+	calls = ops.chownCalls()
+	last := calls[len(calls)-1]
+	if last.uid != ownerUID || last.gid != ownerGID {
+		t.Fatalf("remove chown = %+v, want preserved owner %d:%d", last, ownerUID, ownerGID)
+	}
+
+	// A newly created Hysteria config gets root:avari-cert 0640.
+	newDir := filepath.Join(dir, "hysteria-new")
+	cfgNew := cfg
+	cfgNew.HysteriaDir = newDir
+	newRunner := newFakeCredentialRunner()
+	newOps := newTestCredentialFileOps()
+	newOps.ids["root:avari-cert"] = [2]int{0, 9201}
+	newAdapter := &HysteriaCredentialAdapter{cfg: cfgNew, Route: CredentialRouteDirect, runner: newRunner, fileOps: newOps.ops()}
+	if err := newAdapter.Apply(ctx, rec, nil); err != nil {
+		t.Fatalf("create new hysteria config: %v", err)
+	}
+	newDirect := filepath.Join(newDir, "direct.yaml")
+	if got := filePerm(t, newDirect); got != 0640 || got&0040 == 0 || got&0004 != 0 {
+		t.Fatalf("new hysteria mode = %o, want 0640 group-readable", got)
+	}
+	newCalls := newOps.chownCalls()
+	if len(newCalls) != 1 || newCalls[0].uid != 0 || newCalls[0].gid != 9201 {
+		t.Fatalf("new hysteria chown = %+v, want root:avari-cert (0:9201)", newCalls)
+	}
+
+	// New Mieru direct config gets mita:mita 0600; cascade gets avari-mc:avari-mc 0600.
+	mitaOps := newTestCredentialFileOps()
+	mitaOps.ids["mita:mita"] = [2]int{9101, 9101}
+	mitaOps.ids["avari-mc:avari-mc"] = [2]int{9102, 9102}
+	mitaRunner := newFakeCredentialRunner()
+	mitaPath := filepath.Join(dir, "mita", "server_config.json")
+	mitaAdapter := &MieruCredentialAdapter{Path: mitaPath, Port: 28443, Domain: "node.example.test", runner: mitaRunner, fileOps: mitaOps.ops()}
+	mitaRec := credentialRecord{Credential: Credential{CredentialID: testCredUUID(302), Protocol: CredentialProtocolMieru, Route: CredentialRouteDirect, Spec: CredentialSpec{Username: "u-mita"}}, Secret: credentialSecret{Password: "mita-pass"}}
+	if err := mitaAdapter.Apply(ctx, mitaRec, nil); err != nil {
+		t.Fatalf("create new mita config: %v", err)
+	}
+	if got := filePerm(t, mitaPath); got != 0600 {
+		t.Fatalf("new mita mode = %o, want 0600", got)
+	}
+	mitaCalls := mitaOps.chownCalls()
+	if len(mitaCalls) != 1 || mitaCalls[0].uid != 9101 || mitaCalls[0].gid != 9101 {
+		t.Fatalf("new mita chown = %+v, want mita:mita (9101:9101)", mitaCalls)
+	}
+	cascadeRunner := newFakeCredentialRunner()
+	cascadePath := filepath.Join(dir, "mieru-cascade", "server_config.json")
+	cascadeAdapter := &MieruCredentialAdapter{Path: cascadePath, Port: 28500, Domain: "node.example.test", Cascade: true, CascadeSocket: "/run/avari-mieru-cascade/mita.sock", runner: cascadeRunner, fileOps: mitaOps.ops()}
+	cascadeRec := credentialRecord{Credential: Credential{CredentialID: testCredUUID(303), Protocol: CredentialProtocolMieru, Route: CredentialRouteCascade, Spec: CredentialSpec{Username: "u-cascade"}}, Secret: credentialSecret{Password: "cascade-pass"}}
+	if err := cascadeAdapter.Apply(ctx, cascadeRec, nil); err != nil {
+		t.Fatalf("create new mieru cascade config: %v", err)
+	}
+	if got := filePerm(t, cascadePath); got != 0600 {
+		t.Fatalf("new mieru cascade mode = %o, want 0600", got)
+	}
+	cascadeCalls := mitaOps.chownCalls()
+	lastCascade := cascadeCalls[len(cascadeCalls)-1]
+	if lastCascade.uid != 9102 || lastCascade.gid != 9102 {
+		t.Fatalf("new mieru cascade chown = %+v, want avari-mc:avari-mc (9102:9102)", cascadeCalls)
+	}
+
+	// AWG new-file defaults are root:root 0600; existing AWG rewrites preserve mode.
+	awgOps := newTestCredentialFileOps()
+	awgOps.ids["root:root"] = [2]int{0, 0}
+	awgNewPath := filepath.Join(dir, "awg-new", "awg0.conf")
+	if err := writeCredentialFileAtomic(awgNewPath, []byte("[Interface]\n"), (&AWGCredentialAdapter{}).fileDefaults(), awgOps.ops()); err != nil {
+		t.Fatalf("write new awg config: %v", err)
+	}
+	if got := filePerm(t, awgNewPath); got != 0600 {
+		t.Fatalf("new awg mode = %o, want 0600", got)
+	}
+	awgCalls := awgOps.chownCalls()
+	if len(awgCalls) != 1 || awgCalls[0].uid != 0 || awgCalls[0].gid != 0 {
+		t.Fatalf("new awg chown = %+v, want root:root (0:0)", awgCalls)
+	}
+
+	// Metadata preserved across a failed apply rollback too.
+	rollbackDir := filepath.Join(dir, "hysteria-rollback")
+	if err := os.MkdirAll(rollbackDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	rollbackPath := filepath.Join(rollbackDir, "direct.yaml")
+	if err := os.WriteFile(rollbackPath, []byte(legacyYAML), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(rollbackPath, 0640); err != nil {
+		t.Fatal(err)
+	}
+	rollbackRunner := newFakeCredentialRunner()
+	rollbackRunner.setFail("systemctl restart")
+	rollbackCfg := cfg
+	rollbackCfg.HysteriaDir = rollbackDir
+	rollbackOps := newTestCredentialFileOps()
+	rollbackAdapter := &HysteriaCredentialAdapter{cfg: rollbackCfg, Route: CredentialRouteDirect, runner: rollbackRunner, fileOps: rollbackOps.ops()}
+	if err := rollbackAdapter.Apply(ctx, rec, nil); !errors.Is(err, ErrCredentialApplyFailed) {
+		t.Fatalf("apply with failed restart = %v", err)
+	}
+	if got := filePerm(t, rollbackPath); got != 0640 {
+		t.Fatalf("rollback hysteria mode = %o, want 0640", got)
+	}
+	raw, _ := os.ReadFile(rollbackPath)
+	if string(raw) != legacyYAML {
+		t.Fatalf("rollback hysteria content changed:\n%s", raw)
+	}
+	rbCalls := rollbackOps.chownCalls()
+	rbUID, rbGID := fileOwnerUIDGID(t, rollbackPath)
+	if len(rbCalls) < 2 {
+		t.Fatalf("rollback chown calls = %+v, want apply and restore", rbCalls)
+	}
+	for _, call := range rbCalls {
+		if call.uid != rbUID || call.gid != rbGID {
+			t.Fatalf("rollback chown = %+v, want preserved owner %d:%d", call, rbUID, rbGID)
+		}
+	}
+}
+
 func pub3Of(secret credentialSecret) string {
 	pub, _ := awgPublicKey(secret.PrivateKey)
 	return pub
