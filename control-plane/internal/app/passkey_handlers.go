@@ -137,6 +137,7 @@ func (a *App) handlePasskeyLoginVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setRefreshCookie(w, refresh, a.Cfg.RefreshTTL())
+	a.setCSRFCookie(w, sessionCSRFToken(body), a.Cfg.RefreshTTL())
 	setNoStore(w)
 	a.audit(ctx, r, &authContext{User: user}, "auth.passkey_login", "user", user.ID, "", "success", nil)
 	writeJSON(w, http.StatusOK, body)

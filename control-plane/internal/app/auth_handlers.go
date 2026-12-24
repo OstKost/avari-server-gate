@@ -14,7 +14,10 @@ import (
 	"avari-control-plane/internal/store"
 )
 
-const refreshCookieName = "avari_refresh"
+const (
+	refreshCookieName = "avari_refresh"
+	csrfCookieName    = "avari_csrf"
+)
 
 type authContext struct {
 	User     *store.User
@@ -42,7 +45,42 @@ func (a *App) setRefreshCookie(w http.ResponseWriter, token string, ttl time.Dur
 	})
 }
 
+func (a *App) setCSRFCookie(w http.ResponseWriter, token string, ttl time.Duration) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: false,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(ttl.Seconds()),
+	})
+}
+
+func (a *App) clearCSRFCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: false,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+		Expires:  time.Unix(1, 0).UTC(),
+	})
+}
+
+// sessionCSRFToken извлекает значение CSRF из тела SessionResponse, чтобы
+// установить non-HttpOnly cookie avari_csrf с той же цепочкой, что и JSON.
+func sessionCSRFToken(body map[string]any) string {
+	if v, ok := body["csrf_token"].(string); ok {
+		return v
+	}
+	return ""
+}
+
 func (a *App) clearRefreshCookie(w http.ResponseWriter) {
+	a.clearCSRFCookie(w)
 	http.SetCookie(w, &http.Cookie{
 		Name:     refreshCookieName,
 		Value:    "",
@@ -339,6 +377,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setRefreshCookie(w, refresh, a.Cfg.RefreshTTL())
+	a.setCSRFCookie(w, sessionCSRFToken(body), a.Cfg.RefreshTTL())
 	setNoStore(w)
 	a.audit(ctx, r, &authContext{User: user}, "auth.login", "session", user.ID, "", "success", nil)
 	writeJSON(w, http.StatusOK, body)
@@ -445,6 +484,7 @@ func (a *App) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setRefreshCookie(w, newRefresh, a.Cfg.RefreshTTL())
+	a.setCSRFCookie(w, newCSRF, a.Cfg.RefreshTTL())
 	setNoStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": access,
@@ -632,6 +672,7 @@ func (a *App) handleTelegramInitData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setRefreshCookie(w, refresh, a.Cfg.RefreshTTL())
+	a.setCSRFCookie(w, sessionCSRFToken(body), a.Cfg.RefreshTTL())
 	setNoStore(w)
 	a.audit(ctx, r, &authContext{User: user}, "auth.telegram_login", "session", user.ID, "", "success", auditMeta{"telegram_user_id": user.TelegramUserID})
 	writeJSON(w, http.StatusOK, body)

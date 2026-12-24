@@ -200,7 +200,7 @@ func errCode(m map[string]any) string {
 	return ""
 }
 
-func (e *testEnv) login(login, password string) session {
+func (e *testEnv) loginRec(login, password string) (session, *httptest.ResponseRecorder) {
 	e.t.Helper()
 	rec := e.request("POST", "/v1/auth/login", map[string]string{"login": login, "password": password}, "", nil)
 	if rec.Code != 200 {
@@ -216,6 +216,12 @@ func (e *testEnv) login(login, password string) session {
 	if s.Refresh == "" {
 		e.t.Fatal("no refresh cookie set")
 	}
+	return s, rec
+}
+
+func (e *testEnv) login(login, password string) session {
+	e.t.Helper()
+	s, _ := e.loginRec(login, password)
 	return s
 }
 
