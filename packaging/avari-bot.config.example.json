@@ -1,0 +1,15 @@
+{
+  "token_file": "/etc/avari-bot/bot-token",
+  "start_url": "https://cp.avari.dev/tma",
+  "web_lk_url": "https://cp.avari.dev/app",
+  "menu_button_text": "Открыть Avari Keys",
+  "poll_timeout_seconds": 25,
+  "max_update_age_seconds": 600,
+  "loader_delay_ms": 700,
+  "profile": {
+    "name": "Avari Keys",
+    "short_description": "Официальный бот Avari Keys: VPN-ключи, личный кабинет и Mini App в Telegram.",
+    "description": "Avari Keys — официальный бот для доступа к личному кабинету и VPN-ключам Avari.\n\nОткройте Mini App, чтобы создать ключ, посмотреть подключения и управлять доступом. Привязать Telegram к аккаунту можно в Web ЛК в разделе «Профиль».\n\nНажмите «Запустить», чтобы открыть приложение.",
+    "avatar_file": "/etc/avari-bot/avatar.jpg"
+  }
+}
