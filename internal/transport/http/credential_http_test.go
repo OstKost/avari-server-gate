@@ -53,6 +53,11 @@ func (r *httpCredentialRunner) Run(_ context.Context, _ string, name string, arg
 
 func setupCredentialHTTPServer(t *testing.T) (*Server, string, string, *service.CredentialService, string) {
 	t.Helper()
+	return setupCredentialHTTPServerWithDomain(t, "node.example.test")
+}
+
+func setupCredentialHTTPServerWithDomain(t *testing.T, domain string) (*Server, string, string, *service.CredentialService, string) {
+	t.Helper()
 	srv, old, token := setupTestServer(t)
 	dir := t.TempDir()
 	mitaPath := filepath.Join(dir, "server_config.json")
@@ -74,7 +79,7 @@ func setupCredentialHTTPServer(t *testing.T) (*Server, string, string, *service.
 		t.Fatal(err)
 	}
 	cfg := service.DefaultCredentialNodeConfig()
-	cfg.Domain = "node.example.test"
+	cfg.Domain = domain
 	cfg.MieruDirectPath = mitaPath
 	cfg.HysteriaDir = hyDir
 	cfg.HysteriaCertPath = filepath.Join(dir, "cert.pem")
@@ -228,6 +233,34 @@ func TestHTTP_ServiceHysteriaTokenAuthNoLeakAndManagedIndependence(t *testing.T)
 	}
 	if strings.Contains(logBuf.String(), serviceToken) || strings.Contains(logBuf.String(), managedToken) {
 		t.Fatalf("token leaked into logs: %s", logBuf.String())
+	}
+}
+
+func TestHTTP_CredentialSecretRefusesMissingNodeDomain(t *testing.T) {
+	_, baseURL, token, _, _ := setupCredentialHTTPServerWithDomain(t, "localhost")
+	credID := "0192f0a0-7b3c-7d4e-8f60-0000000000d1"
+	opID := "0192f0a0-7b3c-7d4e-8f60-0000000001d1"
+	create := fmt.Sprintf(`{"credential_id":%q,"operation_id":%q,"protocol":"hy2","route":"direct","spec":{"username":"u-domain"}}`, credID, opID)
+	status, _, body := httpCall(t, baseURL, "POST", "/credentials", token, create)
+	if status != 201 {
+		t.Fatalf("create = %d %s", status, body)
+	}
+	status, _, body = httpCall(t, baseURL, "POST", "/credentials/"+credID+"/secret", token, ``)
+	if status != 409 {
+		t.Fatalf("secret without node domain = %d %s", status, body)
+	}
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	decoupleJSON(t, body, &env)
+	if env.Error.Code != "NODE_DOMAIN_UNAVAILABLE" || !strings.Contains(env.Error.Message, "--node-domain") {
+		t.Fatalf("missing-domain error = %+v (body %s)", env.Error, body)
+	}
+	if strings.Contains(string(body), "hy2://") || strings.Contains(string(body), "payload") {
+		t.Fatalf("broken profile was returned: %s", body)
 	}
 }
 

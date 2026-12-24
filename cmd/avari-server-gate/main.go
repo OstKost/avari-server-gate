@@ -125,7 +125,7 @@ Flags for 'serve':
   --token-file      Token file path (default: /etc/avari-server-gate/token)
   --config-file     Server config path (default: /etc/mita/server_config.json)
   --credentials-file  Credential state path (default: /var/lib/avari-server-gate/credentials.json)
-  --node-domain     Public node domain used in client profiles
+  --node-domain     Public node domain or IPv4 address used in client profiles (required for export)
   --hysteria-auth-listen  Loopback Hysteria 2 HTTP auth address (default: 127.0.0.1:8081)
   --breakglass-file Optional bootstrap breakglass seed JSON (outside API)
   --service-hy2-file Optional bootstrap service Hysteria token JSON (outside API)
@@ -500,7 +500,7 @@ func runServe(args []string) {
 	tokenPath := fs.String("token-file", "/etc/avari-server-gate/token", "Path to token file")
 	configPath := fs.String("config-file", "/etc/mita/server_config.json", "Path to server config file")
 	credentialsPath := fs.String("credentials-file", service.DefaultCredentialPath, "Path to Gate credential state file")
-	nodeDomain := fs.String("node-domain", os.Getenv("AVARI_NODE_DOMAIN"), "Public node domain used in client profiles")
+	nodeDomain := fs.String("node-domain", os.Getenv("AVARI_NODE_DOMAIN"), "Public node domain or IPv4 address used in client profiles")
 	hysteriaAuthListen := fs.String("hysteria-auth-listen", "127.0.0.1:8081", "Loopback address for Hysteria 2 HTTP auth endpoint")
 	breakglassFile := fs.String("breakglass-file", "/etc/avari-server-gate/breakglass.json", "Optional bootstrap breakglass seed file")
 	serviceHy2File := fs.String("service-hy2-file", service.DefaultServiceHysteriaTokensPath, "Optional bootstrap service Hysteria token file")
@@ -516,8 +516,9 @@ func runServe(args []string) {
 	}
 
 	nodeCfg := service.DefaultCredentialNodeConfig()
-	if strings.TrimSpace(*nodeDomain) != "" {
-		nodeCfg.Domain = strings.TrimSpace(*nodeDomain)
+	nodeCfg.Domain = strings.TrimSpace(*nodeDomain)
+	if err := service.ValidateCredentialNodeDomain(nodeCfg.Domain); err != nil {
+		log.Printf("WARNING: client profile export disabled: %v", err)
 	}
 	credSvc := service.NewCredentialService(
 		service.NewCredentialStore(*credentialsPath),

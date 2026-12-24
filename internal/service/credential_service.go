@@ -379,7 +379,7 @@ func mapCredentialStoreError(err error) error {
 	for _, known := range []error{
 		ErrCredentialInvalid, ErrCredentialInvalidSpec, ErrCredentialProtocolUnsupport, ErrCredentialCapacity,
 		ErrCredentialConflict, ErrCredentialRevisionConflict, ErrCredentialNotFound, ErrCredentialSecretUnavailable,
-		ErrCredentialOperationNotFound, ErrCredentialApplyFailed, ErrCredentialStateAfterCommit,
+		ErrCredentialNodeDomain, ErrCredentialOperationNotFound, ErrCredentialApplyFailed, ErrCredentialStateAfterCommit,
 	} {
 		if errors.Is(err, known) {
 			return err
@@ -785,7 +785,7 @@ func (s *CredentialService) GetSecret(ctx context.Context, credentialID string, 
 	}
 	resp, err := adapter.RenderSecret(cloneCredentialRecord(*rec), req.Format)
 	if err != nil {
-		if errors.Is(err, ErrCredentialInvalid) {
+		if errors.Is(err, ErrCredentialInvalid) || errors.Is(err, ErrCredentialNodeDomain) {
 			return nil, err
 		}
 		return nil, ErrCredentialSecretUnavailable

@@ -72,7 +72,10 @@ list/observe/operations/logs.
 вне API (bootstrap/оператор): один reserved AWG direct breakglass на узел.
 Gate загружает его при старте (`--breakglass-file`). API всегда создаёт только
 `managed`; `rotate`/`revoke` для `breakglass` дают `409 CREDENTIAL_CONFLICT`,
-`secret` — `409 SECRET_UNAVAILABLE`. CP при reconcile фильтрует `kind=managed`
+`secret` — `409 SECRET_UNAVAILABLE`. Если узел запущен без публичного домена
+(`--node-domain` / `AVARI_NODE_DOMAIN`), экспорт профиля отказывает с
+`409 NODE_DOMAIN_UNAVAILABLE` вместо выдачи профиля с `localhost`. CP при
+reconcile фильтрует `kind=managed`
 (или передаёт `kind=managed` в list).
 
 Сервисные Hysteria 2 токены поставляются отдельным bootstrap-файлом

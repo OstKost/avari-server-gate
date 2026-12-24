@@ -69,6 +69,8 @@ func writeCredentialServiceError(w http.ResponseWriter, r *http.Request, err err
 		writeCredentialError(w, r, http.StatusConflict, "REVISION_CONFLICT", "Credential revision conflict")
 	case errors.Is(err, service.ErrCredentialNotFound):
 		writeCredentialError(w, r, http.StatusNotFound, "CREDENTIAL_NOT_FOUND", "Credential not found")
+	case errors.Is(err, service.ErrCredentialNodeDomain):
+		writeCredentialError(w, r, http.StatusConflict, "NODE_DOMAIN_UNAVAILABLE", "Node domain is not configured for client profiles; set --node-domain or AVARI_NODE_DOMAIN")
 	case errors.Is(err, service.ErrCredentialSecretUnavailable):
 		writeCredentialError(w, r, http.StatusConflict, "SECRET_UNAVAILABLE", "Credential secret is unavailable")
 	case errors.Is(err, service.ErrCredentialOperationNotFound):
