@@ -19,6 +19,7 @@ telegram_bot_token_file: /etc/avari-control-plane/telegram_bot_token
 # Telegram-бот (avari-bot): админские команды через /v1/bot/admin/*.
 # Список обязателен и на стороне CP: бот не может расширить его сам.
 telegram_bot:
+  username: AvariKeysBot
   allowed_user_ids:
     - 132058094
 

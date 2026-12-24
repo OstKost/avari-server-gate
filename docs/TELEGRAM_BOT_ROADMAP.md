@@ -23,12 +23,17 @@
   при ошибке в конфиге бота.
 - Bot API CP: `/v1/bot/admin/status`, `/v1/bot/admin/registrations`,
   `/v1/bot/admin/registrations/{id}/approve|reject`.
+- Deep-link привязка Telegram: `POST /v1/me/telegram/link-token` +
+  `POST /v1/bot/telegram/link/claim`, обработка `/start link_<token>` в боте,
+  кнопка «Привязать через Telegram» в Web ЛК.
+- Deep-link вход через бота: `/v1/auth/telegram/bot/start|exchange`,
+  `/v1/bot/telegram/login/claim|cancel`, миграция `0002_telegram_bot_login`,
+  inline-кнопки «Подтвердить вход»/«Отмена» в боте, кнопка «Войти через
+  Telegram» на `/login`.
 
 Не реализовано (этот план):
 
-1. Deep-link привязка Telegram к аккаунту CP.
-2. Deep-link вход в веб-кабинет через Telegram-бота.
-3. `/mcp` и MCP-подтверждения (в CP отсутствует сам MCP-контур).
+1. `/mcp` и MCP-подтверждения (в CP отсутствует сам MCP-контур).
 
 ## 2. Общие принципы Bot API CP
 

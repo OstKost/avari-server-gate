@@ -195,6 +195,44 @@ func (b *Bot) adminRejectRegistration(ctx context.Context, telegramUserID int64,
 	return &out.Registration, nil
 }
 
+type cpLinkClaim struct {
+	Linked         bool   `json:"linked"`
+	UserID         string `json:"user_id"`
+	Login          string `json:"login"`
+	Role           string `json:"role"`
+	TelegramUserID string `json:"telegram_user_id"`
+}
+
+type cpLoginClaim struct {
+	Approved bool `json:"approved"`
+	Account  struct {
+		UserID         string `json:"user_id"`
+		Login          string `json:"login"`
+		Role           string `json:"role"`
+		TelegramUserID string `json:"telegram_user_id"`
+	} `json:"account"`
+}
+
+func (b *Bot) claimTelegramLink(ctx context.Context, telegramUserID int64, token string) (*cpLinkClaim, error) {
+	var out cpLinkClaim
+	if err := b.cpRequest(ctx, http.MethodPost, "/v1/bot/telegram/link/claim", telegramUserID, map[string]any{"token": token}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (b *Bot) claimTelegramLogin(ctx context.Context, telegramUserID int64, token string) (*cpLoginClaim, error) {
+	var out cpLoginClaim
+	if err := b.cpRequest(ctx, http.MethodPost, "/v1/bot/telegram/login/claim", telegramUserID, map[string]any{"token": token}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (b *Bot) cancelTelegramLogin(ctx context.Context, telegramUserID int64, token string) error {
+	return b.cpRequest(ctx, http.MethodPost, "/v1/bot/telegram/login/cancel", telegramUserID, map[string]any{"token": token}, nil)
+}
+
 func cpErrorCode(err error) string {
 	var apiErr *cpAPIError
 	if errors.As(err, &apiErr) {
@@ -217,6 +255,22 @@ func cpErrorMessage(err error) string {
 			return "Control Plane отклонил доступ бота. Проверьте настройки интеграции."
 		case "RATE_LIMITED":
 			return "Слишком много запросов. Попробуйте позже."
+		case "LINK_TOKEN_INVALID":
+			return "Ссылка привязки недействительна или уже использована. Получите новую ссылку в Web ЛК."
+		case "TELEGRAM_ALREADY_LINKED":
+			return "Этот Telegram-аккаунт уже привязан к другой учётной записи."
+		case "ACCOUNT_NOT_ACTIVE":
+			return "Учётная запись не активна: действие недоступно до одобрения заявки."
+		case "ACCOUNT_NOT_LINKED":
+			return "Этот Telegram-аккаунт не привязан к учётной записи. Привяжите Telegram в разделе «Профиль» Web ЛК."
+		case "LOGIN_REQUEST_INVALID":
+			return "Ссылка входа недействительна. Начните вход снова."
+		case "LOGIN_REQUEST_EXPIRED":
+			return "Срок действия ссылки входа истёк. Начните вход снова."
+		case "LOGIN_REQUEST_CANCELLED":
+			return "Вход отменён. Начните вход снова."
+		case "LOGIN_REQUEST_CONFLICT", "LOGIN_REQUEST_CONSUMED":
+			return "Запрос входа уже обработан. Начните вход снова."
 		}
 		if apiErr.Message != "" {
 			return "Control Plane вернул ошибку: " + apiErr.Message

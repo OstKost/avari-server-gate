@@ -126,6 +126,10 @@ func (b *Bot) Run(ctx context.Context) error {
 }
 
 func (b *Bot) handleUpdate(ctx context.Context, item update) {
+	if item.CallbackQuery != nil {
+		b.handleCallbackQuery(ctx, item.CallbackQuery)
+		return
+	}
 	msg := item.Message
 	if msg == nil || msg.Chat.ID == 0 || msg.Chat.Type != "private" {
 		return
@@ -147,6 +151,10 @@ func (b *Bot) handleUpdate(ctx context.Context, item update) {
 	isAdmin := b.cfg.adminAllowed(msg.From.ID)
 	if isCommand {
 		if mention != "" && !strings.EqualFold(mention, b.username) {
+			return
+		}
+		if command == "start" && b.handleDeepLinkStart(ctx, msg, args) {
+			b.logger.Printf("telegram deep link handled user_id=%d", msg.From.ID)
 			return
 		}
 		switch command {
@@ -293,7 +301,7 @@ func (b *Bot) getMe(ctx context.Context) (botUser, error) {
 func (b *Bot) getUpdates(ctx context.Context, offset int64) ([]update, error) {
 	payload := map[string]any{
 		"timeout":         b.cfg.PollTimeoutSeconds,
-		"allowed_updates": []string{"message"},
+		"allowed_updates": []string{"message", "callback_query"},
 	}
 	if offset > 0 {
 		payload["offset"] = offset
@@ -321,6 +329,29 @@ func (b *Bot) deleteMessage(ctx context.Context, chatID, messageID int64) error 
 		"chat_id":    chatID,
 		"message_id": messageID,
 	}, nil, defaultRequestTime)
+}
+
+func (b *Bot) answerCallbackQuery(ctx context.Context, callbackID, text string) {
+	payload := map[string]any{
+		"callback_query_id": callbackID,
+		"text":              sanitizeAdminText(text, 200),
+	}
+	if err := b.callJSON(ctx, "answerCallbackQuery", payload, nil, defaultRequestTime); err != nil {
+		b.logger.Printf("telegram answerCallbackQuery failed: %v", err)
+	}
+}
+
+func (b *Bot) editMessageText(ctx context.Context, chatID, messageID int64, text string) {
+	payload := map[string]any{
+		"chat_id":                  chatID,
+		"message_id":               messageID,
+		"text":                     text,
+		"disable_web_page_preview": true,
+		"reply_markup":             inlineKeyboard{InlineKeyboard: [][]inlineButton{}},
+	}
+	if err := b.callJSON(ctx, "editMessageText", payload, nil, defaultRequestTime); err != nil {
+		b.logger.Printf("telegram editMessageText failed: %v", err)
+	}
 }
 
 func sleepContext(ctx context.Context, d time.Duration) bool {

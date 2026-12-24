@@ -5,13 +5,17 @@ import { Button, ErrorBanner, Field, Notice } from '../components/ui';
 import { Link, Navigate, useRouter } from '../lib/router';
 
 export function LoginPage() {
-  const { status, user, login, loginWithPasskey, expiredNotice, clearExpiredNotice } = useAuth();
+  const { api, status, user, login, loginWithPasskey, loginWithTelegramSession, expiredNotice, clearExpiredNotice } = useAuth();
   const { navigate } = useRouter();
   const [loginName, setLoginName] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [tgBusy, setTgBusy] = useState(false);
+  const [tgWaiting, setTgWaiting] = useState(false);
+  const [tgLink, setTgLink] = useState('');
+  const [tgError, setTgError] = useState<unknown>(null);
 
   if (status === 'authenticated' && user) {
     return <Navigate to={user.status === 'active' ? '/app' : '/start'} />;
@@ -53,6 +57,49 @@ export function LoginPage() {
       setError(err);
     } finally {
       setPasskeyBusy(false);
+    }
+  };
+
+  const handleTelegramLogin = async () => {
+    setError(null);
+    setTgError(null);
+    setTgBusy(true);
+    try {
+      const start = await api.telegramBotLoginStart();
+      setTgLink(start.deep_link);
+      setTgWaiting(true);
+      window.open(start.deep_link, '_blank', 'noopener,noreferrer');
+      const expires = Date.parse(start.expires_at);
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (Number.isFinite(expires) && Date.now() > expires + 2000) {
+          setTgWaiting(false);
+          setTgError('Срок действия входа истёк. Начните вход снова.');
+          return;
+        }
+        try {
+          const res = await api.telegramBotLoginExchange(start.poll_token);
+          if ('access_token' in res) {
+            setTgWaiting(false);
+            const me = await loginWithTelegramSession(res);
+            clearExpiredNotice();
+            afterLogin(me.status);
+            return;
+          }
+        } catch (err) {
+          const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+          if (['LOGIN_REQUEST_CANCELLED', 'LOGIN_REQUEST_EXPIRED', 'LOGIN_REQUEST_INVALID', 'LOGIN_REQUEST_CONSUMED'].includes(code)) {
+            setTgWaiting(false);
+            setTgError(err);
+            return;
+          }
+        }
+      }
+    } catch (err) {
+      setTgWaiting(false);
+      setTgError(err);
+    } finally {
+      setTgBusy(false);
     }
   };
 
@@ -98,11 +145,25 @@ export function LoginPage() {
               <Button type="submit" busy={busy} disabled={passkeyBusy}>
                 Войти
               </Button>
-              <Button variant="secondary" onClick={() => void handlePasskey()} busy={passkeyBusy} disabled={busy}>
+              <Button variant="secondary" onClick={() => void handlePasskey()} busy={passkeyBusy} disabled={busy || tgBusy}>
                 Войти по passkey
+              </Button>
+              <Button variant="secondary" onClick={() => void handleTelegramLogin()} busy={tgBusy} disabled={busy || passkeyBusy}>
+                Войти через Telegram
               </Button>
             </div>
           </form>
+          {tgWaiting && (
+            <Notice tone="info" title="Подтвердите вход в Telegram">
+              Откройте бота и нажмите «Подтвердить вход». Страница обновится автоматически.{' '}
+              {tgLink && (
+                <a href={tgLink} target="_blank" rel="noreferrer">
+                  Открыть Telegram ещё раз
+                </a>
+              )}
+            </Notice>
+          )}
+          {tgError !== null && <ErrorBanner error={tgError} title="Вход через Telegram не выполнен:" />}
           <div className="card-footer-links">
             <Link to="/start">Регистрация по заявке</Link>
             <Link to="/forgot">Забыли пароль?</Link>

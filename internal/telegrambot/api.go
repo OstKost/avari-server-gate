@@ -54,8 +54,21 @@ type botUser struct {
 }
 
 type update struct {
-	UpdateID int64    `json:"update_id"`
-	Message  *message `json:"message"`
+	UpdateID      int64          `json:"update_id"`
+	Message       *message       `json:"message"`
+	CallbackQuery *callbackQuery `json:"callback_query"`
+}
+
+type telegramUser struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username,omitempty"`
+}
+
+type callbackQuery struct {
+	ID      string        `json:"id"`
+	From    *telegramUser `json:"from"`
+	Message *message      `json:"message"`
+	Data    string        `json:"data"`
 }
 
 type message struct {
@@ -66,9 +79,7 @@ type message struct {
 		ID   int64  `json:"id"`
 		Type string `json:"type"`
 	} `json:"chat"`
-	From *struct {
-		ID int64 `json:"id"`
-	} `json:"from"`
+	From *telegramUser `json:"from"`
 }
 
 type sentMessage struct {
@@ -83,9 +94,10 @@ type inlineKeyboard struct {
 }
 
 type inlineButton struct {
-	Text   string      `json:"text"`
-	WebApp *webAppInfo `json:"web_app,omitempty"`
-	URL    string      `json:"url,omitempty"`
+	Text         string      `json:"text"`
+	WebApp       *webAppInfo `json:"web_app,omitempty"`
+	URL          string      `json:"url,omitempty"`
+	CallbackData string      `json:"callback_data,omitempty"`
 }
 
 type webAppInfo struct {

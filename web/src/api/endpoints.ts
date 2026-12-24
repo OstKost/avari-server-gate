@@ -45,6 +45,9 @@ import type {
   SessionResponse,
   StepUpRequest,
   StepUpResponse,
+  TelegramBotLoginExchangeResponse,
+  TelegramBotLoginStartResponse,
+  TelegramDeepLinkResponse,
   TelegramLinkCodeResponse,
   TelegramLinkResponse,
   UserListResponse,
@@ -162,6 +165,29 @@ export class Api {
       method: 'POST',
       idempotency: false,
     });
+  }
+
+  createTelegramDeepLink(): Promise<TelegramDeepLinkResponse> {
+    return this.http
+      .request<TelegramDeepLinkResponse>('/v1/me/telegram/link-token', { method: 'POST', idempotency: false })
+      .then((r) => r.data);
+  }
+
+  telegramBotLoginStart(): Promise<TelegramBotLoginStartResponse> {
+    return this.http
+      .request<TelegramBotLoginStartResponse>('/v1/auth/telegram/bot/start', { method: 'POST', auth: false, idempotency: false })
+      .then((r) => r.data);
+  }
+
+  telegramBotLoginExchange(pollToken: string): Promise<TelegramBotLoginExchangeResponse> {
+    return this.http
+      .request<TelegramBotLoginExchangeResponse>('/v1/auth/telegram/bot/exchange', {
+        method: 'POST',
+        auth: false,
+        idempotency: false,
+        body: { poll_token: pollToken },
+      })
+      .then((r) => r.data);
   }
 
   unlinkTelegram(): Promise<void> {

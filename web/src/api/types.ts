@@ -109,3 +109,17 @@ export const STATUS_LABELS: Record<ProfileStatus, string> = {
   revoked: 'отозван',
   failed: 'ошибка',
 };
+
+export interface TelegramDeepLinkResponse {
+  token: string;
+  deep_link: string;
+  expires_at: string;
+}
+
+export interface TelegramBotLoginStartResponse {
+  deep_link: string;
+  poll_token: string;
+  expires_at: string;
+}
+
+export type TelegramBotLoginExchangeResponse = SessionResponse | { status: 'pending' };

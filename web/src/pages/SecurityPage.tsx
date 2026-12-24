@@ -4,7 +4,7 @@ import { AppLayout } from '../components/AppLayout';
 import { Badge, Button, ConfirmDialog, ErrorBanner, Field, Notice, Spinner } from '../components/ui';
 import { formatDateTime } from '../lib/format';
 import { Link, Navigate } from '../lib/router';
-import type { Passkey, TelegramLinkCodeResponse } from '../api/types';
+import type { Passkey, TelegramDeepLinkResponse, TelegramLinkCodeResponse } from '../api/types';
 
 export function SecurityPage() {
   const { api, status, user, refreshMe } = useAuth();
@@ -20,6 +20,9 @@ export function SecurityPage() {
   const [linkCacheControl, setLinkCacheControl] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkError, setLinkError] = useState<unknown>(null);
+  const [deepLink, setDeepLink] = useState<TelegramDeepLinkResponse | null>(null);
+  const [deepLinkBusy, setDeepLinkBusy] = useState(false);
+  const [deepLinkError, setDeepLinkError] = useState<unknown>(null);
   const [unlinkOpen, setUnlinkOpen] = useState(false);
   const [unlinkBusy, setUnlinkBusy] = useState(false);
   const [unlinkError, setUnlinkError] = useState<unknown>(null);
@@ -47,6 +50,18 @@ export function SecurityPage() {
   useEffect(() => {
     if (status === 'authenticated' && user?.status === 'active') void loadPasskeys();
   }, [loadPasskeys, status, user?.status]);
+
+  useEffect(() => {
+    if (!deepLink || user?.telegram?.linked) return;
+    const timer = window.setInterval(() => {
+      void refreshMe();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [deepLink, refreshMe, user?.telegram?.linked]);
+
+  useEffect(() => {
+    if (user?.telegram?.linked) setDeepLink(null);
+  }, [user?.telegram?.linked]);
 
   if (status === 'loading') {
     return (
@@ -100,6 +115,21 @@ export function SecurityPage() {
       setLinkError(err);
     } finally {
       setLinkBusy(false);
+    }
+  };
+
+  const handleTelegramDeepLink = async () => {
+    setDeepLinkError(null);
+    setDeepLinkBusy(true);
+    try {
+      const res = await api.createTelegramDeepLink();
+      if (!mountedRef.current) return;
+      setDeepLink(res);
+      window.open(res.deep_link, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setDeepLinkError(err);
+    } finally {
+      setDeepLinkBusy(false);
     }
   };
 
@@ -182,8 +212,8 @@ export function SecurityPage() {
             {user.telegram?.linked ? <Badge tone="success">привязан</Badge> : <Badge tone="neutral">не привязан</Badge>}
           </div>
           <p className="muted">
-            Telegram ID привязывается только через одноразовый код из кабинета и свежий <code>initData</code> в Mini
-            App. Автопривязка по username из профиля регистрации запрещена.
+            Привяжите Telegram одноразовой ссылкой через бота или кодом и свежим <code>initData</code> в Mini App.
+            Автопривязка по username из профиля регистрации запрещена.
           </p>
           {user.telegram?.linked ? (
             <div className="linked-box">
@@ -202,10 +232,22 @@ export function SecurityPage() {
           )}
 
           <div className="form-actions">
+            <Button variant="secondary" onClick={() => void handleTelegramDeepLink()} busy={deepLinkBusy}>
+              Привязать через Telegram
+            </Button>
             <Button variant="secondary" onClick={() => void handleGenerateLinkCode()} busy={linkBusy}>
               Получить код привязки
             </Button>
           </div>
+          {deepLinkError !== null && <ErrorBanner error={deepLinkError} title="Ссылка не создана:" />}
+          {deepLink && !user.telegram?.linked && (
+            <Notice tone="info" title="Подтвердите привязку в Telegram">
+              Откройте бота и отправьте появившееся сообщение. Ссылка действует до {formatDateTime(deepLink.expires_at)}.{' '}
+              <a href={deepLink.deep_link} target="_blank" rel="noreferrer">
+                Открыть Telegram ещё раз
+              </a>
+            </Notice>
+          )}
           {linkError !== null && <ErrorBanner error={linkError} title="Код не создан:" />}
           {linkCode && (
             <div className="one-time-code-box" role="status">

@@ -66,6 +66,14 @@ type Store interface {
 	UseInitData(ctx context.Context, hash string, expiresAt, now time.Time) (reused bool, err error)
 	CreateRecoveryRequest(ctx context.Context, r *RecoveryRequest) error
 
+	// Telegram bot deep-link login
+	CreateTelegramBotLogin(ctx context.Context, req *TelegramBotLogin) error
+	GetTelegramBotLoginByTokenHash(ctx context.Context, hash string) (*TelegramBotLogin, error)
+	GetTelegramBotLoginByPollTokenHash(ctx context.Context, hash string) (*TelegramBotLogin, error)
+	ApproveTelegramBotLogin(ctx context.Context, id, userID, telegramUserID string, now time.Time) (bool, error)
+	CancelTelegramBotLogin(ctx context.Context, id string, now time.Time) (bool, error)
+	ConsumeTelegramBotLogin(ctx context.Context, id string, now time.Time) (bool, error)
+
 	// Nodes
 	InsertNode(ctx context.Context, n *Node, caps []NodeCapability) error
 	UpdateSeedNode(ctx context.Context, n *Node, caps []NodeCapability) error

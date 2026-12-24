@@ -16,6 +16,7 @@ interface AuthContextValue {
   login: (login: string, password: string) => Promise<MeResponse>;
   loginWithPasskey: (login?: string) => Promise<MeResponse>;
   loginWithInitData: (initData: string) => Promise<MeResponse>;
+  loginWithTelegramSession: (session: SessionResponse) => Promise<MeResponse>;
   stepUp: (password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<MeResponse | null>;
@@ -146,6 +147,11 @@ export function AuthProvider({
     [api, adoptSession],
   );
 
+  const loginWithTelegramSession = useCallback(
+    async (session: SessionResponse): Promise<MeResponse> => adoptSession(session),
+    [adoptSession],
+  );
+
   const stepUp = useCallback(
     async (password: string): Promise<void> => {
       const result = await api.stepUp({ method: 'password', password });
@@ -194,13 +200,14 @@ export function AuthProvider({
       login,
       loginWithPasskey,
       loginWithInitData,
+      loginWithTelegramSession,
       stepUp,
       logout,
       refreshMe,
       setUser,
       getAccessTokenForTests: () => accessTokenRef.current,
     }),
-    [api, status, user, expiredNotice, clearExpiredNotice, login, loginWithPasskey, loginWithInitData, stepUp, logout, refreshMe],
+    [api, status, user, expiredNotice, clearExpiredNotice, login, loginWithPasskey, loginWithInitData, loginWithTelegramSession, stepUp, logout, refreshMe],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

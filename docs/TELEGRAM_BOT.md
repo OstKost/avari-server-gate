@@ -8,6 +8,11 @@
 ## Что умеет
 
 - Команды `/start`, `/help`, `/url`; `/app` — скрытый алиас `/start`.
+- `/start link_<token>` — привязка Telegram к аккаунту CP по deep-link из Web ЛК
+  (`POST /v1/me/telegram/link-token`).
+- `/start login_<token>` — запрос входа из браузера: бот показывает inline-кнопки
+  «Подтвердить вход» / «Отмена»; после подтверждения браузер получает сессию через
+  `POST /v1/auth/telegram/bot/exchange`.
 - Команды администратора: `/status`, `/requests`, `/approve <ID> [комментарий]`,
   `/reject <ID> <причина>`. Доступны только в private-чате Telegram ID из
   `admin.allowed_user_ids`; CP дополнительно проверяет
@@ -21,9 +26,9 @@
 - При старте регистрирует команды и Menu Button (`web_app`). `setup-profile`
   дополнительно применяет имя, описания, аватар, privacy-настройки и команды.
 
-Сценарии из `avari-cluster`, для которых в текущем Control Plane нет API
-(deep-link привязка/вход через бота, MCP-подтверждения), пока не включены.
-План их реализации и расширения CP API: [`TELEGRAM_BOT_ROADMAP.md`](TELEGRAM_BOT_ROADMAP.md).
+Сценарии из `avari-cluster`, для которых в текущем Control Plane пока нет API
+(MCP-подтверждения и `/mcp`), не включены. План их реализации и расширения CP
+API: [`TELEGRAM_BOT_ROADMAP.md`](TELEGRAM_BOT_ROADMAP.md).
 
 ## Конфигурация
 

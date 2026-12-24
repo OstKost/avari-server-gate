@@ -26,6 +26,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /v1/auth/passkey/register/verify", a.handlePasskeyRegisterVerify)
 	mux.HandleFunc("POST /v1/auth/telegram/initdata", a.handleTelegramInitData)
 	mux.HandleFunc("POST /v1/auth/telegram/link", a.handleTelegramLink)
+	mux.HandleFunc("POST /v1/auth/telegram/bot/start", a.handleTelegramBotLoginStart)
+	mux.HandleFunc("POST /v1/auth/telegram/bot/exchange", a.handleTelegramBotLoginExchange)
 	mux.HandleFunc("POST /v1/auth/password/forgot", a.handlePasswordForgot)
 	mux.HandleFunc("POST /v1/auth/password/reset", a.handlePasswordReset)
 
@@ -35,12 +37,16 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /v1/bot/admin/registrations", a.handleBotAdminListRegistrations)
 	mux.HandleFunc("POST /v1/bot/admin/registrations/{registration_id}/approve", a.handleBotAdminApproveRegistration)
 	mux.HandleFunc("POST /v1/bot/admin/registrations/{registration_id}/reject", a.handleBotAdminRejectRegistration)
+	mux.HandleFunc("POST /v1/bot/telegram/link/claim", a.handleBotTelegramLinkClaim)
+	mux.HandleFunc("POST /v1/bot/telegram/login/claim", a.handleBotTelegramLoginClaim)
+	mux.HandleFunc("POST /v1/bot/telegram/login/cancel", a.handleBotTelegramLoginCancel)
 
 	mux.HandleFunc("GET /v1/me", a.handleGetMe)
 	mux.HandleFunc("GET /v1/me/registration", a.handleGetMyRegistration)
 	mux.HandleFunc("GET /v1/me/passkeys", a.handleListMyPasskeys)
 	mux.HandleFunc("DELETE /v1/me/passkeys/{passkey_id}", a.handleDeleteMyPasskey)
 	mux.HandleFunc("POST /v1/me/telegram/link-code", a.handleCreateTelegramLinkCode)
+	mux.HandleFunc("POST /v1/me/telegram/link-token", a.handleCreateTelegramDeepLinkToken)
 	mux.HandleFunc("DELETE /v1/me/telegram", a.handleUnlinkTelegram)
 
 	mux.HandleFunc("GET /v1/availability", a.handleAvailability)

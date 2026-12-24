@@ -96,6 +96,19 @@ type RefreshToken struct {
 	CreatedAt time.Time
 }
 
+type TelegramBotLogin struct {
+	ID             string
+	TokenHash      string
+	PollTokenHash  string
+	Status         string // pending|approved|consumed|cancelled
+	UserID         *string
+	TelegramUserID *string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	ApprovedAt     *time.Time
+	ConsumedAt     *time.Time
+}
+
 type OneTimeCode struct {
 	ID           string
 	UserID       string

@@ -117,7 +117,7 @@ func (f *fakeTelegram) handler(w http.ResponseWriter, r *http.Request) {
 	case "sendMessage":
 		writeOK(map[string]any{"message_id": 1})
 		f.sentOnce.Do(func() { close(f.sent) })
-	case "setMyCommands", "setChatMenuButton", "sendChatAction", "deleteMessage",
+	case "setMyCommands", "setChatMenuButton", "sendChatAction", "deleteMessage", "answerCallbackQuery", "editMessageText",
 		"setMyName", "setMyShortDescription", "setMyDescription", "setMySettings", "setMyProfilePhoto":
 		writeOK(true)
 	case "sendSticker":
@@ -218,9 +218,7 @@ func messageUpdate(updateID int64, chatID int64, chatType, text string, date int
 				ID   int64  `json:"id"`
 				Type string `json:"type"`
 			}{ID: chatID, Type: chatType},
-			From: &struct {
-				ID int64 `json:"id"`
-			}{ID: chatID},
+			From: &telegramUser{ID: chatID},
 		},
 	}
 }

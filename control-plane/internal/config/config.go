@@ -38,6 +38,7 @@ type Config struct {
 // The bot authenticates with a key derived from the Bot Token; admin actions
 // are additionally limited to explicitly allowed Telegram user IDs.
 type TelegramBot struct {
+	Username       string  `yaml:"username"`
 	AllowedUserIDs []int64 `yaml:"allowed_user_ids"`
 }
 
@@ -160,6 +161,12 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	seenTG := map[int64]bool{}
+	if cfg.TelegramBot.Username != "" {
+		u := cfg.TelegramBot.Username
+		if len(u) > 32 || strings.HasPrefix(u, "@") || strings.ContainsAny(u, " \t\r\n/?&#") {
+			return nil, fmt.Errorf("telegram_bot.username must be a bot username without @")
+		}
+	}
 	for _, id := range cfg.TelegramBot.AllowedUserIDs {
 		if id <= 0 {
 			return nil, fmt.Errorf("telegram_bot.allowed_user_ids must contain positive Telegram user IDs")
