@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS registration_requests (
     decided_by TEXT,
     submitted_at TEXT NOT NULL,
     decided_at TEXT,
-    bootstrap_status TEXT NOT NULL DEFAULT 'awaiting_node',
+    bootstrap_status TEXT NOT NULL DEFAULT 'not_started',
     bootstrap_profile_id TEXT,
     bootstrap_operation_id TEXT,
     bootstrap_reason TEXT

@@ -60,6 +60,7 @@ type Store interface {
 
 	// One-time codes, passkey challenges and used initData
 	CreateOneTimeCode(ctx context.Context, c *OneTimeCode) error
+	InvalidateOneTimeCodes(ctx context.Context, userID, purpose string, now time.Time) error
 	ConsumeOneTimeCode(ctx context.Context, userID, purpose, codeHash string, now time.Time) (bool, error)
 	ConsumeOneTimeCodeAnyUser(ctx context.Context, purpose, codeHash string, now time.Time) (*OneTimeCode, bool, error)
 	UseInitData(ctx context.Context, hash string, expiresAt, now time.Time) (reused bool, err error)

@@ -454,6 +454,179 @@ func TestAdminUsersUpdateSuspendRevokeSessions(t *testing.T) {
 	}
 }
 
+func TestAdminNodeGateExitIDGetPatch(t *testing.T) {
+	e := newEnv(t)
+	node := e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 100))
+	admin := e.adminSession("root", "EXAMPLE_ONLY_AdminPassword_123")
+	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
+	// GET отдаёт gate_exit_id (fallback slug при seed)
+	rec := e.request("GET", "/v1/admin/nodes/"+node.ID, nil, admin.Access, nil)
+	if rec.Code != 200 || decodeBody(t, rec)["gate_exit_id"] != "bree" {
+		t.Fatalf("get node gate_exit_id: %d %s", rec.Code, rec.Body.String())
+	}
+	// PATCH меняет mapping с expected_revision/confirm/step-up
+	rec = e.request("PATCH", "/v1/admin/nodes/"+node.ID, map[string]any{
+		"confirm": true, "expected_revision": 1, "gate_exit_id": "bree-exit",
+	}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 200 || decodeBody(t, rec)["gate_exit_id"] != "bree-exit" {
+		t.Fatalf("patch gate_exit_id: %d %s", rec.Code, rec.Body.String())
+	}
+	n, err := e.st.GetNode(context.Background(), node.ID)
+	if err != nil || n.GateExitID != "bree-exit" {
+		t.Fatalf("gate_exit_id not stored: %+v %v", n, err)
+	}
+	// устаревшая ревизия
+	rec = e.request("PATCH", "/v1/admin/nodes/"+node.ID, map[string]any{
+		"confirm": true, "expected_revision": 1, "gate_exit_id": "other",
+	}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "REVISION_CONFLICT" {
+		t.Fatalf("stale node gate_exit_id patch: %d %s", rec.Code, rec.Body.String())
+	}
+	// невалидный Gate exit id
+	rec = e.request("PATCH", "/v1/admin/nodes/"+node.ID, map[string]any{
+		"confirm": true, "expected_revision": 2, "gate_exit_id": "BAD EXIT",
+	}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 400 {
+		t.Fatalf("invalid gate_exit_id: %d %s", rec.Code, rec.Body.String())
+	}
+	// пустая строка сбрасывает явный mapping (действует fallback slug)
+	rec = e.request("PATCH", "/v1/admin/nodes/"+node.ID, map[string]any{
+		"confirm": true, "expected_revision": 2, "gate_exit_id": "",
+	}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 200 || decodeBody(t, rec)["gate_exit_id"] != "" {
+		t.Fatalf("clear gate_exit_id: %d %s", rec.Code, rec.Body.String())
+	}
+	audits, _, _ := e.st.ListAudit(context.Background(), store.AuditFilter{Action: "admin.node.updated", Limit: 10})
+	if len(audits) == 0 || !strings.Contains(audits[0].MetadataJSON, "gate_exit_id") {
+		t.Fatalf("node audit missing gate_exit_id: %+v", audits)
+	}
+}
+
+func TestAdminRegistrationsListIncludesBootstrap(t *testing.T) {
+	e := newEnv(t)
+	admin := e.adminSession("root", "EXAMPLE_ONLY_AdminPassword_123")
+	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
+	_, pendingRegID := e.register("pendinglist", "EXAMPLE_ONLY_Password_123")
+	// pending → not_started в admin-списке
+	rec := e.request("GET", "/v1/admin/registrations?status=pending", nil, admin.Access, nil)
+	if rec.Code != 200 {
+		t.Fatalf("admin list registrations: %d %s", rec.Code, rec.Body.String())
+	}
+	items := decodeBody(t, rec)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("expected 1 pending registration: %+v", items)
+	}
+	item := items[0].(map[string]any)
+	boot, ok := item["bootstrap"].(map[string]any)
+	if !ok || boot["status"] != "not_started" || boot["reason"] != nil {
+		t.Fatalf("pending bootstrap must be not_started: %+v", item)
+	}
+	// approve без узла → approved + awaiting_node
+	rec = e.request("POST", "/v1/admin/registrations/"+pendingRegID+"/approve", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 202 {
+		t.Fatalf("approve without node: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.request("GET", "/v1/admin/registrations?status=approved", nil, admin.Access, nil)
+	items = decodeBody(t, rec)["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["bootstrap"].(map[string]any)["status"] != "awaiting_node" {
+		t.Fatalf("approved bootstrap must be awaiting_node: %+v", items)
+	}
+	// reject → failed в admin-списке и /v1/me/registration
+	_, rejectRegID := e.register("rejectlist", "EXAMPLE_ONLY_Password_123")
+	rec = e.request("POST", "/v1/admin/registrations/"+rejectRegID+"/reject", map[string]any{"confirm": true, "reason": "нет мест"}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 200 {
+		t.Fatalf("reject: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.request("GET", "/v1/admin/registrations?status=rejected", nil, admin.Access, nil)
+	items = decodeBody(t, rec)["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["bootstrap"].(map[string]any)["status"] != "failed" {
+		t.Fatalf("rejected bootstrap must be failed: %+v", items)
+	}
+}
+
+func TestBootstrapCapacityReturns422(t *testing.T) {
+	e := newEnv(t)
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 1))
+	admin := e.adminSession("root", "EXAMPLE_ONLY_AdminPassword_123")
+	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
+	_, reg1 := e.register("capuser1", "EXAMPLE_ONLY_Password_123")
+	rec := e.request("POST", "/v1/admin/registrations/"+reg1+"/approve", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 202 || decodeBody(t, rec)["bootstrap"].(map[string]any)["status"] != "provisioning" {
+		t.Fatalf("first bootstrap: %d %s", rec.Code, rec.Body.String())
+	}
+	user2ID, reg2 := e.register("capuser2", "EXAMPLE_ONLY_Password_123")
+	// при approve ёмкость исчерпана → awaiting_node с причиной, без частичных записей
+	rec = e.request("POST", "/v1/admin/registrations/"+reg2+"/approve", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 202 {
+		t.Fatalf("second approve: %d %s", rec.Code, rec.Body.String())
+	}
+	boot := decodeBody(t, rec)["bootstrap"].(map[string]any)
+	if boot["status"] != "awaiting_node" || boot["reason"] != "NODE_CAPACITY_EXCEEDED" {
+		t.Fatalf("second approve capacity reason: %+v", boot)
+	}
+	// ручной bootstrap при переполнении → 422 NODE_CAPACITY_EXCEEDED (как create profile)
+	rec = e.request("POST", "/v1/admin/registrations/"+reg2+"/bootstrap", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 422 || errCode(decodeBody(t, rec)) != "NODE_CAPACITY_EXCEEDED" {
+		t.Fatalf("bootstrap capacity: %d %s", rec.Code, rec.Body.String())
+	}
+	if total, _, _ := e.st.CountUserProfiles(context.Background(), user2ID); total != 0 {
+		t.Fatalf("partial profile after failed bootstrap: %d", total)
+	}
+}
+
+func TestAdminOperationsUserIDFiltersActor(t *testing.T) {
+	e, user, admin := setupAvailabilityEnv(t)
+	rec := e.createProfile(user, "awg", "cascade", nil)
+	if rec.Code != 202 {
+		t.Fatalf("create cascade profile: %d %s", rec.Code, rec.Body.String())
+	}
+	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
+	isengard := e.mustNodeBySlug("isengard")
+	rec = e.request("POST", "/v1/admin/cascades/awg/switch", map[string]any{
+		"confirm": true, "expected_revision": 5, "target_exit_node_id": isengard.ID, "reason": "filter test",
+	}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 202 {
+		t.Fatalf("cascade switch: %d %s", rec.Code, rec.Body.String())
+	}
+	list := func(userID string) []any {
+		rec := e.request("GET", "/v1/admin/operations?user_id="+userID, nil, admin.Access, nil)
+		if rec.Code != 200 {
+			t.Fatalf("admin operations user_id=%s: %d %s", userID, rec.Code, rec.Body.String())
+		}
+		return decodeBody(t, rec)["items"].([]any)
+	}
+	userOps := list(user.UserID)
+	if len(userOps) == 0 {
+		t.Fatal("expected user operations")
+	}
+	for _, it := range userOps {
+		op := it.(map[string]any)
+		if op["user_id"] != user.UserID || op["type"] != "create_profile" {
+			t.Fatalf("user_id filter must apply to actor_id: %+v", op)
+		}
+	}
+	adminOps := list(admin.UserID)
+	if len(adminOps) == 0 {
+		t.Fatal("expected admin operations")
+	}
+	foundSwitch := false
+	for _, it := range adminOps {
+		op := it.(map[string]any)
+		if op["user_id"] != admin.UserID {
+			t.Fatalf("admin user_id filter must apply to actor_id: %+v", op)
+		}
+		if op["type"] == "switch_cascade_exit" {
+			foundSwitch = true
+		}
+		if op["type"] == "create_profile" {
+			t.Fatalf("user operation leaked into actor=admin filter: %+v", op)
+		}
+	}
+	if !foundSwitch {
+		t.Fatalf("switch operation not found in admin actor filter: %+v", adminOps)
+	}
+}
+
 func TestHostKeyChangeAndNodeUnavailableAudit(t *testing.T) {
 	e := newEnv(t)
 	node := e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 100))

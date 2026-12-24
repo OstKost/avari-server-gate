@@ -755,6 +755,14 @@ func (s *DB) CreateOneTimeCode(ctx context.Context, c *store.OneTimeCode) error 
 	return err
 }
 
+// InvalidateOneTimeCodes помечает неиспользованные коды указанного назначения
+// пользователя как использованные (одноразовые reset-коды инвалидируются при выдаче нового).
+func (s *DB) InvalidateOneTimeCodes(ctx context.Context, userID, purpose string, now time.Time) error {
+	_, err := s.q().ExecContext(ctx, `UPDATE one_time_codes SET used_at=? WHERE user_id=? AND purpose=? AND used_at IS NULL`,
+		fmtTime(now), userID, purpose)
+	return err
+}
+
 func (s *DB) ConsumeOneTimeCode(ctx context.Context, userID, purpose, codeHash string, now time.Time) (bool, error) {
 	res, err := s.q().ExecContext(ctx, `UPDATE one_time_codes SET used_at=? WHERE user_id=? AND purpose=? AND code_hash=? AND used_at IS NULL AND expires_at > ?`,
 		fmtTime(now), userID, purpose, codeHash, fmtTime(now))

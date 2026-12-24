@@ -290,8 +290,11 @@ func TestCascadeAutonomousFailoverAndManualSwitch(t *testing.T) {
 		t.Fatalf("manual switch: %d %s", rec.Code, rec.Body.String())
 	}
 	sw := decodeBody(t, rec)
-	if sw["protocol"] != "awg" || sw["operation_id"] == "" {
+	if sw["protocol"] != "awg" || sw["operation_id"] == "" || sw["accepted_at"] == "" {
 		t.Fatalf("unexpected switch response: %+v", sw)
+	}
+	if _, has := sw["status"]; has {
+		t.Fatalf("CascadeSwitchResponse must not include status: %+v", sw)
 	}
 	e.processOnce()
 	active = e.availability(user.Access, "awg")["cascade"].(map[string]any)["active_exit"].(map[string]any)

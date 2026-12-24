@@ -126,8 +126,12 @@ func registrationJSON(reg *store.Registration) map[string]any {
 }
 
 func (a *App) bootstrapJSON(ctx context.Context, reg *store.Registration) map[string]any {
+	status := reg.BootstrapStatus
+	if status == "" {
+		status = "not_started"
+	}
 	b := map[string]any{
-		"status":            reg.BootstrapStatus,
+		"status":            status,
 		"protocol":          "awg",
 		"route":             "direct",
 		"profile_id":        strPtrVal(reg.BootstrapProfileID),
@@ -137,6 +141,11 @@ func (a *App) bootstrapJSON(ctx context.Context, reg *store.Registration) map[st
 		"operation_id":      strPtrVal(reg.BootstrapOperationID),
 		"reason":            strPtrVal(reg.BootstrapReason),
 	}
+	if reg.Status == "pending" && reg.BootstrapProfileID == nil {
+		b["status"] = "not_started"
+		b["reason"] = nil
+		return b
+	}
 	if reg.Status == "rejected" && reg.BootstrapProfileID == nil {
 		b["status"] = "failed"
 		if reg.Reason != nil {
@@ -145,6 +154,9 @@ func (a *App) bootstrapJSON(ctx context.Context, reg *store.Registration) map[st
 			b["reason"] = "REGISTRATION_REJECTED"
 		}
 		return b
+	}
+	if reg.Status == "approved" && reg.BootstrapProfileID == nil && b["status"] == "not_started" {
+		b["status"] = "awaiting_node"
 	}
 	if reg.BootstrapProfileID != nil {
 		if p, err := a.Store.GetProfile(ctx, *reg.BootstrapProfileID); err == nil {
@@ -245,6 +257,7 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 		"slug":         nw.Node.Slug,
 		"display_name": nw.Node.DisplayName,
 		"country":      nw.Node.Country,
+		"gate_exit_id": nw.Node.GateExitID,
 		"enabled":      nw.Node.Enabled,
 		"admin_only":   nw.Node.AdminOnly,
 		"health": map[string]any{

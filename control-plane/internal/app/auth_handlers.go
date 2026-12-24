@@ -311,7 +311,7 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 	reg := &store.Registration{
 		ID: newID(), UserID: user.ID, Login: req.Login, Note: note,
 		TelegramUsername: tgUser, TelegramUserID: tgID,
-		Status: "pending", SubmittedAt: now, BootstrapStatus: "awaiting_node",
+		Status: "pending", SubmittedAt: now, BootstrapStatus: "not_started",
 	}
 	if err := a.Store.RegisterUser(ctx, user, reg); err != nil {
 		if errors.Is(err, store.ErrConflict) {

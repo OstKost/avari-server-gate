@@ -26,7 +26,8 @@ control-plane/
                              reconcile, health-loop, passkey, админ-API, аудит
   internal/testutil/         тестовые векторы WebAuthn (только для тестов)
   ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
-  docs/openapi-discrepancies.md  допущения и расхождения по OpenAPI (контракт не редактировался)
+  docs/openapi-discrepancies.md  решения волны 1/2 по OpenAPI и оставшиеся допущения (контракт
+                                 api/control-plane.openapi.yaml обновлён в волне 2)
 ```
 
 ## Модель данных и статусы
@@ -44,6 +45,27 @@ SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные мигр
   single-flight на credential, backoff+jitter (детерминированный), `Idempotency-Key`.
 - Токены Gate: только шифротекст AES-256-GCM (`gate_token_ciphertext`), `key_id` в конверте,
   AAD `node_id:token_version`, nonce уникален.
+- Заявка/bootstrap: `bootstrap.status` — `not_started` (pending/не запускался),
+  `awaiting_node` (approved без узла/профиля), `provisioning|ready|failed` (по профилю;
+  `failed` также отображается для rejected). Админ-список заявок отдаёт `bootstrap` для
+  каждой заявки; `GET /v1/me/registration` для pending отдаёт `not_started`.
+- Узел: `gate_exit_id` — mapping на `exit_id` Gate (берётся из `nodes.yaml`/seed, fallback
+  `slug`), доступен в admin GET/PATCH (`expected_revision`/`confirm`/step-up, пустая
+  строка сбрасывает явный mapping на fallback `slug`).
+- `POST /v1/admin/registrations/{id}/bootstrap` при переполнении ёмкости возвращает
+  `422 NODE_CAPACITY_EXCEEDED` (как `POST /v1/profiles`). `capacity_warning_percent` —
+  порог, warning клиент вычисляет по `current_credentials`/`max_credentials`.
+- `POST /v1/admin/users/{id}/reset-code` требует/валидирует `Idempotency-Key`, но не
+  кэширует и не реплеит ответ с plaintext-кодом в `idempotency_keys`: каждый вызов
+  генерирует новый код и инвалидирует предыдущие неиспользованные reset-коды; в БД
+  хранится только хэш кода.
+- `telegram_user_id` из регистрации — неподтверждённый контакт заявки (не пишется в
+  `users.telegram_user_id`, не даёт TMA-входа/автопривязки); два pending-контакта
+  допустимы, `409 TELEGRAM_ALREADY_LINKED` — только с уже привязанным аккаунтом.
+- IDOR: `404 PROFILE_NOT_FOUND` для несуществующего профиля, `403 FORBIDDEN` для
+  чужого существующего. IP за nginx: `X-Forwarded-For`/`X-Real-IP` только от loopback,
+  иначе `RemoteAddr`. `GET /v1/admin/operations?user_id=` фильтрует `actor_id`.
+  `CascadeSwitchResponse` — `{operation_id, protocol, accepted_at}` без `status`.
 
 ## Сборка и тесты
 
@@ -127,7 +149,14 @@ avari-control-plane init --config /etc/avari-control-plane/config.yaml
   profiles list; nodes list/get/patch/capabilities; cascades overview/switch; operations; audit.
 
 Cookie-эндпоинты (`refresh`, `logout`) требуют `Origin`/`Referer` только `https://cp.avari.dev`
-и `X-CSRF-Token`; access JWT только `Authorization: Bearer`. CORS без wildcard.
+и `X-CSRF-Token` (double-submit с non-HttpOnly cookie `avari_csrf`); access JWT только
+`Authorization: Bearer`. `avari_csrf` (`Secure; SameSite=Lax; Path=/`) устанавливается на
+login/passkey login verify/telegram initdata/refresh и очищается на logout/reuse-detection
+и невалидном refresh. CORS без wildcard.
+`Idempotency-Key` обязателен для создания/ротации/отзыва профилей и админских
+approve/reject/bootstrap/reset-code/revoke-sessions/update user/node/capabilities/switch;
+публичные auth, step-up, passkey register options/verify, telegram link-code и профиль-secret
+исключены, `DELETE /v1/me/telegram` принимает ключ опционально.
 
 ## Gate-клиент и устойчивость
 
