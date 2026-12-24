@@ -111,12 +111,63 @@ func TestRegistrationRateLimitAndPendingCap(t *testing.T) {
 	}
 }
 
+func findSetCookie(rec *httptest.ResponseRecorder, name string) (*http.Cookie, string) {
+	for _, raw := range rec.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(raw, name+"=") {
+			for _, c := range rec.Result().Cookies() {
+				if c.Name == name {
+					return c, raw
+				}
+			}
+		}
+	}
+	return nil, ""
+}
+
+func assertCSRFCookie(t *testing.T, rec *httptest.ResponseRecorder, want string) {
+	t.Helper()
+	c, raw := findSetCookie(rec, csrfCookieName)
+	if c == nil {
+		t.Fatalf("Set-Cookie %s missing; headers=%v", csrfCookieName, rec.Header().Values("Set-Cookie"))
+	}
+	if c.Value != want || want == "" {
+		t.Fatalf("avari_csrf value %q != json csrf_token %q", c.Value, want)
+	}
+	if c.HttpOnly || strings.Contains(raw, "HttpOnly") || strings.Contains(raw, "httponly") {
+		t.Fatalf("avari_csrf must be non-HttpOnly: %q", raw)
+	}
+	if !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" {
+		t.Fatalf("unexpected avari_csrf attributes: %q", raw)
+	}
+	if c.MaxAge <= 0 {
+		t.Fatalf("avari_csrf must set positive MaxAge: %q", raw)
+	}
+}
+
+func assertCSRFCookieCleared(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	c, raw := findSetCookie(rec, csrfCookieName)
+	if c == nil {
+		t.Fatalf("Set-Cookie %s clearing missing; headers=%v", csrfCookieName, rec.Header().Values("Set-Cookie"))
+	}
+	if c.Value != "" || c.MaxAge >= 0 {
+		t.Fatalf("avari_csrf not cleared: %q", raw)
+	}
+	if c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" {
+		t.Fatalf("unexpected cleared avari_csrf attributes: %q", raw)
+	}
+}
+
 func TestJWTRefreshRotationReuseLogout(t *testing.T) {
 	e := newEnv(t)
 	e.seedUser("alice", "EXAMPLE_ONLY_Password_123", "user", "active", "")
-	s := e.login("alice", "EXAMPLE_ONLY_Password_123")
+	s, loginRec := e.loginRec("alice", "EXAMPLE_ONLY_Password_123")
 	if s.Access == "" || s.CSRF == "" {
 		t.Fatal("empty session fields")
+	}
+	assertCSRFCookie(t, loginRec, s.CSRF)
+	if strings.Contains(e.logBuf.String(), s.CSRF) {
+		t.Fatal("csrf token value leaked into logs")
 	}
 	// /v1/me работает
 	if rec := e.request("GET", "/v1/me", nil, s.Access, nil); rec.Code != 200 {
@@ -151,6 +202,7 @@ func TestJWTRefreshRotationReuseLogout(t *testing.T) {
 	m := decodeBody(t, rec)
 	newAccess := m["access_token"].(string)
 	newCSRF := m["csrf_token"].(string)
+	assertCSRFCookie(t, rec, newCSRF)
 	var newRefresh string
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == refreshCookieName {
@@ -169,6 +221,7 @@ func TestJWTRefreshRotationReuseLogout(t *testing.T) {
 	if rec.Code != 401 || errCode(decodeBody(t, rec)) != "SESSION_EXPIRED" {
 		t.Fatalf("refresh reuse: %d %s", rec.Code, rec.Body.String())
 	}
+	assertCSRFCookieCleared(t, rec)
 	// новый refresh тоже отозван
 	s2 := &session{Refresh: newRefresh, CSRF: newCSRF}
 	rec = e.refresh(s2)
@@ -190,6 +243,7 @@ func TestJWTRefreshRotationReuseLogout(t *testing.T) {
 	if len(setCookies) == 0 || !strings.Contains(setCookies[0], "Max-Age=0") {
 		t.Fatalf("logout must clear cookie: %v", setCookies)
 	}
+	assertCSRFCookieCleared(t, rec)
 	if rec := e.request("GET", "/v1/me", nil, s3.Access, nil); rec.Code != 401 {
 		t.Fatalf("access after logout: %d %s", rec.Code, rec.Body.String())
 	}
@@ -253,6 +307,7 @@ func TestTelegramInitDataLoginReplayLinkAndUnlink(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("telegram login: %d %s", rec.Code, rec.Body.String())
 	}
+	assertCSRFCookie(t, rec, decodeBody(t, rec)["csrf_token"].(string))
 	// повтор того же initData
 	rec = e.request("POST", "/v1/auth/telegram/initdata", map[string]any{"init_data": init}, "", nil)
 	if rec.Code != 401 || errCode(decodeBody(t, rec)) != "INVALID_INIT_DATA" {
@@ -363,6 +418,7 @@ func TestPasskeyRegisterLoginDelete(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("login verify: %d %s", rec.Code, rec.Body.String())
 	}
+	assertCSRFCookie(t, rec, decodeBody(t, rec)["csrf_token"].(string))
 	// повтор challenge запрещён
 	rec = e.request("POST", "/v1/auth/passkey/login/verify", map[string]any{"challenge_id": m["challenge_id"], "credential": assertion}, "", nil)
 	if rec.Code != 401 {
