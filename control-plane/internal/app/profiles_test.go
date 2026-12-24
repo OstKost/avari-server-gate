@@ -75,6 +75,9 @@ func TestProfileCreateIdempotencyCapacityAndQuota(t *testing.T) {
 	if cap0["current_credentials"].(float64) != 5 || cap0["capacity_warning_percent"].(float64) != 80 {
 		t.Fatalf("unexpected capability counters: %+v", cap0)
 	}
+	if _, has := cap0["capacity_warning"]; has {
+		t.Fatalf("capacity_warning must be computed by client, not returned: %+v", cap0)
+	}
 	// секреты не возвращаются в списке
 	rec = e.request("GET", "/v1/profiles", nil, s.Access, nil)
 	if strings.Contains(rec.Body.String(), "payload") || strings.Contains(rec.Body.String(), "secret") {
@@ -186,9 +189,25 @@ func TestProfileRotateRevokeSecretAndNoLeak(t *testing.T) {
 	}
 	credID := p["credential_id"].(string)
 	rev := int64(p["revision"].(float64))
-	// IDOR: чужой профиль
-	if rec := e.request("GET", "/v1/profiles/"+profileID, nil, other.Access, nil); rec.Code != 403 {
-		t.Fatalf("foreign profile get: %d", rec.Code)
+	// IDOR: чужой существующий профиль → 403, несуществующий → 404 PROFILE_NOT_FOUND
+	if rec := e.request("GET", "/v1/profiles/"+profileID, nil, other.Access, nil); rec.Code != 403 || errCode(decodeBody(t, rec)) != "FORBIDDEN" {
+		t.Fatalf("foreign profile get: %d %s", rec.Code, rec.Body.String())
+	}
+	missingID := newID()
+	if rec := e.request("GET", "/v1/profiles/"+missingID, nil, owner.Access, nil); rec.Code != 404 || errCode(decodeBody(t, rec)) != "PROFILE_NOT_FOUND" {
+		t.Fatalf("missing profile get: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/profiles/"+missingID+"/secret", nil, owner.Access, nil); rec.Code != 404 || errCode(decodeBody(t, rec)) != "PROFILE_NOT_FOUND" {
+		t.Fatalf("missing profile secret: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/profiles/"+missingID+"/rotate", map[string]any{"expected_revision": 1}, owner.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 404 || errCode(decodeBody(t, rec)) != "PROFILE_NOT_FOUND" {
+		t.Fatalf("missing profile rotate: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/profiles/"+missingID+"/revoke", map[string]any{"expected_revision": 1}, owner.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 404 || errCode(decodeBody(t, rec)) != "PROFILE_NOT_FOUND" {
+		t.Fatalf("missing profile revoke: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/profiles/"+profileID+"/rotate", map[string]any{"expected_revision": rev}, other.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 403 || errCode(decodeBody(t, rec)) != "FORBIDDEN" {
+		t.Fatalf("foreign profile rotate: %d %s", rec.Code, rec.Body.String())
 	}
 	// секрет только владельцу, Cache-Control: no-store
 	rec := e.request("POST", "/v1/profiles/"+profileID+"/secret", nil, owner.Access, nil)

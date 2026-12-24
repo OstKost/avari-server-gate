@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -33,7 +34,9 @@ func (a *App) handleAdminListRegistrations(w http.ResponseWriter, r *http.Reques
 	}
 	out := make([]map[string]any, 0, len(items))
 	for i := range items {
-		out = append(out, registrationJSON(&items[i]))
+		item := registrationJSON(&items[i])
+		item["bootstrap"] = a.bootstrapJSON(r.Context(), &items[i])
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "next_cursor": nilIfEmpty(next)})
 }
@@ -202,9 +205,6 @@ func (a *App) handleAdminBootstrapRegistration(w http.ResponseWriter, r *http.Re
 				Protocol: "awg", Route: "direct", NodeID: node.Node.ID,
 			}, "", now)
 			if ae != nil {
-				if ae.Code == "NODE_CAPACITY_EXCEEDED" {
-					return errf(http.StatusConflict, "NODE_CAPACITY_EXCEEDED", ae.Message)
-				}
 				return ae
 			}
 			opID = op.ID
@@ -360,7 +360,7 @@ func (a *App) selectBootstrapNode(ctx context.Context, tx store.Store, user *sto
 		}
 	}
 	if best == nil || !anyCap {
-		return nil, errf(http.StatusConflict, "NODE_CAPACITY_EXCEEDED", "Bootstrap node capacity exceeded")
+		return nil, errf(http.StatusUnprocessableEntity, "NODE_CAPACITY_EXCEEDED", "Bootstrap node capacity exceeded")
 	}
 	return &best.nw, nil
 }
@@ -541,35 +541,50 @@ func (a *App) handleAdminIssueRecoveryCode(w http.ResponseWriter, r *http.Reques
 		Confirm bool   `json:"confirm"`
 		Reason  string `json:"reason"`
 	}
-	body, e := decodeJSONBody(r, &req, false)
-	if e != nil {
+	if _, e := decodeJSONBody(r, &req, false); e != nil {
 		a.writeError(w, r, e)
+		return
+	}
+	if len(req.Reason) > 500 {
+		a.writeError(w, r, badRequest("reason too long"))
 		return
 	}
 	if !a.requireStepUp(w, r, ac, req.Confirm) {
 		return
 	}
+	if e := a.requireIdempotencyKeyHeader(w, r, true); e != nil {
+		a.writeError(w, r, e)
+		return
+	}
 	userID := r.PathValue("user_id")
-	a.runIdempotent(w, r, ac, body, true, func() (int, any, string, *apiError) {
-		ctx := r.Context()
-		now := a.now()
-		user, err := a.Store.GetUserByID(ctx, userID)
-		if err != nil {
-			return 0, nil, "", errNotFound("USER_NOT_FOUND")
+	ctx := r.Context()
+	now := a.now()
+	user, err := a.Store.GetUserByID(ctx, userID)
+	if err != nil {
+		a.writeError(w, r, errNotFound("USER_NOT_FOUND"))
+		return
+	}
+	code, err := cpsec.RandomCode(12)
+	if err != nil {
+		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	ttl := time.Duration(a.Cfg.Settings.AdminCodeTTLMinutes) * time.Minute
+	oc := &store.OneTimeCode{ID: newID(), UserID: user.ID, Purpose: "password_reset", CodeHash: cpsec.HashToken("password_reset:"+user.ID, code), ExpiresAt: now.Add(ttl), CreatedAt: now}
+	// Ответ с plaintext-кодом не кэшируется в idempotency_keys и не реплеится:
+	// каждый вызов генерирует новый код и инвалидирует предыдущие неиспользованные.
+	if err := a.Store.WithTx(ctx, func(tx store.Store) error {
+		if err := tx.InvalidateOneTimeCodes(ctx, user.ID, "password_reset", now); err != nil {
+			return err
 		}
-		code, err := cpsec.RandomCode(12)
-		if err != nil {
-			return 0, nil, "", errf(500, "INTERNAL_ERROR", "Internal error")
-		}
-		ttl := time.Duration(a.Cfg.Settings.AdminCodeTTLMinutes) * time.Minute
-		oc := &store.OneTimeCode{ID: newID(), UserID: user.ID, Purpose: "password_reset", CodeHash: cpsec.HashToken("password_reset:"+user.ID, code), ExpiresAt: now.Add(ttl), CreatedAt: now}
-		if err := a.Store.WithTx(ctx, func(tx store.Store) error { return tx.CreateOneTimeCode(ctx, oc) }); err != nil {
-			return 0, nil, "", errf(500, "INTERNAL_ERROR", "Internal error")
-		}
-		a.audit(ctx, r, ac, "admin.user.recovery_code_issued", "user", userID, "", "success", auditMeta{"reason": req.Reason})
-		setNoStore(w)
-		return http.StatusCreated, map[string]any{"user_id": user.ID, "code": code, "expires_at": fmtTS(oc.ExpiresAt)}, "", nil
-	})
+		return tx.CreateOneTimeCode(ctx, oc)
+	}); err != nil {
+		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	a.audit(ctx, r, ac, "admin.user.recovery_code_issued", "user", userID, "", "success", auditMeta{"reason": req.Reason})
+	setNoStore(w)
+	writeJSON(w, http.StatusCreated, map[string]any{"user_id": user.ID, "code": code, "expires_at": fmtTS(oc.ExpiresAt)})
 }
 
 func (a *App) handleAdminRevokeUserSessions(w http.ResponseWriter, r *http.Request) {
@@ -646,6 +661,8 @@ func (a *App) handleAdminGetNode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.nodeJSON(r.Context(), *nw))
 }
 
+var gateExitIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
 func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 	ac, ok := a.requireAuth(w, r)
 	if !ok {
@@ -659,6 +676,7 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 		ExpectedRevision int64   `json:"expected_revision"`
 		DisplayName      *string `json:"display_name"`
 		Country          *string `json:"country"`
+		GateExitID       *string `json:"gate_exit_id"`
 		Enabled          *bool   `json:"enabled"`
 		AdminOnly        *bool   `json:"admin_only"`
 	}
@@ -678,6 +696,15 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 	if req.Country != nil && len(*req.Country) != 2 {
 		a.writeError(w, r, badRequest("country must be 2 characters"))
 		return
+	}
+	var gateExitID *string
+	if req.GateExitID != nil {
+		v := strings.TrimSpace(*req.GateExitID)
+		if v != "" && !gateExitIDRe.MatchString(v) {
+			a.writeError(w, r, badRequest("gate_exit_id must match ^[a-z0-9][a-z0-9_-]{0,31}$ or be empty"))
+			return
+		}
+		gateExitID = &v
 	}
 	if !a.requireStepUp(w, r, ac, req.Confirm) {
 		return
@@ -703,6 +730,9 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 			}
 			if req.Country != nil {
 				n.Country = *req.Country
+			}
+			if gateExitID != nil {
+				n.GateExitID = *gateExitID
 			}
 			if req.Enabled != nil {
 				n.Enabled = *req.Enabled
@@ -730,7 +760,8 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 		nw, _ := a.Store.GetNodeWithCapabilities(ctx, nodeID)
 		a.audit(ctx, r, ac, "admin.node.updated", "node", nodeID, "", "success", auditMeta{
 			"display_name": nw.Node.DisplayName, "country": nw.Node.Country,
-			"enabled": nw.Node.Enabled, "admin_only": nw.Node.AdminOnly,
+			"gate_exit_id": nw.Node.GateExitID,
+			"enabled":      nw.Node.Enabled, "admin_only": nw.Node.AdminOnly,
 		})
 		return http.StatusOK, a.nodeJSON(ctx, *nw), "", nil
 	})

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ type testEnv struct {
 	t        *testing.T
 	cfg      *config.Config
 	st       *sqlite.DB
+	dbPath   string
 	fake     *fakegate.Server
 	gateSrv  *httptest.Server
 	app      *App
@@ -65,7 +67,8 @@ func newEnv(t *testing.T) *testEnv {
 	cfg.Gate.SecretTimeoutMS = 1000
 	cfg.Gate.ResponseMaxBytes = 1 << 20
 
-	st, err := sqlite.Open(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "cp.db")
+	st, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +83,7 @@ func newEnv(t *testing.T) *testEnv {
 	gateSrv := httptest.NewServer(fake.Handler())
 	logBuf := &bytes.Buffer{}
 	log := slog.New(slog.NewTextHandler(logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	env := &testEnv{t: t, cfg: cfg, st: st, fake: fake, gateSrv: gateSrv, logBuf: logBuf, notifier: &fakeNotifier{}}
+	env := &testEnv{t: t, cfg: cfg, st: st, dbPath: dbPath, fake: fake, gateSrv: gateSrv, logBuf: logBuf, notifier: &fakeNotifier{}}
 	env.now = time.Unix(1_800_000_000, 0).UTC()
 	a := New(cfg, st, cipher, auth.NewJWT(cfg.JWTKey), env.notifier, log)
 	a.Now = func() time.Time { return env.now }

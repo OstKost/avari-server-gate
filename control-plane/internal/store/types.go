@@ -44,7 +44,7 @@ type Registration struct {
 	DecidedBy            *string
 	SubmittedAt          time.Time
 	DecidedAt            *time.Time
-	BootstrapStatus      string // awaiting_node|provisioning|ready|failed
+	BootstrapStatus      string // not_started|awaiting_node|provisioning|ready|failed
 	BootstrapProfileID   *string
 	BootstrapOperationID *string
 	BootstrapReason      *string

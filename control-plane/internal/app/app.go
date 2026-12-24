@@ -149,6 +149,10 @@ func (a *App) SeedNode(ctx context.Context, n *store.Node, token string, caps []
 	if n.SSHUser == "" {
 		n.SSHUser = "avari-cp"
 	}
+	if n.GateExitID == "" {
+		// Fallback mapping CP node -> Gate exit_id: slug узла.
+		n.GateExitID = n.Slug
+	}
 	if token != "" {
 		if a.Cipher == nil {
 			return nil, errors.New("token cipher is not configured")

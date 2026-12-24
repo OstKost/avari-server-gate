@@ -1,13 +1,18 @@
 package app
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"avari-control-plane/internal/auth"
+	"avari-control-plane/internal/store"
 	"avari-control-plane/internal/testutil"
 )
 
@@ -73,6 +78,16 @@ func TestRegisterPendingApprovalAndRestrictions(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("pending registration status: %d %s", rec.Code, rec.Body.String())
 	}
+	pendingReg := decodeBody(t, rec)
+	if pendingReg["bootstrap"].(map[string]any)["status"] != "not_started" || pendingReg["bootstrap"].(map[string]any)["reason"] != nil {
+		t.Fatalf("pending bootstrap must be not_started without reason: %+v", pendingReg["bootstrap"])
+	}
+	// контактный telegram_user_id не даёт входа через TMA до отдельной привязки
+	tgInit := auth.SignInitData(e.cfg.TelegramBotToken, 100000001, "example_user_tg", e.now, "AAHpending1")
+	rec = e.request("POST", "/v1/auth/telegram/initdata", map[string]any{"init_data": tgInit}, "", nil)
+	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "TELEGRAM_NOT_LINKED" {
+		t.Fatalf("pending telegram contact must not allow TMA login: %d %s", rec.Code, rec.Body.String())
+	}
 	rec = e.request("GET", "/v1/profiles", nil, s.Access, nil)
 	if rec.Code != 403 || errCode(decodeBody(t, rec)) != "APPROVAL_REQUIRED" {
 		t.Fatalf("pending profiles must be denied: %d %s", rec.Code, rec.Body.String())
@@ -85,6 +100,99 @@ func TestRegisterPendingApprovalAndRestrictions(t *testing.T) {
 	rec = e.request("POST", "/v1/auth/passkey/register/options", map[string]any{}, s.Access, nil)
 	if rec.Code != 403 || errCode(decodeBody(t, rec)) != "APPROVAL_REQUIRED" {
 		t.Fatalf("passkey register before approval: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRegistrationTelegramContactsAndLinkedConflict(t *testing.T) {
+	e := newEnv(t)
+	// два pending-контакта с одним telegram_user_id допустимы
+	rec := e.request("POST", "/v1/auth/register", map[string]any{
+		"login": "contact_one", "password": "EXAMPLE_ONLY_Password_123", "telegram_user_id": "100000001",
+	}, "", nil)
+	if rec.Code != 201 {
+		t.Fatalf("register contact one: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.request("POST", "/v1/auth/register", map[string]any{
+		"login": "contact_two", "password": "EXAMPLE_ONLY_Password_123", "telegram_user_id": "100000001",
+	}, "", nil)
+	if rec.Code != 201 {
+		t.Fatalf("second pending contact must be allowed: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, login := range []string{"contact_one", "contact_two"} {
+		u, err := e.st.GetUserByLogin(context.Background(), login)
+		if err != nil || u.TelegramUserID != nil || u.TelegramLinkedAt != nil {
+			t.Fatalf("registration contact must not bind users.telegram_user_id for %s: %+v %v", login, u, err)
+		}
+	}
+	// только уже привязанный аккаунт даёт конфликт
+	e.seedUser("linked_user", "EXAMPLE_ONLY_Password_123", "user", "active", "100000001")
+	rec = e.request("POST", "/v1/auth/register", map[string]any{
+		"login": "contact_three", "password": "EXAMPLE_ONLY_Password_123", "telegram_user_id": "100000001",
+	}, "", nil)
+	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "TELEGRAM_ALREADY_LINKED" {
+		t.Fatalf("conflict with linked account: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestClientIPLoopbackTrustAndRateLimit(t *testing.T) {
+	cases := []struct {
+		name       string
+		remoteAddr string
+		xff        string
+		xreal      string
+		want       string
+	}{
+		{"non_loopback_ignores_forwarded", "192.0.2.10:12345", "203.0.113.7", "203.0.113.8", "192.0.2.10"},
+		{"loopback_xff_first", "127.0.0.1:12345", "203.0.113.7, 10.0.0.1", "", "203.0.113.7"},
+		{"loopback_real_ip", "[::1]:12345", "", "203.0.113.9", "203.0.113.9"},
+		{"loopback_no_headers", "127.0.0.1:12345", "", "", "127.0.0.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "https://cp.avari.dev/v1/me", nil)
+			req.RemoteAddr = tc.remoteAddr
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if tc.xreal != "" {
+				req.Header.Set("X-Real-IP", tc.xreal)
+			}
+			if got := clientIP(req); got != tc.want {
+				t.Fatalf("clientIP = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// rate limit: не-loopback источники с разными X-Forwarded-For делят RemoteAddr
+	e := newEnv(t)
+	e.cfg.Settings.RegistrationPerIPPerHour = 1
+	makeReq := func(remote, xff, login string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "https://cp.avari.dev/v1/auth/register", strings.NewReader(`{"login":"`+login+`","password":"EXAMPLE_ONLY_Password_123"}`))
+		req.RemoteAddr = remote
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", xff)
+		return e.requestRaw(req)
+	}
+	if rec := makeReq("192.0.2.50:1111", "203.0.113.1", "ip_user1"); rec.Code != 201 {
+		t.Fatalf("first non-loopback register: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := makeReq("192.0.2.50:2222", "203.0.113.2", "ip_user2"); rec.Code != 429 {
+		t.Fatalf("spoofed XFF from non-loopback must not bypass rate limit: %d %s", rec.Code, rec.Body.String())
+	}
+	e2 := newEnv(t)
+	e2.cfg.Settings.RegistrationPerIPPerHour = 1
+	makeReq2 := func(remote, xff, login string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "https://cp.avari.dev/v1/auth/register", strings.NewReader(`{"login":"`+login+`","password":"EXAMPLE_ONLY_Password_123"}`))
+		req.RemoteAddr = remote
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", xff)
+		return e2.requestRaw(req)
+	}
+	if rec := makeReq2("127.0.0.1:1111", "203.0.113.1", "loop_user1"); rec.Code != 201 {
+		t.Fatalf("loopback register 1: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := makeReq2("127.0.0.1:2222", "203.0.113.2", "loop_user2"); rec.Code != 201 {
+		t.Fatalf("loopback trusted XFF must separate rate-limit buckets: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -370,6 +478,11 @@ func TestTelegramInitDataLoginReplayLinkAndUnlink(t *testing.T) {
 	if rec.Code != 204 {
 		t.Fatalf("unlink: %d %s", rec.Code, rec.Body.String())
 	}
+	// повторная отвязка без Idempotency-Key (опционален) → 409 TELEGRAM_NOT_LINKED
+	rec = e.request("DELETE", "/v1/me/telegram", nil, web.Access, nil)
+	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "TELEGRAM_NOT_LINKED" {
+		t.Fatalf("unlink when not linked: %d %s", rec.Code, rec.Body.String())
+	}
 	rec = e.request("POST", "/v1/auth/telegram/initdata", map[string]any{"init_data": auth.SignInitData(e.cfg.TelegramBotToken, 555000111, "new_tg", now, "AAHquery5")}, "", nil)
 	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "TELEGRAM_NOT_LINKED" {
 		t.Fatalf("login after unlink: %d %s", rec.Code, rec.Body.String())
@@ -503,6 +616,79 @@ func TestPasswordRecoveryTelegramAndAdminCode(t *testing.T) {
 	rec = e.request("POST", "/v1/auth/password/reset", map[string]any{"login": "recuser", "code": adminCode, "new_password": "EXAMPLE_ONLY_AdminReset_999"}, "", nil)
 	if rec.Code != 200 {
 		t.Fatalf("admin code reset: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdminResetCodeNoReplayNoPlaintextAndInvalidatesOld(t *testing.T) {
+	e := newEnv(t)
+	u := e.seedUser("resetcodeuser", "EXAMPLE_ONLY_Password_123", "user", "active", "")
+	admin := e.adminSession("resetadmin", "EXAMPLE_ONLY_AdminPassword_123")
+	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
+	path := "/v1/admin/users/" + u.ID + "/reset-code"
+	body := map[string]any{"confirm": true, "reason": "выдать код"}
+	// Idempotency-Key по-прежнему обязателен и валидируется
+	rec := e.request("POST", path, body, admin.Access, nil)
+	if rec.Code != 400 {
+		t.Fatalf("reset-code without Idempotency-Key: %d %s", rec.Code, rec.Body.String())
+	}
+	key := newID()
+	rec = e.request("POST", path, body, admin.Access, map[string]string{"Idempotency-Key": key})
+	if rec.Code != 201 {
+		t.Fatalf("reset-code 1: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Pragma") != "no-cache" {
+		t.Fatalf("reset-code headers: %q %q", rec.Header().Get("Cache-Control"), rec.Header().Get("Pragma"))
+	}
+	code1 := decodeBody(t, rec)["code"].(string)
+	// тот же Idempotency-Key не реплеит тело с кодом: новый вызов → новый код
+	rec = e.request("POST", path, body, admin.Access, map[string]string{"Idempotency-Key": key})
+	if rec.Code != 201 {
+		t.Fatalf("reset-code 2: %d %s", rec.Code, rec.Body.String())
+	}
+	code2 := decodeBody(t, rec)["code"].(string)
+	if code1 == code2 || code1 == "" || code2 == "" {
+		t.Fatalf("reset-code must generate new code per call: %q %q", code1, code2)
+	}
+	// ответ не сохранён в idempotency_keys
+	scope := admin.UserID + "|POST|" + path + "|" + key
+	if _, err := e.st.GetIdempotency(context.Background(), scope); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("reset-code must not be cached in idempotency_keys: %v", err)
+	}
+	// plaintext-код отсутствует в логах, аудите и файлах БД/WAL
+	containsSecretLeak(e, code1, code2)
+	audits, _, err := e.st.ListAudit(context.Background(), store.AuditFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range audits {
+		if strings.Contains(a.MetadataJSON, code1) || strings.Contains(a.MetadataJSON, code2) {
+			t.Fatalf("plaintext reset code leaked into audit: %+v", a)
+		}
+	}
+	for _, p := range []string{e.dbPath, e.dbPath + "-wal"} {
+		data, rerr := os.ReadFile(p)
+		if rerr != nil {
+			if os.IsNotExist(rerr) {
+				continue
+			}
+			t.Fatal(rerr)
+		}
+		if bytes.Contains(data, []byte(code1)) || bytes.Contains(data, []byte(code2)) {
+			t.Fatalf("plaintext reset code stored in DB file %s", p)
+		}
+	}
+	// старый код инвалидирован новым вызовом
+	rec = e.request("POST", "/v1/auth/password/reset", map[string]any{
+		"login": "resetcodeuser", "code": code1, "new_password": "EXAMPLE_ONLY_NewPassword_111",
+	}, "", nil)
+	if rec.Code != 401 || errCode(decodeBody(t, rec)) != "INVALID_CODE" {
+		t.Fatalf("old reset code must be invalidated: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.request("POST", "/v1/auth/password/reset", map[string]any{
+		"login": "resetcodeuser", "code": code2, "new_password": "EXAMPLE_ONLY_NewPassword_222",
+	}, "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("new reset code must work: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
