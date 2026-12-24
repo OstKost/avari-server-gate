@@ -2,8 +2,11 @@ package gate
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -12,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -147,11 +151,12 @@ func TestHTTPTransportFakeGate(t *testing.T) {
 type fakeSSH struct {
 	addr     string
 	hostKey  ssh.Signer
+	hostKeys []ssh.Signer
 	listener net.Listener
 	target   string
 }
 
-func newFakeSSH(t *testing.T, target string) *fakeSSH {
+func newEd25519Signer(t *testing.T) ssh.Signer {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -161,17 +166,58 @@ func newFakeSSH(t *testing.T, target string) *fakeSSH {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return signer
+}
+
+func newRSASigner(t *testing.T) ssh.Signer {
+	t.Helper()
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer
+}
+
+func newECDSASigner(t *testing.T) ssh.Signer {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer
+}
+
+func newFakeSSH(t *testing.T, target string) *fakeSSH {
+	t.Helper()
+	return newFakeSSHWithHostKeys(t, target, newEd25519Signer(t))
+}
+
+func newFakeSSHWithHostKeys(t *testing.T, target string, hostKeys ...ssh.Signer) *fakeSSH {
+	t.Helper()
+	if len(hostKeys) == 0 {
+		t.Fatal("at least one host key is required")
+	}
 	cfg := &ssh.ServerConfig{
 		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			return &ssh.Permissions{}, nil
 		},
 	}
-	cfg.AddHostKey(signer)
+	for _, signer := range hostKeys {
+		cfg.AddHostKey(signer)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &fakeSSH{addr: ln.Addr().String(), hostKey: signer, listener: ln, target: target}
+	s := &fakeSSH{addr: ln.Addr().String(), hostKey: hostKeys[0], hostKeys: hostKeys, listener: ln, target: target}
 	go s.serve(cfg)
 	t.Cleanup(func() { _ = ln.Close() })
 	return s
@@ -318,6 +364,91 @@ func TestSSHTransportHostKeyPinAndDirectTCPIP(t *testing.T) {
 	_, err = c4.Capabilities(context.Background(), epChanged)
 	if !IsHostKeyMismatch(err) {
 		t.Fatalf("expected host key mismatch on changed server key, got %v", err)
+	}
+}
+
+func TestHostKeyPinAlgorithmsByType(t *testing.T) {
+	cases := []struct {
+		name  string
+		key   ssh.Signer
+		algos []string
+	}{
+		{"ed25519", newEd25519Signer(t), []string{ssh.KeyAlgoED25519}},
+		{"rsa", newRSASigner(t), []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}},
+		{"ecdsa", newECDSASigner(t), []string{ssh.KeyAlgoECDSA256}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pin := string(ssh.MarshalAuthorizedKey(tc.key.PublicKey()))
+			cb, algos, err := hostKeyCallback(pin)
+			if err != nil || cb == nil {
+				t.Fatalf("hostKeyCallback: cb=%v err=%v", cb, err)
+			}
+			if !reflect.DeepEqual(algos, tc.algos) {
+				t.Fatalf("algorithms = %v, want %v", algos, tc.algos)
+			}
+		})
+	}
+}
+
+func TestSSHTransportMultipleHostKeysPinEd25519AndRSA(t *testing.T) {
+	fg := fakegate.New()
+	gateSrv := httptest.NewServer(fg.Handler())
+	defer gateSrv.Close()
+	gateAddr := gateSrv.Listener.Addr().String()
+
+	// Сервер предлагает несколько host key; первым добавлен RSA — без ограничения
+	// алгоритмов клиент мог согласовать его вместо запиненного ed25519.
+	edSigner := newEd25519Signer(t)
+	rsaSigner := newRSASigner(t)
+	sshSrv := newFakeSSHWithHostKeys(t, gateAddr, rsaSigner, edSigner)
+	host, _, _ := net.SplitHostPort(sshSrv.addr)
+	port := portFromAddr(t, sshSrv.addr)
+	keyPath := writeClientKey(t)
+	newEp := func(id, pin string, p int) NodeEndpoint {
+		return NodeEndpoint{
+			NodeID: id, SSHHost: host, SSHPort: p, SSHUser: "avari-cp",
+			SSHKeyRef: keyPath, HostKeyPin: pin, Token: "EXAMPLE_FAKE_TOKEN",
+		}
+	}
+	newGateClient := func() *Client {
+		return NewClient(NewSSHTransport(gateAddr, 3*time.Second, 1<<20), Options{RequestTimeout: 3 * time.Second, SecretTimeout: 3 * time.Second}, nil)
+	}
+
+	// pin только ed25519, на сервере также есть RSA → должен подключиться по ed25519
+	pinEd := string(ssh.MarshalAuthorizedKey(edSigner.PublicKey()))
+	caps, err := newGateClient().Capabilities(context.Background(), newEp("multi-ed", pinEd, port))
+	if err != nil {
+		t.Fatalf("ed25519 pin against multi-key server failed: %v", err)
+	}
+	if caps.CredentialAPI != 1 {
+		t.Fatalf("unexpected capabilities: %+v", caps)
+	}
+
+	// RSA-пин поддерживает rsa-sha2-512/rsa-sha2-256/ssh-rsa и подключается к RSA host key
+	pinRSA := string(ssh.MarshalAuthorizedKey(rsaSigner.PublicKey()))
+	caps, err = newGateClient().Capabilities(context.Background(), newEp("multi-rsa", pinRSA, port))
+	if err != nil {
+		t.Fatalf("rsa pin against multi-key server failed: %v", err)
+	}
+	if caps.CredentialAPI != 1 {
+		t.Fatalf("unexpected capabilities (rsa): %+v", caps)
+	}
+
+	// подмена pin на другой ed25519 → host_key_mismatch
+	wrongEd := newEd25519Signer(t)
+	pinWrongEd := string(ssh.MarshalAuthorizedKey(wrongEd.PublicKey()))
+	_, err = newGateClient().Capabilities(context.Background(), newEp("multi-wrong-ed", pinWrongEd, port))
+	if !IsHostKeyMismatch(err) {
+		t.Fatalf("expected host_key_mismatch for wrong ed25519 pin, got %v", err)
+	}
+
+	// несовпадение типа: на сервере только ed25519, pin — RSA → host_key_mismatch
+	edOnlySrv := newFakeSSH(t, gateAddr)
+	edOnlyPort := portFromAddr(t, edOnlySrv.addr)
+	_, err = newGateClient().Capabilities(context.Background(), newEp("ed-only-rsa-pin", pinRSA, edOnlyPort))
+	if !IsHostKeyMismatch(err) {
+		t.Fatalf("expected host_key_mismatch for pin type mismatch, got %v", err)
 	}
 }
 

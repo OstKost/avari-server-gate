@@ -154,23 +154,52 @@ func (t *SSHTransport) drop(nodeID string) {
 
 func (t *SSHTransport) Close(nodeID string) { t.drop(nodeID) }
 
-func hostKeyCallback(pin string) (ssh.HostKeyCallback, error) {
+// hostKeyAlgorithms ограничивает KEXINIT host key алгоритмы типом запиненного
+// ключа, чтобы клиент не согласовал другой тип ключа (RSA/ECDSA вместо ed25519)
+// и callback не получил заведомо чужой ключ.
+func hostKeyAlgorithms(pub ssh.PublicKey) ([]string, error) {
+	switch pub.Type() {
+	case ssh.KeyAlgoED25519:
+		return []string{ssh.KeyAlgoED25519}, nil
+	case ssh.KeyAlgoRSA:
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}, nil
+	case ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521:
+		return []string{pub.Type()}, nil
+	default:
+		return nil, &TransportError{Class: "host_key_mismatch", Err: fmt.Errorf("unsupported host key pin type %s", pub.Type())}
+	}
+}
+
+func hostKeyCallback(pin string) (ssh.HostKeyCallback, []string, error) {
 	pin = strings.TrimSpace(pin)
 	if pin == "" {
-		return nil, &TransportError{Class: "host_key_mismatch", Err: errors.New("host key pin is empty")}
+		return nil, nil, &TransportError{Class: "host_key_mismatch", Err: errors.New("host key pin is empty")}
 	}
 	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pin))
 	if err != nil {
-		return nil, &TransportError{Class: "host_key_mismatch", Err: errors.New("invalid host key pin")}
+		return nil, nil, &TransportError{Class: "host_key_mismatch", Err: errors.New("invalid host key pin")}
 	}
+	algorithms, err := hostKeyAlgorithms(pub)
+	if err != nil {
+		return nil, nil, err
+	}
+	pinType := pub.Type()
 	want := pub.Marshal()
-	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+	cb := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		if key.Type() != pinType {
+			return ErrHostKeyMismatch
+		}
 		got := key.Marshal()
 		if len(got) != len(want) || subtle.ConstantTimeCompare(got, want) != 1 {
 			return ErrHostKeyMismatch
 		}
 		return nil
-	}, nil
+	}
+	return cb, algorithms, nil
+}
+
+func isHostKeyAlgorithmError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "no common algorithm for host key")
 }
 
 func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint) (*ssh.Client, error) {
@@ -188,7 +217,7 @@ func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint) (*ssh.Cli
 	if err != nil {
 		return nil, &TransportError{Class: "connect_failed", Err: errors.New("ssh key invalid")}
 	}
-	cb, err := hostKeyCallback(node.HostKeyPin)
+	cb, algorithms, err := hostKeyCallback(node.HostKeyPin)
 	if err != nil {
 		return nil, err
 	}
@@ -201,10 +230,11 @@ func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint) (*ssh.Cli
 		user = "avari-cp"
 	}
 	cfg := &ssh.ClientConfig{
-		User:            user,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
-		HostKeyCallback: cb,
-		Timeout:         t.ConnectTimeout,
+		User:              user,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback:   cb,
+		HostKeyAlgorithms: algorithms,
+		Timeout:           t.ConnectTimeout,
 	}
 	addr := net.JoinHostPort(node.SSHHost, fmt.Sprint(port))
 	d := &net.Dialer{Timeout: t.ConnectTimeout}
@@ -216,7 +246,7 @@ func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint) (*ssh.Cli
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
-		if errors.Is(err, ErrHostKeyMismatch) {
+		if errors.Is(err, ErrHostKeyMismatch) || isHostKeyAlgorithmError(err) {
 			return nil, &TransportError{Class: "host_key_mismatch", Err: ErrHostKeyMismatch}
 		}
 		return nil, classifyNetErr(ctx, err)
