@@ -433,31 +433,46 @@ export function createInitialState(nowIso: string): MockState {
     login: string,
     status: 'pending' | 'approved' | 'rejected',
     extra: Partial<MockRegistration> = {},
-  ): MockRegistration => ({
-    registration_id: id,
-    user_id: userId,
-    login,
-    note: null,
-    telegram_username: null,
-    telegram_user_id: null,
-    status,
-    reason: null,
-    decided_by: null,
-    submitted_at: nowIso,
-    decided_at: null,
-    bootstrap: {
-      status: 'awaiting_node',
-      protocol: 'awg',
-      route: 'direct',
-      profile_id: null,
-      node_id: null,
-      node_display_name: null,
-      country: null,
-      operation_id: null,
+  ): MockRegistration => {
+    const record: MockRegistration = {
+      registration_id: id,
+      user_id: userId,
+      login,
+      note: null,
+      telegram_username: null,
+      telegram_user_id: null,
+      status,
       reason: null,
-    },
-    ...extra,
-  });
+      decided_by: null,
+      submitted_at: nowIso,
+      decided_at: null,
+      bootstrap: {
+        // pending — bootstrap ещё не запускался; rejected отображается как failed
+        // (решение по заявке); awaiting_node — только для одобренной без узла/профиля.
+        status: status === 'pending' ? 'not_started' : status === 'rejected' ? 'failed' : 'awaiting_node',
+        protocol: 'awg',
+        route: 'direct',
+        profile_id: null,
+        node_id: null,
+        node_display_name: null,
+        country: null,
+        operation_id: null,
+        reason: null,
+      },
+      ...extra,
+    };
+    if (!extra.bootstrap) {
+      record.bootstrap = {
+        ...record.bootstrap,
+        status: status === 'pending' ? 'not_started' : status === 'rejected' ? 'failed' : 'awaiting_node',
+        reason:
+          status === 'rejected'
+            ? (typeof record.reason === 'string' ? record.reason : 'REGISTRATION_REJECTED')
+            : null,
+      };
+    }
+    return record;
+  };
 
   const registrations: MockRegistration[] = [
     reg(IDS.registrationWaiting, IDS.waiting, 'waiting_user', 'pending', {

@@ -54,12 +54,15 @@ export interface paths {
          * Регистрация веб-аккаунта без Telegram и без инвайт-кода
          * @description Создаёт пользователя в статусе `pending_approval` и заявку на одобрение.
          *     Пароль хэшируется Argon2id и никогда не возвращается. `telegram_username` и
-         *     `telegram_user_id` сохраняются только как контакт для администратора и не
-         *     подтверждают личность и не выполняют автопривязку Telegram. Passkey при
-         *     регистрации не добавляется: enrollment доступен только в веб-кабинете после
-         *     одобрения администратором через passkey-эндпоинты. Выдача ключей и добавление
-         *     passkey недоступны до одобрения. Защита: rate limit по IP и лимит
-         *     pending-заявок.
+         *     `telegram_user_id` сохраняются только как неподтверждённый контакт в заявке для
+         *     администратора: не пишутся в `users.telegram_user_id`, не подтверждают личность,
+         *     не дают входа через TMA и не выполняют автопривязку до link-code.
+         *     `409 TELEGRAM_ALREADY_LINKED` возвращается только при конфликте с уже привязанным
+         *     к аккаунту Telegram ID; два pending-контакта с одинаковым `telegram_user_id`
+         *     допустимы. Passkey при регистрации не добавляется: enrollment доступен только в
+         *     веб-кабинете после одобрения администратором через passkey-эндпоинты. Выдача
+         *     ключей и добавление passkey недоступны до одобрения. Защита: rate limit по IP;
+         *     превышение лимита pending-заявок — `429 RATE_LIMITED` + `Retry-After`.
          */
         post: operations["registerUser"];
         delete?: never;
@@ -79,10 +82,11 @@ export interface paths {
         put?: never;
         /**
          * Вход по логину и паролю
-         * @description Возвращает access JWT (15 минут) и устанавливает refresh cookie (30 дней).
-         *     Для пользователя в статусе `pending_approval` сессия ограничена только
-         *     `/v1/me` и `/v1/me/registration`; остальные защищённые эндпоинты вернут
-         *     `403 APPROVAL_REQUIRED`. `Cache-Control: no-store` на ответе.
+         * @description Возвращает access JWT (15 минут) и устанавливает refresh cookie (30 дней), а также
+         *     non-HttpOnly cookie `avari_csrf` со значением `csrf_token` (`Secure; SameSite=Lax;
+         *     Path=/`, double-submit). Для пользователя в статусе `pending_approval` сессия
+         *     ограничена только `/v1/me` и `/v1/me/registration`; остальные защищённые эндпоинты
+         *     вернут `403 APPROVAL_REQUIRED`. `Cache-Control: no-store` на ответе.
          */
         post: operations["loginUser"];
         delete?: never;
@@ -102,9 +106,12 @@ export interface paths {
         put?: never;
         /**
          * Ротация refresh cookie и выпуск нового access JWT
-         * @description Требует refresh cookie `avari_refresh` и заголовок `X-CSRF-Token`.
-         *     Refresh JWT одноразовый: при повторе старого токена вся цепочка сессии
-         *     отзывается (reuse detection), возвращается `401 SESSION_EXPIRED`.
+         * @description Требует refresh cookie `avari_refresh` и заголовок `X-CSRF-Token` (double-submit
+         *     с non-HttpOnly cookie `avari_csrf`). При успехе ротирует refresh cookie и
+         *     `avari_csrf`. Refresh JWT одноразовый: при повторе старого токена вся цепочка
+         *     сессии отзывается (reuse detection), возвращается `401 SESSION_EXPIRED`, а
+         *     `avari_refresh` и `avari_csrf` очищаются; невалидный/просроченный refresh также
+         *     очищает обе cookie.
          */
         post: operations["refreshSession"];
         delete?: never;
@@ -124,7 +131,8 @@ export interface paths {
         put?: never;
         /**
          * Выход и отзыв сессии
-         * @description Отзывает refresh-семейство и access JWT текущей сессии, очищает cookie.
+         * @description Отзывает refresh-семейство и access JWT текущей сессии, очищает `avari_refresh`
+         *     и non-HttpOnly cookie `avari_csrf`.
          */
         post: operations["logoutSession"];
         delete?: never;
@@ -147,7 +155,10 @@ export interface paths {
          * @description Повторная проверка пароля или passkey обновляет `auth_time` текущей сессии.
          *     Новый access JWT содержит обновлённый `auth_time` и действует 15 минут;
          *     критические админ-мутации разрешены в течение 30 минут после `auth_time`
-         *     и требуют `confirm: true` в теле мутации.
+         *     и требуют `confirm: true` в теле мутации. Для passkey используется challenge из
+         *     `POST /v1/auth/passkey/login/options` (kind `login`/`stepup`); отдельный
+         *     step-up options endpoint не требуется, CP проверяет принадлежность passkey
+         *     текущему пользователю.
          */
         post: operations["stepUpSession"];
         delete?: never;
@@ -182,7 +193,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Проверка WebAuthn assertion и вход по passkey */
+        /**
+         * Проверка WebAuthn assertion и вход по passkey
+         * @description При успехе создаёт сессию, устанавливает refresh cookie `avari_refresh` и
+         *     non-HttpOnly cookie `avari_csrf` со значением `csrf_token` (`Secure; SameSite=Lax;
+         *     Path=/`).
+         */
         post: operations["verifyPasskeyLogin"];
         delete?: never;
         options?: never;
@@ -244,8 +260,11 @@ export interface paths {
          * @description Сервер проверяет сырой `init_data` по HMAC-SHA256 (Telegram bot token),
          *     constant-time, свежесть `auth_date` не более 15 минут, `user.id` и `query_id`.
          *     `initDataUnsafe` не используется и не принимается. Вход разрешён только для
-         *     Telegram ID, уже привязанного к веб-аккаунту; иначе `409 TELEGRAM_NOT_LINKED`.
-         *     Неодобренный пользователь получает ограниченную сессию, как при login.
+         *     Telegram ID, уже привязанного к веб-аккаунту через link-code; неподтверждённый
+         *     контакт `telegram_user_id` из регистрации не даёт TMA-входа. Иначе
+         *     `409 TELEGRAM_NOT_LINKED`. Устанавливает refresh cookie и non-HttpOnly
+         *     `avari_csrf`. Неодобренный пользователь получает ограниченную сессию, как при
+         *     login.
          */
         post: operations["loginWithTelegramInitData"];
         delete?: never;
@@ -268,8 +287,9 @@ export interface paths {
          * @description TMA отправляет свежий `init_data` и одноразовый код, полученный в веб-кабинете.
          *     Сервер проверяет initData (HMAC, свежесть 15 минут, user.id, query_id) и код
          *     (срок действия, одноразовость), после чего привязывает Telegram ID. Автопривязка
-         *     по `telegram_username` запрещена. Повторная привязка уже занятого Telegram ID —
-         *     `409 TELEGRAM_ALREADY_LINKED`.
+         *     по `telegram_username` и по контакту из регистрации запрещена. Повторная привязка
+         *     Telegram ID, уже привязанного к другому аккаунту, — `409 TELEGRAM_ALREADY_LINKED`
+         *     (неподтверждённые pending-контакты в заявках конфликтом не являются).
          */
         post: operations["linkTelegramAccount"];
         delete?: never;
@@ -353,7 +373,9 @@ export interface paths {
          * Статус заявки на одобрение и bootstrap-профиля
          * @description Доступно в том числе неодобренному пользователю. Возвращает
          *     `pending|approved|rejected`, причину отклонения и состояние bootstrap AWG Direct
-         *     профиля (`awaiting_node|provisioning|ready|failed`). Секретов не содержит.
+         *     профиля (`not_started|awaiting_node|provisioning|ready|failed`). Для pending
+         *     bootstrap имеет `status=not_started` и `reason=null`; `awaiting_node` — для
+         *     одобренной заявки без узла/профиля. Секретов не содержит.
          */
         get: operations["getMyRegistration"];
         put?: never;
@@ -428,7 +450,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Отвязать Telegram ID от текущего аккаунта */
+        /**
+         * Отвязать Telegram ID от текущего аккаунта
+         * @description Принимает `Idempotency-Key` опционально. Если Telegram ID не привязан,
+         *     возвращает `409 TELEGRAM_NOT_LINKED`.
+         */
         delete: operations["unlinkTelegram"];
         options?: never;
         head?: never;
@@ -625,7 +651,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Список заявок на одобрение */
+        /**
+         * Список заявок на одобрение
+         * @description Каждая заявка содержит опциональное поле `bootstrap` (`BootstrapProvisioning`):
+         *     для pending — `status=not_started`, для approved без узла/профиля —
+         *     `awaiting_node`, для rejected — `failed` (отображение решения).
+         */
         get: operations["adminListRegistrations"];
         put?: never;
         post?: never;
@@ -682,11 +713,12 @@ export interface paths {
          *     Выбирает здоровый `direct`-узел с `awg` (Mithlond исключён для обычного
          *     пользователя, не fallback), резервирует квоту и создаёт профиль
          *     `provisioning` + операцию через Gate/outbox. При отсутствии подходящего
-         *     узла/ёмкости возвращает `409 NO_ELIGIBLE_NODE`/`CASCADE_UNAVAILABLE`/
-         *     `PROFILE_QUOTA_EXCEEDED` или `503 NODE_UNAVAILABLE` без частичных записей.
-         *     Если bootstrap-профиль уже создан (`provisioning|ready`), возвращает `200`
-         *     с текущим состоянием без создания дубля. Для неодобренной/отклонённой заявки —
-         *     `409 REGISTRATION_NOT_APPROVED`. Секретов нет.
+         *     узла/квоты возвращает `409 NO_ELIGIBLE_NODE`/`CASCADE_UNAVAILABLE`/
+         *     `PROFILE_QUOTA_EXCEEDED` или `503 NODE_UNAVAILABLE` без частичных записей;
+         *     переполнение ёмкости узла — `422 NODE_CAPACITY_EXCEEDED` (как у
+         *     `POST /v1/profiles`). Если bootstrap-профиль уже создан (`provisioning|ready`),
+         *     возвращает `200` с текущим состоянием без создания дубля. Для
+         *     неодобренной/отклонённой заявки — `409 REGISTRATION_NOT_APPROVED`. Секретов нет.
          */
         post: operations["adminRetryBootstrap"];
         delete?: never;
@@ -766,7 +798,11 @@ export interface paths {
          * Выдать одноразовый код восстановления/OTP пользователю
          * @description Требует step-up и `confirm: true`. Администратор передаёт код пользователю
          *     вне канала (одноразовый, TTL по умолчанию 30 минут, конфигурируемо). Ответ
-         *     содержит `Cache-Control: no-store`; код не логируется.
+         *     содержит `Cache-Control: no-store`; код не логируется и не сохраняется в БД CP
+         *     в открытом виде (хранится только хэш). `Idempotency-Key` обязателен и
+         *     валидируется, но endpoint исключён из replay-кэша `idempotency_keys`: тело
+         *     ответа с кодом не кэшируется и не реплеится, каждый вызов генерирует новый код
+         *     и инвалидирует предыдущие неиспользованные reset-коды пользователя.
          */
         post: operations["adminIssueRecoveryCode"];
         delete?: never;
@@ -822,8 +858,9 @@ export interface paths {
         /**
          * Список узлов, capabilities, health и отображаемых имён
          * @description Возвращает метаданные узлов и capabilities (`direct`, `cascade_entry`,
-         *     `cascade_exit`, `split_enabled`, `admin_only`, `enabled`), health/last_checked.
-         *     Внутренние адреса/токены Gate и секреты не возвращаются.
+         *     `cascade_exit`, `split_enabled`, `admin_only`, `enabled`), health/last_checked,
+         *     а также `gate_exit_id` (mapping на `exit_id` Gate; пустое значение означает
+         *     fallback на `slug`). Внутренние адреса/токены Gate и секреты не возвращаются.
          */
         get: operations["adminListNodes"];
         put?: never;
@@ -849,9 +886,12 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Изменить отображаемое имя/страну/включение узла
+         * Изменить отображаемое имя/страну/включение узла и gate_exit_id
          * @description Требует step-up и `confirm: true`. `display_name` можно менять без влияния на
-         *     `node_id`/`credential_id` и без перевыпуска ключей. Требует `expected_revision`.
+         *     `node_id`/`credential_id` и без перевыпуска ключей. `gate_exit_id` меняет
+         *     mapping узла CP на `exit_id` Gate (непустое значение — валидный Gate exit id;
+         *     пустая строка сбрасывает явный mapping, действует fallback `slug`). Требует
+         *     `expected_revision`; изменение пишется в аудит без секретов.
          */
         patch: operations["adminUpdateNode"];
         trace?: never;
@@ -893,7 +933,9 @@ export interface paths {
          *     Gate (probe/failover независимо по протоколам, cooldown, без auto-failback);
          *     CP показывает её как read-only снимок и не изменяет напрямую. Если Gate
          *     недоступен, возвращается `gate_state=unknown` и время последней проверки.
-         *     Секретов и внутренних адресов нет.
+         *     Gate cascade API (`GET /v1/cascades`, `POST /v1/cascades/{protocol}/switch`)
+         *     остаётся в `api/openapi.yaml` и не дублируется в
+         *     `api/gate-credentials.openapi.yaml`. Секретов и внутренних адресов нет.
          */
         get: operations["adminGetCascades"];
         put?: never;
@@ -920,8 +962,10 @@ export interface paths {
          *     клиентских профилей. Требует `expected_revision` (optimistic concurrency);
          *     при расхождении — `409 REVISION_CONFLICT`. Целевой узел должен быть
          *     включён и подтверждённо здоров как `cascade_exit`; иначе `409 NO_ELIGIBLE_NODE`
-         *     или `503 NODE_UNAVAILABLE`. Возвращает `202` и `operation_id`; наблюдение
-         *     подтверждения — через `GET /v1/operations/{operation_id}`.
+         *     или `503 NODE_UNAVAILABLE`. Возвращает `202` и `CascadeSwitchResponse`
+         *     (`operation_id`, `protocol`, `accepted_at`, без `status`); наблюдение
+         *     подтверждения — через `GET /v1/operations/{operation_id}`. Gate cascade API —
+         *     см. `api/openapi.yaml` (`POST /v1/cascades/{protocol}/switch`).
          */
         post: operations["adminSwitchCascadeExit"];
         delete?: never;
@@ -937,7 +981,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Список операций */
+        /**
+         * Список операций
+         * @description Фильтр `user_id` применяется к `actor_id` (инициатору операции), а не к
+         *     владельцу профиля; отдельный фильтр владельца профиля в v1 не вводится.
+         *     Для операций, инициированных администратором (approve/switch), владелец
+         *     профиля может отличаться от актора.
+         */
         get: operations["adminListOperations"];
         put?: never;
         post?: never;
@@ -978,7 +1028,12 @@ export interface components {
         Protocol: "mieru" | "hy2" | "awg";
         /** @enum {string} */
         Route: "direct" | "cascade";
-        /** @enum {string} */
+        /**
+         * @description Профиль на недоступном/неизвестном узле отображается как `unavailable`
+         *     (причина — `NodeHealth.last_error_class`); `NodeHealth.state`/`NodeDisplay.health`
+         *     при этом остаются `healthy|unhealthy|unknown`.
+         * @enum {string}
+         */
         ProfileStatus: "provisioning" | "active" | "unavailable" | "rotation_pending" | "revocation_pending" | "revoked" | "failed";
         /** @enum {string} */
         OperationStatus: "pending" | "dispatched" | "applied" | "failed" | "unknown";
@@ -1004,7 +1059,11 @@ export interface components {
                  * @example req_0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 request_id: string;
-                /** @description Необязательные структурированные детали (без секретов). */
+                /**
+                 * @description Свободный JSON-объект или `null` — необязательные структурированные
+                 *     детали без секретов; конкретные коды 409/503 уточняются в описаниях
+                 *     endpoints.
+                 */
                 details: {
                     [key: string]: unknown;
                 } | null;
@@ -1025,7 +1084,11 @@ export interface components {
             note?: string;
             /** @description Только контакт, не подтверждённая личность и не основание для привязки. */
             telegram_username?: string;
-            /** @description Контактный Telegram ID; не подтверждён до отдельной привязки через initData+код. */
+            /**
+             * @description Неподтверждённый контактный Telegram ID в заявке: не пишется в
+             *     `users.telegram_user_id`, не даёт TMA-входа/автопривязки до link-code;
+             *     конфликт `TELEGRAM_ALREADY_LINKED` — только с уже привязанным аккаунтом.
+             */
             telegram_user_id?: string;
         };
         RegisterResponse: {
@@ -1269,6 +1332,10 @@ export interface components {
             login: string;
             note?: string | null;
             telegram_username?: string | null;
+            /**
+             * @description Неподтверждённый контакт из заявки (не привязанный Telegram ID); не даёт
+             *     TMA-входа/автопривязки до отдельного link-code.
+             */
             telegram_user_id?: string | null;
             /** @enum {string} */
             status: "pending" | "approved" | "rejected";
@@ -1280,17 +1347,24 @@ export interface components {
             submitted_at: string;
             /** Format: date-time */
             decided_at?: string | null;
+            bootstrap?: components["schemas"]["BootstrapProvisioning"];
         };
         /**
          * @description Состояние автоматического bootstrap-профиля AWG Direct, создаваемого при
-         *     одобрении заявки. Mithlond исключён для обычного пользователя. При
-         *     `awaiting_node` автоматического фонового повтора нет: создание выполняется
+         *     одобрении заявки. Mithlond исключён для обычного пользователя.
+         *     `not_started` — заявка pending / bootstrap ещё не запускался;
+         *     `awaiting_node` — заявка одобрена, но профиль/узел ещё не создан;
+         *     при `awaiting_node` автоматического фонового повтора нет: создание выполняется
          *     вручную администратором (`POST /v1/admin/registrations/{registration_id}/bootstrap`)
          *     или пользователем через `POST /v1/profiles`.
          */
         BootstrapProvisioning: {
-            /** @enum {string} */
-            status: "awaiting_node" | "provisioning" | "ready" | "failed";
+            /**
+             * @description `not_started` для pending/ещё не запускавшегося bootstrap; `awaiting_node`
+             *     для approved без узла/профиля; `failed` также отображается для rejected.
+             * @enum {string}
+             */
+            status: "not_started" | "awaiting_node" | "provisioning" | "ready" | "failed";
             /** @enum {string} */
             protocol: "awg";
             /** @enum {string} */
@@ -1303,7 +1377,7 @@ export interface components {
             country?: string | null;
             /** Format: uuid */
             operation_id?: string | null;
-            /** @description Причина awaiting_node/failed (например, NO_ELIGIBLE_NODE), без секретов. */
+            /** @description Причина awaiting_node/failed (например, NO_ELIGIBLE_NODE/NODE_CAPACITY_EXCEEDED), без секретов. */
             reason?: string | null;
         };
         MyRegistrationResponse: {
@@ -1359,7 +1433,8 @@ export interface components {
             /** Format: uuid */
             user_id: string;
             /**
-             * @description Одноразовый код восстановления, показывается один раз.
+             * @description Одноразовый код восстановления, показывается один раз; не кэшируется в
+             *     idempotency_keys и не сохраняется в БД CP в открытом виде (только хэш).
              * @example EXAMPLE_RECOVERY_CODE_NOT_A_SECRET
              */
             code: string;
@@ -1558,7 +1633,10 @@ export interface components {
             operation_id: string;
             type: components["schemas"]["OperationType"];
             status: components["schemas"]["OperationStatus"];
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Инициатор операции (`actor_id`), не обязательно владелец профиля.
+             */
             user_id?: string;
             /** Format: uuid */
             profile_id?: string | null;
@@ -1592,7 +1670,11 @@ export interface components {
             next_cursor: string | null;
         };
         NodeHealth: {
-            /** @enum {string} */
+            /**
+             * @description `unhealthy|unknown` означает недоступность узла; профиль на таком узле
+             *     отображается как `unavailable` (причина — `last_error_class`).
+             * @enum {string}
+             */
             state: "healthy" | "unhealthy" | "unknown";
             gate_reachable: boolean;
             /** Format: date-time */
@@ -1610,7 +1692,12 @@ export interface components {
             max_credentials?: number;
             /** @example 12 */
             current_credentials?: number;
-            /** @example 80 */
+            /**
+             * @description Порог предупреждения в процентах (например, 80). Отдельное поле
+             *     `capacity_warning` не возвращается: warning вычисляется клиентом по
+             *     `current_credentials`/`max_credentials` и этому порогу.
+             * @example 80
+             */
             capacity_warning_percent?: number;
         };
         Node: {
@@ -1625,6 +1712,13 @@ export interface components {
             display_name: string;
             /** @example NL */
             country: string;
+            /**
+             * @description Mapping узла CP на `exit_id` в Gate cascade API (`api/openapi.yaml`).
+             *     Значение по умолчанию берётся из `nodes.yaml`/seed; пустая строка означает
+             *     fallback на `slug` узла.
+             * @example bree
+             */
+            gate_exit_id?: string;
             enabled: boolean;
             /** @description true для Mithlond; запрещён не-админам и не fallback. */
             admin_only: boolean;
@@ -1644,6 +1738,13 @@ export interface components {
             expected_revision: number;
             display_name?: string;
             country?: string;
+            /**
+             * @description Mapping на Gate `exit_id`. Если не передан — не меняется; непустое значение
+             *     должно соответствовать формату Gate exit id; пустая строка сбрасывает явный
+             *     mapping (действует fallback `slug`).
+             * @example bree
+             */
+            gate_exit_id?: string;
             enabled?: boolean;
             admin_only?: boolean;
         };
@@ -1708,6 +1809,10 @@ export interface components {
             target_exit_node_id: string;
             reason?: string;
         };
+        /**
+         * @description Ответ `202` на ручной switch: `{operation_id, protocol, accepted_at}` без поля
+         *     `status`; клиент опрашивает `GET /v1/operations/{operation_id}`.
+         */
         CascadeSwitchResponse: {
             /** Format: uuid */
             operation_id: string;
@@ -1770,7 +1875,10 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description Доступ запрещён (роль, одобрение, step-up или владение) */
+        /**
+         * @description Доступ запрещён (роль, одобрение, step-up или владение). Для существующего
+         *     чужого ресурса (IDOR) возвращается `403 FORBIDDEN`; для несуществующего — `404`.
+         */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1779,7 +1887,10 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description Ресурс не найден */
+        /**
+         * @description Ресурс не найден (для несуществующего ресурса/чужого несуществующего профиля —
+         *     `404 PROFILE_NOT_FOUND` и т.п.).
+         */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -1836,12 +1947,26 @@ export interface components {
         /**
          * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
          *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-         *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+         *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+         *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+         *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+         *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+         *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+         *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+         *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+         *     реплеит ответ с plaintext-кодом.
          * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
          */
         IdempotencyKeyHeader: string;
         /**
-         * @description CSRF-токен, выданный при входе/refresh (не HttpOnly cookie или значение из session response).
+         * @description Необязательный ключ идемпотентности (UUIDv7-строка или opaque токен).
+         *     Если передан, валидируется длина 8..128 символов.
+         * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
+         */
+        OptionalIdempotencyKeyHeader: string;
+        /**
+         * @description CSRF-токен для double-submit: значение non-HttpOnly cookie `avari_csrf`
+         *     (или `csrf_token` из `SessionResponse`), выданное при входе/refresh.
          * @example EXAMPLE_CSRF_TOKEN_NOT_A_SECRET
          */
         CsrfTokenHeader: string;
@@ -1868,8 +1993,12 @@ export interface components {
         /** @description Запрет кэширования ответов с секретами/токенами. */
         CacheControlNoStore: string;
         /**
-         * @description Установка/очистка refresh cookie `avari_refresh`:
-         *     `HttpOnly; Secure; SameSite=Lax; Path=/v1/auth`. Значение не логируется.
+         * @description Установка/очистка cookie:
+         *     - `avari_refresh` — `HttpOnly; Secure; SameSite=Lax; Path=/v1/auth` (refresh JWT);
+         *     - `avari_csrf` — non-HttpOnly `Secure; SameSite=Lax; Path=/` со значением
+         *       CSRF-токена (double-submit); устанавливается на login/passkey login
+         *       verify/telegram initdata/refresh, очищается на logout/reuse-detection и
+         *       невалидном refresh. Значения не логируются.
          */
         SetCookie: string;
     };
@@ -1951,7 +2080,11 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description Логин уже занят или Telegram ID уже привязан */
+            /**
+             * @description Логин уже занят (`USERNAME_TAKEN`) или Telegram ID уже привязан к аккаунту
+             *     (`TELEGRAM_ALREADY_LINKED`); неподтверждённые контакты в pending-заявках не
+             *     конфликтуют.
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2013,7 +2146,8 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description CSRF-токен, выданный при входе/refresh (не HttpOnly cookie или значение из session response).
+                 * @description CSRF-токен для double-submit: значение non-HttpOnly cookie `avari_csrf`
+                 *     (или `csrf_token` из `SessionResponse`), выданное при входе/refresh.
                  * @example EXAMPLE_CSRF_TOKEN_NOT_A_SECRET
                  */
                 "X-CSRF-Token": components["parameters"]["CsrfTokenHeader"];
@@ -2044,7 +2178,8 @@ export interface operations {
             query?: never;
             header: {
                 /**
-                 * @description CSRF-токен, выданный при входе/refresh (не HttpOnly cookie или значение из session response).
+                 * @description CSRF-токен для double-submit: значение non-HttpOnly cookie `avari_csrf`
+                 *     (или `csrf_token` из `SessionResponse`), выданное при входе/refresh.
                  * @example EXAMPLE_CSRF_TOKEN_NOT_A_SECRET
                  */
                 "X-CSRF-Token": components["parameters"]["CsrfTokenHeader"];
@@ -2135,7 +2270,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Сессия создана */
+            /** @description Сессия создана, refresh и avari_csrf cookie установлены */
             200: {
                 headers: {
                     "Set-Cookie": components["headers"]["SetCookie"];
@@ -2485,14 +2620,13 @@ export interface operations {
     unlinkTelegram: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
-                 *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 * @description Необязательный ключ идемпотентности (UUIDv7-строка или opaque токен).
+                 *     Если передан, валидируется длина 8..128 символов.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
-                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+                "Idempotency-Key"?: components["parameters"]["OptionalIdempotencyKeyHeader"];
             };
             path?: never;
             cookie?: never;
@@ -2508,7 +2642,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
+            /** @description Telegram ID не привязан (`TELEGRAM_NOT_LINKED`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getAvailability: {
@@ -2571,7 +2713,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -2679,7 +2828,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -2745,7 +2901,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -2928,7 +3091,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -2991,7 +3161,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3036,10 +3213,20 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /**
-             * @description Заявка не одобрена, нет подходящего узла/ёмкости или конфликт
-             *     идемпотентности.
+             * @description Заявка не одобрена, нет подходящего узла/квоты или конфликт
+             *     идемпотентности (`REGISTRATION_NOT_APPROVED`, `NO_ELIGIBLE_NODE`,
+             *     `CASCADE_UNAVAILABLE`, `PROFILE_QUOTA_EXCEEDED`, `IDEMPOTENCY_CONFLICT`).
              */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Переполнение ёмкости узла (`NODE_CAPACITY_EXCEEDED`), частичных записей нет */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3066,7 +3253,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3169,7 +3363,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3209,7 +3410,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3250,7 +3458,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3374,7 +3589,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3414,7 +3636,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3476,7 +3705,14 @@ export interface operations {
                 /**
                  * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
                  *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
-                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`.
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
                  * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
@@ -3534,6 +3770,7 @@ export interface operations {
                 /** @description Размер страницы (1..100, по умолчанию 20). */
                 limit?: components["parameters"]["LimitParam"];
                 status?: components["schemas"]["OperationStatus"];
+                /** @description Фильтр по `actor_id` (инициатору операции). */
                 user_id?: string;
                 type?: components["schemas"]["OperationType"];
             };

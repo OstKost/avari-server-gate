@@ -119,6 +119,92 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     expect(h.mockFetch.calls.filter((c) => c.path.endsWith('/approve'))).toHaveLength(3);
     expect(h.engine.state.users.find((u) => u.login === 'waiting_user')!.status).toBe('active');
   });
+
+  it('shows bootstrap status in admin list and retry only for approved awaiting_node/failed', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness({ applyDelayMs: 40 });
+    for (const slug of ['rivendell', 'bree', 'narsil', 'angmar', 'isengard']) h.engine.setNodeUnavailable(slug);
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/registrations');
+
+    // pending → not_started, retry недоступен
+    const waitingCard = await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
+    expect(within(waitingCard).getByTestId(`bootstrap-${IDS.registrationWaiting}`)).toHaveAttribute(
+      'data-bootstrap-status',
+      'not_started',
+    );
+    expect(waitingCard).toHaveTextContent('Bootstrap: не запускался (not_started)');
+    expect(within(waitingCard).queryByRole('button', { name: 'Повторить bootstrap' })).not.toBeInTheDocument();
+
+    // rejected → failed, retry недоступен
+    await user.click(screen.getByRole('tab', { name: 'Отклонённые' }));
+    const rejectedCard = await screen.findByTestId(`registration-${IDS.registrationRejected}`);
+    expect(within(rejectedCard).getByTestId(`bootstrap-${IDS.registrationRejected}`)).toHaveAttribute(
+      'data-bootstrap-status',
+      'failed',
+    );
+    expect(rejectedCard).toHaveTextContent('Bootstrap: ошибка (failed)');
+    expect(within(rejectedCard).queryByRole('button', { name: 'Повторить bootstrap' })).not.toBeInTheDocument();
+
+    // approve без узла → awaiting_node + кнопка retry
+    await user.click(screen.getByRole('tab', { name: 'Ожидают' }));
+    const pendingCard = await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
+    await user.click(within(pendingCard).getByRole('button', { name: 'Одобрить' }));
+    const approveDialog = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await user.click(within(approveDialog).getByRole('button', { name: 'Одобрить' }));
+    expect(await screen.findByText(/Bootstrap ожидает доступный узел/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Одобренные' }));
+    const approvedCard = await screen.findByTestId(`registration-${IDS.registrationWaiting}`, {}, { timeout: 3000 });
+    expect(within(approvedCard).getByTestId(`bootstrap-${IDS.registrationWaiting}`)).toHaveAttribute(
+      'data-bootstrap-status',
+      'awaiting_node',
+    );
+    expect(approvedCard).toHaveTextContent('Bootstrap: ожидает узел (awaiting_node)');
+    const retryBtn = within(approvedCard).getByRole('button', { name: 'Повторить bootstrap' });
+
+    // Узел вернулся: retry запускает provisioning, после чего кнопка retry скрыта
+    h.engine.setNodeHealthy('bree');
+    await user.click(retryBtn);
+    const retryDialog = await screen.findByRole('dialog', { name: /Повторить bootstrap для waiting_user/ });
+    await user.click(within(retryDialog).getByRole('button', { name: 'Повторить bootstrap' }));
+    expect(await screen.findByText(/Повтор bootstrap для waiting_user: профиль создаётся на узле Bree/)).toBeInTheDocument();
+    await waitFor(() => {
+      const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
+      expect(within(card).queryByRole('button', { name: 'Повторить bootstrap' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('falls back to previous behavior when admin list has no bootstrap field (old CP)', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    for (const slug of ['rivendell', 'bree', 'narsil', 'angmar', 'isengard']) h.engine.setNodeUnavailable(slug);
+    await h.adminCall('POST', `/v1/admin/registrations/${IDS.registrationWaiting}/approve`, { confirm: true });
+
+    // Имитируем старый CP: список заявок без поля bootstrap.
+    const engine = h.engine as unknown as {
+      handleAdminListRegistrations: (...args: unknown[]) => { body?: { items?: Record<string, unknown>[] } };
+    };
+    const original = engine.handleAdminListRegistrations.bind(engine);
+    engine.handleAdminListRegistrations = (...args: unknown[]) => {
+      const res = original(...args);
+      if (res?.body?.items) {
+        res.body.items = res.body.items.map((item) => {
+          const { bootstrap: _bootstrap, ...rest } = item;
+          return rest;
+        });
+      }
+      return res;
+    };
+
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/registrations');
+    await screen.findByRole('heading', { name: 'Очередь заявок' });
+    await user.click(screen.getByRole('tab', { name: 'Одобренные' }));
+    const approvedCard = await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
+    expect(within(approvedCard).queryByTestId(`bootstrap-${IDS.registrationWaiting}`)).not.toBeInTheDocument();
+    expect(within(approvedCard).getByRole('button', { name: 'Повторить bootstrap' })).toBeInTheDocument();
+  });
 });
 
 describe('admin users: reset code one-time display, session revoke, role/quota edit', () => {

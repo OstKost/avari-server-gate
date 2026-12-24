@@ -755,7 +755,19 @@ export class MockControlPlane {
   }
 
   private publicBootstrap(reg: MockRegistration): BootstrapProvisioning {
-    return { ...reg.bootstrap };
+    const boot: BootstrapProvisioning = { ...reg.bootstrap };
+    // Зеркалим контракт CP: pending → not_started, rejected → failed (решение по
+    // заявке), approved без профиля → awaiting_node.
+    if (reg.status === 'pending' && !boot.profile_id) {
+      return { ...boot, status: 'not_started', reason: null };
+    }
+    if (reg.status === 'rejected' && !boot.profile_id) {
+      return { ...boot, status: 'failed', reason: reg.reason ?? 'REGISTRATION_REJECTED' };
+    }
+    if (reg.status === 'approved' && !boot.profile_id && boot.status === 'not_started') {
+      return { ...boot, status: 'awaiting_node' };
+    }
+    return boot;
   }
 
   private publicNode(node: MockNode): Node {
@@ -1123,7 +1135,7 @@ export class MockControlPlane {
       submitted_at: nowIso,
       decided_at: null,
       bootstrap: {
-        status: 'awaiting_node',
+        status: 'not_started',
         protocol: 'awg',
         route: 'direct',
         profile_id: null,
@@ -2170,7 +2182,7 @@ export class MockControlPlane {
     const items = this.state.registrations
       .filter((r) => !status || r.status === status)
       .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))
-      .map((r) => this.publicRegistration(r));
+      .map((r) => ({ ...this.publicRegistration(r), bootstrap: this.publicBootstrap(r) }));
     return this.json(200, { items, next_cursor: null });
   }
 
@@ -2345,6 +2357,16 @@ export class MockControlPlane {
       reg.reason = body.reason.trim();
       reg.decided_by = guard.auth.user.user_id;
       reg.decided_at = nowIso;
+      reg.bootstrap = {
+        ...reg.bootstrap,
+        status: 'failed',
+        reason: reg.reason,
+        profile_id: null,
+        node_id: null,
+        node_display_name: null,
+        country: null,
+        operation_id: null,
+      };
       const user = this.userById(reg.user_id);
       if (user) {
         user.status = 'rejected';
