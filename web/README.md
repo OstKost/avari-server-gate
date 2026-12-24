@@ -29,7 +29,7 @@ web/
     pages/                   # Start, Login, Forgot, Reset, Cabinet, Profile, Security, Tma, admin/*
     hooks/                   # useOperationPolling, useAdminAction
     styles.css               # собственная тема (light/dark), системные шрифты
-  tests/                     # 9 файлов, 64 теста
+  tests/                     # 10 файлов, 67 тестов
 ```
 
 ## Запуск
@@ -42,7 +42,7 @@ npm install
 npm run generate:api   # опционально: перегенерировать клиент из ../api/control-plane.openapi.yaml
 npm run dev            # http://localhost:5173 — Vite + mock CP на том же origin
 npm run mock           # опционально: standalone mock CP на http://127.0.0.1:8787
-npm test               # Vitest + RTL (9 файлов, 64 теста)
+npm test               # Vitest + RTL (10 файлов, 67 тестов)
 npm run build          # tsc --noEmit + vite build → dist/
 npm run preview        # http://localhost:4173 — статика dist/ + тот же mock CP middleware
 ```
@@ -91,7 +91,7 @@ Mock проверяет `initData` структурно (наличие `user`/`
 ## Экраны и маршруты
 
 Публичные:
-- `/start` — регистрация без Telegram (логин/пароль ≥ 12 символов, note, telegram-контакт) → авто-вход → экран статуса заявки с polling `GET /v1/me/registration` (500 мс): `pending` (ожидание; `bootstrap.status=not_started`) → `approved` + bootstrap AWG Direct (`awaiting_node` / `provisioning` / `ready` / `failed`, «Ожидает доступный узел») → кнопка «Открыть кабинет»; либо `rejected` с причиной и `bootstrap.status=failed` (polling останавливается). Ошибки 401/refresh/429/сети обрабатываются.
+- `/start` — регистрация без Telegram (логин/пароль ≥ 12 символов, note, telegram-контакт) → авто-вход → экран статуса заявки с polling `GET /v1/me/registration` (500 мс): `pending` (ожидание; `bootstrap.status=not_started`) → `approved` + bootstrap AWG Direct (`awaiting_node` / `provisioning` / `ready` / `failed`, «Ожидает доступный узел»). При `ready` сразу запрашивается секрет владельца `POST /v1/profiles/{id}/secret` (`Cache-Control: no-store`, только память) и прямо в статусе показываются QR, кнопка «Скачать .conf» с иконкой файла, ссылка `vpn://` для Amnezia с копированием; затем кнопка «Открыть кабинет». При `rejected` — причина и `bootstrap.status=failed` (polling останавливается). Ошибки 401/refresh/429/сети обрабатываются.
 - `/login` — вход логин/пароль, вход по passkey (WebAuthn options → verify; в mock — фиктивный credential), баннер «Сессия истекла» после неудачного refresh, ссылки на регистрацию/восстановление/TMA.
 - `/forgot` — запрос восстановления: канал `telegram_bot` (OTP) или `admin` (одноразовый код администратора), всегда 202 без раскрытия аккаунта.
 - `/reset` — сброс пароля по одноразовому коду; предупреждение об отзыве сессий.
@@ -178,10 +178,11 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 
 ## Тесты и сборка
 
-`npm test` — 9 файлов, 64 теста (Vitest + RTL):
+`npm test` — 10 файлов, 67 тестов (Vitest + RTL):
 - `mock-server.test.ts` — cookie/CSRF/refresh rotation/reuse detection, 429 Retry-After, идемпотентность, `202` + polling операций, секрет только POST + `no-store` и 409/503, IDOR, RBAC, Mithlond, availability (degraded 1 Exit / нет Entry / gate unknown), onboarding approve/reject/bootstrap awaiting_node/not_started/failed, bootstrap в админ-списке, Telegram initData/привязка, passkey, восстановление пароля, админ-узлы/каскады/аудит.
 - `auth.test.tsx` — формы входа, ошибка неверных данных, passkey, 401 → refresh → retry, истёкшая сессия, logout, pending→APPROVAL_REQUIRED, forgot/reset.
-- `onboarding.test.tsx` — валидация регистрации, polling `pending → approved/rejected` (причина), bootstrap `provisioning → ready`, «Ожидает доступный узел» без частичных записей, остановка polling после отказа.
+- `onboarding.test.tsx` — валидация регистрации, polling `pending → approved/rejected` (причина), bootstrap `provisioning → ready`, «Ожидает доступный узел» без частичных записей, остановка polling после отказа, inline QR/`.conf`/`vpn://` при готовности.
+- `vpn-uri.test.ts` — сборка `vpn://` из AWG `.conf` (zlib + base64url, length prefix, поля last_config, IPv6-сток, обязательные параметры).
 - `secret-modal.test.tsx` — POST секрета, `no-store`, QR, payload, скачивание `.conf`/QR SVG, копирование, очистка при закрытии/Escape, повторный POST, 429 Retry-After, offline/503.
 - `profiles.test.tsx` — список/статусы/имена узлов, degraded «1 Exit», недоступный каскад → Direct, создание с явным узлом/меткой, Idempotency-Key, Mithlond скрыт/доступен админу, ротация/отзыв, `revocation_pending` на offline-узле, 503 availability и 429 create.
 - `rbac-admin.test.tsx` — скрытие админки для user, 403-экран без admin-запросов, очередь заявок (approve/reject с причиной, статусы bootstrap not_started/failed/awaiting_node, retry только для awaiting_node/failed, fallback без поля bootstrap), 401→refresh→403 step-up→диалог→retry, пользователи (код восстановления no-store/очистка, квоты, отзыв сессий), узлы (переименование без смены credential_id, capabilities), каскады (gate unknown, ручной switch 202+polling, независимость протоколов), операции/аудит.
@@ -189,7 +190,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 - `security.test.tsx` — passkey add/delete, отвязка Telegram.
 - `csp-security.test.ts` — CSP/Referrer-Policy/заголовки, только `https://telegram.org` как внешний источник, сгенерированный клиент не редактировался, фикстуры/секреты только `EXAMPLE_*`, в состоянии mock нет секретов.
 
-Результаты прогонов (зафиксированы в отчёте воркера): `npm test` — 9 файлов / 64 теста passed; `npm run build` — успешно (`tsc --noEmit` + `vite build`), в `dist/index.html` присутствуют CSP и Referrer-Policy мета.
+Результаты прогонов (зафиксированы в отчёте воркера): `npm test` — 10 файлов / 67 тестов passed; `npm run build` — успешно (`tsc --noEmit` + `vite build`), в `dist/index.html` присутствуют CSP и Referrer-Policy мета.
 
 ### Ограничения / что не входит
 

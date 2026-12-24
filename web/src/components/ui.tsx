@@ -2,6 +2,27 @@ import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { errorMessage, isApiError } from '../api/errors';
 import { STATUS_LABELS, type ProfileStatus } from '../api/types';
 
+export function FileIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M8 13h8M8 17h5" />
+    </svg>
+  );
+}
+
 export function Spinner({ label = 'Загрузка…' }: { label?: string }) {
   return (
     <span className="spinner-wrap" role="status" aria-live="polite">

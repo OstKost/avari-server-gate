@@ -922,6 +922,46 @@ textarea:focus {
   overflow: auto;
 }
 
+/* Onboarding: готовый bootstrap-профиль с QR, .conf и vpn:// */
+.onboarding-secret {
+  margin-top: 0.75rem;
+}
+.onboarding-secret-grid {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 640px) {
+  .onboarding-secret-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.onboarding-secret-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.onboarding-secret-info .notice {
+  margin: 0;
+}
+.vpn-link-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.vpn-link-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.vpn-link {
+  font-weight: 600;
+  word-break: break-word;
+}
+
 /* Lists */
 .list {
   list-style: none;

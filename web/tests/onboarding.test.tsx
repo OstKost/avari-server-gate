@@ -1,7 +1,29 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDS, setupHarness } from './helpers';
+
+const originalCreateObjectURL = URL.createObjectURL;
+const originalRevokeObjectURL = URL.revokeObjectURL;
+
+afterEach(() => {
+  URL.createObjectURL = originalCreateObjectURL;
+  URL.revokeObjectURL = originalRevokeObjectURL;
+});
+
+function installDownloadCapture() {
+  const blobs: Array<{ blob: Blob; name: string }> = [];
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    blobs.push({ blob, name: '' });
+    return `blob:mock-${blobs.length}`;
+  }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = vi.fn() as typeof URL.revokeObjectURL;
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    const last = blobs[blobs.length - 1];
+    if (last) last.name = this.download;
+  });
+  return blobs;
+}
 
 async function fillRegistrationForm(
   user: ReturnType<typeof userEvent.setup>,
@@ -79,6 +101,42 @@ describe('web onboarding without Telegram (/start)', () => {
     expect(screen.getByText(/Narsil/)).toBeInTheDocument();
     // Mithlond не выбран для обычного пользователя
     expect(screen.queryByText(/Mithlond/)).not.toBeInTheDocument();
+
+    // Сразу в статусе bootstrap: QR, .conf с иконкой файла и ссылка vpn://.
+    const userRecord = h.engine.state.users.find((u) => u.login === 'new_member')!;
+    const bootstrapProfile = h.engine.state.profiles.find((p) => p.user_id === userRecord.user_id)!;
+    await waitFor(
+      () =>
+        expect(
+          h.mockFetch.calls.filter(
+            (c) => c.method === 'POST' && c.path === `/v1/profiles/${bootstrapProfile.profile_id}/secret`,
+          ),
+        ).toHaveLength(1),
+      { timeout: 4000 },
+    );
+    expect(await screen.findByAltText('QR-код профиля', {}, { timeout: 4000 })).toBeInTheDocument();
+    const downloadButton = await screen.findByRole('button', { name: 'Скачать .conf' });
+    expect(downloadButton.querySelector('svg')).not.toBeNull();
+    const vpnLink = await screen.findByTestId('vpn-uri-link', {}, { timeout: 4000 });
+    expect(vpnLink).toHaveAttribute('href', expect.stringMatching(/^vpn:\/\//));
+    expect(vpnLink.getAttribute('href')).not.toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
+
+    // Секрет не попал в URL/storage/cookie.
+    expect(window.location.href).not.toContain('EXAMPLE_ONLY');
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(document.cookie).not.toContain('EXAMPLE_ONLY');
+
+    const clipboardWrite = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: clipboardWrite }, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Копировать ссылку' }));
+    expect(clipboardWrite).toHaveBeenCalledWith(expect.stringMatching(/^vpn:\/\//));
+
+    const downloads = installDownloadCapture();
+    await user.click(downloadButton);
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0]!.name).toMatch(/^avari-awg-direct-new_member\.conf$/);
+    expect(await downloads[0]!.blob.text()).toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
 
     await user.click(screen.getByRole('button', { name: 'Открыть кабинет' }));
     await screen.findByRole('heading', { name: 'Мои профили' });

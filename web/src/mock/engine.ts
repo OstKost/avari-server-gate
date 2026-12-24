@@ -2052,7 +2052,7 @@ export class MockControlPlane {
       return {
         format: 'awg_conf',
         content_type: 'text/plain; charset=utf-8',
-        payload: `[Interface]\nPrivateKey = ${marker}\nAddress = 10.66.66.32/32\nDNS = 10.66.66.1\n\n[Peer]\nPublicKey = ${marker}_PEER\nEndpoint = ${host}:51820\nAllowedIPs = 0.0.0.0/0, ::/0\n# Avari ${profile.route} / ${profile.label ?? 'profile'} (mock fixture)`,
+        payload: `[Interface]\nPrivateKey = ${marker}\nAddress = 10.66.66.32/32\nDNS = 10.66.66.1\nMTU = 1280\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 12\nS2 = 13\nS3 = 14\nS4 = 15\nH1 = 1234-2345\nH2 = 2346-3457\nH3 = 3458-4569\nH4 = 4570-5681\nI1 = <b 0x0102030405060708090a0b0c0d0e0f10>\nHeaderProtectionKey = ${marker}_HPK\nContentPaddingAddition = 32-128\n\n[Peer]\nPublicKey = ${marker}_PEER\nPresharedKey = ${marker}_PSK\nEndpoint = ${host}:51820\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 33\n# Avari ${profile.route} / ${profile.label ?? 'profile'} (mock fixture)`,
       };
     }
     if (profile.protocol === 'mieru') {
