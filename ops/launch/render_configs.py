@@ -164,6 +164,23 @@ def egress_config(protocol, exit_name):
     }, indent=2) + "\n"
 
 
+def service_hy2_entries(node):
+    """Bootstrap service Hysteria 2 tokens consumed only by Gate's loopback auth."""
+    entries = []
+    n = SECRETS["nodes"][node]
+    if n.get("role") == "exit" and CATALOG[node].get("cascade_exit"):
+        svc = n.get("service", {})
+        token = svc.get("hy2_password", "")
+        if token:
+            name = f"hy2-service-{node}"
+            entries.append({
+                "name": name,
+                "token": token,
+                "username": svc.get("hy2_user") or name,
+            })
+    return entries
+
+
 def render_common(node):
     n = SECRETS["nodes"][node]
     meta = CATALOG[node]
@@ -619,6 +636,8 @@ WantedBy=multi-user.target
             "preshared_key": n["direct"]["awg"]["preshared"],
         }]
         write(node, "/etc/avari-server-gate/breakglass.json", json.dumps(breakglass, indent=2) + "\n", 0o600)
+        write(node, "/etc/avari-server-gate/service-hy2.json",
+              json.dumps(service_hy2_entries(node), indent=2) + "\n", 0o600)
     routing_unit = '''[Unit]
 Description=Avari policy routing
 After=network-online.target avari-nftables.service avari-cascade-nftables.service
@@ -668,6 +687,8 @@ def render_exit(node):
             "preshared_key": n["direct"]["awg"]["preshared"],
         }]
         write(node, "/etc/avari-server-gate/breakglass.json", json.dumps(breakglass, indent=2) + "\n", 0o600)
+        write(node, "/etc/avari-server-gate/service-hy2.json",
+              json.dumps(service_hy2_entries(node), indent=2) + "\n", 0o600)
     if cascade:
         write(node, "/etc/avari-cascade/hysteria/service.yaml", hysteria_yaml(node, n["ports"]["hy2_service"], n["service"]["hy2_password"]))
         write(node, "/etc/systemd/system/avari-hysteria-service.service", systemd_unit(

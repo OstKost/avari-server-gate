@@ -564,6 +564,131 @@ func TestAWGPoolAllocationAndBoundaries(t *testing.T) {
 	}
 }
 
+func TestServiceHysteriaTokensBootstrapAuthNoLeakAndManagedIndependence(t *testing.T) {
+	svc, adapter, store := setupCredentialService(t)
+	ctx := context.Background()
+	req := createReq(7, CredentialProtocolHy2, CredentialRouteDirect)
+	if _, _, err := svc.CreateCredential(ctx, req); err != nil {
+		t.Fatalf("create managed hy2: %v", err)
+	}
+	managedToken := adapter.applied[req.CredentialID].Secret.Password
+	if managedToken == "" {
+		t.Fatal("managed hy2 token is empty")
+	}
+	// Missing/empty files are not startup errors.
+	if err := svc.LoadServiceHysteriaTokensFile(filepath.Join(t.TempDir(), "missing.json")); err != nil {
+		t.Fatalf("missing service-hy2 file = %v", err)
+	}
+	if err := svc.LoadServiceHysteriaTokensFile(""); err != nil {
+		t.Fatalf("empty path = %v", err)
+	}
+	dir := t.TempDir()
+	emptyPath := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(emptyPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.LoadServiceHysteriaTokensFile(emptyPath); err != nil {
+		t.Fatalf("empty service-hy2 file = %v", err)
+	}
+	if _, ok := svc.AuthenticateHysteriaToken(managedToken); !ok {
+		t.Fatal("managed hy2 token stopped authenticating")
+	}
+
+	serviceToken := "svc-hy2-secret-bree"
+	path := filepath.Join(dir, "service-hy2.json")
+	data, _ := json.Marshal([]ServiceHysteriaToken{{
+		Name: "hy2-service-bree", Token: serviceToken, Username: "hy2-service-bree",
+	}})
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.LoadServiceHysteriaTokensFile(path); err != nil {
+		t.Fatalf("load service-hy2: %v", err)
+	}
+	if id, ok := svc.AuthenticateHysteriaToken(serviceToken); !ok || id != "hy2-service-bree" {
+		t.Fatalf("service token auth = %q, %v", id, ok)
+	}
+	if id, ok := svc.AuthenticateHysteriaToken(managedToken); !ok || id != req.CredentialID {
+		t.Fatalf("managed token auth = %q, %v", id, ok)
+	}
+	if id, ok := svc.AuthenticateHysteriaToken("wrong-token"); ok || id != "" {
+		t.Fatalf("wrong token auth = %q, %v", id, ok)
+	}
+	// Service tokens are not credentials: list/observe/operations/state exclude them.
+	list, err := svc.ListCredentials(CredentialListFilter{})
+	if err != nil || len(list.Items) != 1 || list.Items[0].CredentialID != req.CredentialID {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	rawList, _ := json.Marshal(list)
+	for _, forbidden := range []string{serviceToken, "hy2-service-bree"} {
+		if strings.Contains(string(rawList), forbidden) {
+			t.Fatalf("list leaked service token metadata: %s", rawList)
+		}
+	}
+	stateRaw, err := os.ReadFile(store.Path())
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+	if strings.Contains(string(stateRaw), serviceToken) || strings.Contains(string(stateRaw), "hy2-service-bree") {
+		t.Fatalf("credential state persisted service token: %s", stateRaw)
+	}
+	// Rotation and revoke of managed credentials do not affect service tokens.
+	rotated, _, err := svc.RotateCredential(ctx, req.CredentialID, RotateCredentialRequest{
+		OperationID: testCredUUID(1007001), ExpectedRevision: 1,
+	})
+	if err != nil || rotated.Credential.Revision != 2 {
+		t.Fatalf("rotate managed = %+v, %v", rotated, err)
+	}
+	if id, ok := svc.AuthenticateHysteriaToken(serviceToken); !ok || id != "hy2-service-bree" {
+		t.Fatalf("service token after rotate = %q, %v", id, ok)
+	}
+	rotatedToken := adapter.applied[req.CredentialID].Secret.Password
+	if rotatedToken == managedToken {
+		t.Fatal("rotate did not produce a new managed token")
+	}
+	if id, ok := svc.AuthenticateHysteriaToken(rotatedToken); !ok || id != req.CredentialID {
+		t.Fatalf("rotated managed token auth = %q, %v", id, ok)
+	}
+	if _, _, err := svc.RevokeCredential(ctx, req.CredentialID, RevokeCredentialRequest{
+		OperationID: testCredUUID(1007002), ExpectedRevision: 2,
+	}); err != nil {
+		t.Fatalf("revoke managed = %v", err)
+	}
+	if _, ok := svc.AuthenticateHysteriaToken(rotatedToken); ok {
+		t.Fatal("revoked managed token still accepted")
+	}
+	if id, ok := svc.AuthenticateHysteriaToken(serviceToken); !ok || id != "hy2-service-bree" {
+		t.Fatalf("service token after managed revoke = %q, %v", id, ok)
+	}
+	// Unsafe permissions/symlinks and invalid entries are rejected without
+	// replacing the already loaded service tokens.
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.LoadServiceHysteriaTokensFile(path); !errors.Is(err, ErrCredentialStateUnsafe) {
+		t.Fatalf("insecure service-hy2 perms = %v", err)
+	}
+	if id, ok := svc.AuthenticateHysteriaToken(serviceToken); !ok || id != "hy2-service-bree" {
+		t.Fatalf("service token lost after rejected reload = %q, %v", id, ok)
+	}
+	_ = os.Chmod(path, 0600)
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.LoadServiceHysteriaTokensFile(link); !errors.Is(err, ErrCredentialStateUnsafe) {
+		t.Fatalf("symlink service-hy2 = %v", err)
+	}
+	if err := svc.SetServiceHysteriaTokens([]ServiceHysteriaToken{
+		{Name: "a", Token: "same"}, {Name: "b", Token: "same"},
+	}); !errors.Is(err, ErrCredentialConflict) {
+		t.Fatalf("duplicate service token = %v", err)
+	}
+	if err := svc.SetServiceHysteriaTokens([]ServiceHysteriaToken{{Name: "a", Token: ""}}); !errors.Is(err, ErrCredentialInvalid) {
+		t.Fatalf("empty service token = %v", err)
+	}
+}
+
 func TestCredentialStoreChecksumDetectsTamperDirect(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "credentials.json")
 	svc, _, _ := setupCredentialService(t)

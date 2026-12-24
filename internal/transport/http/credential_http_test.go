@@ -133,6 +133,104 @@ func nestedErrorCode(t *testing.T, data []byte) string {
 	return env.Error.Code
 }
 
+func TestHTTP_ServiceHysteriaTokenAuthNoLeakAndManagedIndependence(t *testing.T) {
+	_, baseURL, apiToken, svc, dir := setupCredentialHTTPServer(t)
+	serviceToken := "svc-hy2-bree-bootstrap-secret"
+	servicePath := filepath.Join(dir, "service-hy2.json")
+	raw, _ := json.Marshal([]map[string]string{{
+		"name": "hy2-service-bree", "token": serviceToken, "username": "hy2-service-bree",
+	}})
+	if err := os.WriteFile(servicePath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Missing files are not startup errors.
+	if err := svc.LoadServiceHysteriaTokensFile(filepath.Join(dir, "absent.json")); err != nil {
+		t.Fatalf("absent service-hy2 file = %v", err)
+	}
+	if err := svc.LoadServiceHysteriaTokensFile(servicePath); err != nil {
+		t.Fatalf("load service-hy2: %v", err)
+	}
+	var logBuf bytes.Buffer
+	oldLogOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(oldLogOut)
+
+	auth := httptest.NewServer(NewHysteriaAuthServer("", svc).Handler())
+	defer auth.Close()
+	authPost := func(tok string) (int, string) {
+		resp, err := http.Post(auth.URL+"/api/v1/hysteria/auth", "application/json", strings.NewReader(fmt.Sprintf(`{"addr":"127.0.0.1:1234","auth":%q}`, tok)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	authStatus, authBody := authPost(serviceToken)
+	if authStatus != 200 || !strings.Contains(authBody, `"id":"hy2-service-bree"`) {
+		t.Fatalf("service token auth = %d %s", authStatus, authBody)
+	}
+	if authStatus, _ := authPost("wrong-service-token"); authStatus != 401 {
+		t.Fatalf("wrong service token auth = %d", authStatus)
+	}
+	// Managed credential still works via the same endpoint.
+	credID := "0192f0a0-7b3c-7d4e-8f60-000000000031"
+	opID := "0192f0a0-7b3c-7d4e-8f60-000000000131"
+	status, _, body := httpCall(t, baseURL, "POST", "/credentials", apiToken, fmt.Sprintf(
+		`{"credential_id":%q,"operation_id":%q,"protocol":"hy2","route":"direct"}`, credID, opID))
+	if status != 201 {
+		t.Fatalf("create managed = %d %s", status, body)
+	}
+	status, _, secretBody := httpCall(t, baseURL, "POST", "/credentials/"+credID+"/secret", apiToken, ``)
+	if status != 200 {
+		t.Fatalf("managed secret = %d %s", status, secretBody)
+	}
+	var secret service.SecretResponse
+	decoupleJSON(t, secretBody, &secret)
+	managedToken := secret.Payload
+	if idx := strings.Index(managedToken, "hy2://"); idx == 0 {
+		managedToken = managedToken[len("hy2://"):]
+	}
+	if idx := strings.Index(managedToken, "@"); idx > 0 {
+		managedToken = managedToken[:idx]
+	}
+	if authStatus, authBody := authPost(managedToken); authStatus != 200 || !strings.Contains(authBody, credID) {
+		t.Fatalf("managed token auth = %d %s", authStatus, authBody)
+	}
+	// Service token never appears in credential API responses, state or logs.
+	for _, path := range []string{"/credentials", "/credentials?kind=managed", "/credentials/" + credID, "/operations/" + opID} {
+		status, _, body = httpCall(t, baseURL, "GET", path, apiToken, "")
+		if status != 200 {
+			t.Fatalf("GET %s = %d %s", path, status, body)
+		}
+		if strings.Contains(string(body), serviceToken) || strings.Contains(string(body), "hy2-service-bree") {
+			t.Fatalf("GET %s leaked service token metadata: %s", path, body)
+		}
+	}
+	stateRaw, err := os.ReadFile(filepath.Join(dir, "credentials.json"))
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+	if strings.Contains(string(stateRaw), serviceToken) || strings.Contains(string(stateRaw), "hy2-service-bree") {
+		t.Fatalf("state leaked service token: %s", stateRaw)
+	}
+	// Revoking the managed credential does not affect the service token.
+	status, _, body = httpCall(t, baseURL, "POST", "/credentials/"+credID+"/revoke", apiToken,
+		`{"operation_id":"0192f0a0-7b3c-7d4e-8f60-000000000133","expected_revision":1}`)
+	if status != 200 {
+		t.Fatalf("revoke managed = %d %s", status, body)
+	}
+	if authStatus, _ := authPost(managedToken); authStatus != 401 {
+		t.Fatalf("revoked managed token auth = %d", authStatus)
+	}
+	if authStatus, authBody := authPost(serviceToken); authStatus != 200 || !strings.Contains(authBody, "hy2-service-bree") {
+		t.Fatalf("service token after managed revoke = %d %s", authStatus, authBody)
+	}
+	if strings.Contains(logBuf.String(), serviceToken) || strings.Contains(logBuf.String(), managedToken) {
+		t.Fatalf("token leaked into logs: %s", logBuf.String())
+	}
+}
+
 func TestHTTP_CredentialAPIContractLifecycleAndHeaders(t *testing.T) {
 	_, baseURL, token, svc, _ := setupCredentialHTTPServer(t)
 
