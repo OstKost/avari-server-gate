@@ -1,0 +1,288 @@
+// Package store defines the domain model and repository abstraction of the
+// Control Plane. The SQLite implementation lives in store/sqlite and can be
+// replaced by a PostgreSQL implementation without touching the app layer.
+package store
+
+import (
+	"errors"
+	"time"
+)
+
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("conflict")
+	ErrRevisionConflict = errors.New("revision conflict")
+	ErrOperationPending = errors.New("operation pending")
+	ErrQuotaExceeded    = errors.New("quota exceeded")
+)
+
+type User struct {
+	ID                string
+	Login             string
+	PasswordHash      string
+	Role              string // user|admin
+	Status            string // pending_approval|active|rejected|suspended
+	TelegramUserID    *string
+	TelegramUsername  *string
+	TelegramLinkedAt  *time.Time
+	QuotaOverrideJSON string
+	Revision          int64
+	LastLoginAt       *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type Registration struct {
+	ID                   string
+	UserID               string
+	Login                string
+	Note                 *string
+	TelegramUsername     *string
+	TelegramUserID       *string
+	Status               string // pending|approved|rejected
+	Reason               *string
+	DecidedBy            *string
+	SubmittedAt          time.Time
+	DecidedAt            *time.Time
+	BootstrapStatus      string // awaiting_node|provisioning|ready|failed
+	BootstrapProfileID   *string
+	BootstrapOperationID *string
+	BootstrapReason      *string
+}
+
+type Passkey struct {
+	ID           string
+	UserID       string
+	CredentialID string
+	PublicKey    []byte
+	SignCount    int64
+	Label        string
+	CreatedAt    time.Time
+	LastUsedAt   *time.Time
+}
+
+type PasskeyChallenge struct {
+	ID        string
+	UserID    *string
+	Kind      string // login|register|stepup
+	Challenge string
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
+type Session struct {
+	ID         string
+	UserID     string
+	FamilyID   string
+	CSRFHash   string
+	AuthTime   time.Time
+	ExpiresAt  time.Time
+	RevokedAt  *time.Time
+	IP         string
+	UserAgent  string
+	CreatedAt  time.Time
+	LastSeenAt *time.Time
+}
+
+type RefreshToken struct {
+	JTIHash   string
+	SessionID string
+	FamilyID  string
+	UserID    string
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	RevokedAt *time.Time
+	CreatedAt time.Time
+}
+
+type OneTimeCode struct {
+	ID           string
+	UserID       string
+	Purpose      string
+	CodeHash     string
+	ExpiresAt    time.Time
+	UsedAt       *time.Time
+	CreatedAt    time.Time
+	MetadataJSON string
+}
+
+type Node struct {
+	ID                  string
+	Slug                string
+	DisplayName         string
+	Country             string
+	Domain              string
+	IP                  string
+	WANIface            string
+	Enabled             bool
+	AdminOnly           bool
+	GateURL             string
+	SSHHost             string
+	SSHPort             int
+	SSHUser             string
+	SSHKeyRef           string
+	HostKeyPin          string
+	GateExitID          string
+	GateTokenCiphertext []byte
+	TokenVersion        int
+	Revision            int64
+	Health              string // healthy|unhealthy|unknown
+	GateReachable       bool
+	LastCheckedAt       *time.Time
+	LastErrorClass      string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+type NodeCapability struct {
+	NodeID                 string
+	Protocol               string
+	Direct                 bool
+	CascadeEntry           bool
+	CascadeExit            bool
+	SplitEnabled           bool
+	MaxCredentials         int
+	CapacityWarningPercent int
+}
+
+type NodeWithCapabilities struct {
+	Node         Node
+	Capabilities []NodeCapability
+}
+
+type Profile struct {
+	ID             string
+	UserID         string
+	Label          *string
+	Protocol       string
+	Route          string
+	NodeID         string
+	CredentialID   string
+	Status         string
+	AdminOnly      bool
+	Revision       int64
+	LastObservedAt *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type Credential struct {
+	CredentialID string
+	NodeID       string
+	ProfileID    *string
+	Protocol     string
+	Route        string
+	SpecJSON     string
+	GateRevision int64
+	State        string // pending|active|revoked|orphan|missing
+	OrphanSince  *time.Time
+	LastSeenAt   *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type Operation struct {
+	ID             string
+	IdempotencyKey string
+	ActorID        *string
+	Type           string
+	ProfileID      *string
+	CredentialID   *string
+	NodeID         *string
+	Protocol       *string
+	PayloadJSON    string
+	State          string // pending|dispatched|applied|failed|unknown
+	Attempts       int
+	NextAttemptAt  *time.Time
+	LeaseOwner     string
+	LeaseUntil     *time.Time
+	LastErrorClass string
+	ErrorCode      string
+	ErrorMessage   string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	CompletedAt    *time.Time
+}
+
+type AuditEvent struct {
+	ID           string
+	At           time.Time
+	ActorID      string
+	ActorLogin   string
+	ActorRole    string
+	Action       string
+	TargetType   string
+	TargetID     string
+	OperationID  string
+	Result       string
+	RequestID    string
+	MetadataJSON string
+}
+
+type CascadeState struct {
+	Protocol         string
+	GateState        string // known|unknown
+	Version          int64
+	Phase            string
+	ActiveExitNodeID *string
+	ExitsJSON        string
+	ActiveSource     string
+	SplitEnabled     bool
+	ObservedAt       *time.Time
+	LastCheckedAt    *time.Time
+	Reason           string
+	UpdatedAt        time.Time
+}
+
+type IdempotencyRecord struct {
+	ScopeKey     string
+	RequestHash  string
+	StatusCode   int
+	ResponseJSON []byte
+	OperationID  string
+	CreatedAt    time.Time
+}
+
+type RecoveryRequest struct {
+	ID         string
+	Login      string
+	UserID     *string
+	Channel    string
+	Status     string
+	CreatedAt  time.Time
+	ResolvedAt *time.Time
+}
+
+type ProfileFilter struct {
+	UserID   string
+	Protocol string
+	Route    string
+	Status   string
+	Cursor   string
+	Limit    int
+}
+
+type OperationFilter struct {
+	Status string
+	UserID string
+	Type   string
+	Cursor string
+	Limit  int
+}
+
+type AuditFilter struct {
+	ActorID string
+	Action  string
+	From    *time.Time
+	To      *time.Time
+	Cursor  string
+	Limit   int
+}
+
+type UserFilter struct {
+	Role   string
+	Status string
+	Cursor string
+	Limit  int
+}

@@ -1,0 +1,49 @@
+[Unit]
+Description=Avari Control Plane (Control Plane API, outbox, reconcile, health)
+Documentation=https://cp.avari.dev
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=avari-control-plane
+Group=avari-control-plane
+ExecStart=/usr/local/bin/avari-control-plane serve --config /etc/avari-control-plane/config.yaml
+Restart=on-failure
+RestartSec=2
+UMask=0077
+
+# Изоляция от тестовых сервисов cluster-v2 и почтового сервера Moria
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+ReadOnlyPaths=/etc/avari-control-plane
+ReadWritePaths=/var/lib/avari-control-plane
+StateDirectory=avari-control-plane
+StateDirectoryMode=0700
+ConfigurationDirectory=avari-control-plane
+ConfigurationDirectoryMode=0700
+
+# Логи без секретов (journald); ротация стандартная.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=avari-control-plane
+
+LimitNOFILE=65536
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

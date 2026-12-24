@@ -1,0 +1,651 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"avari-control-plane/internal/gate"
+	"avari-control-plane/internal/store"
+)
+
+type cascadeExitSnapshot struct {
+	ExitID       string `json:"exit_id"`
+	NodeID       string `json:"node_id"`
+	NodeHealth   string `json:"node_health"`
+	EgressHealth string `json:"egress_health"`
+	LastChecked  string `json:"last_checked,omitempty"`
+	Active       bool   `json:"active"`
+}
+
+func (a *App) nodeForGateExit(nodes []store.Node, exitID string) *store.Node {
+	for i := range nodes {
+		n := &nodes[i]
+		if n.GateExitID == exitID || n.Slug == exitID || n.ID == exitID {
+			return n
+		}
+	}
+	return nil
+}
+
+// syncCascadeFromGate сохраняет снимок состояния каскада протокола, полученный
+// от Gate (источник истины). При смене активного Exit фиксирует аудит failover.
+func (a *App) syncCascadeFromGate(ctx context.Context, protocol string, c gate.Cascade, now time.Time) error {
+	nodes, err := a.Store.ListNodes(ctx)
+	if err != nil {
+		return err
+	}
+	// capabilities для split_enabled и определения Entry узла
+	split := true
+	nws, _ := a.Store.ListNodesWithCapabilities(ctx)
+	foundSplit := false
+	for _, nw := range nws {
+		for _, cp := range nw.Capabilities {
+			if cp.Protocol == protocol && cp.CascadeEntry && cp.SplitEnabled {
+				split = true
+				foundSplit = true
+			}
+		}
+	}
+	if !foundSplit {
+		for _, nw := range nws {
+			for _, cp := range nw.Capabilities {
+				if cp.Protocol == protocol && cp.CascadeEntry {
+					split = false
+				}
+			}
+		}
+	}
+	healthByExit := map[string]gate.CascadeExitHealth{}
+	for _, eh := range c.ExitHealth {
+		healthByExit[eh.ExitID] = eh
+	}
+	activeExitNodeID := ""
+	if c.ActiveExit != "" {
+		if n := a.nodeForGateExit(nodes, c.ActiveExit); n != nil {
+			activeExitNodeID = n.ID
+		}
+	}
+	if activeExitNodeID == "" && c.ManualExit != "" {
+		if n := a.nodeForGateExit(nodes, c.ManualExit); n != nil {
+			activeExitNodeID = n.ID
+		}
+	}
+	activeSource := "gate_failover"
+	if c.LastSwitch != nil && c.LastSwitch.Manual {
+		activeSource = "manual"
+	}
+	var snaps []cascadeExitSnapshot
+	for _, n := range nodes {
+		// рассматриваем только узлы, которые реально являются Exit-ами в этом каскаде
+		isExit := false
+		for _, e := range c.Exits {
+			if (n.GateExitID != "" && e.ID == n.GateExitID) || e.ID == n.Slug || e.ID == n.ID {
+				isExit = true
+				break
+			}
+		}
+		if !isExit {
+			continue
+		}
+		egress := "unknown"
+		lastChecked := ""
+		if eh, ok := healthByExit[n.GateExitID]; ok {
+			egress = eh.State
+			lastChecked = eh.CheckedAt
+		} else if eh, ok := healthByExit[n.Slug]; ok {
+			egress = eh.State
+			lastChecked = eh.CheckedAt
+		}
+		sn := cascadeExitSnapshot{ExitID: n.GateExitID, NodeID: n.ID, NodeHealth: n.Health, EgressHealth: egress, LastChecked: lastChecked, Active: n.ID == activeExitNodeID}
+		snaps = append(snaps, sn)
+	}
+	if snaps == nil {
+		snaps = []cascadeExitSnapshot{}
+	}
+	exitsJSON, _ := json.Marshal(snaps)
+	prev, prevErr := a.Store.GetCascadeState(ctx, protocol)
+	var prevActive string
+	if prevErr == nil && prev.GateState == "known" && prev.ActiveExitNodeID != nil {
+		prevActive = *prev.ActiveExitNodeID
+	}
+	st := &store.CascadeState{
+		Protocol: protocol, GateState: "known", Version: c.Version, Phase: c.Phase,
+		ExitsJSON: string(exitsJSON), ActiveSource: activeSource, SplitEnabled: split,
+		ObservedAt: &now, LastCheckedAt: &now, UpdatedAt: now,
+	}
+	if activeExitNodeID != "" {
+		st.ActiveExitNodeID = &activeExitNodeID
+	}
+	if err := a.Store.UpsertCascadeState(ctx, st); err != nil {
+		return err
+	}
+	if prevErr == nil && prevActive != "" && activeExitNodeID != "" && prevActive != activeExitNodeID {
+		a.auditSystem(ctx, "cascade.failover_observed", "cascade", protocol, "", "success", auditMeta{
+			"from_node_id": prevActive, "to_node_id": activeExitNodeID, "version": c.Version, "source": activeSource,
+		})
+	}
+	return nil
+}
+
+func (a *App) markCascadeUnknown(ctx context.Context, protocol, reason string, now time.Time) {
+	prev, err := a.Store.GetCascadeState(ctx, protocol)
+	st := &store.CascadeState{Protocol: protocol, GateState: "unknown", Reason: reason, UpdatedAt: now, LastCheckedAt: &now}
+	if err == nil {
+		st.Version = prev.Version
+		st.Phase = prev.Phase
+		st.ExitsJSON = prev.ExitsJSON
+		st.ActiveSource = prev.ActiveSource
+		st.SplitEnabled = prev.SplitEnabled
+		st.ObservedAt = prev.ObservedAt
+	}
+	_ = a.Store.UpsertCascadeState(ctx, st)
+}
+
+func nodeDisplay(n store.Node) map[string]any {
+	return map[string]any{
+		"node_id":      n.ID,
+		"display_name": n.DisplayName,
+		"country":      n.Country,
+		"health":       healthEnum(n.Health),
+		"last_checked": fmtTSP(n.LastCheckedAt),
+	}
+}
+
+func healthEnum(h string) string {
+	switch h {
+	case "healthy":
+		return "healthy"
+	case "unhealthy":
+		return "unhealthy"
+	default:
+		return "unknown"
+	}
+}
+
+func egressEnum(h string) string {
+	if h == "healthy" || h == "unhealthy" {
+		return h
+	}
+	return "unknown"
+}
+
+type cascadeComputation struct {
+	protocol       string
+	gateState      string
+	revision       int64
+	phase          string
+	entryNodes     []map[string]any
+	healthyEntries int
+	exitStates     []map[string]any
+	healthyExits   int
+	activeExit     map[string]any
+	activeNodeID   string
+	splitEnabled   bool
+	poolWarning    map[string]any
+	available      bool
+	degraded       bool
+	reason         map[string]any
+	observedAt     *time.Time
+	lastChecked    *time.Time
+}
+
+func reasonObj(code, msg, nodeID string) map[string]any {
+	var nid any
+	if nodeID != "" {
+		nid = nodeID
+	}
+	return map[string]any{"code": code, "message": msg, "node_id": nid}
+}
+
+func (a *App) computeCascade(ctx context.Context, protocol string, nodes []store.NodeWithCapabilities, state *store.CascadeState, allowAdminOnly bool, now time.Time) cascadeComputation {
+	res := cascadeComputation{protocol: protocol, gateState: "unknown", splitEnabled: true}
+	var snaps []cascadeExitSnapshot
+	if state != nil {
+		res.gateState = state.GateState
+		res.revision = state.Version
+		res.phase = state.Phase
+		res.splitEnabled = state.SplitEnabled
+		res.lastChecked = state.LastCheckedAt
+		if state.GateState == "known" {
+			res.observedAt = state.ObservedAt
+		}
+		_ = json.Unmarshal([]byte(state.ExitsJSON), &snaps)
+		if state.ActiveExitNodeID != nil {
+			res.activeNodeID = *state.ActiveExitNodeID
+		}
+	}
+	snapByNode := map[string]cascadeExitSnapshot{}
+	for _, s := range snaps {
+		snapByNode[s.NodeID] = s
+	}
+	exitNodes := map[string]store.Node{}
+	configuredEntries := 0
+	for _, nw := range nodes {
+		n := nw.Node
+		if !n.Enabled || (n.AdminOnly && !allowAdminOnly) {
+			continue
+		}
+		isEntry, isExit := false, false
+		for _, c := range nw.Capabilities {
+			if c.Protocol != protocol {
+				continue
+			}
+			if c.CascadeEntry {
+				isEntry = true
+			}
+			if c.CascadeExit {
+				isExit = true
+			}
+		}
+		if isEntry {
+			configuredEntries++
+			res.entryNodes = append(res.entryNodes, nodeDisplay(n))
+			if n.Health == "healthy" {
+				res.healthyEntries++
+			}
+		}
+		if isExit {
+			exitNodes[n.ID] = n
+		}
+	}
+	if res.entryNodes == nil {
+		res.entryNodes = []map[string]any{}
+	}
+	// Exit pool: все настроенные Exit-узлы + (если Gate знает Exit, не замапленный на CP) не показываем внутренние адреса.
+	activeEgress := "unknown"
+	for _, n := range nodes {
+		if _, ok := exitNodes[n.Node.ID]; !ok {
+			continue
+		}
+		snap, hasSnap := snapByNode[n.Node.ID]
+		egress := "unknown"
+		lastChecked := fmtTSP(n.Node.LastCheckedAt)
+		if hasSnap {
+			egress = egressEnum(snap.EgressHealth)
+			if snap.LastChecked != "" {
+				lastChecked = snap.LastChecked
+			}
+		}
+		active := res.gateState == "known" && n.Node.ID == res.activeNodeID
+		if active {
+			activeEgress = egress
+		}
+		res.exitStates = append(res.exitStates, map[string]any{
+			"node_id":       n.Node.ID,
+			"display_name":  n.Node.DisplayName,
+			"country":       n.Node.Country,
+			"node_health":   healthEnum(n.Node.Health),
+			"egress_health": egress,
+			"active":        active,
+			"last_checked":  lastChecked,
+		})
+		if n.Node.Health == "healthy" && (res.gateState != "known" || egress != "unhealthy") {
+			res.healthyExits++
+		}
+	}
+	if res.exitStates == nil {
+		res.exitStates = []map[string]any{}
+	}
+	if res.gateState == "known" && res.activeNodeID != "" {
+		for _, n := range nodes {
+			if n.Node.ID != res.activeNodeID {
+				continue
+			}
+			source := "gate_failover"
+			if state != nil && state.ActiveSource == "manual" {
+				source = "manual"
+			}
+			egress := "unknown"
+			if s, ok := snapByNode[n.Node.ID]; ok {
+				egress = egressEnum(s.EgressHealth)
+			}
+			lastChecked := n.Node.LastCheckedAt
+			if state != nil && state.ObservedAt != nil {
+				lastChecked = state.ObservedAt
+			}
+			res.activeExit = map[string]any{
+				"node_id":       n.Node.ID,
+				"display_name":  n.Node.DisplayName,
+				"country":       n.Node.Country,
+				"source":        source,
+				"egress_health": egress,
+				"last_checked":  fmtTSP(lastChecked),
+			}
+			break
+		}
+	}
+	// Доступность и причины
+	switch {
+	case res.gateState != "known" && configuredEntries == 0:
+		res.available = false
+		res.degraded = true
+		res.reason = reasonObj("NO_CASCADE_ENTRY", "No cascade entry node configured", "")
+		res.poolWarning = res.reason
+	case res.gateState != "known":
+		res.available = false
+		res.degraded = true
+		res.reason = reasonObj("GATE_UNREACHABLE", "Gate state is unknown", "")
+		res.poolWarning = res.reason
+	case res.healthyEntries == 0:
+		res.available = false
+		res.degraded = true
+		res.reason = reasonObj("NO_CASCADE_ENTRY", "No healthy cascade entry available", "")
+		if res.healthyExits == 1 {
+			res.poolWarning = reasonObj("SINGLE_EXIT_NO_RESERVE", "Only one healthy Exit is available; reserve is absent", "")
+		} else if res.healthyExits == 0 {
+			res.poolWarning = reasonObj("NO_HEALTHY_EXIT", "No healthy Exit available", "")
+		}
+	case res.healthyExits == 0:
+		res.available = false
+		res.degraded = true
+		res.reason = reasonObj("NO_HEALTHY_EXIT", "No healthy Exit available in pool", "")
+		res.poolWarning = res.reason
+	case res.healthyExits == 1:
+		res.available = true
+		res.degraded = true
+		res.reason = reasonObj("SINGLE_EXIT_NO_RESERVE", "Only one healthy Exit is available; reserve is absent", res.activeNodeID)
+		res.poolWarning = res.reason
+	default:
+		res.available = true
+		res.degraded = false
+		if res.activeExit != nil && activeEgress == "unhealthy" {
+			res.degraded = true
+			res.reason = reasonObj("EGRESS_UNHEALTHY", "Active Exit egress probe is unhealthy", res.activeNodeID)
+		}
+	}
+	return res
+}
+
+func (c cascadeComputation) exitPool() map[string]any {
+	var observed any
+	if c.gateState == "known" && c.observedAt != nil {
+		observed = fmtTS(*c.observedAt)
+	}
+	var warning any
+	if c.poolWarning != nil {
+		warning = c.poolWarning
+	}
+	return map[string]any{
+		"healthy_count": c.healthyExits,
+		"degraded":      c.degraded,
+		"warning":       warning,
+		"exits":         c.exitStates,
+		"observed_at":   observed,
+	}
+}
+
+func (c cascadeComputation) availabilityJSON() map[string]any {
+	var reason any
+	if c.reason != nil {
+		reason = c.reason
+	}
+	var active any
+	if c.activeExit != nil {
+		active = c.activeExit
+	}
+	return map[string]any{
+		"available":     c.available,
+		"degraded":      c.degraded,
+		"reason":        reason,
+		"gate_state":    c.gateState,
+		"entry_nodes":   c.entryNodes,
+		"exit_pool":     c.exitPool(),
+		"active_exit":   active,
+		"split_enabled": c.splitEnabled,
+	}
+}
+
+func (a *App) directAvailability(protocol string, nodes []store.NodeWithCapabilities, allowAdminOnly bool) map[string]any {
+	list := []map[string]any{}
+	healthy := 0
+	for _, nw := range nodes {
+		n := nw.Node
+		if !n.Enabled || (n.AdminOnly && !allowAdminOnly) {
+			continue
+		}
+		ok := false
+		for _, c := range nw.Capabilities {
+			if c.Protocol == protocol && c.Direct {
+				ok = true
+			}
+		}
+		if !ok {
+			continue
+		}
+		list = append(list, nodeDisplay(n))
+		if n.Health == "healthy" {
+			healthy++
+		}
+	}
+	var reason any
+	available := healthy > 0
+	if !available {
+		reason = reasonObj("ALL_DIRECT_UNAVAILABLE", "No healthy direct node available for protocol", "")
+	}
+	return map[string]any{
+		"available": available,
+		"degraded":  false,
+		"reason":    reason,
+		"nodes":     list,
+	}
+}
+
+func (a *App) handleAvailability(w http.ResponseWriter, r *http.Request) {
+	ac, ok := a.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireActive(w, r, ac) {
+		return
+	}
+	ctx := r.Context()
+	now := a.now()
+	nodes, err := a.Store.ListNodesWithCapabilities(ctx)
+	if err != nil {
+		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	allowAdminOnly := ac.User.Role == "admin"
+	protocols := []map[string]any{}
+	for _, proto := range []string{"mieru", "hy2", "awg"} {
+		state, _ := a.Store.GetCascadeState(ctx, proto)
+		comp := a.computeCascade(ctx, proto, nodes, state, allowAdminOnly, now)
+		protocols = append(protocols, map[string]any{
+			"protocol": proto,
+			"direct":   a.directAvailability(proto, nodes, allowAdminOnly),
+			"cascade":  comp.availabilityJSON(),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"generated_at": fmtTS(now),
+		"role":         ac.User.Role,
+		"protocols":    protocols,
+	})
+}
+
+// --- Admin cascades ---
+
+func (a *App) cascadeProtocolViews(ctx context.Context, now time.Time) []map[string]any {
+	nodes, _ := a.Store.ListNodesWithCapabilities(ctx)
+	out := []map[string]any{}
+	for _, proto := range []string{"mieru", "hy2", "awg"} {
+		state, _ := a.Store.GetCascadeState(ctx, proto)
+		comp := a.computeCascade(ctx, proto, nodes, state, true, now)
+		var reason any
+		if comp.reason != nil {
+			reason = comp.reason
+		}
+		var active any
+		if comp.activeExit != nil {
+			active = comp.activeExit
+		}
+		var lastChecked any
+		if comp.lastChecked != nil {
+			lastChecked = fmtTS(*comp.lastChecked)
+		}
+		out = append(out, map[string]any{
+			"protocol":    proto,
+			"gate_state":  comp.gateState,
+			"revision":    comp.revision,
+			"available":   comp.available,
+			"degraded":    comp.degraded,
+			"reason":      reason,
+			"entry_nodes": comp.entryNodes,
+			"exit_pool":   comp.exitPool(),
+			"active_exit": active,
+			"failover_policy": map[string]any{
+				"owner":                  "gate",
+				"probe_interval_seconds": 10,
+				"timeout_seconds":        3,
+				"failure_threshold":      3,
+				"success_threshold":      3,
+				"cooldown_seconds":       60,
+				"auto_failback":          false,
+			},
+			"last_checked": lastChecked,
+		})
+	}
+	return out
+}
+
+func (a *App) handleAdminGetCascades(w http.ResponseWriter, r *http.Request) {
+	ac, ok := a.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireAdmin(w, r, ac) {
+		return
+	}
+	now := a.now()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"observed_at": fmtTS(now),
+		"protocols":   a.cascadeProtocolViews(r.Context(), now),
+	})
+}
+
+func (a *App) handleAdminSwitchCascade(w http.ResponseWriter, r *http.Request) {
+	ac, ok := a.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireAdmin(w, r, ac) {
+		return
+	}
+	protocol := r.PathValue("protocol")
+	if !validProtocols[protocol] {
+		a.writeError(w, r, badRequest("invalid protocol"))
+		return
+	}
+	var req struct {
+		Confirm          bool   `json:"confirm"`
+		ExpectedRevision int64  `json:"expected_revision"`
+		TargetExitNodeID string `json:"target_exit_node_id"`
+		Reason           string `json:"reason"`
+	}
+	body, e := decodeJSONBody(r, &req, false)
+	if e != nil {
+		a.writeError(w, r, e)
+		return
+	}
+	if !a.requireStepUp(w, r, ac, req.Confirm) {
+		return
+	}
+	if req.TargetExitNodeID == "" || req.ExpectedRevision < 0 || len(req.Reason) > 500 {
+		a.writeError(w, r, badRequest("target_exit_node_id and expected_revision are required"))
+		return
+	}
+	a.runIdempotent(w, r, ac, body, true, func() (int, any, string, *apiError) {
+		ctx := r.Context()
+		now := a.now()
+		state, err := a.Store.GetCascadeState(ctx, protocol)
+		if err != nil || state.GateState != "known" {
+			return 0, nil, "", errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "Gate cascade state is unknown")
+		}
+		if state.Version != req.ExpectedRevision {
+			return 0, nil, "", errf(http.StatusConflict, "REVISION_CONFLICT", "Cascade revision conflict")
+		}
+		nodes, err := a.Store.ListNodesWithCapabilities(ctx)
+		if err != nil {
+			return 0, nil, "", errf(500, "INTERNAL_ERROR", "Internal error")
+		}
+		var target *store.Node
+		var anchor *store.Node
+		var snaps []cascadeExitSnapshot
+		_ = json.Unmarshal([]byte(state.ExitsJSON), &snaps)
+		snapByNode := map[string]cascadeExitSnapshot{}
+		for _, s := range snaps {
+			snapByNode[s.NodeID] = s
+		}
+		for i := range nodes {
+			n := nodes[i].Node
+			if n.ID == req.TargetExitNodeID {
+				nn := n
+				target = &nn
+			}
+			if n.Enabled && n.Health == "healthy" {
+				for _, c := range nodes[i].Capabilities {
+					if c.Protocol == protocol && c.CascadeEntry && anchor == nil {
+						an := n
+						anchor = &an
+					}
+				}
+			}
+		}
+		if target == nil {
+			return 0, nil, "", errNotFound("NODE_NOT_FOUND")
+		}
+		eligible := false
+		for _, c := range func() []store.NodeCapability {
+			for _, nw := range nodes {
+				if nw.Node.ID == target.ID {
+					return nw.Capabilities
+				}
+			}
+			return nil
+		}() {
+			if c.Protocol == protocol && c.CascadeExit {
+				eligible = true
+			}
+		}
+		if !eligible || !target.Enabled {
+			return 0, nil, "", errf(http.StatusConflict, "NO_ELIGIBLE_NODE", "Target node is not a cascade exit for protocol")
+		}
+		if target.Health != "healthy" {
+			return 0, nil, "", errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "Target exit node is unavailable")
+		}
+		if snap, ok := snapByNode[target.ID]; ok && snap.EgressHealth == "unhealthy" {
+			return 0, nil, "", errf(http.StatusConflict, "NO_ELIGIBLE_NODE", "Target exit egress is unhealthy")
+		}
+		if snap, ok := snapByNode[target.ID]; ok && snap.NodeHealth != "" && snap.NodeHealth != "healthy" {
+			return 0, nil, "", errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "Target exit node is unavailable")
+		}
+		gateExitID := target.GateExitID
+		if gateExitID == "" {
+			gateExitID = target.Slug
+		}
+		if anchor == nil {
+			return 0, nil, "", errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "No healthy cascade entry node to execute switch")
+		}
+		opID := newID()
+		payload, _ := json.Marshal(map[string]any{
+			"protocol": protocol, "target_exit_node_id": target.ID, "gate_exit_id": gateExitID,
+			"version": req.ExpectedRevision, "reason": req.Reason,
+		})
+		actor := ac.User.ID
+		op := &store.Operation{
+			ID: opID, IdempotencyKey: r.Header.Get("Idempotency-Key"), ActorID: &actor, Type: "switch_cascade_exit",
+			NodeID: &anchor.ID, Protocol: &protocol, PayloadJSON: string(payload), State: "pending", CreatedAt: now, UpdatedAt: now,
+		}
+		if err := a.Store.CreateOperation(ctx, op); err != nil {
+			return 0, nil, "", errf(500, "INTERNAL_ERROR", "Internal error")
+		}
+		a.audit(ctx, r, ac, "cascade.switch_requested", "cascade", protocol, opID, "success", auditMeta{
+			"target_exit_node_id": target.ID, "expected_revision": req.ExpectedRevision, "reason": req.Reason,
+		})
+		return http.StatusAccepted, map[string]any{
+			"operation_id": opID, "protocol": protocol, "accepted_at": fmtTS(now),
+		}, opID, nil
+	})
+}

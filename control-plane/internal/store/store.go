@@ -1,0 +1,121 @@
+package store
+
+import (
+	"context"
+	"time"
+)
+
+// Store — абстракция репозитория CP. Реализация sqlite находится в
+// internal/store/sqlite; для PostgreSQL достаточно реализовать этот интерфейс.
+type Store interface {
+	Migrate(ctx context.Context) error
+	WithTx(ctx context.Context, fn func(tx Store) error) error
+	Close() error
+
+	// Users
+	RegisterUser(ctx context.Context, u *User, reg *Registration) error
+	CreateUser(ctx context.Context, u *User) error
+	GetUserByID(ctx context.Context, id string) (*User, error)
+	GetUserByLogin(ctx context.Context, login string) (*User, error)
+	GetUserByTelegramID(ctx context.Context, tgID string) (*User, error)
+	UpdateUser(ctx context.Context, u *User, expectedRevision int64) error
+	UpdateUserLogin(ctx context.Context, id string, at time.Time) error
+	LinkTelegram(ctx context.Context, userID, tgID, username string, at time.Time) error
+	UnlinkTelegram(ctx context.Context, userID string, now time.Time) error
+	CountUsers(ctx context.Context) (int, error)
+	ListUsers(ctx context.Context, f UserFilter) ([]User, string, error)
+
+	// Registration requests
+	GetRegistration(ctx context.Context, id string) (*Registration, error)
+	GetRegistrationByUserID(ctx context.Context, userID string) (*Registration, error)
+	ListRegistrations(ctx context.Context, status, cursor string, limit int) ([]Registration, string, error)
+	CountPendingRegistrations(ctx context.Context) (int, error)
+	DecideRegistration(ctx context.Context, id string, approve bool, reason, adminID string, now time.Time) (*Registration, error)
+	UpdateRegistrationBootstrap(ctx context.Context, id, status, profileID, operationID, reason string, now time.Time) error
+
+	// Passkeys
+	CreatePasskey(ctx context.Context, p *Passkey) error
+	ListPasskeys(ctx context.Context, userID string) ([]Passkey, error)
+	CountPasskeys(ctx context.Context, userID string) (int, error)
+	GetPasskeyByCredentialID(ctx context.Context, credID string) (*Passkey, error)
+	GetPasskeyByID(ctx context.Context, id string) (*Passkey, error)
+	UpdatePasskeyUsage(ctx context.Context, id string, signCount int64, at time.Time) error
+	DeletePasskey(ctx context.Context, userID, id string) (bool, error)
+	CreatePasskeyChallenge(ctx context.Context, c *PasskeyChallenge) error
+	GetPasskeyChallenge(ctx context.Context, id string) (*PasskeyChallenge, error)
+	MarkPasskeyChallengeUsed(ctx context.Context, id string, now time.Time) (bool, error)
+
+	// Sessions & refresh tokens
+	CreateSessionWithRefresh(ctx context.Context, s *Session, rt *RefreshToken) error
+	GetSession(ctx context.Context, id string) (*Session, error)
+	GetRefreshToken(ctx context.Context, jtiHash string) (*RefreshToken, error)
+	MarkRefreshTokenUsed(ctx context.Context, jtiHash string, now time.Time) (bool, error)
+	CreateRefreshToken(ctx context.Context, rt *RefreshToken) error
+	RevokeSessionFamily(ctx context.Context, sessionID string, at time.Time) (int, error)
+	RevokeFamily(ctx context.Context, familyID string, at time.Time) (int, error)
+	RevokeAllUserSessions(ctx context.Context, userID string, at time.Time) (int, error)
+	UpdateSessionAuthTime(ctx context.Context, sessionID string, at time.Time) error
+	UpdateSessionCSRF(ctx context.Context, sessionID, csrfHash string) error
+	CountActiveSessions(ctx context.Context, userID string, now time.Time) (int, error)
+
+	// One-time codes, passkey challenges and used initData
+	CreateOneTimeCode(ctx context.Context, c *OneTimeCode) error
+	ConsumeOneTimeCode(ctx context.Context, userID, purpose, codeHash string, now time.Time) (bool, error)
+	ConsumeOneTimeCodeAnyUser(ctx context.Context, purpose, codeHash string, now time.Time) (*OneTimeCode, bool, error)
+	UseInitData(ctx context.Context, hash string, expiresAt, now time.Time) (reused bool, err error)
+	CreateRecoveryRequest(ctx context.Context, r *RecoveryRequest) error
+
+	// Nodes
+	InsertNode(ctx context.Context, n *Node, caps []NodeCapability) error
+	UpdateSeedNode(ctx context.Context, n *Node, caps []NodeCapability) error
+	GetNode(ctx context.Context, id string) (*Node, error)
+	GetNodeBySlug(ctx context.Context, slug string) (*Node, error)
+	ListNodes(ctx context.Context) ([]Node, error)
+	ListNodesWithCapabilities(ctx context.Context) ([]NodeWithCapabilities, error)
+	GetNodeWithCapabilities(ctx context.Context, id string) (*NodeWithCapabilities, error)
+	UpdateNode(ctx context.Context, n *Node, expectedRevision int64) error
+	ReplaceCapabilities(ctx context.Context, nodeID string, caps []NodeCapability) error
+	UpdateNodeHealth(ctx context.Context, id, health string, gateReachable bool, checked time.Time, errClass string) error
+	UpdateNodeToken(ctx context.Context, id string, ciphertext []byte, tokenVersion int, now time.Time) error
+	CountNodeProfiles(ctx context.Context, nodeID, protocol string) (int, error)
+
+	// Profiles & credentials
+	CreateProfileBundle(ctx context.Context, p *Profile, c *Credential, op *Operation) error
+	GetProfile(ctx context.Context, id string) (*Profile, error)
+	ListProfiles(ctx context.Context, f ProfileFilter) ([]Profile, string, error)
+	UpdateProfile(ctx context.Context, p *Profile, expectedRevision int64) error
+	CountUserProfiles(ctx context.Context, userID string) (total int, byProtocol map[string]int, err error)
+	GetCredential(ctx context.Context, id string) (*Credential, error)
+	GetCredentialByProfileID(ctx context.Context, profileID string) (*Credential, error)
+	UpsertCredential(ctx context.Context, c *Credential) error
+	UpdateCredential(ctx context.Context, c *Credential) error
+	ListCredentials(ctx context.Context) ([]Credential, error)
+	ListOrphanCredentials(ctx context.Context) ([]Credential, error)
+	DeleteCredential(ctx context.Context, credentialID string) error
+
+	// Operations (outbox)
+	CreateOperation(ctx context.Context, op *Operation) error
+	GetOperation(ctx context.Context, id string) (*Operation, error)
+	ListOperations(ctx context.Context, f OperationFilter) ([]Operation, string, error)
+	HasPendingOperation(ctx context.Context, profileID string) (bool, error)
+	ClaimOperations(ctx context.Context, owner string, now time.Time, lease time.Duration, limit int) ([]Operation, error)
+	UpdateOperation(ctx context.Context, op *Operation) error
+
+	// Idempotency
+	GetIdempotency(ctx context.Context, scopeKey string) (*IdempotencyRecord, error)
+	SaveIdempotency(ctx context.Context, rec *IdempotencyRecord) error
+
+	// Audit
+	InsertAudit(ctx context.Context, e *AuditEvent) error
+	ListAudit(ctx context.Context, f AuditFilter) ([]AuditEvent, string, error)
+
+	// Cascade state snapshots (owned by Gate, mirrored by CP)
+	GetCascadeState(ctx context.Context, protocol string) (*CascadeState, error)
+	ListCascadeStates(ctx context.Context) ([]CascadeState, error)
+	UpsertCascadeState(ctx context.Context, s *CascadeState) error
+
+	// Settings
+	GetSetting(ctx context.Context, key string) (string, bool, error)
+	SetSetting(ctx context.Context, key, value string, now time.Time) error
+	ListSettings(ctx context.Context) (map[string]string, error)
+}

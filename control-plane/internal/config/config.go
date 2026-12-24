@@ -1,0 +1,204 @@
+// Package config загружает конфигурацию Control Plane (YAML) с безопасными
+// значениями по умолчанию. Секреты (bot token) читаются только из файла/env.
+package config
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	ListenAddr               string       `yaml:"listen_addr"`
+	DBPath                   string       `yaml:"db_path"`
+	MasterKeyFile            string       `yaml:"master_key_file"`
+	JWTKeyFile               string       `yaml:"jwt_key_file"`
+	PublicBaseURL            string       `yaml:"public_base_url"`
+	AllowedOrigins           []string     `yaml:"allowed_origins"`
+	WebAuthnRPID             string       `yaml:"webauthn_rp_id"`
+	WebAuthnRPName           string       `yaml:"webauthn_rp_name"`
+	TelegramBotTokenFile     string       `yaml:"telegram_bot_token_file"`
+	BootstrapAdminTelegramID string       `yaml:"bootstrap_admin_telegram_id"`
+	BootstrapAdminLogin      string       `yaml:"bootstrap_admin_login"`
+	Settings                 Settings     `yaml:"settings"`
+	Gate                     GateConfig   `yaml:"gate"`
+	Worker                   WorkerConfig `yaml:"worker"`
+	Argon2                   Argon2Config `yaml:"argon2"`
+
+	// Не сериализуются в YAML; заполняются Load.
+	TelegramBotToken string `yaml:"-"`
+	JWTKey           []byte `yaml:"-"`
+}
+
+type Settings struct {
+	MaxActiveProfiles            int `yaml:"max_active_profiles"`
+	MaxPerProtocol               int `yaml:"max_per_protocol"`
+	AdminMaxActiveProfiles       int `yaml:"admin_max_active_profiles"`
+	AdminMaxPerProtocol          int `yaml:"admin_max_per_protocol"`
+	PendingRegistrationLimit     int `yaml:"pending_registration_limit"`
+	RegistrationPerIPPerHour     int `yaml:"registration_per_ip_per_hour"`
+	AuthAttemptsPerIPPerMinute   int `yaml:"auth_attempts_per_ip_per_minute"`
+	AuthAttemptsPerLoginPerMin   int `yaml:"auth_attempts_per_login_per_minute"`
+	SecretRequestsPerUserPerMin  int `yaml:"secret_requests_per_user_per_minute"`
+	GeneralRequestsPerUserPerMin int `yaml:"general_requests_per_user_per_minute"`
+	OrphanGraceHours             int `yaml:"orphan_grace_hours"`
+	AuthDateMaxAgeSeconds        int `yaml:"auth_date_max_age_seconds"`
+	AccessTTLMinutes             int `yaml:"access_ttl_minutes"`
+	RefreshTTLHours              int `yaml:"refresh_ttl_hours"`
+	StepUpMaxAgeMinutes          int `yaml:"step_up_max_age_minutes"`
+	OTPTTLMinutes                int `yaml:"otp_ttl_minutes"`
+	AdminCodeTTLMinutes          int `yaml:"admin_code_ttl_minutes"`
+	TelegramLinkTTLMinutes       int `yaml:"telegram_link_ttl_minutes"`
+	PasskeyChallengeTTLMinutes   int `yaml:"passkey_challenge_ttl_minutes"`
+}
+
+type GateConfig struct {
+	RemoteAddr             string `yaml:"remote_addr"`
+	ConnectTimeoutMS       int    `yaml:"connect_timeout_ms"`
+	RequestTimeoutMS       int    `yaml:"request_timeout_ms"`
+	SecretTimeoutMS        int    `yaml:"secret_timeout_ms"`
+	ResponseMaxBytes       int64  `yaml:"response_max_bytes"`
+	MaxConcurrency         int    `yaml:"max_concurrency"`
+	HealthIntervalSeconds  int    `yaml:"health_interval_seconds"`
+	ReconcileIntervalSecs  int    `yaml:"reconcile_interval_seconds"`
+	BreakerFailureThresh   int    `yaml:"breaker_failure_threshold"`
+	BreakerCooldownSeconds int    `yaml:"breaker_cooldown_seconds"`
+	BreakerSuccessThresh   int    `yaml:"breaker_success_threshold"`
+	PollJitterPercent      int    `yaml:"poll_jitter_percent"`
+}
+
+type WorkerConfig struct {
+	PollIntervalMS int `yaml:"poll_interval_ms"`
+	LeaseSeconds   int `yaml:"lease_seconds"`
+	BaseBackoffMS  int `yaml:"base_backoff_ms"`
+	MaxBackoffMS   int `yaml:"max_backoff_ms"`
+	BatchSize      int `yaml:"batch_size"`
+}
+
+type Argon2Config struct {
+	MemoryKiB   uint32 `yaml:"memory_kib"`
+	Iterations  uint32 `yaml:"iterations"`
+	Parallelism uint8  `yaml:"parallelism"`
+}
+
+func Default() *Config {
+	return &Config{
+		ListenAddr:     "127.0.0.1:8099",
+		DBPath:         "/var/lib/avari-control-plane/cp.db",
+		MasterKeyFile:  "/etc/avari-control-plane/master.key",
+		JWTKeyFile:     "/etc/avari-control-plane/jwt.key",
+		PublicBaseURL:  "https://cp.avari.dev",
+		AllowedOrigins: []string{"https://cp.avari.dev"},
+		WebAuthnRPID:   "cp.avari.dev",
+		WebAuthnRPName: "Avari Control Plane",
+		Settings: Settings{
+			MaxActiveProfiles:            10,
+			MaxPerProtocol:               3,
+			AdminMaxActiveProfiles:       10,
+			AdminMaxPerProtocol:          3,
+			PendingRegistrationLimit:     100,
+			RegistrationPerIPPerHour:     10,
+			AuthAttemptsPerIPPerMinute:   30,
+			AuthAttemptsPerLoginPerMin:   10,
+			SecretRequestsPerUserPerMin:  30,
+			GeneralRequestsPerUserPerMin: 240,
+			OrphanGraceHours:             24,
+			AuthDateMaxAgeSeconds:        900,
+			AccessTTLMinutes:             15,
+			RefreshTTLHours:              720,
+			StepUpMaxAgeMinutes:          30,
+			OTPTTLMinutes:                10,
+			AdminCodeTTLMinutes:          30,
+			TelegramLinkTTLMinutes:       10,
+			PasskeyChallengeTTLMinutes:   5,
+		},
+		Gate: GateConfig{
+			RemoteAddr:             "127.0.0.1:9081",
+			ConnectTimeoutMS:       3000,
+			RequestTimeoutMS:       10000,
+			SecretTimeoutMS:        15000,
+			ResponseMaxBytes:       1 << 20,
+			MaxConcurrency:         10,
+			HealthIntervalSeconds:  30,
+			ReconcileIntervalSecs:  60,
+			BreakerFailureThresh:   3,
+			BreakerCooldownSeconds: 30,
+			BreakerSuccessThresh:   2,
+			PollJitterPercent:      20,
+		},
+		Worker: WorkerConfig{
+			PollIntervalMS: 500,
+			LeaseSeconds:   30,
+			BaseBackoffMS:  500,
+			MaxBackoffMS:   30000,
+			BatchSize:      10,
+		},
+		Argon2: Argon2Config{MemoryKiB: 64 * 1024, Iterations: 1, Parallelism: 4},
+	}
+}
+
+func Load(path string) (*Config, error) {
+	cfg := Default()
+	if path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read config: %w", err)
+		}
+		if err := yaml.Unmarshal(data, cfg); err != nil {
+			return nil, fmt.Errorf("parse config: %w", err)
+		}
+	}
+	if v := os.Getenv("AVARI_CP_MASTER_KEY_FILE"); v != "" {
+		cfg.MasterKeyFile = v
+	}
+	if v := os.Getenv("AVARI_CP_DB_PATH"); v != "" {
+		cfg.DBPath = v
+	}
+	if v := os.Getenv("AVARI_CP_LISTEN_ADDR"); v != "" {
+		cfg.ListenAddr = v
+	}
+	if cfg.TelegramBotToken == "" {
+		if v := os.Getenv("AVARI_CP_TELEGRAM_BOT_TOKEN"); v != "" {
+			cfg.TelegramBotToken = v
+		} else if cfg.TelegramBotTokenFile != "" {
+			b, err := os.ReadFile(cfg.TelegramBotTokenFile)
+			if err != nil && !os.IsNotExist(err) {
+				return nil, fmt.Errorf("read telegram bot token: %w", err)
+			}
+			if err == nil {
+				cfg.TelegramBotToken = strings.TrimSpace(string(b))
+			}
+		}
+	}
+	if cfg.JWTKey == nil && cfg.JWTKeyFile != "" {
+		b, err := os.ReadFile(cfg.JWTKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("read jwt key: %w", err)
+		}
+		key := []byte(strings.TrimSpace(string(b)))
+		if len(key) < 32 {
+			return nil, fmt.Errorf("jwt key must be at least 32 bytes")
+		}
+		cfg.JWTKey = key
+	}
+	return cfg, nil
+}
+
+func (c *Config) AccessTTL() time.Duration {
+	return time.Duration(c.Settings.AccessTTLMinutes) * time.Minute
+}
+func (c *Config) RefreshTTL() time.Duration {
+	return time.Duration(c.Settings.RefreshTTLHours) * time.Hour
+}
+func (c *Config) StepUpMaxAge() time.Duration {
+	return time.Duration(c.Settings.StepUpMaxAgeMinutes) * time.Minute
+}
+func (c *Config) AuthDateMaxAge() time.Duration {
+	return time.Duration(c.Settings.AuthDateMaxAgeSeconds) * time.Second
+}
+func (c *Config) OrphanGrace() time.Duration {
+	return time.Duration(c.Settings.OrphanGraceHours) * time.Hour
+}
