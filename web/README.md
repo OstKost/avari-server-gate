@@ -1,4 +1,4 @@
-# Avari Control Plane — Web + Telegram Mini App (wave 1 frontend)
+# Avari Control Plane — Web + Telegram Mini App (wave 1 frontend, обновление wave 2)
 
 Фронтенд Control Plane Avari Server Gate: веб-онбординг `https://cp.avari.dev/start`, веб-кабинет с профилями/QR/секретами, Telegram Mini App и админ-панель. Работает на мок-версии Control Plane (фикстуры, без реального CP) и готов к подключению к реальному API по контракту `api/control-plane.openapi.yaml`.
 
@@ -7,7 +7,7 @@
 ## Стек и структура
 
 - **TypeScript + React 19 + Vite** (без UI-фреймворков, внешних CDN, шрифтов, аналитики).
-- **Сгенерированный типизированный клиент**: `openapi-typescript` из `../api/control-plane.openapi.yaml` → `src/generated/control-plane.d.ts` (не редактируется вручную; обновляется `npm run generate:api`). Тонкая обёртка `fetch` — `src/api/http.ts`, типизированные вызовы — `src/api/endpoints.ts`.
+- **Сгенерированный типизированный клиент**: `openapi-typescript` из `../api/control-plane.openapi.yaml` → `src/generated/control-plane.d.ts` (не редактируется вручную; обновляется `npm run generate:api`). Клиент перегенерирован из контракта wave 2: `gate_exit_id` в `Node`/`NodeUpdateRequest`, опциональный `bootstrap` в `RegistrationRequest` (админ-список заявок), `not_started` в `BootstrapProvisioning.status`, `TELEGRAM_NOT_LINKED` в `ErrorCode`, cookie `avari_csrf` и уточнения CSRF/идемпотентности. Тонкая обёртка `fetch` — `src/api/http.ts`, типизированные вызовы — `src/api/endpoints.ts`.
 - **QR**: self-hosted библиотека `qrcode` (SVG в `data:` URL, без внешних QR-сервисов и без canvas).
 - **Mock CP**: собственный stateful-движок по OpenAPI (`src/mock/engine.ts`, фикстуры `src/mock/fixtures.ts`). В `vite` (dev) и `vite preview` поднимается middleware-плагином на том же origin (`mock/vitePlugin.ts`), поэтому реальные браузерные `HttpOnly; Secure; SameSite=Lax` cookies работают без CORS. Для тестов — fetch-адаптер с cookie jar (`src/mock/mockFetch.ts`). Дополнительно есть standalone Node-сервер `npm run mock` (`mock/node-server.ts`, `127.0.0.1:8787`).
 - **Тесты**: Vitest + React Testing Library + jsdom (`tests/`).
@@ -29,7 +29,7 @@ web/
     pages/                   # Start, Login, Forgot, Reset, Cabinet, Profile, Security, Tma, admin/*
     hooks/                   # useOperationPolling, useAdminAction
     styles.css               # собственная тема (light/dark), системные шрифты
-  tests/                     # 9 файлов, 62 теста
+  tests/                     # 9 файлов, 64 теста
 ```
 
 ## Запуск
@@ -42,7 +42,7 @@ npm install
 npm run generate:api   # опционально: перегенерировать клиент из ../api/control-plane.openapi.yaml
 npm run dev            # http://localhost:5173 — Vite + mock CP на том же origin
 npm run mock           # опционально: standalone mock CP на http://127.0.0.1:8787
-npm test               # Vitest + RTL (9 файлов, 62 теста)
+npm test               # Vitest + RTL (9 файлов, 64 теста)
 npm run build          # tsc --noEmit + vite build → dist/
 npm run preview        # http://localhost:4173 — статика dist/ + тот же mock CP middleware
 ```
@@ -91,7 +91,7 @@ Mock проверяет `initData` структурно (наличие `user`/`
 ## Экраны и маршруты
 
 Публичные:
-- `/start` — регистрация без Telegram (логин/пароль ≥ 12 символов, note, telegram-контакт) → авто-вход → экран статуса заявки с polling `GET /v1/me/registration` (500 мс): `pending` (ожидание) → `approved` + bootstrap AWG Direct (`awaiting_node` / `provisioning` / `ready` / `failed`, «Ожидает доступный узел») → кнопка «Открыть кабинет»; либо `rejected` с причиной (polling останавливается). Ошибки 401/refresh/429/сети обрабатываются.
+- `/start` — регистрация без Telegram (логин/пароль ≥ 12 символов, note, telegram-контакт) → авто-вход → экран статуса заявки с polling `GET /v1/me/registration` (500 мс): `pending` (ожидание; `bootstrap.status=not_started`) → `approved` + bootstrap AWG Direct (`awaiting_node` / `provisioning` / `ready` / `failed`, «Ожидает доступный узел») → кнопка «Открыть кабинет»; либо `rejected` с причиной и `bootstrap.status=failed` (polling останавливается). Ошибки 401/refresh/429/сети обрабатываются.
 - `/login` — вход логин/пароль, вход по passkey (WebAuthn options → verify; в mock — фиктивный credential), баннер «Сессия истекла» после неудачного refresh, ссылки на регистрацию/восстановление/TMA.
 - `/forgot` — запрос восстановления: канал `telegram_bot` (OTP) или `admin` (одноразовый код администратора), всегда 202 без раскрытия аккаунта.
 - `/reset` — сброс пароля по одноразовому коду; предупреждение об отзыве сессий.
@@ -105,7 +105,7 @@ TMA:
 - `/tma` — загружает официальный Telegram SDK (если `window.Telegram.WebApp` отсутствует), вызывает `ready()/expand()`, берёт сырой `initData` → `POST /v1/auth/telegram/initdata`. `409 TELEGRAM_NOT_LINKED` → форма привязки по одноразовому коду из веб-кабинета → `POST /v1/auth/telegram/link` (initData + код) → повторный вход. Далее — тот же `ProfileWorkspace` (список/QR/статусы/Direct при недоступном каскаде). Для `role=admin` показывается ссылка на админ-панель; для `role=user` админ-функции скрыты и `/admin/*` закрыт. В mock/dev при отсутствии Telegram доступны кнопки имитации сырого `initData` (demo/admin/demo2).
 
 Админ-панель (только `role=admin`; для `user` — экран 403, навигация скрыта, запросы к `/v1/admin/*` не отправляются):
-- `/admin/registrations` — очередь заявок: одобрить (confirm, опциональный комментарий) / отклонить (обязательная причина) / повторить bootstrap; при `403 STEP_UP_REQUIRED` открывается диалог подтверждения паролем и действие повторяется.
+- `/admin/registrations` — очередь заявок: для каждой заявки показывается `bootstrap.status` (`not_started` — не запускался, `awaiting_node` — ожидает узел, `provisioning` — создаётся, `ready` — готов, `failed` — ошибка) с узлом/причиной/operation; одобрить (confirm, опциональный комментарий) / отклонить (обязательная причина). Кнопка «Повторить bootstrap» показывается только одобренной заявке с `awaiting_node`/`failed`; при отсутствии поля `bootstrap` (старый CP) сохраняется прежний fallback — кнопка для всех одобренных. При `403 STEP_UP_REQUIRED` открывается диалог подтверждения паролем и действие повторяется.
 - `/admin/users` — список, роли/статусы/квоты (PATCH с `confirm` + `expected_revision`), выдача одноразового кода восстановления (показ один раз, `no-store`, очистка при закрытии), отзыв сессий.
 - `/admin/nodes` — узлы, health/gate, capabilities по протоколам, ёмкость с предупреждением ≥ 80%, переименование (не меняет `credential_id`), PATCH узла, PUT capabilities.
 - `/admin/cascades` — состояние по протоколам, пул Exit, активный Exit, read-only политика failover Gate, ручной switch (confirm + step-up + `expected_revision` → `202` + polling операции); при `gate_state=unknown` — предупреждение «состояние неизвестно» и switch недоступен.
@@ -148,43 +148,48 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 # /v1/ проксируется на CP backend 127.0.0.1:8099; ответы secret/login/refresh — Cache-Control: no-store от CP
 ```
 
-## Вопросы и расхождения по OpenAPI (контракт не редактировался)
+## Вопросы и ограничения после обновления контракта (wave 2)
 
-1. **CSRF-токен после перезагрузки страницы.** `refreshSession` требует `X-CSRF-Token`, а `SessionResponse.csrf_token` живёт только в памяти; отдельного endpoint выдачи CSRF нет. В `CsrfTokenHeader` указано «не HttpOnly cookie или значение из session response», но cookie для CSRF не описана. Клиент читает не-HttpOnly cookie `avari_csrf` (если CP её выставляет) либо токен из памяти; mock выставляет `avari_csrf`. *Предлагаемая правка:* зафиксировать в контракте не-HttpOnly `avari_csrf` cookie (double-submit) или добавить `GET /v1/auth/csrf`.
-2. **Idempotency-Key для `POST /v1/me/telegram/link-code`, `POST /v1/auth/step-up`, `POST /v1/auth/passkey/register/*`.** Общее правило требует `Idempotency-Key` для всех POST/PATCH/PUT кроме публичных auth и `POST .../secret`, но эти эндпоинты не объявляют параметр (и часть из них не публичная). Клиент не шлёт ключ для них. *Предлагаемая правка:* явно перечислить исключения или добавить параметр.
-3. **Passkey step-up.** `StepUpRequest` поддерживает `method=passkey` с `challenge_id` + `credential`, но отдельного options-эндпоинта для step-up нет; неясно, можно ли использовать публичный `/v1/auth/passkey/login/options` (и как сервер связывает assertion с действием). В UI реализован парольный step-up; mock принимает login-challenge для passkey step-up. *Предлагаемая правка:* описать переиспользование login options либо добавить `/v1/auth/step-up/passkey/options`.
-4. **`CascadeSwitchResponse` без `status`.** В отличие от `OperationAcceptedResponse`, ответ switch не содержит поля `status`; клиент просто опрашивает `operation_id`. *Предлагаемая правка:* унифицировать схему или задокументировать.
-5. **Bootstrap для `pending`-заявки.** `BootstrapProvisioning.status` имеет значения `awaiting_node|provisioning|ready|failed`, но `GET /v1/me/registration` обязателен и для `pending`-пользователя; не определено, что возвращать. Mock отдаёт `awaiting_node` с `null`-полями и `reason=null`; UI для `pending` bootstrap не показывает. *Предлагаемая правка:* добавить `pending` в enum или явно описать `awaiting_node` до одобрения.
-6. **Админ-список заявок без bootstrap.** `GET /v1/admin/registrations` возвращает `RegistrationRequest` без `bootstrap`, поэтому в очереди нельзя отличить `awaiting_node` от `provisioning/ready` и понять, какой заявке нужен ручной retry bootstrap. UI показывает кнопку «Повторить bootstrap» для всех одобренных (сервер идемпотентно вернёт 200, если профиль уже есть). *Предлагаемая правка:* добавить `bootstrap` в элемент списка или фильтр `bootstrap_status=awaiting_node`.
-7. **Терминология статусов.** В раннем тексте roadmap встречаются `rotated`/`unknown`, а OpenAPI/дизайн CP-1 фиксируют `failed` и `unavailable`; фронтенд следует OpenAPI. Также в задаче bootstrap описан как «provisioning → active», а в контракте bootstrap-статус `provisioning → ready` (статус самого профиля — `active`); UI показывает `ready` («AWG Direct профиль готов») и статус профиля `активен`.
-8. **`POST /v1/auth/register` и `telegram_user_id` как контакт.** OpenAPI возвращает 409 при «Telegram ID уже привязан», хотя при регистрации это неподтверждённый контакт; mock конфликтует только с уже подтверждённой привязкой. *Предлагаемая правка:* уточнить, что дубли контакта допустимы.
-9. **`GET /v1/profiles/{id}` / secret: 403 vs 404 при IDOR.** Для чужого существующего профиля OpenAPI допускает и 403, и 404; mock возвращает 403 `FORBIDDEN` (и не раскрывает существование для несуществующего — 404). UI обрабатывает оба кода.
-10. **`ErrorResponse.error.details` без схемы** (`additionalProperties: true`) и коды `429/503` без перечисления возможных `ErrorCode` — mock использует `RATE_LIMITED`, `NODE_UNAVAILABLE`, `SECRET_UNAVAILABLE`, `GATE_UNREACHABLE` только в `AvailabilityReason.code` (не в enum). *Предлагаемая правка:* задокументировать коды 409/503 в описаниях (частично уже есть).
+Контракт `api/control-plane.openapi.yaml` обновлён по решениям `docs/cp-wave1-decisions.md`; клиент перегенерирован `npm run generate:api`, сгенерированный файл вручную не правился. Закрыто в контракте/клиенте:
+
+1. **CSRF cookie `avari_csrf`.** Контракт фиксирует non-HttpOnly cookie `avari_csrf` (`Secure; SameSite=Lax; Path=/`, double-submit), её установку на login/passkey login verify/telegram initdata/refresh и очистку на logout/reuse-detection/invalid refresh. Клиент по-прежнему читает токен из памяти или cookie; mock выставляет обе cookie.
+2. **`Idempotency-Key`.** Контракт перечисляет обязательные мутации и исключения (`POST /v1/auth/step-up`, passkey options/verify, `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{id}/secret`, опционально `DELETE /v1/me/telegram`); `POST /v1/admin/users/{id}/reset-code` валидирует ключ, но не кэширует/не реплеит тело с одноразовым кодом. Клиент шлёт ключ только туда, где он обязателен/осмыслен.
+3. **Passkey step-up.** Отдельный endpoint не нужен: используется challenge из `POST /v1/auth/passkey/login/options`; UI step-up реализован паролем, mock принимает login-challenge.
+4. **Bootstrap в админ-списке и статус `pending`.** `RegistrationRequest` содержит опциональный `bootstrap`; `BootstrapProvisioning.status` включает `not_started` для pending, `awaiting_node` для approved без узла/профиля, `failed` для rejected. Mock отдаёт поле в `/v1/admin/registrations` и зеркалит нормализацию CP; UI использует его для статуса и retry, с fallback на прежнее поведение без поля.
+5. **`telegram_user_id` и `TELEGRAM_NOT_LINKED`.** Контакт из регистрации не подтверждает личность и не даёт TMA-входа до link-code; `DELETE /v1/me/telegram` без привязки → `409 TELEGRAM_NOT_LINKED` (код добавлен в `ErrorCode`).
+6. **Прочие уточнения.** `CascadeSwitchResponse` остаётся `{operation_id, protocol, accepted_at}` без `status` (клиент опрашивает `GET /v1/operations/{id}`); `ErrorResponse.error.details` — JSON-объект или `null`; IDOR разделён на `403 FORBIDDEN` для чужого существующего и `404` для несуществующего; узел/профиль — `healthy|unhealthy|unknown` и `unavailable` соответственно; `gate_exit_id` добавлен в контракт и клиент.
+
+Актуальные ограничения/замечания:
+
+- **`gate_exit_id` в админке узлов.** Поле есть в сгенерированном клиенте и контракте (`GET/PATCH /v1/admin/nodes`), но текущая форма `/admin/nodes` его пока не редактирует (UI узлов в этой волне не расширялся).
+- **Passkey/WebAuthn и Telegram initData в mock.** Проверка реальной HMAC-подписи и реальный WebAuthn-обмен не эмулируются; см. «Ограничения / что не входит».
+- **`RateLimit` 429 и 503** обрабатываются UI по `ErrorCode`/`Retry-After`, но `ErrorResponse.error.details` остаётся свободным JSON без типизированной схемы.
+- **Терминология статусов:** фронтенд следует OpenAPI (`failed`/`unavailable`; bootstrap `provisioning → ready`, статус профиля `active`).
 
 ## Подключение к реальному CP
 
 Что нужно сделать при интеграции (код менять почти не требуется):
 1. Собрать `npm run build` и раздать `web/dist` на `https://cp.avari.dev` (nginx: SPA fallback, security-заголовки выше).
 2. Проксировать `/v1/` (и `/healthz`, `/readyz`) на CP backend `127.0.0.1:8099` на том же origin; `VITE_API_BASE_URL` оставить пустым (same-origin).
-3. Убедиться, что CP выставляет refresh cookie `avari_refresh` (`HttpOnly; Secure; SameSite=Lax; Path=/v1/auth`), CSRF cookie `avari_csrf` (не HttpOnly) или согласовать выдачу CSRF после reload (см. вопрос 1), разрешает Origin `https://cp.avari.dev` и возвращает `Cache-Control: no-store` на `/v1/auth/login|refresh|step-up`, `/v1/profiles/{id}/secret`, `/v1/admin/users/{id}/reset-code`, `/v1/me/telegram/link-code`.
+3. Убедиться, что CP выставляет refresh cookie `avari_refresh` (`HttpOnly; Secure; SameSite=Lax; Path=/v1/auth`) и non-HttpOnly `avari_csrf` (`Secure; SameSite=Lax; Path=/`, double-submit), разрешает Origin `https://cp.avari.dev` и возвращает `Cache-Control: no-store` на `/v1/auth/login|refresh|step-up`, `/v1/profiles/{id}/secret`, `/v1/admin/users/{id}/reset-code`, `/v1/me/telegram/link-code`.
 4. Зарегистрировать Telegram Mini App (BotFather) на URL `https://cp.avari.dev/tma` (или подключить TMA-режим на том же пути через menu button); CSP уже разрешает `https://telegram.org`. Серверная проверка `initData` — HMAC-SHA256, свежесть ≤ 15 минут, `user.id`, `query_id`.
 5. Отключить mock: в прод-сборке middleware не используется; не задавать `VITE_MOCK`.
 6. Проверить CORS/Origin: same-origin предпочтителен; access JWT не в cookie.
 
 ## Тесты и сборка
 
-`npm test` — 9 файлов, 62 теста (Vitest + RTL):
-- `mock-server.test.ts` — cookie/CSRF/refresh rotation/reuse detection, 429 Retry-After, идемпотентность, `202` + polling операций, секрет только POST + `no-store` и 409/503, IDOR, RBAC, Mithlond, availability (degraded 1 Exit / нет Entry / gate unknown), onboarding approve/reject/bootstrap awaiting_node, Telegram initData/привязка, passkey, восстановление пароля, админ-узлы/каскады/аудит.
+`npm test` — 9 файлов, 64 теста (Vitest + RTL):
+- `mock-server.test.ts` — cookie/CSRF/refresh rotation/reuse detection, 429 Retry-After, идемпотентность, `202` + polling операций, секрет только POST + `no-store` и 409/503, IDOR, RBAC, Mithlond, availability (degraded 1 Exit / нет Entry / gate unknown), onboarding approve/reject/bootstrap awaiting_node/not_started/failed, bootstrap в админ-списке, Telegram initData/привязка, passkey, восстановление пароля, админ-узлы/каскады/аудит.
 - `auth.test.tsx` — формы входа, ошибка неверных данных, passkey, 401 → refresh → retry, истёкшая сессия, logout, pending→APPROVAL_REQUIRED, forgot/reset.
 - `onboarding.test.tsx` — валидация регистрации, polling `pending → approved/rejected` (причина), bootstrap `provisioning → ready`, «Ожидает доступный узел» без частичных записей, остановка polling после отказа.
 - `secret-modal.test.tsx` — POST секрета, `no-store`, QR, payload, скачивание `.conf`/QR SVG, копирование, очистка при закрытии/Escape, повторный POST, 429 Retry-After, offline/503.
 - `profiles.test.tsx` — список/статусы/имена узлов, degraded «1 Exit», недоступный каскад → Direct, создание с явным узлом/меткой, Idempotency-Key, Mithlond скрыт/доступен админу, ротация/отзыв, `revocation_pending` на offline-узле, 503 availability и 429 create.
-- `rbac-admin.test.tsx` — скрытие админки для user, 403-экран без admin-запросов, очередь заявок (approve/reject с причиной), 401→refresh→403 step-up→диалог→retry, пользователи (код восстановления no-store/очистка, квоты, отзыв сессий), узлы (переименование без смены credential_id, capabilities), каскады (gate unknown, ручной switch 202+polling, независимость протоколов), операции/аудит.
+- `rbac-admin.test.tsx` — скрытие админки для user, 403-экран без admin-запросов, очередь заявок (approve/reject с причиной, статусы bootstrap not_started/failed/awaiting_node, retry только для awaiting_node/failed, fallback без поля bootstrap), 401→refresh→403 step-up→диалог→retry, пользователи (код восстановления no-store/очистка, квоты, отзыв сессий), узлы (переименование без смены credential_id, capabilities), каскады (gate unknown, ручной switch 202+polling, независимость протоколов), операции/аудит.
 - `tma.test.tsx` — `ready()/expand()`, сырой `initData` в login/link, отсутствие обращения к `initDataUnsafe`, отсутствие SDK в вебе, привязка по коду, скрытие админ-функций от user, админ-ссылка для admin, direct-предложение, код привязки в вебе.
 - `security.test.tsx` — passkey add/delete, отвязка Telegram.
 - `csp-security.test.ts` — CSP/Referrer-Policy/заголовки, только `https://telegram.org` как внешний источник, сгенерированный клиент не редактировался, фикстуры/секреты только `EXAMPLE_*`, в состоянии mock нет секретов.
 
-Результаты прогонов (зафиксированы в отчёте воркера): `npm test` — 9 файлов / 62 теста passed; `npm run build` — успешно (`tsc --noEmit` + `vite build`), в `dist/index.html` присутствуют CSP и Referrer-Policy мета.
+Результаты прогонов (зафиксированы в отчёте воркера): `npm test` — 9 файлов / 64 теста passed; `npm run build` — успешно (`tsc --noEmit` + `vite build`), в `dist/index.html` присутствуют CSP и Referrer-Policy мета.
 
 ### Ограничения / что не входит
 

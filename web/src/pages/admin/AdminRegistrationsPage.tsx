@@ -14,21 +14,33 @@ import {
 } from '../../components/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { formatDateTime } from '../../lib/format';
-import type { RegistrationRequest } from '../../api/types';
+import type { BootstrapProvisioning, RegistrationRequest } from '../../api/types';
 
 const BOOTSTRAP_LABELS: Record<string, string> = {
+  not_started: 'не запускался',
   awaiting_node: 'ожидает узел',
   provisioning: 'создаётся',
   ready: 'готов',
   failed: 'ошибка',
 };
 
+/**
+ * Ручной retry bootstrap доступен только одобренной заявке, которой он реально нужен:
+ * awaiting_node/failed. Если CP не прислал поле bootstrap (старый контракт/сервер),
+ * сохраняем прежнее поведение — кнопка для всех одобренных (сервер идемпотентен).
+ */
+function needsBootstrapRetry(reg: RegistrationRequest): boolean {
+  if (reg.status !== 'approved') return false;
+  if (!reg.bootstrap) return true;
+  return reg.bootstrap.status === 'awaiting_node' || reg.bootstrap.status === 'failed';
+}
+
 export function AdminRegistrationsPage() {
   const { api } = useAuth();
   const action = useAdminAction();
   const [filter, setFilter] = useState<'pending' | 'all' | 'approved' | 'rejected'>('pending');
   const [items, setItems] = useState<RegistrationRequest[]>([]);
-  const [bootstrapById, setBootstrapById] = useState<Record<string, { status: string; node_display_name?: string | null; reason?: string | null; operation_id?: string | null }>>({});
+  const [bootstrapById, setBootstrapById] = useState<Record<string, BootstrapProvisioning>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [approveTarget, setApproveTarget] = useState<RegistrationRequest | null>(null);
@@ -43,8 +55,8 @@ export function AdminRegistrationsPage() {
     try {
       const res = await api.adminListRegistrations(filter === 'all' ? {} : { status: filter });
       setItems(res.items);
-      // bootstrap-детали есть только в /v1/me/registration и ответах approve/bootstrap;
-      // админский список отдаёт RegistrationRequest, поэтому храним полученные ранее статусы.
+      // Админский список отдаёт bootstrap для каждой заявки; ответы approve/bootstrap
+      // дополнительно сохраняются в bootstrapById как fallback для старого сервера.
     } catch (err) {
       setLoadError(err);
     } finally {
@@ -154,7 +166,7 @@ export function AdminRegistrationsPage() {
       ) : (
         <div className="stack">
           {items.map((reg) => {
-            const boot = bootstrapById[reg.registration_id];
+            const boot = reg.bootstrap ?? bootstrapById[reg.registration_id];
             return (
               <article key={reg.registration_id} className="card admin-card" data-testid={`registration-${reg.registration_id}`}>
                 <div className="admin-card-head">
@@ -195,11 +207,22 @@ export function AdminRegistrationsPage() {
                   )}
                 </dl>
                 {boot && (
-                  <Notice tone={boot.status === 'awaiting_node' || boot.status === 'failed' ? 'warning' : 'info'}>
-                    Bootstrap: {BOOTSTRAP_LABELS[boot.status] ?? boot.status}
-                    {boot.node_display_name ? ` · узел ${boot.node_display_name}` : ''}
-                    {boot.reason ? ` · причина ${boot.reason}` : ''}
-                    {boot.operation_id ? ` · operation ${boot.operation_id}` : ''}
+                  <Notice
+                    tone={
+                      boot.status === 'awaiting_node' || boot.status === 'failed'
+                        ? 'warning'
+                        : boot.status === 'ready'
+                          ? 'success'
+                          : 'info'
+                    }
+                  >
+                    <span data-testid={`bootstrap-${reg.registration_id}`} data-bootstrap-status={boot.status}>
+                      Bootstrap: {BOOTSTRAP_LABELS[boot.status] ?? boot.status}
+                      {BOOTSTRAP_LABELS[boot.status] ? ` (${boot.status})` : ''}
+                      {boot.node_display_name ? ` · узел ${boot.node_display_name}` : ''}
+                      {boot.reason ? ` · причина ${boot.reason}` : ''}
+                      {boot.operation_id ? ` · operation ${boot.operation_id}` : ''}
+                    </span>
                   </Notice>
                 )}
                 <div className="profile-actions">
@@ -228,7 +251,7 @@ export function AdminRegistrationsPage() {
                       </Button>
                     </>
                   )}
-                  {reg.status === 'approved' && (
+                  {needsBootstrapRetry(reg) && (
                     <Button size="sm" variant="secondary" onClick={() => setBootstrapTarget(reg)} disabled={action.busy}>
                       Повторить bootstrap
                     </Button>

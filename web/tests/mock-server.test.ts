@@ -582,7 +582,21 @@ describe('mock CP: onboarding approval/rejection/bootstrap', () => {
     expect(blocked.body.error.code).toBe('APPROVAL_REQUIRED');
     const myReg = await call('/v1/me/registration', { headers: authHeaders(token) });
     expect(myReg.body.registration.status).toBe('pending');
-    expect(myReg.body.bootstrap.status).toBe('awaiting_node');
+    expect(myReg.body.bootstrap.status).toBe('not_started');
+    expect(myReg.body.bootstrap.reason).toBeNull();
+
+    const adminPending = await adminCall('GET', '/v1/admin/registrations?status=pending');
+    expect(adminPending.status).toBe(200);
+    const pendingItem = (adminPending.body as any).items.find(
+      (item: any) => item.registration_id === reg.body.registration.registration_id,
+    );
+    expect(pendingItem.bootstrap).toMatchObject({
+      status: 'not_started',
+      protocol: 'awg',
+      route: 'direct',
+      reason: null,
+      profile_id: null,
+    });
 
     const approve = await adminCall('POST', `/v1/admin/registrations/${reg.body.registration.registration_id}/approve`, {
       confirm: true,
@@ -631,6 +645,16 @@ describe('mock CP: onboarding approval/rejection/bootstrap', () => {
     expect(during.body.registration.status).toBe('approved');
     expect(during.body.bootstrap.status).toBe('awaiting_node');
 
+    const adminApproved = await adminCall('GET', '/v1/admin/registrations?status=approved');
+    const approvedItem = (adminApproved.body as any).items.find(
+      (item: any) => item.registration_id === registrationId,
+    );
+    expect(approvedItem.bootstrap).toMatchObject({
+      status: 'awaiting_node',
+      reason: 'NODE_UNAVAILABLE',
+      profile_id: null,
+    });
+
     engine.setNodeHealthy('bree');
     const retry = await adminCall('POST', `/v1/admin/registrations/${registrationId}/bootstrap`, { confirm: true });
     expect(retry.status).toBe(202);
@@ -660,6 +684,15 @@ describe('mock CP: onboarding approval/rejection/bootstrap', () => {
     const myReg = await call('/v1/me/registration', { headers: authHeaders(token) });
     expect(myReg.body.registration.status).toBe('rejected');
     expect(myReg.body.registration.reason).toBe('Закрытая бета: доступ не предоставлен');
+    expect(myReg.body.bootstrap.status).toBe('failed');
+    expect(myReg.body.bootstrap.reason).toBe('Закрытая бета: доступ не предоставлен');
+
+    const adminRejected = await adminCall('GET', '/v1/admin/registrations?status=rejected');
+    const rejectedItem = (adminRejected.body as any).items.find(
+      (item: any) => item.registration_id === registrationId,
+    );
+    expect(rejectedItem.bootstrap.status).toBe('failed');
+    expect(rejectedItem.bootstrap.reason).toBe('Закрытая бета: доступ не предоставлен');
 
     // Повторное решение → 409
     const again = await adminCall('POST', `/v1/admin/registrations/${registrationId}/reject`, {
