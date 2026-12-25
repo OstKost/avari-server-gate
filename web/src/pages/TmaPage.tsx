@@ -19,7 +19,7 @@ import {
  * и `POST /v1/auth/telegram/link`. `initDataUnsafe` не используется.
  */
 export function TmaPage() {
-  const { api, status, user, loginWithInitData, logout, refreshMe } = useAuth();
+  const { api, status, user, loginWithInitData, loginWithTelegramSession, logout, refreshMe } = useAuth();
   const { navigate } = useRouter();
   const [initState, setInitState] = useState<'loading' | 'no-telegram' | 'ready'>('loading');
   const [initData, setInitData] = useState('');
@@ -90,10 +90,12 @@ export function TmaPage() {
     }
     setLinkBusy(true);
     try {
-      // Сырой initData + одноразовый код; endpoint не требует bearer.
-      await api.telegramLink(initData, linkCode.trim());
+      // Сырой initData + одноразовый код; успешная привязка сразу возвращает сессию,
+      // повторно использовать тот же initData для входа нельзя (one-time).
+      const res = await api.telegramLink(initData, linkCode.trim());
       setLinkCode('');
-      await attemptLogin(initData, true);
+      setLoginError(null);
+      await loginWithTelegramSession(res.session);
     } catch (err) {
       setLinkError(err);
     } finally {

@@ -24,4 +24,4 @@ client-profile.json
 *.log
 
 # Test vps
-.vps
+.vps.md

@@ -258,13 +258,16 @@ export interface paths {
         /**
          * Вход в TMA по Telegram initData
          * @description Сервер проверяет сырой `init_data` по HMAC-SHA256 (Telegram bot token),
-         *     constant-time, свежесть `auth_date` не более 15 минут, `user.id` и `query_id`.
+         *     constant-time, свежесть `auth_date` не более 15 минут и `user.id`.
+         *     `query_id` необязателен (Telegram не присылает его при запуске Main Mini App
+         *     или из меню), но при наличии участвует в HMAC и дублироваться не должен.
          *     `initDataUnsafe` не используется и не принимается. Вход разрешён только для
          *     Telegram ID, уже привязанного к веб-аккаунту через link-code; неподтверждённый
          *     контакт `telegram_user_id` из регистрации не даёт TMA-входа. Иначе
-         *     `409 TELEGRAM_NOT_LINKED`. Устанавливает refresh cookie и non-HttpOnly
-         *     `avari_csrf`. Неодобренный пользователь получает ограниченную сессию, как при
-         *     login.
+         *     `409 TELEGRAM_NOT_LINKED`. Неуспешная проверка (например, `TELEGRAM_NOT_LINKED`)
+         *     не потребляет initData, чтобы его можно было использовать для привязки в том же
+         *     открытом Mini App. Устанавливает refresh cookie и non-HttpOnly `avari_csrf`.
+         *     Неодобренный пользователь получает ограниченную сессию, как при login.
          */
         post: operations["loginWithTelegramInitData"];
         delete?: never;
@@ -285,11 +288,14 @@ export interface paths {
         /**
          * Привязка Telegram ID к существующему веб-аккаунту
          * @description TMA отправляет свежий `init_data` и одноразовый код, полученный в веб-кабинете.
-         *     Сервер проверяет initData (HMAC, свежесть 15 минут, user.id, query_id) и код
-         *     (срок действия, одноразовость), после чего привязывает Telegram ID. Автопривязка
-         *     по `telegram_username` и по контакту из регистрации запрещена. Повторная привязка
-         *     Telegram ID, уже привязанного к другому аккаунту, — `409 TELEGRAM_ALREADY_LINKED`
-         *     (неподтверждённые pending-контакты в заявках конфликтом не являются).
+         *     Сервер проверяет initData (HMAC, свежесть 15 минут, user.id; query_id необязателен) и код
+         *     (срок действия, одноразовость), после чего привязывает Telegram ID и сразу
+         *     выдаёт сессию в поле `session` (refresh cookie и non-HttpOnly `avari_csrf`).
+         *     Автопривязка по `telegram_username` и по контакту из регистрации запрещена.
+         *     Повторная привязка Telegram ID, уже привязанного к другому аккаунту, —
+         *     `409 TELEGRAM_ALREADY_LINKED` (неподтверждённые pending-контакты в заявках
+         *     конфликтом не являются). `initData` потребляется только успешной привязкой;
+         *     неверный код его не сжигает.
          */
         post: operations["linkTelegramAccount"];
         delete?: never;
@@ -997,6 +1003,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bot/admin/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Сводка Control Plane для админских команд Telegram-бота
+         * @description Возвращает статус CP, число pending-заявок и счётчики узлов по health.
+         *     Доступно только с ключом бота и Telegram ID из `telegram_bot.allowed_user_ids`.
+         */
+        get: operations["botAdminStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bot/admin/registrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending-заявки на регистрацию для админского Telegram-бота
+         * @description Возвращает до 10 последних pending-заявок в безопасной проекции
+         *     (без паролей и хешей) и общее число pending-заявок.
+         */
+        get: operations["botAdminListRegistrations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bot/admin/registrations/{registration_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Одобрить заявку из админского Telegram-бота
+         * @description Выполняет тот же сценарий, что веб-одобрение (активация пользователя,
+         *     bootstrap AWG Direct), от имени `telegram:<id>`. Вместо веб-step-up
+         *     используется allowlist Telegram ID и bot API key.
+         */
+        post: operations["botAdminApproveRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bot/admin/registrations/{registration_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отклонить заявку из админского Telegram-бота
+         * @description Отклоняет pending-заявку с обязательной причиной от имени `telegram:<id>`.
+         */
+        post: operations["botAdminRejectRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -1045,7 +1135,7 @@ export interface components {
          * @description Машиночитаемый код ошибки.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "INTERNAL_ERROR";
         ErrorResponse: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -1078,7 +1168,10 @@ export interface components {
         RegisterRequest: {
             /** @example example_user */
             login: string;
-            /** @example EXAMPLE_ONLY_NotARealPassword_123 */
+            /**
+             * @description 6–256 символов, минимум одна буква и одна цифра.
+             * @example EXAMPLE_ONLY_NotARealPassword_123
+             */
             password: string;
             /** @description Комментарий для администратора. */
             note?: string;
@@ -1267,7 +1360,8 @@ export interface components {
         TelegramInitDataRequest: {
             /**
              * @description Сырая строка Telegram WebApp initData (query-string). Проверяется на сервере
-             *     HMAC-SHA256, auth_date ≤ 15 мин, user.id, query_id. initDataUnsafe не принимается.
+             *     HMAC-SHA256, auth_date ≤ 15 мин, user.id; query_id необязателен.
+             *     initDataUnsafe не принимается.
              * @example user=EXAMPLE&auth_date=EXAMPLE&query_id=EXAMPLE&hash=EXAMPLE
              */
             init_data: string;
@@ -1296,6 +1390,7 @@ export interface components {
             telegram_username?: string | null;
             /** Format: date-time */
             linked_at: string;
+            session: components["schemas"]["SessionResponse"];
         };
         PasswordForgotRequest: {
             login: string;
@@ -1313,6 +1408,7 @@ export interface components {
         PasswordResetRequest: {
             login: string;
             code: string;
+            /** @description 6–256 символов, минимум одна буква и одна цифра. */
             new_password: string;
         };
         PasswordResetResponse: {
@@ -1945,6 +2041,12 @@ export interface components {
         /** @description Размер страницы (1..100, по умолчанию 20). */
         LimitParam: number;
         /**
+         * @description Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+         *     проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+         * @example 132058094
+         */
+        TelegramUserIdHeader: string;
+        /**
          * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
          *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
          *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
@@ -2370,7 +2472,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             /**
-             * @description Невалидная подпись initData, просроченный auth_date, отсутствует user.id/query_id.
+             * @description Невалидная подпись initData, просроченный auth_date, отсутствует user.id.
              *     Код `INVALID_INIT_DATA`.
              */
             401: {
@@ -3792,6 +3894,207 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    botAdminStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+                 *     проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+                 * @example 132058094
+                 */
+                "X-Telegram-User-Id": components["parameters"]["TelegramUserIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сводка для админского бота */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "ok";
+                        /** Format: date-time */
+                        checked_at: string;
+                        pending_registrations: number;
+                        nodes: {
+                            healthy: number;
+                            unhealthy: number;
+                            unknown: number;
+                            total: number;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Слишком много запросов (`RATE_LIMITED`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    botAdminListRegistrations: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+                 *     проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+                 * @example 132058094
+                 */
+                "X-Telegram-User-Id": components["parameters"]["TelegramUserIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список pending-заявок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["RegistrationRequest"][];
+                        pending_total: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Слишком много запросов (`RATE_LIMITED`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    botAdminApproveRegistration: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+                 *     проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+                 * @example 132058094
+                 */
+                "X-Telegram-User-Id": components["parameters"]["TelegramUserIdHeader"];
+            };
+            path: {
+                /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab3 */
+                registration_id: components["parameters"]["RegistrationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Заявка одобрена, bootstrap запущен */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        registration: components["schemas"]["RegistrationRequest"];
+                        bootstrap: {
+                            [key: string]: unknown;
+                        };
+                        operation_id?: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Слишком много запросов (`RATE_LIMITED`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    botAdminRejectRegistration: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+                 *     проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+                 * @example 132058094
+                 */
+                "X-Telegram-User-Id": components["parameters"]["TelegramUserIdHeader"];
+            };
+            path: {
+                /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab3 */
+                registration_id: components["parameters"]["RegistrationIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Заявка отклонена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        registration: components["schemas"]["RegistrationRequest"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Слишком много запросов (`RATE_LIMITED`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     adminListAudit: {

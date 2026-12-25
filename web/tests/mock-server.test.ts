@@ -706,6 +706,32 @@ describe('mock CP: onboarding approval/rejection/bootstrap', () => {
   });
 });
 
+describe('mock CP: simplified password policy (6–256, letter + digit)', () => {
+  it('enforces the policy on registration and reset, accepting 6-character letter+digit passwords', async () => {
+    const { call } = setup();
+    const register = (login: string, password: string) =>
+      call('/v1/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login, password }),
+      });
+
+    expect((await register('weak_letters', 'abcdef')).res.status).toBe(400);
+    expect((await register('weak_digits', '123456')).res.status).toBe(400);
+    expect((await register('weak_short', 'a1')).res.status).toBe(400);
+    expect((await register('short_ok', 'abc123')).res.status).toBe(201);
+
+    const reset = (new_password: string) =>
+      call('/v1/auth/password/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login: 'demo', code: 'WRONG', new_password }),
+      });
+    expect((await reset('abcdef')).res.status).toBe(400);
+    expect((await reset('abc123')).res.status).toBe(401);
+  });
+});
+
 describe('mock CP: Telegram initData, link code, passkeys, password recovery', () => {
   it('validates raw initData, requires link, binds via one-time code, refuses duplicate', async () => {
     const { call, engine } = setup();
@@ -762,6 +788,8 @@ describe('mock CP: Telegram initData, link code, passkeys, password recovery', (
     expect(link.res.status).toBe(200);
     expect(link.body.linked).toBe(true);
     expect(link.body.telegram_user_id).toBe('555000003');
+    expect(link.body.session?.access_token).toBeTruthy();
+    expect(link.res.headers.get('cache-control')).toBe('no-store');
 
     const reuseCode = await call('/v1/auth/telegram/link', {
       method: 'POST',

@@ -4,6 +4,7 @@ import { AppLayout } from '../components/AppLayout';
 import { OnboardingStatus } from '../components/OnboardingStatus';
 import { Button, ErrorBanner, Field, Notice, Spinner } from '../components/ui';
 import { Link, Navigate, useRouter } from '../lib/router';
+import { PASSWORD_POLICY_HINT, validatePassword } from '../lib/passwordPolicy';
 
 export function StartPage() {
   const { api, status, user, login, refreshMe } = useAuth();
@@ -56,7 +57,8 @@ export function StartPage() {
     if (!/^[a-zA-Z0-9._-]{3,64}$/.test(loginName)) {
       errors.login = 'Логин: 3–64 символа, только латиница, цифры, точка, _ и -.';
     }
-    if (password.length < 12) errors.password = 'Пароль должен быть не короче 12 символов.';
+    const passwordError = validatePassword(password);
+    if (passwordError) errors.password = passwordError;
     if (password !== confirmPassword) errors.confirmPassword = 'Пароли не совпадают.';
     if (note.length > 500) errors.note = 'Не более 500 символов.';
     if (telegramUsername.length > 64) errors.telegramUsername = 'Не более 64 символов.';
@@ -116,7 +118,7 @@ export function StartPage() {
               />
             </Field>
             <div className="form-grid">
-              <Field label="Пароль" htmlFor="reg-password" error={fieldErrors.password} hint="Не короче 12 символов. Хранится только в памяти формы.">
+              <Field label="Пароль" htmlFor="reg-password" error={fieldErrors.password} hint={`${PASSWORD_POLICY_HINT} Хранится только в памяти формы.`}>
                 <input
                   id="reg-password"
                   type="password"

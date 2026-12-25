@@ -44,13 +44,22 @@ describe('web onboarding without Telegram (/start)', () => {
     h.renderApp('/start');
     await user.click(await screen.findByRole('button', { name: 'Зарегистрироваться' }));
     expect(await screen.findByText(/Логин: 3–64 символа/)).toBeInTheDocument();
-    expect(screen.getByText('Пароль должен быть не короче 12 символов.')).toBeInTheDocument();
+    expect(screen.getByText('Пароль должен быть 6–256 символов.')).toBeInTheDocument();
     expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/register')).toHaveLength(0);
 
     await fillRegistrationForm(user, { login: 'new_user', password: 'short', tgId: 'not-digits' });
     await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }));
-    expect(screen.getByText('Пароль должен быть не короче 12 символов.')).toBeInTheDocument();
+    expect(screen.getByText('Пароль должен быть 6–256 символов.')).toBeInTheDocument();
     expect(screen.getByText('Telegram ID должен состоять только из цифр.')).toBeInTheDocument();
+    expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/register')).toHaveLength(0);
+
+    await user.clear(screen.getByLabelText('Логин'));
+    await user.clear(screen.getByLabelText('Пароль'));
+    await user.clear(screen.getByLabelText('Повторите пароль'));
+    await user.clear(screen.getByLabelText('Telegram ID (необязательно)'));
+    await fillRegistrationForm(user, { login: 'new_user', password: 'abcdef', tgId: '123456' });
+    await user.click(screen.getByRole('button', { name: 'Зарегистрироваться' }));
+    expect(screen.getByText('Пароль должен содержать минимум одну букву и одну цифру.')).toBeInTheDocument();
     expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/register')).toHaveLength(0);
   });
 

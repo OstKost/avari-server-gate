@@ -208,6 +208,9 @@ def render_common(node):
 }}
 '''
     write(node, "/etc/avari-cascade/nftables.conf", nft, 0o600)
+    gate_domain = n["domain"]
+    write(node, "/etc/systemd/system/avari-server-gate.service.d/node-domain.conf",
+          f'[Service]\nEnvironment="AVARI_NODE_DOMAIN={gate_domain}"\n', 0o644)
     route_tun = '''#!/usr/bin/env bash
 set -euo pipefail
 action="$1"; iface="$2"; table="$3"; src="${4:-}"

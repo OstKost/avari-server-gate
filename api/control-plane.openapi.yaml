@@ -504,9 +504,10 @@ paths:
         `initDataUnsafe` не используется и не принимается. Вход разрешён только для
         Telegram ID, уже привязанного к веб-аккаунту через link-code; неподтверждённый
         контакт `telegram_user_id` из регистрации не даёт TMA-входа. Иначе
-        `409 TELEGRAM_NOT_LINKED`. Устанавливает refresh cookie и non-HttpOnly
-        `avari_csrf`. Неодобренный пользователь получает ограниченную сессию, как при
-        login.
+        `409 TELEGRAM_NOT_LINKED`. Неуспешная проверка (например, `TELEGRAM_NOT_LINKED`)
+        не потребляет initData, чтобы его можно было использовать для привязки в том же
+        открытом Mini App. Устанавливает refresh cookie и non-HttpOnly `avari_csrf`.
+        Неодобренный пользователь получает ограниченную сессию, как при login.
       operationId: loginWithTelegramInitData
       security: []
       requestBody:
@@ -558,10 +559,13 @@ paths:
       description: |
         TMA отправляет свежий `init_data` и одноразовый код, полученный в веб-кабинете.
         Сервер проверяет initData (HMAC, свежесть 15 минут, user.id; query_id необязателен) и код
-        (срок действия, одноразовость), после чего привязывает Telegram ID. Автопривязка
-        по `telegram_username` и по контакту из регистрации запрещена. Повторная привязка
-        Telegram ID, уже привязанного к другому аккаунту, — `409 TELEGRAM_ALREADY_LINKED`
-        (неподтверждённые pending-контакты в заявках конфликтом не являются).
+        (срок действия, одноразовость), после чего привязывает Telegram ID и сразу
+        выдаёт сессию в поле `session` (refresh cookie и non-HttpOnly `avari_csrf`).
+        Автопривязка по `telegram_username` и по контакту из регистрации запрещена.
+        Повторная привязка Telegram ID, уже привязанного к другому аккаунту, —
+        `409 TELEGRAM_ALREADY_LINKED` (неподтверждённые pending-контакты в заявках
+        конфликтом не являются). `initData` потребляется только успешной привязкой;
+        неверный код его не сжигает.
       operationId: linkTelegramAccount
       security: []
       requestBody:
@@ -2479,9 +2483,10 @@ components:
           example: example_user
         password:
           type: string
-          minLength: 12
+          minLength: 6
           maxLength: 256
           writeOnly: true
+          description: '6–256 символов, минимум одна буква и одна цифра.'
           example: EXAMPLE_ONLY_NotARealPassword_123
         note:
           type: string
@@ -2827,7 +2832,7 @@ components:
           format: date-time
     TelegramLinkResponse:
       type: object
-      required: [user_id, linked, linked_at]
+      required: [user_id, linked, linked_at, session]
       properties:
         user_id:
           type: string
@@ -2844,6 +2849,8 @@ components:
         linked_at:
           type: string
           format: date-time
+        session:
+          $ref: '#/components/schemas/SessionResponse'
     PasswordForgotRequest:
       type: object
       additionalProperties: false
@@ -2881,9 +2888,10 @@ components:
           writeOnly: true
         new_password:
           type: string
-          minLength: 12
+          minLength: 6
           maxLength: 256
           writeOnly: true
+          description: '6–256 символов, минимум одна буква и одна цифра.'
     PasswordResetResponse:
       type: object
       required: [success, sessions_revoked]

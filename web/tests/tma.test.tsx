@@ -105,8 +105,8 @@ describe('Telegram Mini App (/tma)', () => {
     const linkCall = h.mockFetch.calls.find((c) => c.path === '/v1/auth/telegram/link')!;
     expect(JSON.parse(linkCall.body!)).toEqual({ init_data: raw, code: 'LINK-TEST01' });
     expect(h.engine.state.users.find((u) => u.user_id === IDS.demo2)!.telegram_user_id).toBe('555000003');
-    // После привязки автоматически выполнен повторный вход по тому же сырому initData
-    expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/telegram/initdata')).toHaveLength(2);
+    // Привязка сразу выдаёт сессию: повторный вход по тому же initData не нужен.
+    expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/telegram/initdata')).toHaveLength(1);
     expect(screen.getByText('demo2')).toBeInTheDocument();
     expect(screen.getByText(/Профилей пока нет/)).toBeInTheDocument();
   });

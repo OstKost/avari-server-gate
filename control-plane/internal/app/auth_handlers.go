@@ -253,8 +253,8 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, badRequest("login must be 3..64 chars of [a-zA-Z0-9._-]"))
 		return
 	}
-	if len(req.Password) < 12 || len(req.Password) > 256 {
-		a.writeError(w, r, badRequest("password must be 12..256 characters"))
+	if err := cpsec.ValidatePasswordPolicy(req.Password); err != nil {
+		a.writeError(w, r, badRequest(err.Error()))
 		return
 	}
 	if len(req.Note) > 500 || len(req.TelegramUsername) > 64 {
@@ -644,15 +644,6 @@ func (a *App) handleTelegramInitData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	reused, uerr := a.Store.UseInitData(ctx, cpsec.HashToken("telegram_init_data", req.InitData), now.Add(a.Cfg.AuthDateMaxAge()), now)
-	if uerr != nil {
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
-		return
-	}
-	if reused {
-		a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_INIT_DATA", "Telegram initData was already used"))
-		return
-	}
 	user, err := a.Store.GetUserByTelegramID(ctx, strconv.FormatInt(init.User.ID, 10))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -664,6 +655,18 @@ func (a *App) handleTelegramInitData(w http.ResponseWriter, r *http.Request) {
 	}
 	if user.Status == "rejected" || user.Status == "suspended" {
 		a.writeError(w, r, errf(http.StatusForbidden, "FORBIDDEN", "Account is not active"))
+		return
+	}
+	// initData потребляется только успешным входом: неуспешная проверка
+	// (например, TELEGRAM_NOT_LINKED) не должна сжигать initData перед
+	// последующей привязкой по коду в том же открытом Mini App.
+	reused, uerr := a.Store.UseInitData(ctx, cpsec.HashToken("telegram_init_data", req.InitData), now.Add(a.Cfg.AuthDateMaxAge()), now)
+	if uerr != nil {
+		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	if reused {
+		a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_INIT_DATA", "Telegram initData was already used"))
 		return
 	}
 	body, refresh, e := a.issueSession(ctx, r, user)
@@ -702,11 +705,6 @@ func (a *App) handleTelegramLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	reused, _ := a.Store.UseInitData(ctx, cpsec.HashToken("telegram_init_data", req.InitData), now.Add(a.Cfg.AuthDateMaxAge()), now)
-	if reused {
-		a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_INIT_DATA", "Telegram initData was already used"))
-		return
-	}
 	code, ok, err := a.Store.ConsumeOneTimeCodeAnyUser(ctx, "telegram_link", cpsec.HashToken("telegram_link", req.Code), now)
 	if err != nil {
 		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
@@ -716,9 +714,33 @@ func (a *App) handleTelegramLink(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Invalid or expired code"))
 		return
 	}
+	owner, err := a.Store.GetUserByID(ctx, code.UserID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			a.writeError(w, r, errf(http.StatusNotFound, "USER_NOT_FOUND", "User not found"))
+			return
+		}
+		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	if owner.Status == "rejected" || owner.Status == "suspended" {
+		a.writeError(w, r, errf(http.StatusForbidden, "FORBIDDEN", "Account is not active"))
+		return
+	}
 	tgID := strconv.FormatInt(init.User.ID, 10)
 	if existing, err := a.Store.GetUserByTelegramID(ctx, tgID); err == nil && existing.ID != code.UserID {
 		a.writeError(w, r, errf(http.StatusConflict, "TELEGRAM_ALREADY_LINKED", "Telegram ID is already linked to another account"))
+		return
+	}
+	// initData потребляется только после проверки кода: опечатка в коде не
+	// сжигает свежий initData, а успешная привязка сразу выдаёт сессию.
+	reused, uerr := a.Store.UseInitData(ctx, cpsec.HashToken("telegram_init_data", req.InitData), now.Add(a.Cfg.AuthDateMaxAge()), now)
+	if uerr != nil {
+		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	if reused {
+		a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_INIT_DATA", "Telegram initData was already used"))
 		return
 	}
 	username := init.User.Username
@@ -734,13 +756,27 @@ func (a *App) handleTelegramLink(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
-	a.audit(ctx, r, &authContext{User: &store.User{ID: code.UserID}}, "auth.telegram_link", "user", code.UserID, "", "success", auditMeta{"telegram_user_id": tgID})
+	a.audit(ctx, r, &authContext{User: owner}, "auth.telegram_link", "user", code.UserID, "", "success", auditMeta{"telegram_user_id": tgID})
+	updated, err := a.Store.GetUserByID(ctx, code.UserID)
+	if err != nil {
+		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	body, refresh, issueErr := a.issueSession(ctx, r, updated)
+	if issueErr != nil {
+		a.writeError(w, r, issueErr)
+		return
+	}
+	a.setRefreshCookie(w, refresh, a.Cfg.RefreshTTL())
+	a.setCSRFCookie(w, sessionCSRFToken(body), a.Cfg.RefreshTTL())
+	setNoStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user_id":           code.UserID,
 		"linked":            true,
 		"telegram_user_id":  tgID,
 		"telegram_username": username,
 		"linked_at":         fmtTS(now),
+		"session":           body,
 	})
 }
 
@@ -809,8 +845,12 @@ func (a *App) handlePasswordReset(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, e)
 		return
 	}
-	if req.Login == "" || req.Code == "" || len(req.NewPassword) < 12 || len(req.NewPassword) > 256 {
-		a.writeError(w, r, badRequest("login, code and new_password (12..256) are required"))
+	if req.Login == "" || req.Code == "" {
+		a.writeError(w, r, badRequest("login and code are required"))
+		return
+	}
+	if err := cpsec.ValidatePasswordPolicy(req.NewPassword); err != nil {
+		a.writeError(w, r, badRequest("new_password must be 6..256 characters with at least one letter and one digit"))
 		return
 	}
 	ctx := r.Context()

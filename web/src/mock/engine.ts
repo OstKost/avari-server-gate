@@ -25,6 +25,7 @@ import type {
   User,
 } from '../api/types';
 import { PROTOCOLS } from '../api/types';
+import { validatePassword } from '../lib/passwordPolicy';
 import {
   createInitialState,
   EXAMPLE_PASSWORDS,
@@ -1082,8 +1083,8 @@ export class MockControlPlane {
     if (typeof login !== 'string' || !/^[a-zA-Z0-9._-]{3,64}$/.test(login)) {
       return this.error(400, 'VALIDATION_ERROR', 'login must match ^[a-zA-Z0-9._-]{3,64}$', { requestId: ctx.requestId });
     }
-    if (typeof password !== 'string' || password.length < 12 || password.length > 256) {
-      return this.error(400, 'VALIDATION_ERROR', 'password must be 12..256 chars', { requestId: ctx.requestId });
+    if (typeof password !== 'string' || validatePassword(password)) {
+      return this.error(400, 'VALIDATION_ERROR', 'password must be 6..256 characters with at least one letter and one digit', { requestId: ctx.requestId });
     }
     if (note !== undefined && (typeof note !== 'string' || note.length > 500)) {
       return this.error(400, 'VALIDATION_ERROR', 'note must be <= 500 chars', { requestId: ctx.requestId });
@@ -1557,15 +1558,25 @@ export class MockControlPlane {
     owner.telegram_username = parsed.username;
     owner.telegram_linked_at = nowIso;
     owner.updated_at = nowIso;
+    owner.last_login_at = nowIso;
     owner.revision += 1;
     this.addAudit({ user_id: owner.user_id, login: owner.login, role: owner.role }, 'telegram.link', { type: 'user', id: owner.user_id }, 'success', ctx.requestId);
-    return this.json(200, {
-      user_id: owner.user_id,
-      linked: true,
-      telegram_user_id: parsed.userId,
-      telegram_username: parsed.username,
-      linked_at: nowIso,
-    });
+    const { session, accessToken } = this.createSession(owner, this.ms());
+    return this.json(
+      200,
+      {
+        user_id: owner.user_id,
+        linked: true,
+        telegram_user_id: parsed.userId,
+        telegram_username: parsed.username,
+        linked_at: nowIso,
+        session: this.sessionResponse(owner, accessToken, session),
+      },
+      {
+        'Set-Cookie': this.cookieHeaders(session),
+        'Cache-Control': 'no-store',
+      },
+    );
   }
 
   private handleCreateTelegramLinkCode(req: MockRequest, ctx: { requestId: string }): MockResponse {
@@ -1636,8 +1647,8 @@ export class MockControlPlane {
     const login = ctx.body.login;
     const rawCode = ctx.body.code;
     const newPassword = ctx.body.new_password;
-    if (newPassword.length < 12 || newPassword.length > 256) {
-      return this.error(400, 'VALIDATION_ERROR', 'new_password must be 12..256 chars', { requestId: ctx.requestId });
+    if (newPassword.length < 6 || newPassword.length > 256 || validatePassword(newPassword)) {
+      return this.error(400, 'VALIDATION_ERROR', 'new_password must be 6..256 characters with at least one letter and one digit', { requestId: ctx.requestId });
     }
     const user = this.state.users.find((u) => u.login === login);
     const code = user

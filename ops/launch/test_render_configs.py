@@ -155,6 +155,15 @@ class RenderConfigsCP2Test(unittest.TestCase):
         self.assertEqual(bg[0]["private_key"], secrets["nodes"]["rivendell"]["direct"]["awg"]["private"])
         self.assertEqual(self.mode(render_dir, "rivendell", "/etc/avari-server-gate/breakglass.json"), 0o600)
         self.assertEqual(self.mode(render_dir, "bree", "/etc/avari-server-gate/breakglass.json"), 0o600)
+        # Every Gate unit gets its public node domain for client profile export.
+        for node in ("rivendell", "bree", "isengard", "narsil"):
+            dropin = "/etc/systemd/system/avari-server-gate.service.d/node-domain.conf"
+            self.assertIn(
+                f'Environment="AVARI_NODE_DOMAIN={secrets["nodes"][node]["domain"]}"',
+                self.read(render_dir, node, dropin),
+                node,
+            )
+            self.assertEqual(self.mode(render_dir, node, dropin), 0o644, node)
         # Bootstrap service-hy2.json is rendered 0600 alongside breakglass.
         for node in ("rivendell", "bree", "isengard", "narsil"):
             p = self.path(render_dir, node, "/etc/avari-server-gate/service-hy2.json")

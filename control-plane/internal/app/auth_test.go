@@ -103,6 +103,50 @@ func TestRegisterPendingApprovalAndRestrictions(t *testing.T) {
 	}
 }
 
+func TestRegistrationPasswordPolicy(t *testing.T) {
+	e := newEnv(t)
+	for _, tc := range []struct {
+		login, password string
+		want            int
+	}{
+		{"short_ok", "abc123", 201},
+		{"too_short", "a1", 400},
+		{"letters_only", "abcdef", 400},
+		{"digits_only", "123456", 400},
+		{"too_long", strings.Repeat("a", 256) + "1", 400},
+	} {
+		rec := e.request("POST", "/v1/auth/register", map[string]any{"login": tc.login, "password": tc.password}, "", nil)
+		if rec.Code != tc.want {
+			t.Fatalf("%s: got %d want %d: %s", tc.login, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+}
+
+func TestPasswordResetPasswordPolicy(t *testing.T) {
+	e := newEnv(t)
+	u := e.seedUser("policyuser", "EXAMPLE_ONLY_Password_123", "user", "active", "")
+	admin := e.adminSession("policyadmin", "EXAMPLE_ONLY_AdminPassword_123")
+	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
+	rec := e.request("POST", "/v1/admin/users/"+u.ID+"/reset-code", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	if rec.Code != 201 {
+		t.Fatalf("admin reset-code: %d %s", rec.Code, rec.Body.String())
+	}
+	code := decodeBody(t, rec)["code"].(string)
+	for _, weak := range []string{"a1", "abcdef", "123456"} {
+		rec = e.request("POST", "/v1/auth/password/reset", map[string]any{"login": "policyuser", "code": code, "new_password": weak}, "", nil)
+		if rec.Code != 400 {
+			t.Fatalf("weak reset %q: %d %s", weak, rec.Code, rec.Body.String())
+		}
+	}
+	rec = e.request("POST", "/v1/auth/password/reset", map[string]any{"login": "policyuser", "code": code, "new_password": "abc123"}, "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("valid reset: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/auth/login", map[string]any{"login": "policyuser", "password": "abc123"}, "", nil); rec.Code != 200 {
+		t.Fatalf("login with new password: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestRegistrationTelegramContactsAndLinkedConflict(t *testing.T) {
 	e := newEnv(t)
 	// два pending-контакта с одним telegram_user_id допустимы
@@ -486,6 +530,55 @@ func TestTelegramInitDataLoginReplayLinkAndUnlink(t *testing.T) {
 	rec = e.request("POST", "/v1/auth/telegram/initdata", map[string]any{"init_data": auth.SignInitData(e.cfg.TelegramBotToken, 555000111, "new_tg", now, "AAHquery5")}, "", nil)
 	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "TELEGRAM_NOT_LINKED" {
 		t.Fatalf("login after unlink: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestTelegramInitDataLinkFlowUsesSameInitData(t *testing.T) {
+	e := newEnv(t)
+	u := e.seedUser("webuser", "EXAMPLE_ONLY_Password_123", "user", "active", "")
+	now := e.now
+	init := auth.SignInitData(e.cfg.TelegramBotToken, 555000111, "new_tg", now, "AAHlinkFlow")
+
+	// Открытие TMA до привязки: initData валиден, но аккаунт не привязан.
+	// Эта неуспешная проверка не должна сжигать initData.
+	rec := e.request("POST", "/v1/auth/telegram/initdata", map[string]any{"init_data": init}, "", nil)
+	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "TELEGRAM_NOT_LINKED" {
+		t.Fatalf("unlinked initData check: %d %s", rec.Code, rec.Body.String())
+	}
+
+	web := e.login("webuser", "EXAMPLE_ONLY_Password_123")
+	rec = e.request("POST", "/v1/me/telegram/link-code", map[string]any{}, web.Access, nil)
+	if rec.Code != 201 {
+		t.Fatalf("link-code: %d %s", rec.Code, rec.Body.String())
+	}
+	code := decodeBody(t, rec)["code"].(string)
+
+	// Опечатка в коде не сжигает initData — код всё ещё доступен для следующей попытки.
+	rec = e.request("POST", "/v1/auth/telegram/link", map[string]any{"init_data": init, "code": "WRONG-CODE"}, "", nil)
+	if rec.Code != 401 || errCode(decodeBody(t, rec)) != "INVALID_CODE" {
+		t.Fatalf("wrong code with fresh initData: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Тот же сырой initData + верный код: привязка сразу выдаёт сессию.
+	rec = e.request("POST", "/v1/auth/telegram/link", map[string]any{"init_data": init, "code": code}, "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("telegram link with same initData: %d %s", rec.Code, rec.Body.String())
+	}
+	body := decodeBody(t, rec)
+	sess, ok := body["session"].(map[string]any)
+	if !ok || sess["access_token"] == "" || sess["csrf_token"] == "" {
+		t.Fatalf("link response must include session: %+v", body)
+	}
+	linkedUser, _ := e.st.GetUserByID(t.Context(), u.ID)
+	if linkedUser.TelegramUserID == nil || *linkedUser.TelegramUserID != "555000111" {
+		t.Fatalf("telegram not linked: %+v", linkedUser.TelegramUserID)
+	}
+	assertCSRFCookie(t, rec, sess["csrf_token"].(string))
+
+	// Привязка успешно потребила initData: повторный вход с ним отклоняется.
+	rec = e.request("POST", "/v1/auth/telegram/initdata", map[string]any{"init_data": init}, "", nil)
+	if rec.Code != 401 || errCode(decodeBody(t, rec)) != "INVALID_INIT_DATA" {
+		t.Fatalf("replayed initData after link: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -18,8 +18,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
+)
+
+const (
+	MinPasswordLength = 6
+	MaxPasswordLength = 256
 )
 
 var (
@@ -28,7 +35,30 @@ var (
 	ErrUnknownKeyID     = errors.New("unknown key id")
 	ErrInvalidHash      = errors.New("invalid password hash")
 	ErrPasswordMismatch = errors.New("password mismatch")
+	ErrWeakPassword     = errors.New("password must be 6..256 characters with at least one letter and one digit")
 )
+
+// ValidatePasswordPolicy enforces the account password policy: 6..256
+// characters, at least one letter and at least one digit.
+func ValidatePasswordPolicy(password string) error {
+	length := utf8.RuneCountInString(password)
+	if length < MinPasswordLength || length > MaxPasswordLength {
+		return ErrWeakPassword
+	}
+	hasLetter, hasDigit := false, false
+	for _, r := range password {
+		if unicode.IsLetter(r) {
+			hasLetter = true
+		}
+		if unicode.IsDigit(r) {
+			hasDigit = true
+		}
+	}
+	if !hasLetter || !hasDigit {
+		return ErrWeakPassword
+	}
+	return nil
+}
 
 // Argon2Params — параметры Argon2id. Значения по умолчанию соответствуют OWASP
 // (m=64MiB, t=1, p=4); в тестах могут быть уменьшены.

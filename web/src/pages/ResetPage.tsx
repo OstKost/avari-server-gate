@@ -3,6 +3,7 @@ import { useAuth } from '../auth/AuthContext';
 import { AppLayout } from '../components/AppLayout';
 import { Button, ErrorBanner, Field, Notice } from '../components/ui';
 import { Link } from '../lib/router';
+import { PASSWORD_POLICY_HINT, validatePassword } from '../lib/passwordPolicy';
 
 export function ResetPage() {
   const { api } = useAuth();
@@ -21,8 +22,9 @@ export function ResetPage() {
       setError('Введите логин и одноразовый код.');
       return;
     }
-    if (newPassword.length < 12) {
-      setError('Новый пароль должен быть не короче 12 символов.');
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -88,7 +90,7 @@ export function ResetPage() {
                   />
                 </Field>
                 <div className="form-grid">
-                  <Field label="Новый пароль" htmlFor="reset-password" hint="Не короче 12 символов.">
+                  <Field label="Новый пароль" htmlFor="reset-password" hint={PASSWORD_POLICY_HINT}>
                     <input
                       id="reset-password"
                       type="password"

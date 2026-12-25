@@ -96,6 +96,19 @@ func TestParseMasterKey(t *testing.T) {
 	}
 }
 
+func TestPasswordPolicy(t *testing.T) {
+	for _, strong := range []string{"abc123", "A1b2c3", "пароль1", "EXAMPLE_ONLY_Password_123", strings.Repeat("a", 255) + "1"} {
+		if err := ValidatePasswordPolicy(strong); err != nil {
+			t.Fatalf("expected valid password length=%d: %v", len(strong), err)
+		}
+	}
+	for _, weak := range []string{"", "short", "abcdef", "123456", "a1", strings.Repeat("a", 256) + "1"} {
+		if err := ValidatePasswordPolicy(weak); err == nil {
+			t.Fatalf("expected weak password rejection length=%d", len(weak))
+		}
+	}
+}
+
 func TestArgon2id(t *testing.T) {
 	params := Argon2Params{Memory: 8 * 1024, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}
 	hash, err := HashPassword("EXAMPLE_ONLY_password_123", params)

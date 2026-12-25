@@ -185,8 +185,8 @@ func bootstrapAdminFromEnv(ctx context.Context, a *app.App, st store.Store) erro
 		return err
 	}
 	password := os.Getenv("AVARI_CP_BOOTSTRAP_ADMIN_PASSWORD")
-	if len(password) < 12 {
-		a.Log.Warn("bootstrap admin skipped: AVARI_CP_BOOTSTRAP_ADMIN_PASSWORD is missing or too short")
+	if err := cpsec.ValidatePasswordPolicy(password); err != nil {
+		a.Log.Warn("bootstrap admin skipped: AVARI_CP_BOOTSTRAP_ADMIN_PASSWORD is missing or does not meet policy (6..256 characters, at least one letter and one digit)")
 		return nil
 	}
 	login := a.Cfg.BootstrapAdminLogin
@@ -280,8 +280,8 @@ func cmdAdmin(args []string) error {
 			password = strings.TrimSpace(sc.Text())
 		}
 	}
-	if len(password) < 12 {
-		return errors.New("password must be at least 12 characters (set AVARI_CP_ADMIN_PASSWORD, --password-file, or stdin)")
+	if err := cpsec.ValidatePasswordPolicy(password); err != nil {
+		return fmt.Errorf("%w (set AVARI_CP_ADMIN_PASSWORD, --password-file, or stdin)", err)
 	}
 	if *role != "user" && *role != "admin" {
 		return errors.New("role must be user or admin")
