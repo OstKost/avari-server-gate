@@ -16,10 +16,16 @@ webauthn_rp_name: Avari Control Plane
 # Необязательно: OTP через Telegram-бота (файл 0600 с токеном бота).
 telegram_bot_token_file: /etc/avari-control-plane/telegram_bot_token
 
-# Telegram-бот (avari-bot): админские команды через /v1/bot/admin/*.
+# Telegram-бот (avari-bot): админские команды через /v1/bot/admin/* и
+# доставка OTP восстановления пароля.
+# delivery: direct — CP отправляет OTP в api.telegram.org сам;
+#           poll   — CP хранит OTP зашифрованным в outbox, avari-bot забирает
+#                    его через /v1/bot/recovery/* и отправляет из сети с
+#                    доступом к Telegram (нужно, если у CP нет доступа).
 # Список обязателен и на стороне CP: бот не может расширить его сам.
 telegram_bot:
   username: AvariKeysBot
+  delivery: direct
   allowed_user_ids:
     - 132058094
 

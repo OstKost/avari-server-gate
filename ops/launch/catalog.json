@@ -1,0 +1,90 @@
+{
+  "rivendell": {
+    "provider": "onedash",
+    "role": "entry",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "142.111.162.23",
+    "domain": "rivendell.avari.dev",
+    "wan": "ens3",
+    "node_name": "Rivendell",
+    "slug": "rivendell"
+  },
+  "bree": {
+    "provider": "play2go",
+    "role": "exit",
+    "cascade_exit": true,
+    "admin_only": false,
+    "ip": "31.76.11.189",
+    "domain": "bree.avari.dev",
+    "wan": "ens3",
+    "node_name": "Bree",
+    "slug": "bree"
+  },
+  "isengard": {
+    "provider": "freakhosting",
+    "role": "exit",
+    "cascade_exit": true,
+    "admin_only": false,
+    "ip": "185.213.240.136",
+    "domain": "isengard.avari.dev",
+    "wan": "eth0",
+    "node_name": "Isengard",
+    "slug": "isengard"
+  },
+  "narsil": {
+    "provider": "play2go",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "48.102.170.106",
+    "domain": "narsil.avari.dev",
+    "wan": "ens3",
+    "node_name": "Narsil",
+    "slug": "narsil"
+  },
+  "angmar": {
+    "provider": "onedash",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "179.253.183.133",
+    "domain": "angmar.avari.dev",
+    "wan": "eth0",
+    "node_name": "Angmar",
+    "slug": "angmar"
+  },
+  "mithlond": {
+    "provider": "vdsina",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": true,
+    "ip": "89.110.120.80",
+    "domain": "mithlond.avari.dev",
+    "wan": "ens3",
+    "node_name": "Mithlond",
+    "slug": "mithlond"
+  },
+  "entmoot": {
+    "provider": "vdsina",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "109.107.176.224",
+    "domain": "entmoot.avari.dev",
+    "wan": "ens3",
+    "node_name": "Entmoot",
+    "slug": "entmoot"
+  },
+  "dolguldur": {
+    "provider": "onedash",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "48.103.137.251",
+    "domain": "dolguldur.avari.dev",
+    "wan": "eth0",
+    "node_name": "Dolguldur",
+    "slug": "dolguldur"
+  }
+}

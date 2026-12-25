@@ -467,6 +467,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отметить первый вход в веб-кабинет или Telegram Mini App
+         * @description Доступно только active-пользователю. Первый вызов для поверхности
+         *     (`cabinet|tma`) атомарно фиксирует время входа и ставит уведомление
+         *     администраторам из `telegram_bot.allowed_user_ids` в outbox бота.
+         *     Повторные вызовы возвращают `first_visit=false` и новых уведомлений не
+         *     создают. Для роли `admin` время фиксируется, но уведомление не создаётся.
+         */
+        post: operations["markMyVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/availability": {
         parameters: {
             query?: never;
@@ -1479,6 +1503,16 @@ export interface components {
         MyRegistrationResponse: {
             registration: components["schemas"]["RegistrationRequest"];
             bootstrap: components["schemas"]["BootstrapProvisioning"];
+        };
+        /** @enum {string} */
+        VisitSurface: "cabinet" | "tma";
+        RecordVisitRequest: {
+            surface: components["schemas"]["VisitSurface"];
+        };
+        RecordVisitResponse: {
+            surface: components["schemas"]["VisitSurface"];
+            /** @description true только для первого зафиксированного входа на эту поверхность. */
+            first_visit: boolean;
         };
         RegistrationListResponse: {
             items: components["schemas"]["RegistrationRequest"][];
@@ -2753,6 +2787,34 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    markMyVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordVisitRequest"];
+            };
+        };
+        responses: {
+            /** @description Визит отмечен */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordVisitResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getAvailability: {

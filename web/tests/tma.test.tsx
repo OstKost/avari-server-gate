@@ -44,6 +44,13 @@ describe('Telegram Mini App (/tma)', () => {
     expect(initCall.method).toBe('POST');
     expect(JSON.parse(initCall.body!)).toEqual({ init_data: raw });
     expect(initCall.body).not.toContain('initDataUnsafe');
+    await waitFor(() =>
+      expect(
+        h.mockFetch.calls.some(
+          (c) => c.path === '/v1/me/visits' && c.method === 'POST' && JSON.parse(c.body ?? '{}').surface === 'tma',
+        ),
+      ).toBe(true),
+    );
     // SDK не подключается скриптом, если Telegram.WebApp уже доступен
     expect(document.querySelector('script[src*="telegram.org"]')).toBeNull();
 
@@ -146,10 +153,12 @@ describe('Telegram Mini App (/tma)', () => {
     h.renderApp('/tma');
     await screen.findByRole('heading', { name: 'Мои профили' });
     await screen.findByText('Ноутбук');
-    await user.click(screen.getByRole('radio', { name: /Cascade/ }));
-    expect(await screen.findByText('Каскад недоступен')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Создать Direct' }));
-    expect(screen.getByRole('radio', { name: /^Direct/ })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
+    await user.click(within(dialog).getByRole('button', { name: 'Каскад' }));
+    expect((await within(dialog).findAllByText('Каскад недоступен')).length).toBeGreaterThan(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Создать Direct' }));
+    expect(within(dialog).getByRole('button', { name: 'Прямой' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('web Security page issues one-time Telegram link code (no-store, cleared on hide)', async () => {
@@ -179,5 +188,74 @@ describe('Telegram Mini App (/tma)', () => {
     expect(window.location.href).not.toContain(code);
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it('updates profile name on parameter changes (including after manual edit)', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    stubTelegram(buildMockInitData('100000002', 'example_demo_tg'));
+    h.renderApp('/tma');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+    await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
+    const nameInput = within(dialog).getByLabelText(/Имя профиля/) as HTMLInputElement;
+    expect(nameInput.value).toMatch(/-Direct-Phone$/);
+
+    await user.selectOptions(within(dialog).getByLabelText('Тип устройства'), 'router');
+    expect(nameInput.value).toMatch(/-Direct-Router$/);
+
+    await user.selectOptions(within(dialog).getByLabelText('Протокол'), 'hy2');
+    expect(nameInput.value).toContain('-Hy2-');
+    expect(nameInput.value).toMatch(/-Router$/);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Каскад' }));
+    expect(nameInput.value).toContain('-Cascade-');
+
+    await user.clear(nameInput);
+    await user.type(nameInput, 'My-Custom-Name');
+    await user.selectOptions(within(dialog).getByLabelText('Тип устройства'), 'tv');
+    expect(nameInput.value).toMatch(/-Cascade-TV$/);
+    expect(nameInput.value).not.toBe('My-Custom-Name');
+  });
+
+  it('downloads .conf directly from the TMA key sheet (and offers random title examples)', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    stubTelegram(buildMockInitData('100000002', 'example_demo_tg'));
+    const blobs: Array<{ blob: Blob; name: string }> = [];
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      blobs.push({ blob, name: '' });
+      return `blob:mock-${blobs.length}`;
+    }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn() as typeof URL.revokeObjectURL;
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      const last = blobs[blobs.length - 1];
+      if (last) last.name = this.download;
+    });
+    try {
+      h.renderApp('/tma');
+      await screen.findByRole('heading', { name: 'Мои профили' });
+
+      await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
+      const titleInput = within(dialog).getByLabelText(/Название ключа/) as HTMLInputElement;
+      expect(titleInput.placeholder).toMatch(/^Например, /);
+      expect(within(dialog).getByText('Варианты')).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+
+      await user.click(within(screen.getByTestId(`profile-${IDS.profileLaptop}`)).getByRole('button', { name: 'QR и скачать' }));
+      await screen.findByRole('heading', { name: 'Ноутбук' });
+      await user.click(screen.getByRole('button', { name: 'Скачать .conf' }));
+      await waitFor(() => expect(blobs).toHaveLength(1));
+      expect(blobs[0]!.name).toMatch(/^Bree-NL-AWG-Direct-Laptop\.conf$/);
+      expect(await blobs[0]!.blob.text()).toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
+      expect(screen.queryByTestId('secret-payload')).not.toBeInTheDocument();
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   });
 });

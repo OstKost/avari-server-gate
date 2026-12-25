@@ -94,10 +94,15 @@ type inlineKeyboard struct {
 }
 
 type inlineButton struct {
-	Text         string      `json:"text"`
-	WebApp       *webAppInfo `json:"web_app,omitempty"`
-	URL          string      `json:"url,omitempty"`
-	CallbackData string      `json:"callback_data,omitempty"`
+	Text         string          `json:"text"`
+	WebApp       *webAppInfo     `json:"web_app,omitempty"`
+	URL          string          `json:"url,omitempty"`
+	CallbackData string          `json:"callback_data,omitempty"`
+	CopyText     *copyTextButton `json:"copy_text,omitempty"`
+}
+
+type copyTextButton struct {
+	Text string `json:"text"`
 }
 
 type webAppInfo struct {

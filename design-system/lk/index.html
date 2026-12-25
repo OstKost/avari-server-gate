@@ -1,0 +1,1359 @@
+<!doctype html>
+<html lang="ru" data-theme="keys">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ключи — Avari.Gate · Личный кабинет</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/avari-mark.svg">
+  <script src="../js/theme-init.js"></script>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/lk.css">
+  <script defer src="../js/ui.js"></script>
+  <script defer src="../js/profile-names.js"></script>
+  <script defer src="../js/lk.js"></script>
+</head>
+<body class="lk-body">
+  <a class="sr-only" href="#lk-main">Перейти к содержимому</a>
+
+  <div class="lk-app">
+    <div class="ambient" aria-hidden="true"><span class="ambient__orb"></span></div>
+    <div class="lk-sidebar-scrim" data-sidebar-scrim aria-hidden="true"></div>
+
+    <!-- ================= Sidebar ================= -->
+    <aside class="lk-sidebar" data-sidebar aria-label="Навигация личного кабинета">
+      <div class="lk-sidebar__top">
+        <a class="brand" href="#keys" data-go="keys" aria-label="Avari.Gate — личный кабинет">
+          <img class="brand__mark" src="../assets/avari-mark.svg" alt="">
+          <span class="brand__text">
+            <span class="brand__name">Avari<span class="brand__accent">.Gate</span></span>
+            <span class="brand__caption">Личный кабинет · v3.0</span>
+          </span>
+        </a>
+      </div>
+
+      <div class="lk-profile">
+        <span class="avatar" aria-hidden="true">А</span>
+        <div class="lk-profile__info">
+          <div class="lk-profile__name" title="Алексей">Алексей</div>
+          <div class="lk-profile__meta">
+            <span class="lk-profile__handle" title="@alexey">@alexey</span>
+            <span class="badge badge--gold">Стандарт</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="lk-nav" aria-label="Разделы кабинета">
+        <button class="lk-nav__item" type="button" data-go="keys">
+          <svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>
+          <span>Мои ключи</span>
+          <span class="count count--soft">4</span>
+        </button>
+        <button class="lk-nav__item" type="button" data-go="architecture">
+          <svg class="icon" aria-hidden="true"><use href="#i-route"></use></svg>
+          <span>Архитектура</span>
+        </button>
+        <button class="lk-nav__item" type="button" data-go="billing">
+          <svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg>
+          <span>Оплата</span>
+          <span class="count">1</span>
+        </button>
+      </nav>
+
+      <div class="lk-sidebar__balance">
+        <span class="lk-sidebar__balance-label">К оплате · до 1 февраля</span>
+        <span class="lk-sidebar__balance-value">320 <span class="cur">₮</span></span>
+        <span class="lk-sidebar__balance-meta">Тариф «Стандарт» · 4 ключа</span>
+        <button class="btn btn--secondary btn--sm" type="button" data-go="billing">Перейти к оплате</button>
+      </div>
+
+      <div class="lk-sidebar__footer">
+        <div class="theme-switch" role="group" aria-label="Тема оформления">
+          <button type="button" data-theme-set="keys" aria-pressed="true">Keys</button>
+          <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-set="tide" aria-pressed="false">Tide</button>
+        </div>
+        <button class="btn btn--ghost btn--sm btn--block" type="button" data-sheet-open="profile-sheet">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-sliders"></use></svg>
+          Профиль и безопасность
+        </button>
+      </div>
+    </aside>
+
+    <!-- ================= Shell ================= -->
+    <div class="lk-shell">
+      <header class="lk-topbar">
+        <div class="lk-topbar__inner">
+          <div class="lk-topbar__left">
+            <button class="btn btn--icon btn--ghost btn--sm lk-topbar__menu" type="button" data-sidebar-toggle aria-label="Открыть меню" aria-expanded="false" aria-controls="lk-sidebar">
+              <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+            </button>
+            <a class="brand brand--sm lk-brand-mobile" href="#keys" data-go="keys" aria-label="Avari.Gate — личный кабинет">
+              <img class="brand__mark" src="../assets/avari-mark.svg" alt="">
+              <span class="brand__text">
+                <span class="brand__name">Avari<span class="brand__accent">.Gate</span></span>
+                <span class="brand__caption">Личный кабинет</span>
+              </span>
+            </a>
+            <div class="lk-breadcrumb" aria-label="Текущий раздел">
+              <span>Личный кабинет</span>
+              <span class="lk-breadcrumb__slash" aria-hidden="true">/</span>
+              <strong data-view-title>Ключи</strong>
+            </div>
+          </div>
+          <div class="lk-topbar__right">
+            <span class="lk-api" title="Выбранный API-узел: Узел A. Связь стабильна.">
+              <span class="lk-api__dot" aria-hidden="true"></span>
+              <span>API · Узел A</span>
+            </span>
+            <button class="btn btn--icon btn--ghost lk-bell" type="button" aria-label="Уведомления: 2 новых" data-toast="2 новых события: платёж на проверке и ключ настраивается" data-toast-icon="bell">
+              <svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg>
+              <span class="count" aria-hidden="true">2</span>
+            </button>
+            <button class="lk-avatar-btn" type="button" data-sheet-open="profile-sheet" aria-label="Профиль и безопасность">
+              <span class="avatar" aria-hidden="true">А</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="lk-content" id="lk-main">
+
+        <!-- =========================================================
+             ЭКРАН 1 — КЛЮЧИ
+             ========================================================= -->
+        <section class="lk-view" data-view="keys" data-title="Ключи" aria-labelledby="lk-keys-title">
+          <div class="lk-grid">
+            <div class="lk-feed">
+
+              <div class="lk-greeting">
+                <div>
+                  <p class="eyebrow">Личный кабинет</p>
+                  <h1 id="lk-keys-title">Привет, Алексей</h1>
+                  <p>Ключи, маршруты и оплата — в одном месте. Подключение остаётся активным, даже если панель временно недоступна.</p>
+                </div>
+                <span class="badge badge--success"><span class="badge__dot"></span>Доступ активен</span>
+              </div>
+
+              <!-- Hero slider -->
+              <div class="gold-frame lk-hero" data-slider>
+                <div class="gold-frame__inner lk-hero__inner">
+                  <div class="lk-hero__viewport" data-slider-viewport>
+                    <div class="lk-hero__track" data-slider-track>
+
+                      <article class="lk-hero__slide" data-slide data-slide-title="Ноутбук, AmneziaWG, каскад" aria-label="1 из 2" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                        <div class="lk-hero__top">
+                          <span class="eyebrow">Активное подключение</span>
+                          <div class="lk-hero__badges">
+                            <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+                            <span class="chip chip--gold">AmneziaWG</span>
+                            <span class="chip">Каскад</span>
+                          </div>
+                        </div>
+                        <div>
+                          <h2 class="lk-hero__title">Ноутбук · AmneziaWG · Каскад</h2>
+                          <div class="lk-hero__profile">Rivendell-RU-AWG-Cascade-Laptop</div>
+                          <p class="lk-hero__sub">Ноутбук · AmneziaWG · каскад Rivendell → Bree. Последнее подтверждение — сегодня в 14:32, узел отвечает стабильно.</p>
+                        </div>
+                        <div class="lk-hero__meta">
+                          <div class="lk-hero__meta-item">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-laptop"></use></svg>
+                            <div><small>Устройство</small><strong>Ноутбук · MacBook</strong></div>
+                          </div>
+                          <div class="lk-hero__meta-item">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-route"></use></svg>
+                            <div><small>Маршрут</small><strong>Rivendell → Bree</strong></div>
+                          </div>
+                          <div class="lk-hero__meta-item">
+                            <span class="country-flag-stack" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="RU" aria-hidden="true"></span><span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span></span>
+                            <div><small>Страна</small><strong>Россия → Нидерланды</strong></div>
+                          </div>
+                          <div class="lk-hero__meta-item">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-activity"></use></svg>
+                            <div><small>Трафик за месяц</small><strong>14,2 ГБ</strong></div>
+                          </div>
+                        </div>
+                        <div class="lk-hero__actions">
+                          <button class="btn btn--primary" type="button" data-sheet-open="config-sheet" data-config-trigger
+                            data-config-key="Rivendell-RU-AWG-Cascade-Laptop" data-config-label="Ноутбук · MacBook" data-config-title="Ноутбук"
+                            data-config-protocol="AmneziaWG" data-config-route="Каскад"
+                            data-config-entry="Rivendell · RU" data-config-exit="Bree · NL"
+                            data-config-uri="vpn://awg/EXAMPLE_ONLY_notebook_demo_payload"
+                            data-config-file="Rivendell-RU-AWG-Cascade-Laptop.conf">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+                            Подключиться
+                          </button>
+                          <button class="btn btn--secondary" type="button" data-sheet-open="create-sheet">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>
+                            Создать ещё ключ
+                          </button>
+                        </div>
+                      </article>
+
+                      <article class="lk-hero__slide" data-slide data-slide-title="Домашний ПК, AmneziaWG, прямой" aria-label="2 из 2" aria-hidden="true" inert data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                        <div class="lk-hero__top">
+                          <span class="eyebrow">Активное подключение</span>
+                          <div class="lk-hero__badges">
+                            <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+                            <span class="chip chip--gold">AmneziaWG</span>
+                            <span class="chip">Прямой</span>
+                          </div>
+                        </div>
+                        <div>
+                          <h2 class="lk-hero__title">Домашний ПК · AmneziaWG · Прямой</h2>
+                          <div class="lk-hero__profile">Bree-NL-AWG-Direct-PC</div>
+                          <p class="lk-hero__sub">Домашний ПК · AmneziaWG · прямой через Bree. Последнее подтверждение — вчера в 22:10.</p>
+                        </div>
+                        <div class="lk-hero__meta">
+                          <div class="lk-hero__meta-item">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-hard-drive"></use></svg>
+                            <div><small>Устройство</small><strong>Домашний ПК · Windows</strong></div>
+                          </div>
+                          <div class="lk-hero__meta-item">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-server"></use></svg>
+                            <div><small>Сервер</small><strong>Bree · Exit</strong></div>
+                          </div>
+                          <div class="lk-hero__meta-item">
+                            <span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span>
+                            <div><small>Страна</small><strong>Нидерланды</strong></div>
+                          </div>
+                          <div class="lk-hero__meta-item">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-activity"></use></svg>
+                            <div><small>Трафик за месяц</small><strong>6,8 ГБ</strong></div>
+                          </div>
+                        </div>
+                        <div class="lk-hero__actions">
+                          <button class="btn btn--primary" type="button" data-sheet-open="config-sheet" data-config-trigger
+                            data-config-key="Bree-NL-AWG-Direct-PC" data-config-label="Домашний ПК · Windows" data-config-title="Домашний ПК"
+                            data-config-protocol="AmneziaWG" data-config-route="Прямой"
+                            data-config-entry="—" data-config-exit="Bree · NL"
+                            data-config-uri="vpn://awg/EXAMPLE_ONLY_homepc_demo_payload"
+                            data-config-file="Bree-NL-AWG-Direct-PC.conf">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+                            Подключиться
+                          </button>
+                          <button class="btn btn--secondary" type="button" data-sheet-open="create-sheet">
+                            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>
+                            Создать ещё ключ
+                          </button>
+                        </div>
+                      </article>
+
+                    </div>
+                  </div>
+                  <div class="lk-hero__footer">
+                    <button class="lk-hero__nav" type="button" data-slider-prev aria-label="Предыдущее подключение">
+                      <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg>
+                    </button>
+                    <div class="lk-hero__dots" role="group" aria-label="Выбор подключения">
+                      <button class="lk-hero__dot is-active" type="button" data-slider-dot aria-label="Подключение 1: Ноутбук"></button>
+                      <button class="lk-hero__dot" type="button" data-slider-dot aria-label="Подключение 2: Домашний ПК"></button>
+                    </div>
+                    <span class="lk-hero__count" data-slider-count>1 / 2</span>
+                    <span class="spacer"></span>
+                    <button class="lk-hero__nav" type="button" data-slider-next aria-label="Следующее подключение">
+                      <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                    </button>
+                  </div>
+                  <span class="sr-only" aria-live="polite" data-slider-live></span>
+                </div>
+              </div>
+
+              <!-- Keys list -->
+              <section aria-labelledby="lk-keys-list-title">
+                <div class="lk-section-head">
+                  <h2 id="lk-keys-list-title">Мои ключи <span class="count count--soft">4</span></h2>
+                  <button class="lk-section-head__link" type="button" data-sheet-open="create-sheet">
+                    <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                    Создать ключ
+                  </button>
+                </div>
+
+                <div class="lk-keys-bar">
+                  <div class="tabs" role="tablist" aria-label="Фильтр ключей" data-filter-group="lk-keys">
+                    <button class="tab is-active" type="button" role="tab" aria-selected="true" data-filter="all"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-grid"></use></svg>Все <span class="tab__count">4</span></button>
+                    <button class="tab" type="button" role="tab" aria-selected="false" data-filter="active"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-circle-check"></use></svg>Активные <span class="tab__count">2</span></button>
+                    <button class="tab" type="button" role="tab" aria-selected="false" data-filter="pending"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>На ожидании <span class="tab__count">1</span></button>
+                    <button class="tab" type="button" role="tab" aria-selected="false" data-filter="archived"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-archive"></use></svg>Архив <span class="tab__count">1</span></button>
+                  </div>
+                  <span class="lk-keys-bar__total">4 конфигурации</span>
+                </div>
+
+                <div class="lk-keys" data-filter-items="lk-keys">
+
+                  <article class="card lk-key-card" data-filter-item="active" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')"
+                    data-key-name="Rivendell-RU-AWG-Cascade-Laptop" data-key-title="Ноутбук" data-key-label="Ноутбук · MacBook"
+                    data-key-status="Работает" data-key-tone="success" data-key-protocol="AmneziaWG"
+                    data-key-route="Каскад · Rivendell → Bree" data-key-country="Россия → Нидерланды"
+                    data-key-traffic="14,2 ГБ" data-key-activity="сегодня, 14:32" data-key-entry="Rivendell · RU" data-key-exit="Bree · NL"
+                    data-key-uri="vpn://awg/EXAMPLE_ONLY_notebook_demo_payload" data-key-file="Rivendell-RU-AWG-Cascade-Laptop.conf"
+                    data-key-can-connect="1" data-key-note="Активный профиль. Каскад работает в штатном режиме, Exit Bree отвечает.">
+                    <span class="lk-key-card__icon" aria-hidden="true"><svg class="icon icon--lg"><use href="#i-laptop"></use></svg></span>
+                    <div class="lk-key-card__body">
+                      <div class="lk-key-card__title-row">
+                        <h3 class="lk-key-card__name">Ноутбук</h3>
+                        <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+                      </div>
+                      <div class="lk-key-card__auto" title="Rivendell-RU-AWG-Cascade-Laptop">Rivendell-RU-AWG-Cascade-Laptop</div>
+                      <div class="lk-key-card__meta">
+                        <span class="chip chip--gold">AmneziaWG</span>
+                        <span class="chip">Каскад</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-route"></use></svg>Rivendell → Bree</span>
+                        <span class="lk-key-card__meta-item"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Нидерланды</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>14,2 ГБ</span>
+                      </div>
+                    </div>
+                    <div class="lk-key-card__actions">
+                      <button class="btn btn--primary btn--sm" type="button" data-sheet-open="config-sheet" data-config-trigger
+                        data-config-key="Rivendell-RU-AWG-Cascade-Laptop" data-config-label="Ноутбук · MacBook" data-config-title="Ноутбук"
+                        data-config-protocol="AmneziaWG" data-config-route="Каскад"
+                        data-config-entry="Rivendell · RU" data-config-exit="Bree · NL"
+                        data-config-uri="vpn://awg/EXAMPLE_ONLY_notebook_demo_payload"
+                        data-config-file="Rivendell-RU-AWG-Cascade-Laptop.conf">
+                        <svg class="icon icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+                        Подключиться
+                      </button>
+                      <button class="btn btn--ghost btn--sm" type="button" data-sheet-open="details-sheet" data-details-trigger
+                        data-key-name="Rivendell-RU-AWG-Cascade-Laptop" data-key-title="Ноутбук" data-key-label="Ноутбук · MacBook"
+                        data-key-status="Работает" data-key-tone="success" data-key-protocol="AmneziaWG"
+                        data-key-route="Каскад · Rivendell → Bree" data-key-country="Россия → Нидерланды"
+                        data-key-traffic="14,2 ГБ" data-key-activity="сегодня, 14:32" data-key-entry="Rivendell · RU" data-key-exit="Bree · NL"
+                        data-key-uri="vpn://awg/EXAMPLE_ONLY_notebook_demo_payload" data-key-file="Rivendell-RU-AWG-Cascade-Laptop.conf"
+                        data-key-can-connect="1" data-key-note="Активный профиль. Каскад работает в штатном режиме, Exit Bree отвечает.">
+                        Подробнее
+                      </button>
+                    </div>
+                  </article>
+
+                  <article class="card lk-key-card lk-key-card--teal" data-filter-item="active" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')"
+                    data-key-name="Bree-NL-AWG-Direct-PC" data-key-title="Домашний ПК" data-key-label="Домашний ПК · Windows"
+                    data-key-status="Работает" data-key-tone="success" data-key-protocol="AmneziaWG"
+                    data-key-route="Прямой · Bree" data-key-country="Нидерланды"
+                    data-key-traffic="6,8 ГБ" data-key-activity="вчера, 22:10" data-key-entry="—" data-key-exit="Bree · NL"
+                    data-key-uri="vpn://awg/EXAMPLE_ONLY_homepc_demo_payload" data-key-file="Bree-NL-AWG-Direct-PC.conf"
+                    data-key-can-connect="1" data-key-note="Прямое подключение. Профиль активен, последний handshake — вчера в 22:10.">
+                    <span class="lk-key-card__icon" aria-hidden="true"><svg class="icon icon--lg"><use href="#i-hard-drive"></use></svg></span>
+                    <div class="lk-key-card__body">
+                      <div class="lk-key-card__title-row">
+                        <h3 class="lk-key-card__name">Домашний ПК</h3>
+                        <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+                      </div>
+                      <div class="lk-key-card__auto" title="Bree-NL-AWG-Direct-PC">Bree-NL-AWG-Direct-PC</div>
+                      <div class="lk-key-card__meta">
+                        <span class="chip chip--gold">AmneziaWG</span>
+                        <span class="chip">Прямой</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg>Bree</span>
+                        <span class="lk-key-card__meta-item"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Нидерланды</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>6,8 ГБ</span>
+                      </div>
+                    </div>
+                    <div class="lk-key-card__actions">
+                      <button class="btn btn--primary btn--sm" type="button" data-sheet-open="config-sheet" data-config-trigger
+                        data-config-key="Bree-NL-AWG-Direct-PC" data-config-label="Домашний ПК · Windows" data-config-title="Домашний ПК"
+                        data-config-protocol="AmneziaWG" data-config-route="Прямой"
+                        data-config-entry="—" data-config-exit="Bree · NL"
+                        data-config-uri="vpn://awg/EXAMPLE_ONLY_homepc_demo_payload"
+                        data-config-file="Bree-NL-AWG-Direct-PC.conf">
+                        <svg class="icon icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+                        Подключиться
+                      </button>
+                      <button class="btn btn--ghost btn--sm" type="button" data-sheet-open="details-sheet" data-details-trigger
+                        data-key-name="Bree-NL-AWG-Direct-PC" data-key-title="Домашний ПК" data-key-label="Домашний ПК · Windows"
+                        data-key-status="Работает" data-key-tone="success" data-key-protocol="AmneziaWG"
+                        data-key-route="Прямой · Bree" data-key-country="Нидерланды"
+                        data-key-traffic="6,8 ГБ" data-key-activity="вчера, 22:10" data-key-entry="—" data-key-exit="Bree · NL"
+                        data-key-uri="vpn://awg/EXAMPLE_ONLY_homepc_demo_payload" data-key-file="Bree-NL-AWG-Direct-PC.conf"
+                        data-key-can-connect="1" data-key-note="Прямое подключение. Профиль активен, последний handshake — вчера в 22:10.">
+                        Подробнее
+                      </button>
+                    </div>
+                  </article>
+
+                  <article class="card lk-key-card" data-filter-item="pending" data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')"
+                    data-key-name="Angmar-NL-Hy2-Direct-Phone" data-key-title="Телефон" data-key-label="Телефон · Android"
+                    data-key-status="Настраивается" data-key-tone="info" data-key-protocol="Hy2"
+                    data-key-route="Прямой · Angmar" data-key-country="Нидерланды"
+                    data-key-traffic="0 Б" data-key-activity="создан сегодня, 14:35" data-key-entry="—" data-key-exit="Angmar · NL"
+                    data-key-uri="vpn://hy2/EXAMPLE_ONLY_phone_demo_payload" data-key-file="Angmar-NL-Hy2-Direct-Phone.conf"
+                    data-key-can-connect="0" data-key-note="Профиль создаётся на узле Angmar. Статус обновится автоматически, обычно это занимает до минуты.">
+                    <span class="lk-key-card__icon" aria-hidden="true"><svg class="icon icon--lg"><use href="#i-phone"></use></svg></span>
+                    <div class="lk-key-card__body">
+                      <div class="lk-key-card__title-row">
+                        <h3 class="lk-key-card__name">Телефон</h3>
+                        <span class="badge badge--info"><span class="badge__dot"></span>Настраивается</span>
+                      </div>
+                      <div class="lk-key-card__auto" title="Angmar-NL-Hy2-Direct-Phone">Angmar-NL-Hy2-Direct-Phone</div>
+                      <div class="lk-key-card__meta">
+                        <span class="chip chip--gold">Hy2</span>
+                        <span class="chip">Прямой</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg>Angmar</span>
+                        <span class="lk-key-card__meta-item"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Нидерланды</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>создан 14:35</span>
+                      </div>
+                    </div>
+                    <div class="lk-key-card__actions">
+                      <button class="btn btn--secondary btn--sm" type="button" disabled>
+                        <span class="btn__spinner" aria-hidden="true"></span>
+                        Настраивается…
+                      </button>
+                      <button class="btn btn--ghost btn--sm" type="button" data-sheet-open="details-sheet" data-details-trigger
+                        data-key-name="Angmar-NL-Hy2-Direct-Phone" data-key-title="Телефон" data-key-label="Телефон · Android"
+                        data-key-status="Настраивается" data-key-tone="info" data-key-protocol="Hy2"
+                        data-key-route="Прямой · Angmar" data-key-country="Нидерланды"
+                        data-key-traffic="0 Б" data-key-activity="создан сегодня, 14:35" data-key-entry="—" data-key-exit="Angmar · NL"
+                        data-key-uri="vpn://hy2/EXAMPLE_ONLY_phone_demo_payload" data-key-file="Angmar-NL-Hy2-Direct-Phone.conf"
+                        data-key-can-connect="0" data-key-note="Профиль создаётся на узле Angmar. Статус обновится автоматически, обычно это занимает до минуты.">
+                        Подробнее
+                      </button>
+                    </div>
+                  </article>
+
+                  <article class="card lk-key-card lk-key-card--muted" data-filter-item="archived" data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')"
+                    data-key-name="Isengard-FI-Hy2-Direct-Tablet" data-key-title="Старый планшет" data-key-label="Старый планшет · iPad"
+                    data-key-status="Отключён" data-key-tone="neutral" data-key-protocol="Hy2"
+                    data-key-route="Прямой · Isengard" data-key-country="Финляндия"
+                    data-key-traffic="3,4 ГБ" data-key-activity="8 декабря 2026" data-key-entry="—" data-key-exit="Isengard · FI"
+                    data-key-uri="vpn://hy2/EXAMPLE_ONLY_oldtablet_demo_payload" data-key-file="Isengard-FI-Hy2-Direct-Tablet.conf"
+                    data-key-can-connect="0" data-key-note="Узел Isengard недоступен с 14:28. Ключ не отозван автоматически: подключение восстановится, когда сервер вернётся в строй.">
+                    <span class="lk-key-card__icon" aria-hidden="true"><svg class="icon icon--lg"><use href="#i-tablet"></use></svg></span>
+                    <div class="lk-key-card__body">
+                      <div class="lk-key-card__title-row">
+                        <h3 class="lk-key-card__name lk-key-card__name--muted">Старый планшет</h3>
+                        <span class="badge badge--neutral"><span class="badge__dot"></span>Отключён</span>
+                      </div>
+                      <div class="lk-key-card__auto" title="Isengard-FI-Hy2-Direct-Tablet">Isengard-FI-Hy2-Direct-Tablet</div>
+                      <div class="lk-key-card__meta">
+                        <span class="chip">Hy2</span>
+                        <span class="chip">Прямой</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg>Isengard</span>
+                        <span class="lk-key-card__meta-item"><span class="country-flag country-flag--xs" data-country="FI" aria-hidden="true"></span>Финляндия</span>
+                        <span class="lk-key-card__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>Узел недоступен</span>
+                      </div>
+                    </div>
+                    <div class="lk-key-card__actions">
+                      <button class="btn btn--ghost btn--sm" type="button" data-sheet-open="details-sheet" data-details-trigger
+                        data-key-name="Isengard-FI-Hy2-Direct-Tablet" data-key-title="Старый планшет" data-key-label="Старый планшет · iPad"
+                        data-key-status="Отключён" data-key-tone="neutral" data-key-protocol="Hy2"
+                        data-key-route="Прямой · Isengard" data-key-country="Финляндия"
+                        data-key-traffic="3,4 ГБ" data-key-activity="8 декабря 2026" data-key-entry="—" data-key-exit="Isengard · FI"
+                        data-key-uri="vpn://hy2/EXAMPLE_ONLY_oldtablet_demo_payload" data-key-file="Isengard-FI-Hy2-Direct-Tablet.conf"
+                        data-key-can-connect="0" data-key-note="Узел Isengard недоступен с 14:28. Ключ не отозван автоматически: подключение восстановится, когда сервер вернётся в строй.">
+                        Подробнее
+                      </button>
+                    </div>
+                  </article>
+
+                </div>
+              </section>
+            </div>
+
+            <!-- Right rail -->
+            <aside class="lk-rail" aria-label="Сводка и быстрые действия">
+              <section class="card lk-rail-new" aria-labelledby="lk-new-key-title">
+                <div class="lk-rail-new__head">
+                  <span class="lk-rail-new__icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"></use></svg></span>
+                  <div class="lk-rail-new__text">
+                    <h2 id="lk-new-key-title">Новый ключ</h2>
+                    <p>Профиль для устройства: прямой или каскад, AmneziaWG по умолчанию.</p>
+                  </div>
+                </div>
+                <div class="field lk-rail-new__field">
+                  <label class="field__label" for="lk-quick-title">Название нового ключа</label>
+                  <input class="input" id="lk-quick-title" type="text" placeholder="Например, мама, дочка, роутер" maxlength="64" autocomplete="off">
+                </div>
+                <button class="btn btn--primary btn--block" type="button" data-sheet-open="create-sheet" data-quick-create>
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>
+                  Создать ключ
+                </button>
+                <p class="lk-rail-new__meta">Название — для списка. Имя профиля соберётся автоматически: Сервер-Страна-Протокол-Тип-Устройство.</p>
+              </section>
+
+              <section class="card">
+                <h2 class="rail-title">Сводка <span class="chip chip--gold">Стандарт</span></h2>
+                <div class="lk-summary-grid">
+                  <div class="lk-summary-stat"><strong>4</strong><span>Ключа</span></div>
+                  <div class="lk-summary-stat"><strong>2</strong><span>Активны</span></div>
+                  <div class="lk-summary-stat"><strong>21,6 ГБ</strong><span>Трафик</span></div>
+                  <div class="lk-summary-stat"><strong>3 / 5</strong><span>Узлов онлайн</span></div>
+                </div>
+                <div class="meter-row">
+                  <div class="meter-row__head"><span>Трафик за месяц</span><strong>21,6 / 100 ГБ</strong></div>
+                  <div class="meter meter--teal" role="progressbar" aria-label="Использовано трафика за месяц" aria-valuemin="0" aria-valuemax="100" aria-valuenow="22">
+                    <span class="meter__fill" style="width:22%"></span>
+                  </div>
+                </div>
+                <button class="lk-rail__link" type="button" data-go="architecture">
+                  Архитектура кластера
+                  <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+                </button>
+              </section>
+
+              <section class="card">
+                <h2 class="rail-title">Безопасность <span class="badge badge--success"><span class="badge__dot"></span>Защищено</span></h2>
+                <div class="lk-security-list">
+                  <div class="lk-security-row">
+                    <span class="lk-security-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-fingerprint"></use></svg></span>
+                    <div class="lk-security-row__text"><strong>Passkey</strong><span>2 ключа · этот браузер и iPhone</span></div>
+                  </div>
+                  <div class="lk-security-row">
+                    <span class="lk-security-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-send"></use></svg></span>
+                    <div class="lk-security-row__text"><strong>Telegram</strong><span>@alexey_tg · вход в Mini App</span></div>
+                    <span class="badge badge--success">Привязан</span>
+                  </div>
+                  <div class="lk-security-row">
+                    <span class="lk-security-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-key"></use></svg></span>
+                    <div class="lk-security-row__text"><strong>MCP-токены</strong><span>1 активный токен</span></div>
+                  </div>
+                </div>
+                <button class="btn btn--secondary btn--sm btn--block lk-rail__cta" type="button" data-sheet-open="profile-sheet">Настроить безопасность</button>
+              </section>
+
+              <section class="card">
+                <h2 class="rail-title">Ближайший платёж <span class="badge badge--warning"><span class="badge__dot"></span>К оплате</span></h2>
+                <div class="lk-due">
+                  <div class="lk-due__row">
+                    <span class="lk-due__amount">320 <span class="cur">₮</span></span>
+                  </div>
+                  <span class="lk-due__meta">до 1 февраля 2027 · тариф «Стандарт»</span>
+                </div>
+                <button class="btn btn--secondary btn--sm btn--block lk-rail__cta" type="button" data-go="billing">Перейти к оплате</button>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <!-- =========================================================
+             ЭКРАН 2 — АРХИТЕКТУРА
+             ========================================================= -->
+        <section class="lk-view" data-view="architecture" data-title="Архитектура" hidden aria-labelledby="lk-arch-title">
+          <div class="lk-grid">
+            <div class="lk-feed">
+
+              <header class="lk-page-head">
+                <div>
+                  <p class="eyebrow">Инфраструктура</p>
+                  <h1 id="lk-arch-title">Архитектура</h1>
+                  <p>Серверы кластера, их роли и доступность. Внутренние адреса не показываются — только понятные статусы и время последней проверки.</p>
+                </div>
+                <div class="lk-page-head__actions">
+                  <span class="live-dot"><span class="beacon beacon--green"></span>Обновлено 2 мин назад</span>
+                  <button class="btn btn--secondary btn--sm" type="button" data-toast="Проверка узлов запущена. Данные обновятся через несколько секунд." data-toast-icon="refresh">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                    Проверить
+                  </button>
+                </div>
+              </header>
+
+              <div class="lk-metrics">
+                <div class="lk-metric"><div class="lk-metric__value">5</div><span class="lk-metric__label">Всего серверов</span></div>
+                <div class="lk-metric"><div class="lk-metric__value success">3 <span class="beacon beacon--green" aria-hidden="true"></span></div><span class="lk-metric__label">Доступны</span></div>
+                <div class="lk-metric"><div class="lk-metric__value warning">1 <span class="beacon beacon--amber" aria-hidden="true"></span></div><span class="lk-metric__label">На проверке</span></div>
+                <div class="lk-metric"><div class="lk-metric__value danger">1 <span class="beacon beacon--red" aria-hidden="true"></span></div><span class="lk-metric__label">Недоступен</span></div>
+              </div>
+
+              <section class="card lk-cascade-card" aria-labelledby="lk-cascade-title">
+                <div class="lk-cascade-card__head">
+                  <div>
+                    <p class="eyebrow" style="margin-bottom:5px;">Общий маршрут</p>
+                    <h3 id="lk-cascade-title">Каскад AmneziaWG</h3>
+                  </div>
+                  <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+                </div>
+                <div class="lk-route" aria-label="Маршрут: Rivendell — Entry, Bree — Exit">
+                  <span class="lk-route__node">
+                    <svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg>
+                    <span><small><span class="country-flag country-flag--xs" data-country="RU" aria-hidden="true"></span>Entry · Россия</small>Rivendell</span>
+                  </span>
+                  <span class="lk-route__arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"></use></svg></span>
+                  <span class="lk-route__node">
+                    <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+                    <span><small><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Exit · Нидерланды</small>Bree</span>
+                  </span>
+                  <span class="chip chip--success">gate: известен</span>
+                </div>
+                <div class="lk-cascade-card__foot">
+                  <span class="live-dot"><span class="beacon beacon--green"></span>Выбран автоматически (gate_failover)</span>
+                  <span>Резервные Exit: Narsil, Isengard</span>
+                  <span>Профилей в каскаде: 2</span>
+                </div>
+              </section>
+
+              <section aria-labelledby="lk-servers-title">
+                <div class="lk-section-head">
+                  <h2 id="lk-servers-title">Серверы <span class="count count--soft">5</span></h2>
+                  <span class="chip">Данные на 14:32</span>
+                </div>
+                <div class="lk-servers">
+
+                  <article class="card lk-server" data-server-art="rivendell" style="--server-art: url('../assets/nodes/rivendell.webp')">
+                    <div class="lk-server__head">
+                      <div class="lk-server__id">
+                        <span class="lk-server__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="RU" aria-hidden="true"></span></span>
+                        <div>
+                          <h3 class="lk-server__name">Rivendell</h3>
+                          <div class="lk-server__country">Россия · Entry и Direct</div>
+                        </div>
+                      </div>
+                      <span class="badge badge--success"><span class="badge__dot"></span>Доступен</span>
+                    </div>
+                    <div class="chip-row">
+                      <span class="chip chip--gold">AmneziaWG</span>
+                      <span class="chip">Hy2</span>
+                      <span class="chip">Entry</span>
+                      <span class="chip">Direct</span>
+                    </div>
+                    <div class="lk-server__foot">
+                      <div class="lk-server__checked"><strong>Проверен 2 мин назад</strong>collector · 14:32</div>
+                      <div class="lk-capacity">
+                        <div class="lk-capacity__head"><span>Ёмкость</span><strong>34 / 100</strong></div>
+                        <div class="meter" role="progressbar" aria-label="Заполненность Rivendell" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34"><span class="meter__fill" style="width:34%"></span></div>
+                      </div>
+                    </div>
+                  </article>
+
+                  <article class="card lk-server" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                    <div class="lk-server__head">
+                      <div class="lk-server__id">
+                        <span class="lk-server__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span></span>
+                        <div>
+                          <h3 class="lk-server__name">Bree</h3>
+                          <div class="lk-server__country">Нидерланды · Exit и Direct</div>
+                        </div>
+                      </div>
+                      <span class="badge badge--success"><span class="badge__dot"></span>Доступен</span>
+                    </div>
+                    <div class="chip-row">
+                      <span class="chip chip--gold">AmneziaWG</span>
+                      <span class="chip">Hy2</span>
+                      <span class="chip">Mieru</span>
+                      <span class="chip">Exit</span>
+                    </div>
+                    <div class="lk-server__foot">
+                      <div class="lk-server__checked"><strong>Проверен 2 мин назад</strong>collector · 14:32</div>
+                      <div class="lk-capacity">
+                        <div class="lk-capacity__head"><span>Ёмкость</span><strong>48 / 100</strong></div>
+                        <div class="meter" role="progressbar" aria-label="Заполненность Bree" aria-valuemin="0" aria-valuemax="100" aria-valuenow="48"><span class="meter__fill" style="width:48%"></span></div>
+                      </div>
+                    </div>
+                  </article>
+
+                  <article class="card lk-server" data-server-art="narsil" style="--server-art: url('../assets/nodes/narsil.webp')">
+                    <div class="lk-server__head">
+                      <div class="lk-server__id">
+                        <span class="lk-server__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="US" aria-hidden="true"></span></span>
+                        <div>
+                          <h3 class="lk-server__name">Narsil</h3>
+                          <div class="lk-server__country">США · Exit и Direct</div>
+                        </div>
+                      </div>
+                      <span class="badge badge--success"><span class="badge__dot"></span>Доступен</span>
+                    </div>
+                    <div class="chip-row">
+                      <span class="chip chip--gold">AmneziaWG</span>
+                      <span class="chip">Hy2</span>
+                      <span class="chip">Exit</span>
+                      <span class="chip">Direct</span>
+                    </div>
+                    <div class="lk-server__foot">
+                      <div class="lk-server__checked"><strong>Проверен 2 мин назад</strong>collector · 14:32</div>
+                      <div class="lk-capacity">
+                        <div class="lk-capacity__head"><span>Ёмкость</span><strong>22 / 100</strong></div>
+                        <div class="meter" role="progressbar" aria-label="Заполненность Narsil" aria-valuemin="0" aria-valuemax="100" aria-valuenow="22"><span class="meter__fill" style="width:22%"></span></div>
+                      </div>
+                    </div>
+                  </article>
+
+                  <article class="card lk-server lk-server--checking" data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+                    <div class="lk-server__head">
+                      <div class="lk-server__id">
+                        <span class="lk-server__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span></span>
+                        <div>
+                          <h3 class="lk-server__name">Angmar</h3>
+                          <div class="lk-server__country">Нидерланды · Direct</div>
+                        </div>
+                      </div>
+                      <span class="badge badge--warning"><span class="badge__dot"></span>Проверка</span>
+                    </div>
+                    <div class="chip-row">
+                      <span class="chip chip--gold">Hy2</span>
+                      <span class="chip">Mieru</span>
+                      <span class="chip">Direct</span>
+                      <span class="chip chip--warning">Ёмкость 82%</span>
+                    </div>
+                    <div class="lk-server__foot">
+                      <div class="lk-server__checked"><strong>Проверка идёт · 14:31</strong>последний ответ 14:28</div>
+                      <div class="lk-capacity">
+                        <div class="lk-capacity__head"><span>Ёмкость</span><strong>82 / 100</strong></div>
+                        <div class="meter meter--warning" role="progressbar" aria-label="Заполненность Angmar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82"><span class="meter__fill" style="width:82%"></span></div>
+                      </div>
+                    </div>
+                  </article>
+
+                  <article class="card lk-server lk-server--down" data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+                    <div class="lk-server__head">
+                      <div class="lk-server__id">
+                        <span class="lk-server__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="FI" aria-hidden="true"></span></span>
+                        <div>
+                          <h3 class="lk-server__name">Isengard</h3>
+                          <div class="lk-server__country">Финляндия · Exit и Direct</div>
+                        </div>
+                      </div>
+                      <span class="badge badge--danger"><span class="badge__dot"></span>Недоступен</span>
+                    </div>
+                    <div class="chip-row">
+                      <span class="chip">Hy2</span>
+                      <span class="chip">Exit</span>
+                      <span class="chip">Direct</span>
+                    </div>
+                    <div class="lk-server__reason">
+                      <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                      <span>Узел не отвечает на проверки с 14:28. Ключи на нём не отзываются автоматически.</span>
+                    </div>
+                    <div class="lk-server__foot">
+                      <div class="lk-server__checked"><strong>Проверен 4 мин назад</strong>collector · 14:28</div>
+                      <div class="lk-capacity">
+                        <div class="lk-capacity__head"><span>Ёмкость</span><strong>47 / 100</strong></div>
+                        <div class="meter meter--danger" role="progressbar" aria-label="Заполненность Isengard" aria-valuemin="0" aria-valuemax="100" aria-valuenow="47"><span class="meter__fill" style="width:47%"></span></div>
+                      </div>
+                    </div>
+                  </article>
+
+                </div>
+              </section>
+            </div>
+
+            <aside class="lk-rail" aria-label="Сводка по архитектуре">
+              <section class="card">
+                <h2 class="rail-title">Каскады по протоколам</h2>
+                <div class="lk-proto-list">
+                  <div class="lk-proto-row">
+                    <div class="lk-proto-row__text"><strong>AmneziaWG</strong><span>Rivendell → Bree · каскад</span></div>
+                    <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+                  </div>
+                  <div class="lk-proto-row">
+                    <div class="lk-proto-row__text"><strong>Hy2</strong><span>Bree · прямой маршрут</span></div>
+                    <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+                  </div>
+                  <div class="lk-proto-row">
+                    <div class="lk-proto-row__text"><strong>Mieru</strong><span>Angmar · прямой маршрут</span></div>
+                    <span class="badge badge--warning"><span class="badge__dot"></span>Проверка</span>
+                  </div>
+                </div>
+              </section>
+
+              <section class="card">
+                <h2 class="rail-title">Как читать статусы</h2>
+                <div class="lk-rail-legend">
+                  <div class="lk-legend-row"><span class="beacon beacon--green" aria-hidden="true"></span><div><strong>Доступен</strong>Узел отвечает на проверки, ключи работают штатно.</div></div>
+                  <div class="lk-legend-row"><span class="beacon beacon--amber" aria-hidden="true"></span><div><strong>Проверка</strong>Идёт очередная проверка или узел отвечает медленно. Данные могут быть неполными.</div></div>
+                  <div class="lk-legend-row"><span class="beacon beacon--red" aria-hidden="true"></span><div><strong>Недоступен</strong>Узел не отвечает. Ключи не отзываются автоматически — дождитесь восстановления.</div></div>
+                </div>
+              </section>
+
+              <section class="card">
+                <h2 class="rail-title">Нужен другой сервер?</h2>
+                <div class="notice notice--gold">
+                  <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  <div>Если узел помечен «Недоступен», можно создать ключ на другом доступном сервере — он заработает сразу после настройки.</div>
+                </div>
+                <button class="btn btn--secondary btn--sm btn--block lk-rail__cta" type="button" data-sheet-open="create-sheet">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>
+                  Создать ключ
+                </button>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <!-- =========================================================
+             ЭКРАН 3 — ОПЛАТА
+             ========================================================= -->
+        <section class="lk-view" data-view="billing" data-title="Оплата" hidden aria-labelledby="lk-billing-title">
+          <div class="lk-grid">
+            <div class="lk-feed">
+
+              <header class="lk-page-head">
+                <div>
+                  <p class="eyebrow">Взнос за январь</p>
+                  <h1 id="lk-billing-title">Оплата</h1>
+                  <p>Один взнос покрывает профили, серверы и трафик. Итог округляется до 10 ₮, оплата подтверждается администратором.</p>
+                </div>
+                <div class="lk-page-head__actions">
+                  <span class="badge badge--warning"><span class="badge__dot"></span>К оплате</span>
+                </div>
+              </header>
+
+              <div class="gold-frame lk-billing-hero">
+                <div class="gold-frame__inner">
+                  <div class="lk-billing-hero__top">
+                    <div>
+                      <span class="eyebrow">Сумма к оплате</span>
+                      <div class="lk-amount"><strong class="gold-text">320</strong><span class="cur">₮</span></div>
+                      <p class="lk-billing-hero__meta">Оплатить до 1 февраля 2027 · тариф «Стандарт» · 4 ключа</p>
+                    </div>
+                    <span class="badge badge--warning"><span class="badge__dot"></span>Напоминание за 3 дня</span>
+                  </div>
+
+                  <div class="lk-breakdown" aria-label="Структура взноса">
+                    <div class="lk-breakdown__item">
+                      <div class="lk-breakdown__head"><span>Профили · 37,5%</span><strong>120 ₮</strong></div>
+                      <div class="meter" aria-hidden="true"><span class="meter__fill" style="width:38%"></span></div>
+                    </div>
+                    <div class="lk-breakdown__item">
+                      <div class="lk-breakdown__head"><span>Серверы · 37,5%</span><strong>120 ₮</strong></div>
+                      <div class="meter meter--teal" aria-hidden="true"><span class="meter__fill" style="width:38%"></span></div>
+                    </div>
+                    <div class="lk-breakdown__item">
+                      <div class="lk-breakdown__head"><span>Трафик · 25%</span><strong>80 ₮</strong></div>
+                      <div class="meter meter--success" aria-hidden="true"><span class="meter__fill" style="width:25%"></span></div>
+                    </div>
+                  </div>
+
+                  <div class="lk-billing-hero__actions">
+                    <button class="btn btn--priority btn--lg" type="button" data-sheet-open="pay-sheet">
+                      <svg class="icon" aria-hidden="true"><use href="#i-card"></use></svg>
+                      Оплатить 320 ₮
+                    </button>
+                    <button class="btn btn--secondary" type="button" data-toast="Напоминание отложено на 3 дня — до 28 января" data-toast-icon="clock">
+                      Отложить на 3 дня
+                    </button>
+                    <button class="btn btn--ghost" type="button" data-toast="Взнос = профили + серверы + трафик, итог округляется до 10 ₮" data-toast-icon="info">
+                      Как считается взнос
+                    </button>
+                  </div>
+                  <p class="lk-billing-hero__note">После отправки платёж попадёт на проверку администратору. До подтверждения баланс не меняется.</p>
+                </div>
+              </div>
+
+              <section class="card" aria-labelledby="lk-history-title">
+                <div class="lk-card-head">
+                  <h2 id="lk-history-title">История платежей</h2>
+                  <span class="chip">4 записи</span>
+                </div>
+                <div class="lk-history">
+                  <div class="lk-history__row">
+                    <div class="lk-history__main">
+                      <span class="lk-history__icon" aria-hidden="true"><svg class="icon"><use href="#i-send"></use></svg></span>
+                      <div class="lk-history__text"><strong>Январский взнос · СБП</strong><span>12 января 2027, 14:12</span></div>
+                    </div>
+                    <span class="lk-history__amount">320 ₮</span>
+                    <span class="badge badge--warning"><span class="badge__dot"></span>На проверке</span>
+                  </div>
+                  <div class="lk-history__row">
+                    <div class="lk-history__main">
+                      <span class="lk-history__icon" aria-hidden="true"><svg class="icon"><use href="#i-send"></use></svg></span>
+                      <div class="lk-history__text"><strong>Декабрьский взнос · СБП</strong><span>5 декабря 2026, 10:03</span></div>
+                    </div>
+                    <span class="lk-history__amount">300 ₮</span>
+                    <span class="badge badge--success"><span class="badge__dot"></span>Подтверждён</span>
+                  </div>
+                  <div class="lk-history__row">
+                    <div class="lk-history__main">
+                      <span class="lk-history__icon" aria-hidden="true"><svg class="icon"><use href="#i-card"></use></svg></span>
+                      <div class="lk-history__text"><strong>Ноябрьский взнос · Карта</strong><span>3 ноября 2026, 19:40</span></div>
+                    </div>
+                    <span class="lk-history__amount">300 ₮</span>
+                    <span class="badge badge--success"><span class="badge__dot"></span>Подтверждён</span>
+                  </div>
+                  <div class="lk-history__row">
+                    <div class="lk-history__main">
+                      <span class="lk-history__icon" aria-hidden="true"><svg class="icon"><use href="#i-send"></use></svg></span>
+                      <div class="lk-history__text"><strong>Октябрьский взнос · СБП</strong><span>2 октября 2026, 09:17</span></div>
+                    </div>
+                    <span class="lk-history__amount">300 ₮</span>
+                    <span class="badge badge--danger"><span class="badge__dot"></span>Отклонён</span>
+                  </div>
+                </div>
+                <div class="notice notice--warning" style="margin-top:12px;">
+                  <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  <div><strong>Платёж от 2 октября отклонён</strong>Причина: не найден перевод с указанной суммой. Если вы уверены в оплате, напишите администратору в Telegram.</div>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="lk-requisites-title">
+                <div class="lk-card-head">
+                  <h2 id="lk-requisites-title">Реквизиты и условия</h2>
+                  <span class="chip">СБП</span>
+                </div>
+                <details class="lk-details">
+                  <summary>
+                    Показать реквизиты для перевода
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                  </summary>
+                  <div class="lk-details__body">
+                    <div class="lk-req-row">
+                      <span class="lk-req-row__label">Получатель</span>
+                      <span class="lk-req-row__value">Avari · взносы <button class="lk-req-row__copy" type="button" data-copy="Avari · взносы" aria-label="Скопировать получателя"><svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg></button></span>
+                    </div>
+                    <div class="lk-req-row">
+                      <span class="lk-req-row__label">Банк</span>
+                      <span class="lk-req-row__value">Т-Банк <button class="lk-req-row__copy" type="button" data-copy="Т-Банк" aria-label="Скопировать банк"><svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg></button></span>
+                    </div>
+                    <div class="lk-req-row">
+                      <span class="lk-req-row__label">Телефон СБП</span>
+                      <span class="lk-req-row__value">+7 (999) 000-00-00 <button class="lk-req-row__copy" type="button" data-copy="+7 (999) 000-00-00" aria-label="Скопировать телефон"><svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg></button></span>
+                    </div>
+                    <div class="lk-req-row">
+                      <span class="lk-req-row__label">Назначение</span>
+                      <span class="lk-req-row__value">Взнос за январь 2027</span>
+                    </div>
+                  </div>
+                </details>
+                <p class="lk-billing-hero__note" style="margin-top:11px;">После перевода нажмите «Оплатить» и укажите комментарий — администратор сверит поступление и подтвердит платёж.</p>
+              </section>
+            </div>
+
+            <aside class="lk-rail" aria-label="Пояснения к оплате">
+              <section class="card">
+                <h2 class="rail-title">Из чего складывается взнос</h2>
+                <div class="lk-formula">
+                  <div class="lk-formula__row"><span>Профили · 37,5%</span><strong>120 ₮</strong></div>
+                  <div class="lk-formula__row"><span>Серверы · 37,5%</span><strong>120 ₮</strong></div>
+                  <div class="lk-formula__row"><span>Трафик · 25%</span><strong>80 ₮</strong></div>
+                  <hr class="divider">
+                  <div class="lk-formula__row"><span>Итого к оплате</span><strong class="gold">320 ₮</strong></div>
+                </div>
+                <div class="notice">
+                  <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  <div><strong>Округление до 10 ₮</strong>Сумма округляется до 10 ₮ шагами. Отрицательный баланс отображается явно и допустим.</div>
+                </div>
+              </section>
+
+              <section class="card">
+                <h2 class="rail-title">Лимиты «Стандарт»</h2>
+                <div class="lk-limits">
+                  <div class="meter-row">
+                    <div class="meter-row__head"><span>Ключи</span><strong>4 / 6</strong></div>
+                    <div class="meter" role="progressbar" aria-label="Использовано ключей" aria-valuemin="0" aria-valuemax="6" aria-valuenow="4"><span class="meter__fill" style="width:67%"></span></div>
+                  </div>
+                  <div class="meter-row">
+                    <div class="meter-row__head"><span>Трафик за месяц</span><strong>21,6 / 100 ГБ</strong></div>
+                    <div class="meter meter--teal" role="progressbar" aria-label="Использовано трафика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="22"><span class="meter__fill" style="width:22%"></span></div>
+                  </div>
+                  <div class="meter-row">
+                    <div class="meter-row__head"><span>Серверы</span><strong>3 / 5</strong></div>
+                    <div class="meter meter--success" role="progressbar" aria-label="Доступно серверов" aria-valuemin="0" aria-valuemax="5" aria-valuenow="3"><span class="meter__fill" style="width:60%"></span></div>
+                  </div>
+                </div>
+                <div class="notice" style="margin-top:12px;">
+                  <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  <div>Сверх лимита новый ключ создаётся черновиком и ждёт одобрения администратора.</div>
+                </div>
+              </section>
+
+              <section class="card">
+                <h2 class="rail-title">Поддержка оплаты</h2>
+                <p class="small muted" style="line-height:1.55;">Не проходит платёж или нужна помощь с суммой? Напишите администратору — он сверит поступление вручную.</p>
+                <button class="btn btn--secondary btn--sm btn--block lk-rail__cta" type="button" data-toast="Чат с администратором открывается в Telegram" data-toast-icon="send">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-send"></use></svg>
+                  Написать в Telegram
+                </button>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- ================= Mobile/tablet tabbar ================= -->
+    <nav class="lk-tabbar" aria-label="Основная навигация">
+      <button class="lk-tabbar__item" type="button" data-go="keys">
+        <svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>
+        <span>Ключи</span>
+      </button>
+      <button class="lk-tabbar__item" type="button" data-go="architecture">
+        <svg class="icon" aria-hidden="true"><use href="#i-route"></use></svg>
+        <span>Архитектура</span>
+      </button>
+      <button class="lk-tabbar__item" type="button" data-go="billing">
+        <svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg>
+        <span>Оплата</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- =========================================================
+       SHEETS
+       ========================================================= -->
+
+  <!-- Профиль и безопасность -->
+  <div class="sheet-root" id="profile-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--right lk-sheet-profile" role="dialog" aria-modal="true" aria-labelledby="profile-sheet-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Аккаунт</p>
+          <h2 class="sheet__title" id="profile-sheet-title">Профиль и безопасность</h2>
+          <p class="sheet__sub">Данные аккаунта, вход без пароля, Telegram и тема оформления.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <div class="lk-profile-card">
+          <span class="avatar avatar--lg" aria-hidden="true">А</span>
+          <div class="lk-profile-card__text">
+            <div class="lk-profile-card__name">Алексей</div>
+            <div class="lk-profile-card__meta">
+              <span>@alexey</span>
+              <span class="badge badge--gold">Стандарт</span>
+              <span class="badge badge--success">Активен</span>
+            </div>
+          </div>
+        </div>
+
+        <form id="lk-display-name-form" class="field">
+          <label class="field__label" for="lk-display-name">Отображаемое имя</label>
+          <div class="row row--nowrap">
+            <input class="input" id="lk-display-name" name="displayName" value="Алексей" autocomplete="name" maxlength="64">
+            <button class="btn btn--secondary btn--sm" type="submit">Сохранить</button>
+          </div>
+          <p class="field__hint">Имя показывается в кабинете и не меняет логин и роль.</p>
+        </form>
+
+        <div>
+          <p class="lk-sheet-section-title" style="margin-bottom:8px;">Вход без пароля</p>
+          <div class="lk-setting-list">
+            <div class="lk-setting-row">
+              <span class="lk-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-fingerprint"></use></svg></span>
+              <div class="lk-setting-row__text"><strong>MacBook Pro · Touch ID</strong><span>Этот браузер · добавлен 12 дек 2026</span></div>
+              <span class="badge badge--success">Этот</span>
+            </div>
+            <div class="lk-setting-row">
+              <span class="lk-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-fingerprint"></use></svg></span>
+              <div class="lk-setting-row__text"><strong>iPhone 15</strong><span>Резервный ключ · 3 янв 2027</span></div>
+              <button class="btn btn--ghost btn--sm" type="button" data-toast="Удаление passkey потребует подтверждения" data-toast-icon="trash">Удалить</button>
+            </div>
+          </div>
+          <button class="btn btn--soft btn--sm btn--block" type="button" style="margin-top:8px;" data-toast="Открывается системная регистрация passkey" data-toast-icon="fingerprint">
+            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>
+            Добавить passkey
+          </button>
+        </div>
+
+        <div>
+          <p class="lk-sheet-section-title" style="margin-bottom:8px;">Telegram и интеграции</p>
+          <div class="lk-setting-list">
+            <div class="lk-setting-row">
+              <span class="lk-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-send"></use></svg></span>
+              <div class="lk-setting-row__text"><strong>Telegram привязан</strong><span>@alexey_tg · вход в Mini App и уведомления</span></div>
+              <span class="badge badge--success">Активен</span>
+            </div>
+            <div class="lk-setting-row">
+              <span class="lk-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-key"></use></svg></span>
+              <div class="lk-setting-row__text"><strong>MCP-токены</strong><span>1 активный · 1 отозван</span></div>
+              <button class="btn btn--ghost btn--sm" type="button" data-toast="Раздел MCP-токенов откроется в следующей итерации" data-toast-icon="key">Открыть</button>
+            </div>
+            <div class="lk-setting-row">
+              <span class="lk-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
+              <div class="lk-setting-row__text"><strong>Код привязки</strong><span>Одноразовый код для входа из Mini App</span></div>
+              <button class="btn btn--ghost btn--sm" type="button" data-toast="Одноразовый код: EXAMPLE-ONLY-7K2M · действует 10 минут" data-toast-icon="copy">Получить</button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <p class="lk-sheet-section-title" style="margin-bottom:8px;">Тема оформления</p>
+          <div class="segmented segmented--block lk-theme-seg" role="group" aria-label="Тема оформления">
+            <button class="segmented__item" type="button" data-theme-set="keys" aria-pressed="true">Keys</button>
+            <button class="segmented__item" type="button" data-theme-set="light" aria-pressed="false">Light</button>
+            <button class="segmented__item" type="button" data-theme-set="tide" aria-pressed="false">Tide</button>
+          </div>
+          <p class="field__hint" style="margin-top:7px;">Keys — фирменная тёмная, Light — тёплый пергамент, Tide — классическая палитра Cluster.</p>
+        </div>
+
+        <div class="notice notice--gold">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+          <div><strong>Секреты не хранятся в браузере</strong>Конфигурация запрашивается заново при каждом открытии и очищается при закрытии окна.</div>
+        </div>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--danger" type="button" data-toast="Выход из аккаунта" data-toast-icon="logout">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-logout"></use></svg>
+          Выйти
+        </button>
+        <span class="spacer"></span>
+        <button class="btn btn--primary" type="button" data-sheet-close>Готово</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Создание ключа -->
+  <div class="sheet-root" id="create-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--bottom is-wide" role="dialog" aria-modal="true" aria-labelledby="create-sheet-title">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Новый профиль</p>
+          <h2 class="sheet__title" id="create-sheet-title">Создать ключ</h2>
+          <p class="sheet__sub">Название ключа — для списка; имя профиля собирается из выбранных параметров.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <form class="form-grid lk-sheet-form" id="lk-create-form" novalidate>
+          <div class="field">
+            <label class="field__label" for="lk-key-title">Название ключа <span class="optional">до 64 символов</span></label>
+            <input class="input" id="lk-key-title" name="title" type="text" placeholder="Например, мама, дочка, роутер" maxlength="64" autocomplete="off" aria-describedby="lk-key-title-hint lk-key-title-error">
+            <p class="field__hint" id="lk-key-title-hint">Любой текст — покажется заголовком в списке ключей. Например: «мама», «дочка», «роутер».</p>
+            <p class="field__error" id="lk-key-title-error" hidden>Укажите название ключа.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="lk-key-server">Сервер</label>
+            <select class="lk-sr-control" id="lk-key-server" name="server" tabindex="-1" aria-hidden="true">
+              <option value="angmar" selected>Angmar · Нидерланды — Direct · Hy2, Mieru (проверка)</option>
+              <option value="bree">Bree · Нидерланды — Exit и Direct · AWG, Hy2, Mieru</option>
+              <option value="rivendell">Rivendell · Россия — Entry и Direct · AWG, Hy2</option>
+              <option value="narsil">Narsil · США — Exit и Direct · AWG, Hy2</option>
+              <option value="isengard" disabled>Isengard · Финляндия — недоступен</option>
+            </select>
+            <div class="lk-choice-grid" role="radiogroup" aria-label="Доступные серверы">
+              <button class="lk-choice is-selected" type="button" role="radio" aria-checked="true" data-server-choice="angmar" data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+                <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="NL"></span></span>
+                <span class="lk-choice__body"><strong>Angmar</strong><span>Нидерланды · проверка</span></span>
+                <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+              </button>
+              <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="bree" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="NL"></span></span>
+                <span class="lk-choice__body"><strong>Bree</strong><span>Нидерланды · Exit и Direct</span></span>
+                <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+              </button>
+              <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="rivendell" data-server-art="rivendell" style="--server-art: url('../assets/nodes/rivendell.webp')">
+                <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="RU"></span></span>
+                <span class="lk-choice__body"><strong>Rivendell</strong><span>Россия · Entry и Direct</span></span>
+                <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+              </button>
+              <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="narsil" data-server-art="narsil" style="--server-art: url('../assets/nodes/narsil.webp')">
+                <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="US"></span></span>
+                <span class="lk-choice__body"><strong>Narsil</strong><span>США · Exit и Direct</span></span>
+                <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+              </button>
+              <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="isengard" disabled data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+                <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="FI"></span></span>
+                <span class="lk-choice__body"><strong>Isengard</strong><span>Финляндия · недоступен</span></span>
+                <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+              </button>
+            </div>
+            <p class="field__hint">Протокол и имя профиля обновятся под выбранный сервер.</p>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label class="field__label" for="lk-key-protocol">Протокол</label>
+              <div class="select-wrap">
+                <select class="select" id="lk-key-protocol" name="protocol">
+                  <option value="awg">AmneziaWG — AWG</option>
+                  <option value="hy2" selected>Hy2</option>
+                  <option value="mieru">Mieru</option>
+                </select>
+              </div>
+              <p class="field__hint">Доступны только протоколы выбранного сервера.</p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="lk-key-device">Тип устройства</label>
+              <div class="select-wrap">
+                <select class="select" id="lk-key-device" name="device">
+                  <option value="phone" selected>Phone — телефон</option>
+                  <option value="laptop">Laptop — ноутбук</option>
+                  <option value="pc">PC — компьютер</option>
+                  <option value="tablet">Tablet — планшет</option>
+                  <option value="router">Router — роутер</option>
+                  <option value="tv">TV — телевизор</option>
+                </select>
+              </div>
+              <p class="field__hint">Постфикс имени: Phone, Laptop, PC, Tablet, Router или TV.</p>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field__label" id="lk-route-label">Тип подключения</span>
+            <div class="segmented segmented--block" role="group" aria-labelledby="lk-route-label" data-segmented="route">
+              <button class="segmented__item is-active" type="button" data-value="direct" aria-pressed="true"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-right"></use></svg>Прямой</button>
+              <button class="segmented__item" type="button" data-value="cascade" aria-pressed="false"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-route"></use></svg>Каскад</button>
+            </div>
+            <p class="field__hint">В имени профиля: Direct или Cascade.</p>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="lk-key-name">Имя профиля <span class="optional">техническое · редактируемое</span></label>
+            <input class="input profile-name-input" id="lk-key-name" name="profileName" type="text" value="Angmar-NL-Hy2-Direct-Phone" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="lk-key-name-hint lk-key-name-error lk-name-warning">
+            <p class="field__hint" id="lk-key-name-hint">Формируется автоматически: Сервер-Страна-Протокол-Тип-Устройство · например <span class="gold">Angmar-NL-Hy2-Direct-Phone</span>. Используется в комментарии и имени файла конфигурации.</p>
+            <p class="field__error" id="lk-key-name-error" hidden>Укажите имя профиля.</p>
+          </div>
+
+          <div class="notice notice--warning name-warning" id="lk-name-warning" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+            <div><strong>Такое имя уже используется</strong><span id="lk-name-warning-text">Профиль с этим именем уже есть. Дубль разрешён — или выберите похожее имя из подсказок.</span></div>
+          </div>
+
+          <div class="name-suggest" id="lk-name-suggest" aria-live="polite"></div>
+        </form>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--ghost" type="button" data-sheet-close>Отмена</button>
+        <button class="btn btn--primary" type="submit" form="lk-create-form">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>
+          Создать ключ
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Конфигурация -->
+  <div class="sheet-root" id="config-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--center is-wide" role="dialog" aria-modal="true" aria-labelledby="config-sheet-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Подключение</p>
+          <h2 class="sheet__title" id="config-sheet-title">Ноутбук</h2>
+          <p class="sheet__sub mono" id="config-sheet-sub">Rivendell-RU-AWG-Cascade-Laptop</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <div class="lk-config-grid">
+          <div class="lk-qr">
+            <img src="../assets/qr-demo.svg" alt="QR-код демонстрационной конфигурации">
+            <div class="lk-qr__caption">VPN · демо-конфигурация</div>
+          </div>
+          <div class="lk-config-info">
+            <div>
+              <div class="lk-config-title" id="config-title">Ноутбук</div>
+              <div class="lk-config-sub mono" id="config-label">Rivendell-RU-AWG-Cascade-Laptop</div>
+            </div>
+            <div class="lk-meta-grid">
+              <div class="lk-meta-item"><small>Протокол</small><strong id="config-protocol">AmneziaWG</strong></div>
+              <div class="lk-meta-item"><small>Маршрут</small><strong id="config-route">Каскад</strong></div>
+              <div class="lk-meta-item"><small>Entry</small><strong id="config-entry">Rivendell · <span class="country-flag country-flag--xs" data-country="RU" aria-hidden="true"></span>RU</strong></div>
+              <div class="lk-meta-item"><small>Exit</small><strong id="config-exit">Bree · <span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>NL</strong></div>
+            </div>
+            <div class="secret-row">
+              <code id="config-uri">vpn://awg/EXAMPLE_ONLY_notebook_demo_payload</code>
+              <button class="btn btn--icon btn--sm" type="button" data-copy-target="#config-uri" data-copy-toast="Ссылка скопирована" aria-label="Скопировать ссылку">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+              </button>
+            </div>
+            <div class="lk-config-actions">
+              <button class="btn btn--primary btn--sm" type="button" data-download-config="Rivendell-RU-AWG-Cascade-Laptop" data-config-file="Rivendell-RU-AWG-Cascade-Laptop.conf">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>
+                Скачать .conf
+              </button>
+              <button class="btn btn--secondary btn--sm" type="button" data-copy-target="#config-uri" data-copy-toast="Ссылка скопирована">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+                Скопировать ссылку
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="notice notice--gold">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+          <div><strong>Секрет показывается по запросу</strong>Конфигурация не кешируется и не сохраняется в браузере. При закрытии окна данные очищаются.</div>
+        </div>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--primary" type="button" data-sheet-close>Готово</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Оплата -->
+  <div class="sheet-root" id="pay-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--bottom" role="dialog" aria-modal="true" aria-labelledby="pay-sheet-title">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Оплата</p>
+          <h2 class="sheet__title" id="pay-sheet-title">Оплатить взнос</h2>
+          <p class="sheet__sub">Тариф «Стандарт» · до 1 февраля 2027.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <form class="form-grid" id="lk-pay-form" novalidate>
+          <div class="field">
+            <label class="field__label" for="lk-pay-amount">Сумма <span class="optional">рекомендуемая — 320 ₮</span></label>
+            <div class="lk-pay-field">
+              <input class="input nums" id="lk-pay-amount" name="amount" inputmode="decimal" value="320" autocomplete="off">
+              <span class="lk-pay-field__cur" aria-hidden="true">₮</span>
+            </div>
+            <p class="field__hint">Можно изменить сумму — администратор сверит поступление по комментарию.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="lk-pay-note">Комментарий <span class="optional">необязательно</span></label>
+            <input class="input" id="lk-pay-note" name="note" type="text" placeholder="Например, перевод СБП в 14:40" maxlength="120" autocomplete="off">
+          </div>
+          <div class="secret-row">
+            <code>СБП · Т-Банк · +7 (999) 000-00-00</code>
+            <button class="btn btn--icon btn--sm" type="button" data-copy="+7 (999) 000-00-00" data-copy-toast="Номер скопирован" aria-label="Скопировать номер для СБП">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+            </button>
+          </div>
+          <div class="notice">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+            <div>После отправки заявка попадёт на проверку. Статус появится в истории платежей, а баланс обновится после подтверждения.</div>
+          </div>
+        </form>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--ghost" type="button" data-sheet-close>Отмена</button>
+        <button class="btn btn--primary" type="submit" form="lk-pay-form">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"></use></svg>
+          Отправить на проверку
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Детали ключа -->
+  <div class="sheet-root" id="details-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--right lk-sheet-details" role="dialog" aria-modal="true" aria-labelledby="details-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Ключ</p>
+          <h2 class="sheet__title" id="details-title">Ноутбук</h2>
+          <p class="sheet__sub mono" id="details-auto">Rivendell-RU-AWG-Cascade-Laptop</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <div class="row row--wrap">
+          <span class="badge badge--success" id="details-status"><span class="badge__dot"></span><span id="details-status-text">Работает</span></span>
+          <span class="chip chip--gold" id="details-protocol">AmneziaWG</span>
+        </div>
+        <div class="lk-details-meta">
+          <div class="lk-meta-item"><small>Маршрут</small><strong id="details-route">Каскад · Rivendell → Bree</strong></div>
+          <div class="lk-meta-item"><small>Страна</small><strong id="details-country"><span class="country-flag country-flag--xs" data-country="RU" aria-hidden="true"></span>Россия → <span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Нидерланды</strong></div>
+          <div class="lk-meta-item"><small>Трафик за месяц</small><strong id="details-traffic">14,2 ГБ</strong></div>
+          <div class="lk-meta-item"><small>Активность</small><strong id="details-activity">сегодня, 14:32</strong></div>
+        </div>
+        <div class="notice notice--gold lk-details-note">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <div id="details-note">Активный профиль. Каскад работает в штатном режиме, Exit Bree отвечает.</div>
+        </div>
+        <p class="field__hint">Секрет ключа не хранится в браузере: он запрашивается заново при каждом открытии конфигурации.</p>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--ghost" type="button" data-sheet-close>Закрыть</button>
+        <button class="btn btn--primary" type="button" id="details-connect" data-sheet-open="config-sheet" data-config-trigger>
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+          Подключиться
+        </button>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

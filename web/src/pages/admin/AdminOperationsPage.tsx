@@ -2,8 +2,26 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Operation } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
-import { Badge, Button, EmptyState, ErrorBanner, Spinner } from '../../components/ui';
+import { ErrorBanner, Spinner, EmptyState } from '../../components/ui';
+import { Badge, Btn, Icon } from '../../ds/ui';
 import { formatDateTime, shortId } from '../../lib/format';
+
+const OP_STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
+  applied: 'success',
+  pending: 'warning',
+  dispatched: 'info',
+  failed: 'danger',
+  unknown: 'neutral',
+};
+
+const OP_TYPE_LABEL: Record<string, string> = {
+  create_profile: 'Создание профиля',
+  rotate_profile: 'Ротация ключа',
+  revoke_profile: 'Отзыв профиля',
+  approve_registration: 'Одобрение заявки',
+  switch_cascade_exit: 'Переключение активного Exit',
+  gate_bootstrap: 'Bootstrap Gate',
+};
 
 export function AdminOperationsPage() {
   const { api } = useAuth();
@@ -11,26 +29,39 @@ export function AdminOperationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [status, setStatus] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
 
   const load = useCallback(async () => {
     setError(null);
+    setLoading(true);
     try {
-      const res = await api.adminListOperations(status ? { status } : {});
+      const res = await api.adminListOperations({
+        ...(status ? { status } : {}),
+        ...(typeFilter ? { type: typeFilter } : {}),
+      });
       setItems(res.items);
     } catch (err) {
       setError(err);
     } finally {
       setLoading(false);
     }
-  }, [api, status]);
+  }, [api, status, typeFilter]);
 
   useEffect(() => {
-    setLoading(true);
     void load();
   }, [load]);
 
   return (
-    <AdminLayout title="Операции" description="Наблюдение за асинхронными операциями outbox (202 + operation_id). Секретов и payload в операциях нет.">
+    <AdminLayout
+      title="Операции"
+      eyebrow="Админка / Журнал outbox"
+      description="Наблюдение за асинхронными операциями outbox (202 + operation_id). Секретов и payload в операциях нет."
+      actions={
+        <Btn variant="secondary" size="sm" icon="refresh" onClick={() => void load()} busy={loading}>
+          Обновить
+        </Btn>
+      }
+    >
       <div className="toolbar">
         <label className="inline-field">
           <span>Статус:</span>
@@ -43,9 +74,17 @@ export function AdminOperationsPage() {
             <option value="unknown">unknown</option>
           </select>
         </label>
-        <Button variant="secondary" size="sm" onClick={() => void load()} busy={loading}>
-          Обновить
-        </Button>
+        <label className="inline-field">
+          <span>Тип:</span>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Фильтр по типу операции">
+            <option value="">Все</option>
+            {Object.entries(OP_TYPE_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       {error !== null && <ErrorBanner error={error} title="Не удалось загрузить операции:" />}
       {loading && items.length === 0 ? (
@@ -53,7 +92,7 @@ export function AdminOperationsPage() {
       ) : items.length === 0 ? (
         <EmptyState>Операций нет.</EmptyState>
       ) : (
-        <div className="table-wrap card">
+        <div className="table-wrap card" style={{ padding: 0 }}>
           <table className="table">
             <thead>
               <tr>
@@ -75,29 +114,15 @@ export function AdminOperationsPage() {
                   <td title={op.operation_id}>
                     <code>{shortId(op.operation_id, 12)}</code>
                   </td>
-                  <td>{op.type}</td>
                   <td>
-                    <Badge
-                      tone={
-                        op.status === 'applied'
-                          ? 'success'
-                          : op.status === 'failed'
-                            ? 'danger'
-                            : op.status === 'unknown'
-                              ? 'warning'
-                              : 'info'
-                      }
-                    >
+                    {OP_TYPE_LABEL[op.type] ?? op.type} <span className="mono xs muted">{op.type}</span>
+                  </td>
+                  <td>
+                    <Badge tone={OP_STATUS_TONE[op.status] ?? 'neutral'} dot>
                       {op.status}
                     </Badge>
                   </td>
-                  <td>
-                    {op.profile_id ? (
-                      <code title={op.profile_id}>{shortId(op.profile_id, 10)}</code>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
+                  <td>{op.profile_id ? <code title={op.profile_id}>{shortId(op.profile_id, 10)}</code> : '—'}</td>
                   <td>{op.node_id ? <code title={op.node_id}>{shortId(op.node_id, 10)}</code> : '—'}</td>
                   <td>{op.protocol ?? '—'}</td>
                   <td>{op.attempts}</td>
@@ -110,6 +135,11 @@ export function AdminOperationsPage() {
           </table>
         </div>
       )}
+      <p className="small muted row">
+        <Icon name="shield-check" />
+        Идемпотентность: повторная отправка с тем же Idempotency-Key не создаёт дубль — возвращается исходный
+        operation_id. Секреты и payload в операциях не хранятся.
+      </p>
     </AdminLayout>
   );
 }

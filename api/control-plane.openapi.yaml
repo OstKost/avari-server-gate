@@ -804,6 +804,42 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /v1/me/visits:
+    post:
+      tags: [Account]
+      summary: Отметить первый вход в веб-кабинет или Telegram Mini App
+      description: |
+        Доступно только active-пользователю. Первый вызов для поверхности
+        (`cabinet|tma`) атомарно фиксирует время входа и ставит уведомление
+        администраторам из `telegram_bot.allowed_user_ids` в outbox бота.
+        Повторные вызовы возвращают `first_visit=false` и новых уведомлений не
+        создают. Для роли `admin` время фиксируется, но уведомление не создаётся.
+      operationId: markMyVisit
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVisitRequest'
+      responses:
+        '200':
+          description: Визит отмечен
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordVisitResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /v1/availability:
     get:
       tags: [Availability]
@@ -2990,6 +3026,25 @@ components:
           $ref: '#/components/schemas/RegistrationRequest'
         bootstrap:
           $ref: '#/components/schemas/BootstrapProvisioning'
+    VisitSurface:
+      type: string
+      enum: [cabinet, tma]
+    RecordVisitRequest:
+      type: object
+      additionalProperties: false
+      required: [surface]
+      properties:
+        surface:
+          $ref: '#/components/schemas/VisitSurface'
+    RecordVisitResponse:
+      type: object
+      required: [surface, first_visit]
+      properties:
+        surface:
+          $ref: '#/components/schemas/VisitSurface'
+        first_visit:
+          type: boolean
+          description: true только для первого зафиксированного входа на эту поверхность.
     RegistrationListResponse:
       type: object
       required: [items, next_cursor]

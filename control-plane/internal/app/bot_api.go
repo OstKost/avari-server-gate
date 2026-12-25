@@ -34,15 +34,22 @@ func deriveBotAPIKey(botToken string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (a *App) authenticateBotRequest(w http.ResponseWriter, r *http.Request) (*botCaller, bool) {
+func (a *App) authenticateBotAPIKey(w http.ResponseWriter, r *http.Request) bool {
 	if a.Cfg.TelegramBotToken == "" {
 		a.writeError(w, r, errf(http.StatusServiceUnavailable, "BOT_API_DISABLED", "Telegram bot API is not configured"))
-		return nil, false
+		return false
 	}
 	provided := strings.TrimSpace(r.Header.Get(botAPIKeyHeader))
 	expected := deriveBotAPIKey(a.Cfg.TelegramBotToken)
 	if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
 		a.writeError(w, r, errf(http.StatusUnauthorized, "UNAUTHENTICATED", "Invalid bot API credentials"))
+		return false
+	}
+	return true
+}
+
+func (a *App) authenticateBotRequest(w http.ResponseWriter, r *http.Request) (*botCaller, bool) {
+	if !a.authenticateBotAPIKey(w, r) {
 		return nil, false
 	}
 	rawTG := strings.TrimSpace(r.Header.Get(telegramUserIDHeader))

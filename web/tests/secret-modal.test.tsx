@@ -75,9 +75,9 @@ describe('profile secret modal: POST only, no-store, QR, downloads, cleanup', ()
     // Скачивание .conf
     await user.click(within(dialog).getByRole('button', { name: 'Скачать .conf' }));
     expect(downloads.blobs).toHaveLength(1);
-    expect(downloads.blobs[0]!.name).toMatch(/^avari-awg-direct-.*\.conf$/);
+    expect(downloads.blobs[0]!.name).toMatch(/^Bree-NL-AWG-Direct-Laptop\.conf$/);
     expect(await downloads.blobs[0]!.blob.text()).toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
-    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalled());
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalled(), { timeout: 2500 });
 
     // Скачивание QR (SVG, self-hosted)
     await user.click(within(dialog).getByRole('button', { name: 'Скачать QR (SVG)' }));
@@ -131,7 +131,7 @@ describe('profile secret modal: POST only, no-store, QR, downloads, cleanup', ()
     await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
     h.renderApp(`/app/profiles/${IDS.profileTablet}`);
     await screen.findByRole('heading', { name: 'Планшет' });
-    expect(screen.getByText('не работает / сервер недоступен')).toBeInTheDocument();
+    expect(screen.getAllByText('не работает / сервер недоступен').length).toBeGreaterThan(0);
     expect(screen.getByText(/Профиль не работает \/ сервер недоступен/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Показать QR и скачать' })).toBeDisabled();
   });

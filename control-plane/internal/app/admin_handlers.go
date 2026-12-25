@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"avari-control-plane/internal/cpsec"
 	"avari-control-plane/internal/store"
 )
 
@@ -577,27 +576,25 @@ func (a *App) handleAdminIssueRecoveryCode(w http.ResponseWriter, r *http.Reques
 		a.writeError(w, r, errNotFound("USER_NOT_FOUND"))
 		return
 	}
-	code, err := cpsec.RandomCode(12)
+	code, expiresAt, err := a.issuePasswordResetCode(ctx, user, now)
 	if err != nil {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
-	ttl := time.Duration(a.Cfg.Settings.AdminCodeTTLMinutes) * time.Minute
-	oc := &store.OneTimeCode{ID: newID(), UserID: user.ID, Purpose: "password_reset", CodeHash: cpsec.HashToken("password_reset:"+user.ID, code), ExpiresAt: now.Add(ttl), CreatedAt: now}
-	// Ответ с plaintext-кодом не кэшируется в idempotency_keys и не реплеится:
-	// каждый вызов генерирует новый код и инвалидирует предыдущие неиспользованные.
-	if err := a.Store.WithTx(ctx, func(tx store.Store) error {
-		if err := tx.InvalidateOneTimeCodes(ctx, user.ID, "password_reset", now); err != nil {
-			return err
-		}
-		return tx.CreateOneTimeCode(ctx, oc)
-	}); err != nil {
-		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
-		return
-	}
+	_ = a.Store.ResolvePendingRecoveryRequests(ctx, user.ID, now)
+	a.enqueueAdminNotification(ctx, adminNotificationInput{
+		Kind:   adminNotifPasswordResetOTP,
+		UserID: user.ID,
+		Login:  user.Login,
+		Payload: map[string]any{
+			"user_id": user.ID,
+		},
+		Code: code,
+		TTL:  expiresAt.Sub(now),
+	})
 	a.audit(ctx, r, ac, "admin.user.recovery_code_issued", "user", userID, "", "success", auditMeta{"reason": req.Reason})
 	setNoStore(w)
-	writeJSON(w, http.StatusCreated, map[string]any{"user_id": user.ID, "code": code, "expires_at": fmtTS(oc.ExpiresAt)})
+	writeJSON(w, http.StatusCreated, map[string]any{"user_id": user.ID, "code": code, "expires_at": fmtTS(expiresAt)})
 }
 
 func (a *App) handleAdminRevokeUserSessions(w http.ResponseWriter, r *http.Request) {

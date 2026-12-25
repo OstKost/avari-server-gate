@@ -72,6 +72,9 @@ func (b *Bot) Run(ctx context.Context) error {
 	if err := b.applyRuntimeConfig(ctx); err != nil {
 		return err
 	}
+	if b.controlPlaneURL != "" && b.controlPlaneKey != "" {
+		go b.runRecoveryLoop(ctx)
+	}
 	b.logger.Printf("avari-bot started username=@%s start_url=%s", me.Username, b.cfg.StartURL)
 
 	var offset int64

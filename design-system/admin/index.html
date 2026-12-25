@@ -1,0 +1,1285 @@
+<!doctype html>
+<html lang="ru" data-theme="keys">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мониторинг — Avari.Gate · Админ-панель</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/avari-mark.svg">
+  <script src="../js/theme-init.js"></script>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/admin.css">
+  <script defer src="../js/ui.js"></script>
+  <script defer src="../js/admin.js"></script>
+</head>
+<body class="ad-body">
+  <a class="sr-only" href="#ad-main">Перейти к содержимому</a>
+
+  <div class="ad-app">
+    <div class="ad-sidebar-scrim" data-sidebar-scrim aria-hidden="true"></div>
+
+    <!-- ================= Sidebar ================= -->
+    <aside class="ad-sidebar" id="ad-sidebar" data-sidebar aria-label="Навигация админ-панели">
+      <a class="brand ad-sidebar__brand" href="#monitoring" data-go="monitoring" aria-label="Avari.Gate — админ-панель">
+        <img class="brand__mark" src="../assets/avari-mark.svg" alt="">
+        <span class="brand__text">
+          <span class="brand__name">Avari<span class="brand__accent">.Gate</span></span>
+          <span class="brand__caption">Админ-панель · v3.0</span>
+        </span>
+      </a>
+
+      <div class="ad-group">
+        <p class="ad-group__label">Контур</p>
+        <nav class="ad-nav" aria-label="Разделы админ-панели">
+          <button class="ad-nav__item" type="button" data-go="monitoring">
+            <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
+            <span>Мониторинг</span>
+          </button>
+          <button class="ad-nav__item" type="button" data-go="requests">
+            <svg class="icon" aria-hidden="true"><use href="#i-inbox"></use></svg>
+            <span>Заявки</span>
+            <span class="count">3</span>
+          </button>
+          <button class="ad-nav__item" type="button" data-go="infra">
+            <svg class="icon" aria-hidden="true"><use href="#i-server"></use></svg>
+            <span>Узлы и каскады</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="ad-group">
+        <p class="ad-group__label">Служебное</p>
+        <div class="ad-nav">
+          <button class="ad-nav__item" type="button" data-sheet-open="ops-sheet">
+            <svg class="icon" aria-hidden="true"><use href="#i-terminal"></use></svg>
+            <span>Операции</span>
+            <span class="chip">2</span>
+          </button>
+          <button class="ad-nav__item" type="button" data-sheet-open="audit-sheet">
+            <svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg>
+            <span>Аудит</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ad-sidebar__spacer"></div>
+
+      <div class="ad-sidebar__note">
+        <strong>Изменения — через outbox</strong>
+        Критические действия требуют свежий step-up и создают запись в аудите. Секреты не логируются.
+      </div>
+
+      <div class="ad-sidebar__footer">
+        <div class="theme-switch" role="group" aria-label="Тема оформления">
+          <button type="button" data-theme-set="keys" aria-pressed="true">Keys</button>
+          <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-set="tide" aria-pressed="false">Tide</button>
+        </div>
+        <button class="ad-me" type="button" data-sheet-open="admin-profile-sheet" aria-label="Профиль администратора">
+          <span class="avatar avatar--sm" aria-hidden="true">А</span>
+          <span class="ad-me__text"><strong>Админ</strong><span>admin · root</span></span>
+          <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ================= Main ================= -->
+    <div class="ad-main">
+      <header class="ad-topbar">
+        <div class="ad-topbar__inner">
+          <button class="btn btn--icon btn--ghost btn--sm ad-topbar__menu" type="button" data-sidebar-toggle aria-label="Открыть меню" aria-expanded="false" aria-controls="ad-sidebar">
+            <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+          </button>
+          <div class="ad-breadcrumb" aria-label="Текущий раздел">
+            <span>Админка</span>
+            <span class="ad-crumb-slash" aria-hidden="true">/</span>
+            <strong data-view-title>Мониторинг</strong>
+          </div>
+          <div class="ad-topbar__spacer"></div>
+          <div class="ad-topbar__actions">
+            <div class="ad-api" title="Активный API-узел и состояние связи">
+              <span class="ad-api__dot" aria-hidden="true"></span>
+              <div class="select-wrap">
+                <select class="ad-api__select" id="ad-api-select" aria-label="Выбранный API-узел">
+                  <option value="a" selected>API · Узел A</option>
+                  <option value="b">API · Узел B (резерв)</option>
+                </select>
+              </div>
+              <span class="ad-api__status" data-api-status>стабильно</span>
+            </div>
+
+            <div class="ad-search" role="search">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+              <label class="sr-only" for="ad-global-search">Поиск по кластеру</label>
+              <input class="input" id="ad-global-search" type="search" placeholder="Поиск по кластеру" autocomplete="off">
+            </div>
+
+            <button class="btn btn--icon btn--ghost ad-icon-btn" type="button" aria-label="Уведомления: 2 новых" data-toast="2 новых уведомления: операция applying и заявка ivan.petrov" data-toast-icon="bell">
+              <svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg>
+              <span class="count" aria-hidden="true">2</span>
+            </button>
+
+            <button class="ad-admin-btn" type="button" data-sheet-open="admin-profile-sheet" aria-label="Профиль администратора">
+              <span class="avatar" aria-hidden="true">А</span>
+              <span class="ad-admin-btn__name" aria-hidden="true">Админ</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="ad-content" id="ad-main">
+
+        <!-- =========================================================
+             ЭКРАН 1 — МОНИТОРИНГ
+             ========================================================= -->
+        <section class="ad-view" data-view="monitoring" data-title="Мониторинг" aria-labelledby="ad-mon-title">
+          <header class="ad-page-head">
+            <div>
+              <p class="eyebrow">Админка / Обзор кластера</p>
+              <h1 id="ad-mon-title">Мониторинг кластера</h1>
+              <p>Сначала аварии и проблемы, затем потенциальные блокировки и рабочие объекты. Проверки выполняются с выбранного API-узла.</p>
+            </div>
+            <div class="ad-page-head__actions">
+              <span class="ad-sync" title="Последняя синхронизация"><span class="beacon beacon--green" aria-hidden="true"></span>Данные свежие · <span data-sync-time>14:32:08</span></span>
+              <button class="btn btn--secondary btn--sm" type="button" data-refresh-demo>
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                Обновить
+              </button>
+              <button class="btn btn--primary btn--sm" type="button" data-toast="Проверка всех зон запущена: опрашиваем узлы и Collector" data-toast-icon="zap">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-zap"></use></svg>
+                Проверить все
+              </button>
+            </div>
+          </header>
+
+          <div class="ad-metrics">
+            <div class="ad-metric">
+              <span class="ad-metric__icon ad-metric__icon--warning" aria-hidden="true"><svg class="icon"><use href="#i-server"></use></svg></span>
+              <div class="ad-metric__body">
+                <div class="ad-metric__value">3 / 5</div>
+                <span class="ad-metric__label">Узлы онлайн</span>
+              </div>
+            </div>
+            <div class="ad-metric">
+              <span class="ad-metric__icon ad-metric__icon--warning" aria-hidden="true"><svg class="icon"><use href="#i-route"></use></svg></span>
+              <div class="ad-metric__body">
+                <div class="ad-metric__value">2 / 3</div>
+                <span class="ad-metric__label">Активные Exit</span>
+              </div>
+            </div>
+            <div class="ad-metric">
+              <span class="ad-metric__icon" aria-hidden="true"><svg class="icon"><use href="#i-inbox"></use></svg></span>
+              <div class="ad-metric__body">
+                <div class="ad-metric__value">3</div>
+                <span class="ad-metric__label">Заявки ждут решения</span>
+              </div>
+            </div>
+            <div class="ad-metric">
+              <span class="ad-metric__icon ad-metric__icon--teal" aria-hidden="true"><svg class="icon"><use href="#i-activity"></use></svg></span>
+              <div class="ad-metric__body">
+                <div class="ad-metric__value">2</div>
+                <span class="ad-metric__label">Операции pending / applying</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="ad-main-grid">
+            <div class="ad-col">
+
+              <section aria-label="Зоны мониторинга">
+                <details class="ad-zone ad-zone--critical" open>
+                  <summary class="ad-zone__head">
+                    <span class="ad-zone__title">
+                      <span class="ad-zone__count">1</span>
+                      Проблемы и аварии
+                    </span>
+                    <span class="ad-zone__head-right">
+                      <span class="ad-zone__meta">Требуют действия</span>
+                      <svg class="icon ad-zone__chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                    </span>
+                  </summary>
+                  <div class="ad-zone__body">
+                    <article class="ad-issue" data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+                      <div class="ad-issue__head">
+                        <div class="ad-issue__identity">
+                          <span class="ad-issue__icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
+                          <div>
+                            <h2 class="ad-issue__title">Узел Isengard недоступен</h2>
+                            <p class="ad-issue__consequence">Узел не отвечает на проверки с 14:28. 3 профиля на узле недоступны, резервный Exit каскадов AmneziaWG и Hy2 выведен из пула. Ключи не отзываются автоматически — дождитесь восстановления узла.</p>
+                          </div>
+                        </div>
+                        <span class="badge badge--danger"><span class="badge__dot"></span>Недоступен</span>
+                      </div>
+                      <div class="ad-issue__meta">
+                        <span class="chip chip--danger">3 профиля</span>
+                        <span class="chip"><span class="country-flag country-flag--xs" data-country="FI" aria-hidden="true"></span>Финляндия · FI</span>
+                        <span class="chip">Hy2 · Exit и Direct</span>
+                        <span class="chip">последний ответ 14:28</span>
+                      </div>
+                      <div class="ad-issue__actions">
+                        <button class="btn btn--secondary btn--sm" type="button" data-sheet-open="check-sheet">
+                          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-search"></use></svg>
+                          Детальная проверка
+                        </button>
+                        <button class="btn btn--primary btn--sm" type="button" data-toast="Проверка Isengard запущена. Результат появится в зоне мониторинга." data-toast-icon="refresh">
+                          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                          Повторить проверку
+                        </button>
+                        <span class="ad-issue__note">Рекомендация: проверить сеть узла или исключить Isengard из пула Exit до восстановления.</span>
+                      </div>
+                    </article>
+                  </div>
+                </details>
+
+                <details class="ad-zone ad-zone--warning" open style="margin-top:10px;">
+                  <summary class="ad-zone__head">
+                    <span class="ad-zone__title">
+                      <span class="ad-zone__count">2</span>
+                      Потенциальные проблемы
+                    </span>
+                    <span class="ad-zone__head-right">
+                      <span class="ad-zone__meta">Наблюдать</span>
+                      <svg class="icon ad-zone__chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                    </span>
+                  </summary>
+                  <div class="ad-zone__body">
+                    <article class="ad-issue" data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+                      <div class="ad-issue__head">
+                        <div class="ad-issue__identity">
+                          <span class="ad-issue__icon" aria-hidden="true"><svg class="icon"><use href="#i-activity"></use></svg></span>
+                          <div>
+                            <h2 class="ad-issue__title">Ёмкость Angmar · Mieru — 82%</h2>
+                            <p class="ad-issue__consequence">Свободно 90 слотов из 500. При 90% новые профили начнут получать отказ NO_ELIGIBLE_NODE. Узел также на внеочередной проверке с 14:31.</p>
+                          </div>
+                        </div>
+                        <span class="badge badge--warning"><span class="badge__dot"></span>Порог 80%</span>
+                      </div>
+                      <div class="ad-issue__meta">
+                        <span class="chip"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Angmar · NL</span>
+                        <span class="chip chip--warning">Mieru 410 / 500</span>
+                        <span class="chip">проверка с 14:31</span>
+                      </div>
+                      <div class="ad-issue__actions">
+                        <div class="meter meter--warning" style="width:180px; flex:0 1 180px;" role="progressbar" aria-label="Заполненность Angmar Mieru" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82"><span class="meter__fill" style="width:82%"></span></div>
+                        <button class="btn btn--secondary btn--sm" type="button" data-go="infra">
+                          Открыть узел
+                        </button>
+                        <span class="ad-issue__note">Порог предупреждения — 80% заполненности протокола.</span>
+                      </div>
+                    </article>
+
+                    <article class="ad-issue">
+                      <div class="ad-issue__head">
+                        <div class="ad-issue__identity">
+                          <span class="ad-issue__icon" aria-hidden="true"><svg class="icon"><use href="#i-shield-alert"></use></svg></span>
+                          <div>
+                            <h2 class="ad-issue__title">Hy2: состояние Gate неизвестно</h2>
+                            <p class="ad-issue__consequence">Gate не ответил на последнюю проверку. Активный Exit и здоровье пула Hy2 могут быть устаревшими, ручной switch заблокирован до восстановления связи. Прямые подключения Hy2 работают.</p>
+                          </div>
+                        </div>
+                        <span class="badge badge--warning"><span class="badge__dot"></span>gate: unknown</span>
+                      </div>
+                      <div class="ad-issue__meta">
+                        <span class="chip">последние данные 14:29</span>
+                        <span class="chip">прямой маршрут доступен</span>
+                      </div>
+                      <div class="ad-issue__actions">
+                        <button class="btn btn--secondary btn--sm" type="button" data-go="infra">
+                          Открыть каскады
+                        </button>
+                        <span class="ad-issue__note">Не показываем выдуманное состояние: switch станет доступен после ответа Gate.</span>
+                      </div>
+                    </article>
+                  </div>
+                </details>
+
+                <details class="ad-zone ad-zone--healthy" open style="margin-top:10px;">
+                  <summary class="ad-zone__head">
+                    <span class="ad-zone__title">
+                      <span class="ad-zone__count">3</span>
+                      Рабочие объекты
+                    </span>
+                    <span class="ad-zone__head-right">
+                      <span class="ad-zone__meta">Норма · Collector отвечает</span>
+                      <svg class="icon ad-zone__chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                    </span>
+                  </summary>
+                  <div class="ad-zone__body">
+                    <div class="ad-health-grid">
+                      <div class="ad-health-item" data-server-art="rivendell" style="--server-art: url('../assets/nodes/rivendell.webp')"><span class="beacon beacon--green" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="RU" aria-hidden="true"></span><strong>Rivendell</strong><span>34% · 14:32</span></div>
+                      <div class="ad-health-item" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')"><span class="beacon beacon--green" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span><strong>Bree</strong><span>48% · 14:32</span></div>
+                      <div class="ad-health-item" data-server-art="narsil" style="--server-art: url('../assets/nodes/narsil.webp')"><span class="beacon beacon--green" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="US" aria-hidden="true"></span><strong>Narsil</strong><span>22% · 14:32</span></div>
+                    </div>
+                  </div>
+                </details>
+              </section>
+
+              <section class="card ad-card" aria-labelledby="ad-ops-title">
+                <div class="ad-card__head">
+                  <h2 id="ad-ops-title"><svg class="icon" aria-hidden="true"><use href="#i-terminal"></use></svg>Последние операции</h2>
+                  <button class="btn btn--ghost btn--sm" type="button" data-sheet-open="ops-sheet">
+                    Все операции
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+                  </button>
+                </div>
+                <div class="table-wrap" style="border-radius:14px;">
+                  <table class="table table--compact">
+                    <thead>
+                      <tr>
+                        <th>operation_id</th>
+                        <th>Тип</th>
+                        <th>Статус</th>
+                        <th>Цель</th>
+                        <th>Создана</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><code>op_7f3a</code></td>
+                        <td>switch_exit</td>
+                        <td><span class="badge badge--info"><span class="badge__dot"></span>applying</span></td>
+                        <td>AmneziaWG → Narsil</td>
+                        <td class="mono xs">14:31</td>
+                      </tr>
+                      <tr>
+                        <td><code>op_91c2</code></td>
+                        <td>health_recheck</td>
+                        <td><span class="badge badge--warning"><span class="badge__dot"></span>pending</span></td>
+                        <td>Isengard</td>
+                        <td class="mono xs">14:30</td>
+                      </tr>
+                      <tr>
+                        <td><code>op_44ad</code></td>
+                        <td>rotate_secret</td>
+                        <td><span class="badge badge--success"><span class="badge__dot"></span>applied</span></td>
+                        <td class="mono xs">Rivendell-RU-AWG-Cascade-Laptop</td>
+                        <td class="mono xs">14:12</td>
+                      </tr>
+                      <tr>
+                        <td><code>op_20be</code></td>
+                        <td>bootstrap_profile</td>
+                        <td><span class="badge badge--danger"><span class="badge__dot"></span>failed</span></td>
+                        <td class="mono xs">Angmar-NL-Hy2-Direct-Phone</td>
+                        <td class="mono xs">13:58</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+
+            <!-- Inspector -->
+            <aside class="ad-aside" aria-label="Инспектор">
+              <section class="card ad-inspector">
+                <div class="ad-inspector__head">
+                  <h2><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>Инспектор</h2>
+                  <span class="chip">Isengard</span>
+                </div>
+                <div class="ad-inspector__entity" data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+                  <span class="ad-inspector__entity-icon" aria-hidden="true"><svg class="icon"><use href="#i-server"></use></svg></span>
+                  <div class="ad-inspector__entity-text">
+                    <strong>Isengard · Exit</strong>
+                    <span><span class="country-flag country-flag--xs" data-country="FI" aria-hidden="true"></span>Финляндия · Hy2 · Exit и Direct</span>
+                  </div>
+                </div>
+                <div class="ad-inspector__meta">
+                  <div class="ad-inspector__meta-item"><small>Профилей</small><strong>3 затронуто</strong></div>
+                  <div class="ad-inspector__meta-item"><small>Последний ответ</small><strong>14:28 · 4 мин</strong></div>
+                  <div class="ad-inspector__meta-item"><small>Collector</small><strong>stale · partial</strong></div>
+                  <div class="ad-inspector__meta-item"><small>Exit в пуле</small><strong>выведен</strong></div>
+                </div>
+
+                <p class="ad-subhead">Проверки <span>14:28</span></p>
+                <div class="ad-checks">
+                  <div class="ad-check-row">
+                    <span class="ad-check-row__name"><svg class="icon" aria-hidden="true"><use href="#i-globe"></use></svg>TCP 443</span>
+                    <span class="badge badge--success"><span class="badge__dot"></span>Доступен</span>
+                  </div>
+                  <div class="ad-check-row">
+                    <span class="ad-check-row__name"><svg class="icon" aria-hidden="true"><use href="#i-wifi"></use></svg>UDP 51820</span>
+                    <span class="badge badge--danger"><span class="badge__dot"></span>Таймаут</span>
+                  </div>
+                  <div class="ad-check-row">
+                    <span class="ad-check-row__name"><svg class="icon" aria-hidden="true"><use href="#i-route"></use></svg>Gate egress</span>
+                    <span class="badge badge--warning"><span class="badge__dot"></span>Degraded</span>
+                  </div>
+                  <div class="ad-check-row">
+                    <span class="ad-check-row__name"><svg class="icon" aria-hidden="true"><use href="#i-hard-drive"></use></svg>Collector</span>
+                    <span class="badge badge--warning"><span class="badge__dot"></span>Stale</span>
+                  </div>
+                </div>
+
+                <div class="ad-inspector__actions">
+                  <button class="btn btn--secondary btn--sm" type="button" data-sheet-open="check-sheet">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-search"></use></svg>
+                    Детальная проверка
+                  </button>
+                  <button class="btn btn--primary btn--sm" type="button" data-toast="Проверка Isengard запущена · операция op_91c2" data-toast-icon="refresh">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                    Проверить
+                  </button>
+                </div>
+
+                <div class="ad-tracker">
+                  <div class="ad-tracker__head">
+                    <span class="ad-subhead" style="margin:0;">Операция</span>
+                    <span class="ad-tracker__id">op_7f3a · switch_exit</span>
+                  </div>
+                  <div class="ad-tracker__steps">
+                    <div class="ad-tracker__step is-done"><span class="ad-tracker__marker" aria-hidden="true"></span>Принято локально</div>
+                    <div class="ad-tracker__step is-done"><span class="ad-tracker__marker" aria-hidden="true"></span>Реплицировано на Owner</div>
+                    <div class="ad-tracker__step is-current"><span class="ad-tracker__marker" aria-hidden="true"></span>Применяется · ожидание Gate</div>
+                    <div class="ad-tracker__step"><span class="ad-tracker__marker" aria-hidden="true"></span>Применено</div>
+                  </div>
+                  <p class="ad-tracker__foot">AmneziaWG: активный Exit меняется на Narsil · 14 профилей. До применения маршрут не меняется.</p>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <!-- =========================================================
+             ЭКРАН 2 — ЗАЯВКИ
+             ========================================================= -->
+        <section class="ad-view" data-view="requests" data-title="Заявки" hidden aria-labelledby="ad-req-title">
+          <header class="ad-page-head">
+            <div>
+              <p class="eyebrow">Админка / Очередь заявок</p>
+              <h1 id="ad-req-title">Заявки</h1>
+              <p>Новые регистрации и сбросы пароля. Одобрение запускает bootstrap первого ключа; при отсутствии доступного узла заявка остаётся в ожидании.</p>
+            </div>
+            <div class="ad-page-head__actions">
+              <span class="badge badge--warning"><span class="badge__dot"></span>3 ожидают решения</span>
+              <button class="btn btn--secondary btn--sm" type="button" data-toast="Очередь заявок обновлена" data-toast-icon="refresh">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                Обновить
+              </button>
+            </div>
+          </header>
+
+          <div class="ad-main-grid">
+            <div class="ad-col">
+              <div class="ad-toolbar">
+                <div class="tabs" role="tablist" aria-label="Фильтр заявок" data-filter-group="ad-requests">
+                  <button class="tab is-active" type="button" role="tab" aria-selected="true" data-filter="pending"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-clock"></use></svg>Ожидают <span class="tab__count">3</span></button>
+                  <button class="tab" type="button" role="tab" aria-selected="false" data-filter="approved"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-circle-check"></use></svg>Одобрены <span class="tab__count">2</span></button>
+                  <button class="tab" type="button" role="tab" aria-selected="false" data-filter="rejected"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-circle-x"></use></svg>Отклонены <span class="tab__count">1</span></button>
+                  <button class="tab" type="button" role="tab" aria-selected="false" data-filter="all"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-grid"></use></svg>Все <span class="tab__count">6</span></button>
+                </div>
+                <div class="search">
+                  <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                  <label class="sr-only" for="ad-request-search">Поиск по заявкам</label>
+                  <input class="input" id="ad-request-search" type="search" placeholder="Логин или заметка" autocomplete="off">
+                </div>
+              </div>
+
+              <div class="ad-requests" data-filter-items="ad-requests">
+
+                <article class="card ad-request" data-filter-item="pending" data-search="ivan.petrov заявка ключ для дома и телефона telegram @ivan_p web">
+                  <span class="avatar" aria-hidden="true">И</span>
+                  <div class="ad-request__body">
+                    <div class="ad-request__title-row">
+                      <h2 class="ad-request__login">ivan.petrov</h2>
+                      <span class="badge badge--warning"><span class="badge__dot"></span>Ожидает</span>
+                      <span class="chip">web</span>
+                    </div>
+                    <div class="ad-request__meta">
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>12 минут назад</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>@ivan_p</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><code>reg_1042</code></span>
+                    </div>
+                    <p class="ad-request__note">«Хочу ключ для дома и телефона. Telegram привязан, готов оплатить стандартный тариф.»</p>
+                  </div>
+                  <div class="ad-request__actions">
+                    <button class="btn btn--primary btn--sm" type="button" data-sheet-open="approve-sheet" data-approve-trigger
+                      data-login="ivan.petrov" data-id="reg_1042" data-created="сегодня, 14:20"
+                      data-meta="Регистрация из веб-кабинета · Telegram @ivan_p"
+                      data-note="Хочу ключ для дома и телефона. Telegram привязан, готов оплатить стандартный тариф.">
+                      <svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"></use></svg>
+                      Одобрить
+                    </button>
+                    <button class="btn btn--secondary btn--sm" type="button" data-sheet-open="reject-sheet" data-reject-trigger data-login="ivan.petrov" data-id="reg_1042">
+                      Отклонить
+                    </button>
+                  </div>
+                </article>
+
+                <article class="card ad-request" data-filter-item="pending" data-search="maria.k заявка доступ для работы серверы россии и нидерландов web без telegram">
+                  <span class="avatar avatar--teal" aria-hidden="true">М</span>
+                  <div class="ad-request__body">
+                    <div class="ad-request__title-row">
+                      <h2 class="ad-request__login">maria.k</h2>
+                      <span class="badge badge--warning"><span class="badge__dot"></span>Ожидает</span>
+                      <span class="chip">web</span>
+                    </div>
+                    <div class="ad-request__meta">
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>28 минут назад</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>Telegram не указан</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><code>reg_1041</code></span>
+                    </div>
+                    <p class="ad-request__note">«Нужен доступ для работы, интересуют серверы России и Нидерландов. Два устройства: ноутбук и телефон.»</p>
+                  </div>
+                  <div class="ad-request__actions">
+                    <button class="btn btn--primary btn--sm" type="button" data-sheet-open="approve-sheet" data-approve-trigger
+                      data-login="maria.k" data-id="reg_1041" data-created="сегодня, 14:04"
+                      data-meta="Регистрация из веб-кабинета · Telegram не указан"
+                      data-note="Нужен доступ для работы, интересуют серверы России и Нидерландов. Два устройства: ноутбук и телефон.">
+                      <svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"></use></svg>
+                      Одобрить
+                    </button>
+                    <button class="btn btn--secondary btn--sm" type="button" data-sheet-open="reject-sheet" data-reject-trigger data-login="maria.k" data-id="reg_1041">
+                      Отклонить
+                    </button>
+                  </div>
+                </article>
+
+                <article class="card ad-request" data-filter-item="pending" data-search="dmitry.s заявка переезжаю с другого сервиса 2 устройства telegram @dsmirnov web">
+                  <span class="avatar" aria-hidden="true">Д</span>
+                  <div class="ad-request__body">
+                    <div class="ad-request__title-row">
+                      <h2 class="ad-request__login">dmitry.s</h2>
+                      <span class="badge badge--warning"><span class="badge__dot"></span>Ожидает</span>
+                      <span class="chip">web</span>
+                    </div>
+                    <div class="ad-request__meta">
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>1 час назад</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>@dsmirnov</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><code>reg_1039</code></span>
+                    </div>
+                    <p class="ad-request__note">«Переезжаю с другого сервиса, нужен каскад для ноутбука и прямой ключ на телефон.»</p>
+                  </div>
+                  <div class="ad-request__actions">
+                    <button class="btn btn--primary btn--sm" type="button" data-sheet-open="approve-sheet" data-approve-trigger
+                      data-login="dmitry.s" data-id="reg_1039" data-created="сегодня, 13:34"
+                      data-meta="Регистрация из веб-кабинета · Telegram @dsmirnov"
+                      data-note="Переезжаю с другого сервиса, нужен каскад для ноутбука и прямой ключ на телефон.">
+                      <svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"></use></svg>
+                      Одобрить
+                    </button>
+                    <button class="btn btn--secondary btn--sm" type="button" data-sheet-open="reject-sheet" data-reject-trigger data-login="dmitry.s" data-id="reg_1039">
+                      Отклонить
+                    </button>
+                  </div>
+                </article>
+
+                <article class="card ad-request" data-filter-item="approved pending-bootstrap" data-search="olga.n одобрена awaiting_node bootstrap тариф стандарт telegram @olga_n">
+                  <span class="avatar avatar--teal" aria-hidden="true">О</span>
+                  <div class="ad-request__body">
+                    <div class="ad-request__title-row">
+                      <h2 class="ad-request__login">olga.n</h2>
+                      <span class="badge badge--success"><span class="badge__dot"></span>Одобрена</span>
+                      <span class="chip chip--gold">Стандарт</span>
+                    </div>
+                    <div class="ad-request__meta">
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>сегодня, 11:20</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>@olga_n</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><code>reg_1037</code></span>
+                    </div>
+                    <div class="ad-request__bootstrap">
+                      <span class="chip chip--warning">bootstrap: awaiting_node</span>
+                      <span class="small muted">Первый ключ ждёт доступный узел — можно повторить вручную.</span>
+                    </div>
+                  </div>
+                  <div class="ad-request__actions">
+                    <button class="btn btn--secondary btn--sm" type="button" data-toast="Bootstrap для olga.n перезапущен · операция op_5b21" data-toast-icon="refresh">
+                      <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                      Повторить bootstrap
+                    </button>
+                  </div>
+                </article>
+
+                <article class="card ad-request" data-filter-item="approved pending-bootstrap" data-search="pavel.v одобрена ready готов тариф премиум ключ создан">
+                  <span class="avatar" aria-hidden="true">П</span>
+                  <div class="ad-request__body">
+                    <div class="ad-request__title-row">
+                      <h2 class="ad-request__login">pavel.v</h2>
+                      <span class="badge badge--success"><span class="badge__dot"></span>Одобрена</span>
+                      <span class="chip chip--gold">Премиум</span>
+                    </div>
+                    <div class="ad-request__meta">
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>вчера, 19:05</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><code>reg_1034</code></span>
+                    </div>
+                    <div class="ad-request__bootstrap">
+                      <span class="chip chip--success">bootstrap: ready</span>
+                      <span class="small muted">Первый профиль создан на Bree, ключ выдан владельцу.</span>
+                    </div>
+                  </div>
+                  <div class="ad-request__actions">
+                    <button class="btn btn--ghost btn--sm" type="button" data-toast="Карточка пользователя pavel.v откроется в разделе «Пользователи»" data-toast-icon="user">Открыть</button>
+                  </div>
+                </article>
+
+                <article class="card ad-request" data-filter-item="rejected" data-search="guest_912 отклонена нет telegram контакта причина">
+                  <span class="avatar avatar--sm" aria-hidden="true" style="width:38px;height:38px;font-size:14px;">Г</span>
+                  <div class="ad-request__body">
+                    <div class="ad-request__title-row">
+                      <h2 class="ad-request__login">guest_912</h2>
+                      <span class="badge badge--danger"><span class="badge__dot"></span>Отклонена</span>
+                      <span class="chip">web</span>
+                    </div>
+                    <div class="ad-request__meta">
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>вчера, 16:42</span>
+                      <span class="ad-request__meta-item"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><code>reg_1033</code></span>
+                    </div>
+                    <p class="ad-request__note"><strong>Причина:</strong> нет Telegram-контакта и не указан способ связи. Пользователь может подать заявку повторно.</p>
+                  </div>
+                  <div class="ad-request__actions">
+                    <span class="chip">обработана</span>
+                  </div>
+                </article>
+
+              </div>
+            </div>
+
+            <aside class="ad-aside" aria-label="Сводка по заявкам">
+              <section class="card ad-card">
+                <div class="ad-card__head">
+                  <h2><svg class="icon" aria-hidden="true"><use href="#i-inbox"></use></svg>Очередь</h2>
+                  <span class="badge badge--warning"><span class="badge__dot"></span>3 новых</span>
+                </div>
+                <div class="ad-queue-stats">
+                  <div class="ad-queue-stat"><strong>3</strong><span>Ожидают</span></div>
+                  <div class="ad-queue-stat"><strong>2</strong><span>Одобрено сегодня</span></div>
+                  <div class="ad-queue-stat"><strong>1</strong><span>Отклонено вчера</span></div>
+                </div>
+                <p class="small muted" style="line-height:1.5;">Среднее время ответа — 18 минут. Заявка старше 2 часов подсвечивается в очереди.</p>
+              </section>
+
+              <section class="card ad-card">
+                <div class="ad-card__head">
+                  <h2><svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>Правила одобрения</h2>
+                </div>
+                <div class="ad-rules">
+                  <div class="ad-rule"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg><span>Роль по умолчанию — «Стандарт»: 6 ключей и серверы по списку.</span></div>
+                  <div class="ad-rule"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg><span>Одобрение запускает bootstrap первого ключа; при отсутствии узла статус — <code>awaiting_node</code>.</span></div>
+                  <div class="ad-rule"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg><span>Отклонение требует причины — пользователь увидит её в статусе заявки.</span></div>
+                  <div class="ad-rule"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg><span>Смена роли и повторный bootstrap доступны только одобренным заявкам.</span></div>
+                </div>
+              </section>
+
+              <section class="card ad-card">
+                <div class="ad-card__head">
+                  <h2><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>Последние решения</h2>
+                </div>
+                <div class="ad-decisions">
+                  <div class="ad-decision">
+                    <div class="ad-decision__text"><strong>olga.n · одобрена</strong><span>Стандарт · bootstrap awaiting_node</span></div>
+                    <span class="chip chip--success">11:20</span>
+                  </div>
+                  <div class="ad-decision">
+                    <div class="ad-decision__text"><strong>pavel.v · одобрена</strong><span>Премиум · bootstrap ready</span></div>
+                    <span class="chip chip--success">вчера</span>
+                  </div>
+                  <div class="ad-decision">
+                    <div class="ad-decision__text"><strong>guest_912 · отклонена</strong><span>нет Telegram-контакта</span></div>
+                    <span class="chip chip--danger">вчера</span>
+                  </div>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <!-- =========================================================
+             ЭКРАН 3 — УЗЛЫ И КАСКАДЫ
+             ========================================================= -->
+        <section class="ad-view" data-view="infra" data-title="Узлы и каскады" hidden aria-labelledby="ad-infra-title">
+          <header class="ad-page-head">
+            <div>
+              <p class="eyebrow">Админка / Инфраструктура</p>
+              <h1 id="ad-infra-title">Узлы и каскады</h1>
+              <p>Метаданные узлов, capabilities и ёмкость по протоколам. Переключение активного Exit создаёт операцию outbox и требует подтверждения.</p>
+            </div>
+            <div class="ad-page-head__actions">
+              <span class="chip chip--success">Collector отвечает</span>
+              <button class="btn btn--secondary btn--sm" type="button" data-refresh-demo>
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg>
+                Обновить данные
+              </button>
+            </div>
+          </header>
+
+          <div class="ad-section-head">
+            <h2>Узлы <span class="count count--soft">5</span></h2>
+            <span class="small muted">Клиентские ключи не показываются · адреса скрыты</span>
+          </div>
+
+          <div class="ad-node-grid">
+            <article class="card ad-node" data-server-art="rivendell" style="--server-art: url('../assets/nodes/rivendell.webp')">
+              <div class="ad-node__head">
+                <div class="ad-node__id">
+                  <span class="ad-node__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="RU" aria-hidden="true"></span></span>
+                  <div><h3 class="ad-node__name">Rivendell</h3><div class="ad-node__country">Россия · Entry и Direct</div></div>
+                </div>
+                <span class="badge badge--success"><span class="badge__dot"></span>Здоров</span>
+              </div>
+              <div class="chip-row"><span class="chip chip--gold">AWG</span><span class="chip">Hy2</span><span class="chip">Entry</span><span class="chip">Direct</span></div>
+              <div class="ad-node__caps">
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Direct</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Cascade Entry</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>Cascade Exit</span><span class="ad-cap-row__value muted">нет</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Split</span><span class="ad-cap-row__value">включён</span></div>
+              </div>
+              <div class="ad-node__meter">
+                <div class="ad-node__meter-head"><span>Ёмкость AWG</span><strong>34 / 100 · 34%</strong></div>
+                <div class="meter" role="progressbar" aria-label="Заполненность Rivendell" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34"><span class="meter__fill" style="width:34%"></span></div>
+              </div>
+              <div class="ad-node__foot">
+                <span class="ad-node__checked">проверен 14:32</span>
+                <button class="btn btn--secondary btn--sm" type="button" data-toast="Редактирование узла Rivendell — в следующей итерации" data-toast-icon="sliders">Изменить</button>
+              </div>
+            </article>
+
+            <article class="card ad-node" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+              <div class="ad-node__head">
+                <div class="ad-node__id">
+                  <span class="ad-node__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span></span>
+                  <div><h3 class="ad-node__name">Bree</h3><div class="ad-node__country">Нидерланды · Exit и Direct</div></div>
+                </div>
+                <span class="badge badge--success"><span class="badge__dot"></span>Здоров</span>
+              </div>
+              <div class="chip-row"><span class="chip chip--gold">AWG</span><span class="chip">Hy2</span><span class="chip">Mieru</span><span class="chip">Exit</span></div>
+              <div class="ad-node__caps">
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Direct</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>Cascade Entry</span><span class="ad-cap-row__value muted">нет</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Cascade Exit</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Split</span><span class="ad-cap-row__value">включён</span></div>
+              </div>
+              <div class="ad-node__meter">
+                <div class="ad-node__meter-head"><span>Ёмкость AWG</span><strong>48 / 100 · 48%</strong></div>
+                <div class="meter" role="progressbar" aria-label="Заполненность Bree" aria-valuemin="0" aria-valuemax="100" aria-valuenow="48"><span class="meter__fill" style="width:48%"></span></div>
+              </div>
+              <div class="ad-node__foot">
+                <span class="ad-node__checked">проверен 14:32 · активный Exit</span>
+                <button class="btn btn--secondary btn--sm" type="button" data-toast="Редактирование узла Bree — в следующей итерации" data-toast-icon="sliders">Изменить</button>
+              </div>
+            </article>
+
+            <article class="card ad-node" data-server-art="narsil" style="--server-art: url('../assets/nodes/narsil.webp')">
+              <div class="ad-node__head">
+                <div class="ad-node__id">
+                  <span class="ad-node__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="US" aria-hidden="true"></span></span>
+                  <div><h3 class="ad-node__name">Narsil</h3><div class="ad-node__country">США · Exit и Direct</div></div>
+                </div>
+                <span class="badge badge--success"><span class="badge__dot"></span>Здоров</span>
+              </div>
+              <div class="chip-row"><span class="chip chip--gold">AWG</span><span class="chip">Hy2</span><span class="chip">Exit</span><span class="chip">Direct</span></div>
+              <div class="ad-node__caps">
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Direct</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Cascade Entry</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Cascade Exit</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>Split</span><span class="ad-cap-row__value muted">нет</span></div>
+              </div>
+              <div class="ad-node__meter">
+                <div class="ad-node__meter-head"><span>Ёмкость AWG</span><strong>22 / 100 · 22%</strong></div>
+                <div class="meter" role="progressbar" aria-label="Заполненность Narsil" aria-valuemin="0" aria-valuemax="100" aria-valuenow="22"><span class="meter__fill" style="width:22%"></span></div>
+              </div>
+              <div class="ad-node__foot">
+                <span class="ad-node__checked">проверен 14:32 · резервный Exit</span>
+                <button class="btn btn--secondary btn--sm" type="button" data-toast="Редактирование узла Narsil — в следующей итерации" data-toast-icon="sliders">Изменить</button>
+              </div>
+            </article>
+
+            <article class="card ad-node ad-node--warning" data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+              <div class="ad-node__head">
+                <div class="ad-node__id">
+                  <span class="ad-node__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span></span>
+                  <div><h3 class="ad-node__name">Angmar</h3><div class="ad-node__country">Нидерланды · Direct</div></div>
+                </div>
+                <span class="badge badge--warning"><span class="badge__dot"></span>Проверка</span>
+              </div>
+              <div class="chip-row"><span class="chip chip--gold">Hy2</span><span class="chip">Mieru</span><span class="chip">Direct</span><span class="chip chip--warning">82% ≥ 80%</span></div>
+              <div class="ad-node__caps">
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Direct</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>Cascade Entry</span><span class="ad-cap-row__value muted">нет</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Cascade Exit</span><span class="ad-cap-row__value">Mieru</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>Split</span><span class="ad-cap-row__value muted">нет</span></div>
+              </div>
+              <div class="ad-node__meter">
+                <div class="ad-node__meter-head"><span>Ёмкость Mieru</span><strong>410 / 500 · 82%</strong></div>
+                <div class="meter meter--warning" role="progressbar" aria-label="Заполненность Angmar Mieru" aria-valuemin="0" aria-valuemax="100" aria-valuenow="82"><span class="meter__fill" style="width:82%"></span></div>
+              </div>
+              <div class="ad-node__foot">
+                <span class="ad-node__checked">проверка с 14:31 · последний ответ 14:28</span>
+                <button class="btn btn--secondary btn--sm" type="button" data-toast="Редактирование узла Angmar — в следующей итерации" data-toast-icon="sliders">Изменить</button>
+              </div>
+            </article>
+
+            <article class="card ad-node ad-node--danger" data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+              <div class="ad-node__head">
+                <div class="ad-node__id">
+                  <span class="ad-node__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="FI" aria-hidden="true"></span></span>
+                  <div><h3 class="ad-node__name">Isengard</h3><div class="ad-node__country">Финляндия · Exit и Direct</div></div>
+                </div>
+                <span class="badge badge--danger"><span class="badge__dot"></span>Недоступен</span>
+              </div>
+              <div class="chip-row"><span class="chip">Hy2</span><span class="chip">Exit</span><span class="chip">Direct</span><span class="chip chip--danger">3 профиля</span></div>
+              <div class="ad-node__caps">
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Direct</span><span class="ad-cap-row__value">включён</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>Cascade Entry</span><span class="ad-cap-row__value muted">нет</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>Cascade Exit</span><span class="ad-cap-row__value">выведен из пула</span></div>
+                <div class="ad-cap-row"><span class="ad-cap-row__label"><svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>Split</span><span class="ad-cap-row__value muted">нет</span></div>
+              </div>
+              <div class="ad-node__meter">
+                <div class="ad-node__meter-head"><span>Ёмкость Hy2</span><strong>47 / 100 · данные 14:28</strong></div>
+                <div class="meter meter--danger" role="progressbar" aria-label="Заполненность Isengard" aria-valuemin="0" aria-valuemax="100" aria-valuenow="47"><span class="meter__fill" style="width:47%"></span></div>
+              </div>
+              <div class="ad-node__foot">
+                <span class="ad-node__checked">последний ответ 14:28 · collector stale</span>
+                <button class="btn btn--secondary btn--sm" type="button" data-sheet-open="check-sheet" data-toast-icon="search">Проверка</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="ad-section-head">
+            <h2>Каскады по протоколам <span class="count count--soft">3</span></h2>
+            <span class="small muted">Ручной switch недоступен при <code>gate_state = unknown</code></span>
+          </div>
+
+          <div class="ad-cascade-grid">
+            <article class="card ad-cascade" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+              <div class="ad-cascade__head">
+                <h3>AmneziaWG</h3>
+                <span class="badge badge--success"><span class="badge__dot"></span>gate: известен</span>
+              </div>
+              <div class="ad-cascade__active">
+                <div class="ad-cascade__active-text">
+                  <small>Активный Exit</small>
+                  <strong><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Bree · Нидерланды</strong>
+                  <span>источник: gate_failover · 48% ёмкости</span>
+                </div>
+                <span class="badge badge--success">Здоров</span>
+              </div>
+              <div class="ad-cascade__pool">
+                <div class="ad-pool-row"><span class="ad-pool-row__name"><span class="beacon beacon--green" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Bree · активный</span><span class="badge badge--success">Здоров</span></div>
+                <div class="ad-pool-row"><span class="ad-pool-row__name"><span class="beacon beacon--green" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="US" aria-hidden="true"></span>Narsil · резерв</span><span class="badge badge--success">Здоров</span></div>
+                <div class="ad-pool-row"><span class="ad-pool-row__name"><span class="beacon beacon--red" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="FI" aria-hidden="true"></span>Isengard · выведен</span><span class="badge badge--danger">Недоступен</span></div>
+              </div>
+              <div class="ad-cascade__actions">
+                <button class="btn btn--primary btn--sm" type="button" data-sheet-open="switch-sheet" data-switch-trigger
+                  data-protocol="AmneziaWG" data-cascade="Rivendell → Bree" data-active="Bree · Нидерланды" data-affected="14" data-target="narsil">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-swap"></use></svg>
+                  Переключить Exit
+                </button>
+                <span class="small muted">Пул: 2 из 3 здоровы</span>
+              </div>
+            </article>
+
+            <article class="card ad-cascade">
+              <div class="ad-cascade__head">
+                <h3>Hy2</h3>
+                <span class="badge badge--warning"><span class="badge__dot"></span>gate: неизвестен</span>
+              </div>
+              <div class="notice notice--warning">
+                <svg class="icon" aria-hidden="true"><use href="#i-shield-alert"></use></svg>
+                <div><strong>Состояние пула устарело</strong>Gate не ответил на проверку в 14:29. Активный Exit и здоровье пула Hy2 неизвестны — switch заблокирован до восстановления связи.</div>
+              </div>
+              <div class="ad-cascade__pool">
+                <div class="ad-pool-row"><span class="ad-pool-row__name"><span class="beacon beacon--muted" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Последние данные: Bree</span><span class="badge badge--neutral">14:29</span></div>
+                <div class="ad-pool-row"><span class="ad-pool-row__name"><span class="beacon beacon--red" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="FI" aria-hidden="true"></span>Isengard · выведен</span><span class="badge badge--danger">Недоступен</span></div>
+              </div>
+              <div class="ad-cascade__actions">
+                <button class="btn btn--secondary btn--sm" type="button" disabled title="Недоступно при gate_state = unknown">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-swap"></use></svg>
+                  Переключить Exit
+                </button>
+                <span class="small muted">Ожидаем ответ Gate</span>
+              </div>
+            </article>
+
+            <article class="card ad-cascade" data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+              <div class="ad-cascade__head">
+                <h3>Mieru</h3>
+                <span class="badge badge--success"><span class="badge__dot"></span>gate: известен</span>
+              </div>
+              <div class="ad-cascade__active">
+                <div class="ad-cascade__active-text">
+                  <small>Активный Exit</small>
+                  <strong><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Angmar · Нидерланды</strong>
+                  <span>источник: manual · 82% ёмкости</span>
+                </div>
+                <span class="badge badge--warning">82% · проверка</span>
+              </div>
+              <div class="ad-cascade__pool">
+                <div class="ad-pool-row"><span class="ad-pool-row__name"><span class="beacon beacon--amber" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Angmar · активный</span><span class="badge badge--warning">Проверка</span></div>
+                <div class="ad-pool-row"><span class="ad-pool-row__name"><span class="beacon beacon--green" aria-hidden="true"></span><span class="country-flag country-flag--xs" data-country="US" aria-hidden="true"></span>Narsil · резерв</span><span class="badge badge--success">Здоров</span></div>
+              </div>
+              <div class="ad-cascade__actions">
+                <button class="btn btn--primary btn--sm" type="button" data-sheet-open="switch-sheet" data-switch-trigger
+                  data-protocol="Mieru" data-cascade="Bree → Angmar" data-active="Angmar · Нидерланды" data-affected="6" data-target="narsil">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-swap"></use></svg>
+                  Переключить Exit
+                </button>
+                <span class="small muted">Пул: 2 из 2 доступны</span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       SHEETS
+       ========================================================= -->
+
+  <!-- Детальная проверка -->
+  <div class="sheet-root" id="check-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--right is-wide ad-check-sheet" role="dialog" aria-modal="true" aria-labelledby="check-sheet-title" data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Проверка узла</p>
+          <h2 class="sheet__title" id="check-sheet-title">Isengard · детальная проверка</h2>
+          <p class="sheet__sub">Hy2 · Exit и Direct · последний ответ 14:28 · источник Collector</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <div class="ad-sheet-summary">
+          <span class="ad-inspector__entity-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
+          <div class="ad-sheet-summary__text">
+            <strong>Узел не отвечает на UDP-проверку с 14:28</strong>
+            <span>3 профиля на узле · резервный Exit AWG/Hy2 выведен из пула</span>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="border-radius:14px;">
+          <table class="table table--compact">
+            <thead>
+              <tr><th>Проверка</th><th>Результат</th><th>Детали</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>TCP 443</td><td><span class="badge badge--success"><span class="badge__dot"></span>Доступен</span></td><td class="mono xs">42 ms · 3 из 3</td></tr>
+              <tr><td>UDP 51820</td><td><span class="badge badge--danger"><span class="badge__dot"></span>Таймаут</span></td><td class="mono xs">3 из 3 без ответа</td></tr>
+              <tr><td>DNS / служебный канал</td><td><span class="badge badge--success"><span class="badge__dot"></span>Доступен</span></td><td class="mono xs">18 ms</td></tr>
+              <tr><td>Gate egress</td><td><span class="badge badge--warning"><span class="badge__dot"></span>Degraded</span></td><td class="mono xs">резервный Exit выведен</td></tr>
+              <tr><td>Collector freshness</td><td><span class="badge badge--warning"><span class="badge__dot"></span>Stale</span></td><td class="mono xs">данные 4 мин назад</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="notice notice--warning">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <div><strong>Ключи не отзываются автоматически</strong>3 профиля остаются в списке и восстановятся, когда узел вернётся в строй. Пользователи увидят статус «Недоступен».</div>
+        </div>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--ghost" type="button" data-sheet-close>Закрыть</button>
+        <button class="btn btn--primary" type="button" data-toast="Проверка Isengard запущена · операция op_91c2" data-toast-icon="refresh">Повторить проверку</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Переключение Exit -->
+  <div class="sheet-root" id="switch-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--center" role="dialog" aria-modal="true" aria-labelledby="switch-sheet-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Критическое действие</p>
+          <h2 class="sheet__title" id="switch-sheet-title">Переключить Exit AmneziaWG?</h2>
+          <p class="sheet__sub" id="switch-sheet-sub">Rivendell → Bree · 14 профилей зависят от активного Exit.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <form class="form-grid" id="ad-switch-form" novalidate>
+          <div class="ad-route-change" aria-label="Изменение маршрута Exit">
+            <div class="ad-route-node"><small>Текущий Exit</small><strong id="switch-from"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Bree · Нидерланды</strong></div>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            <div class="ad-route-node"><small>Новый Exit</small><strong id="switch-to-preview"><span class="country-flag country-flag--xs" data-country="US" aria-hidden="true"></span>Narsil · США</strong></div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="switch-target">Новый Exit</label>
+            <div class="select-wrap">
+              <select class="select" id="switch-target">
+                <option value="narsil" selected>Narsil · США — здоров, 22 / 100</option>
+                <option value="bree">Bree · Нидерланды — здоров, 48 / 100</option>
+                <option value="isengard" disabled>Isengard · Финляндия — недоступен</option>
+              </select>
+            </div>
+            <p class="field__hint">В пул попадают только здоровые Exit. Протокол: <span id="switch-protocol">AmneziaWG</span>.</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="switch-reason">Причина <span class="optional">необязательно, попадёт в аудит</span></label>
+            <textarea class="textarea" id="switch-reason" rows="2" placeholder="Например, плановое обслуживание Exit"></textarea>
+          </div>
+          <div class="notice notice--warning">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+            <div><strong>Маршрут Entry → Exit изменится для 14 профилей</strong>VPN-подключение на устройствах пользователей перестроится после применения операции. Действие требует свежего step-up и создаёт запись в аудите.</div>
+          </div>
+        </form>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--ghost" type="button" data-sheet-close>Отмена</button>
+        <button class="btn btn--primary" type="submit" form="ad-switch-form">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-swap"></use></svg>
+          Подтвердить переключение
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Одобрение заявки -->
+  <div class="sheet-root" id="approve-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--center" role="dialog" aria-modal="true" aria-labelledby="approve-sheet-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Заявка</p>
+          <h2 class="sheet__title" id="approve-sheet-title">Одобрить заявку?</h2>
+          <p class="sheet__sub" id="approve-sub">Заявка reg_1042 · сегодня, 14:20</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <form class="form-grid" id="ad-approve-form" novalidate>
+          <div class="ad-sheet-summary">
+            <span class="avatar" id="approve-avatar" aria-hidden="true">И</span>
+            <div class="ad-sheet-summary__text">
+              <strong id="approve-login">ivan.petrov</strong>
+              <span id="approve-meta">Регистрация из веб-кабинета · Telegram @ivan_p</span>
+            </div>
+          </div>
+          <p class="ad-sheet-note" id="approve-note">Хочу ключ для дома и телефона. Telegram привязан, готов оплатить стандартный тариф.</p>
+          <div class="field">
+            <label class="field__label" for="approve-role">Роль</label>
+            <div class="select-wrap">
+              <select class="select" id="approve-role">
+                <option value="standard" selected>Стандарт — 6 ключей, серверы по списку</option>
+                <option value="premium">Премиум — 20 ключей, все серверы</option>
+                <option value="exclusive">Эксклюзив — только назначенные серверы</option>
+                <option value="test">Тест — 1 профиль на 7 дней</option>
+              </select>
+            </div>
+            <p class="field__hint">Роль по умолчанию — «Стандарт». Изменить можно позже в разделе «Пользователи».</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="approve-comment">Комментарий <span class="optional">необязательно</span></label>
+            <input class="input" id="approve-comment" type="text" placeholder="Виден только администраторам" autocomplete="off">
+          </div>
+          <div class="notice">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+            <div>После одобрения пользователь сможет войти, а bootstrap создаст первый ключ автоматически. Если доступного узла нет, заявка останется в статусе <code>awaiting_node</code> — bootstrap можно повторить.</div>
+          </div>
+        </form>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--ghost" type="button" data-sheet-close>Отмена</button>
+        <button class="btn btn--primary" type="submit" form="ad-approve-form">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"></use></svg>
+          Одобрить и запустить bootstrap
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Отклонение заявки -->
+  <div class="sheet-root" id="reject-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--center" role="dialog" aria-modal="true" aria-labelledby="reject-sheet-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Заявка</p>
+          <h2 class="sheet__title" id="reject-sheet-title">Отклонить заявку?</h2>
+          <p class="sheet__sub" id="reject-sub">Заявка reg_1042 будет отклонена без запуска bootstrap.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <form class="form-grid" id="ad-reject-form" novalidate>
+          <div class="ad-sheet-summary">
+            <span class="avatar" aria-hidden="true">!</span>
+            <div class="ad-sheet-summary__text">
+              <strong id="reject-login">ivan.petrov</strong>
+              <span>причина обязательна и попадёт в уведомление</span>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="reject-reason">Причина отклонения</label>
+            <textarea class="textarea" id="reject-reason" rows="3" placeholder="Например, не указан Telegram-контакт" aria-describedby="reject-error"></textarea>
+            <p class="field__error" id="reject-error" hidden>Укажите причину — пользователь увидит её в статусе заявки.</p>
+          </div>
+          <div class="notice notice--warning">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+            <div>Пользователь получит уведомление в Telegram (если привязан). Повторная заявка возможна с новыми данными.</div>
+          </div>
+        </form>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--ghost" type="button" data-sheet-close>Отмена</button>
+        <button class="btn btn--danger" type="submit" form="ad-reject-form">
+          Отклонить заявку
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Все операции -->
+  <div class="sheet-root" id="ops-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--right is-wide" role="dialog" aria-modal="true" aria-labelledby="ops-sheet-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Журнал</p>
+          <h2 class="sheet__title" id="ops-sheet-title">Операции outbox</h2>
+          <p class="sheet__sub">Асинхронные операции с фиксированным operation_id. Секретов и payload в журнале нет.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <div class="table-wrap" style="border-radius:14px;">
+          <table class="table table--compact">
+            <thead>
+              <tr><th>operation_id</th><th>Тип</th><th>Статус</th><th>Цель</th><th>Попыток</th><th>Создана</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>op_7f3a</code></td><td>switch_exit</td><td><span class="badge badge--info"><span class="badge__dot"></span>applying</span></td><td>AmneziaWG → Narsil</td><td>1</td><td class="mono xs">14:31</td></tr>
+              <tr><td><code>op_91c2</code></td><td>health_recheck</td><td><span class="badge badge--warning"><span class="badge__dot"></span>pending</span></td><td>Isengard</td><td>0</td><td class="mono xs">14:30</td></tr>
+              <tr><td><code>op_44ad</code></td><td>rotate_secret</td><td><span class="badge badge--success"><span class="badge__dot"></span>applied</span></td><td class="mono xs">Rivendell-RU-AWG-Cascade-Laptop</td><td>1</td><td class="mono xs">14:12</td></tr>
+              <tr><td><code>op_20be</code></td><td>bootstrap_profile</td><td><span class="badge badge--danger"><span class="badge__dot"></span>failed</span></td><td class="mono xs">Angmar-NL-Hy2-Direct-Phone</td><td>3</td><td class="mono xs">13:58</td></tr>
+              <tr><td><code>op_5b21</code></td><td>bootstrap_profile</td><td><span class="badge badge--warning"><span class="badge__dot"></span>pending</span></td><td>olga.n</td><td>0</td><td class="mono xs">11:22</td></tr>
+              <tr><td><code>op_0c94</code></td><td>approve_registration</td><td><span class="badge badge--success"><span class="badge__dot"></span>applied</span></td><td>reg_1037</td><td>1</td><td class="mono xs">11:20</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="notice">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <div><strong>Одинаковый operation_id при повторе</strong>Повторная отправка с тем же ключом идемпотентности не создаёт дубль: операция продолжает применяться с тем же ID.</div>
+        </div>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--primary" type="button" data-sheet-close>Готово</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Аудит -->
+  <div class="sheet-root" id="audit-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--right is-wide" role="dialog" aria-modal="true" aria-labelledby="audit-sheet-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Журнал</p>
+          <h2 class="sheet__title" id="audit-sheet-title">Аудит</h2>
+          <p class="sheet__sub">Актор, действие, цель, результат и operation_id. Секреты и payload не записываются.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <div class="table-wrap" style="border-radius:14px;">
+          <table class="table table--compact">
+            <thead>
+              <tr><th>Время</th><th>Актор</th><th>Действие</th><th>Цель</th><th>Результат</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono xs">14:31:02</td><td>admin@avari</td><td><code>cascade.switch</code></td><td>AmneziaWG</td><td><span class="badge badge--info">applying</span></td></tr>
+              <tr><td class="mono xs">14:30:44</td><td>admin@avari</td><td><code>node.recheck</code></td><td>Isengard</td><td><span class="badge badge--warning">pending</span></td></tr>
+              <tr><td class="mono xs">14:12:09</td><td>alexey</td><td><code>profile.rotate</code></td><td class="mono xs">Rivendell-RU-AWG-Cascade-Laptop</td><td><span class="badge badge--success">applied</span></td></tr>
+              <tr><td class="mono xs">13:58:31</td><td>admin@avari</td><td><code>profile.create</code></td><td class="mono xs">Angmar-NL-Hy2-Direct-Phone</td><td><span class="badge badge--danger">failed</span></td></tr>
+              <tr><td class="mono xs">11:20:15</td><td>admin@avari</td><td><code>registration.approve</code></td><td>olga.n · reg_1037</td><td><span class="badge badge--success">success</span></td></tr>
+              <tr><td class="mono xs">вчера 16:42</td><td>admin@avari</td><td><code>registration.reject</code></td><td>guest_912 · reg_1033</td><td><span class="badge badge--success">success</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="notice notice--gold">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+          <div><strong>Журнал только для чтения</strong>Записи аудита неизменяемы. Для фильтра по действию используйте раздел «Аудит» после подключения реального API.</div>
+        </div>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--primary" type="button" data-sheet-close>Готово</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Профиль администратора -->
+  <div class="sheet-root" id="admin-profile-sheet" aria-hidden="true">
+    <div class="sheet-scrim"></div>
+    <section class="sheet sheet--right" role="dialog" aria-modal="true" aria-labelledby="admin-profile-title">
+      <div class="sheet__head">
+        <div class="sheet__head-text">
+          <p class="eyebrow">Аккаунт</p>
+          <h2 class="sheet__title" id="admin-profile-title">Администратор</h2>
+          <p class="sheet__sub">Сессия, тема оформления и переходы между контурами.</p>
+        </div>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+      <div class="sheet__body">
+        <div class="ad-profile-card">
+          <span class="avatar avatar--lg" aria-hidden="true">А</span>
+          <div class="ad-profile-card__text">
+            <div class="ad-profile-card__name">Админ</div>
+            <div class="row" style="gap:6px;margin-top:5px;flex-wrap:wrap;">
+              <span class="mono xs muted">admin@avari</span>
+              <span class="badge badge--gold">admin</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ad-setting-list">
+          <div class="ad-setting-row">
+            <span class="ad-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-server"></use></svg></span>
+            <div class="ad-setting-row__text"><strong>Активный API-узел</strong><span>API · Узел A · связь стабильна</span></div>
+            <span class="badge badge--success">online</span>
+          </div>
+          <div class="ad-setting-row">
+            <span class="ad-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-shield-check"></use></svg></span>
+            <div class="ad-setting-row__text"><strong>Step-up подтверждение</strong><span>Требуется для критических действий</span></div>
+            <span class="badge badge--success">активно</span>
+          </div>
+          <div class="ad-setting-row">
+            <span class="ad-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-clock"></use></svg></span>
+            <div class="ad-setting-row__text"><strong>Сессия</strong><span>HttpOnly cookie · CSRF в sessionStorage</span></div>
+          </div>
+        </div>
+
+        <div>
+          <p class="eyebrow" style="margin-bottom:8px;">Тема оформления</p>
+          <div class="segmented segmented--block" role="group" aria-label="Тема оформления">
+            <button class="segmented__item" type="button" data-theme-set="keys" aria-pressed="true">Keys</button>
+            <button class="segmented__item" type="button" data-theme-set="light" aria-pressed="false">Light</button>
+            <button class="segmented__item" type="button" data-theme-set="tide" aria-pressed="false">Tide</button>
+          </div>
+        </div>
+
+        <a class="btn btn--secondary btn--block" href="../lk/index.html">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-user"></use></svg>
+          Открыть личный кабинет (демо)
+        </a>
+
+        <div class="notice notice--gold">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+          <div>Админ-контур и личный кабинет разделены. Пользователь с ролью <code>user</code> не видит админ-разделы и не отправляет запросы к <code>/admin/*</code>.</div>
+        </div>
+      </div>
+      <div class="sheet__footer">
+        <button class="btn btn--danger" type="button" data-toast="Выход из сессии администратора" data-toast-icon="logout">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-logout"></use></svg>
+          Выйти
+        </button>
+        <span class="spacer"></span>
+        <button class="btn btn--primary" type="button" data-sheet-close>Готово</button>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

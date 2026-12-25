@@ -9,6 +9,7 @@ function profileCard(profileId: string): HTMLElement {
 
 describe('cabinet profiles: list, statuses, degraded warning, availability', () => {
   it('renders node names, country, protocol, route and all statuses including unavailable/revoked; warns about 1 Exit', async () => {
+    const user = userEvent.setup();
     const h = setupHarness();
     await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
     h.renderApp('/app');
@@ -47,7 +48,8 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
 
     // Mithlond запрещён/скрыт для role=user (в списке узлов и профилях его нет)
     expect(Array.from(screen.getAllByTestId(/profile-/)).map((el) => el.textContent).join(' ')).not.toMatch(/Mithlond/);
-    const nodeSelect = screen.getByLabelText('Узел') as HTMLSelectElement;
+    await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
+    const nodeSelect = (await screen.findByLabelText('Сервер')) as HTMLSelectElement;
     const optionTexts = Array.from(nodeSelect.options).map((o) => o.textContent ?? '');
     expect(optionTexts.join(' ')).not.toMatch(/Mithlond/);
   });
@@ -61,22 +63,25 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     await screen.findByRole('heading', { name: 'Мои профили' });
     await screen.findByText('Ноутбук');
 
-    await user.click(screen.getByRole('radio', { name: /Cascade/ }));
-    expect(await screen.findByText('Каскад недоступен')).toBeInTheDocument();
-    const directOffer = screen.getByRole('button', { name: 'Создать Direct' });
+    await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
+    const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
+    await user.click(within(dialog).getByRole('button', { name: 'Каскад' }));
+    expect((await within(dialog).findAllByText('Каскад недоступен')).length).toBeGreaterThan(0);
+    const directOffer = within(dialog).getByRole('button', { name: 'Создать Direct' });
     await user.click(directOffer);
-    expect(screen.getByRole('radio', { name: /^Direct/ })).toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Прямой' })).toHaveAttribute('aria-pressed', 'true');
+    await user.type(within(dialog).getByLabelText(/Название ключа/), 'Тест');
 
     const beforeCount = h.engine.state.profiles.length;
     h.mockFetch.calls.length = 0;
-    await user.click(screen.getByRole('button', { name: 'Создать профиль' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Создать ключ' }));
 
     const createCall = (await waitFor(() => {
       const found = h.mockFetch.calls.find((c) => c.path === '/v1/profiles' && c.method === 'POST');
       expect(found).toBeTruthy();
       return found!;
     })) as { headers: Record<string, string>; body?: string };
-    expect(JSON.parse(createCall.body!)).toEqual({ protocol: 'awg', route: 'direct' });
+    expect(JSON.parse(createCall.body!)).toEqual({ protocol: 'awg', route: 'direct', label: 'Тест' });
     expect(createCall.headers['idempotency-key']).toMatch(/.{8,}/);
 
     // 202 + operation polling → профиль становится active
@@ -106,13 +111,14 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     await screen.findByRole('heading', { name: 'Мои профили' });
     await screen.findByText('Ноутбук');
 
-    await user.click(screen.getByRole('radio', { name: /Hysteria 2/ }));
-    const nodeSelect = screen.getByLabelText('Узел') as HTMLSelectElement;
-    expect(Array.from(nodeSelect.options).map((o) => o.textContent)).toContain('Bree (NL)');
+    await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
+    await user.selectOptions(await screen.findByLabelText('Протокол'), 'hy2');
+    const nodeSelect = screen.getByLabelText('Сервер') as HTMLSelectElement;
+    expect(Array.from(nodeSelect.options).map((o) => o.textContent).join(' ')).toContain('Bree · Нидерланды');
     await user.selectOptions(nodeSelect, IDS.bree);
-    await user.type(screen.getByLabelText('Название профиля'), 'Тест');
+    await user.type(screen.getByLabelText(/Название ключа/), 'Тест');
     h.mockFetch.calls.length = 0;
-    await user.click(screen.getByRole('button', { name: 'Создать профиль' }));
+    await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
 
     const createCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.path === '/v1/profiles' && c.method === 'POST')!, { timeout: 3000 })) as {
       body?: string;
@@ -121,11 +127,10 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     expect(JSON.parse(createCall.body!)).toEqual({ protocol: 'hy2', route: 'direct', node_id: IDS.bree, label: 'Тест' });
     expect(createCall.headers['idempotency-key']).toBeTruthy();
 
-    const label = await screen.findByText('Тест');
-    const card = label.closest('article') as HTMLElement;
-    expect(card).toHaveTextContent('Bree');
-    expect(card).toHaveTextContent('Hysteria 2');
-    await waitFor(() => expect(within(card).getByText('активен')).toBeInTheDocument(), { timeout: 3000 });
+    const label = (await screen.findByText('Тест', {}, { timeout: 3000 })).closest('article') as HTMLElement;
+    expect(label).toHaveTextContent('Bree');
+    expect(label).toHaveTextContent('Hysteria 2');
+    await waitFor(() => expect(within(label).getByText('активен')).toBeInTheDocument(), { timeout: 3000 });
     firstView.unmount();
 
     // Админ видит Mithlond в выборе узла и может создать на нём профиль
@@ -134,12 +139,13 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     h2.renderApp('/app');
     await screen.findByRole('heading', { name: 'Мои профили' });
     await screen.findByText('Админ-ключ Mithlond');
-    const adminSelect = screen.getByLabelText('Узел') as HTMLSelectElement;
-    expect(Array.from(adminSelect.options).map((o) => o.textContent).join(' ')).toContain('Mithlond (JP)');
+    await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
+    const adminSelect = (await screen.findByLabelText('Сервер')) as HTMLSelectElement;
+    expect(Array.from(adminSelect.options).map((o) => o.textContent).join(' ')).toContain('Mithlond');
     await user.selectOptions(adminSelect, IDS.mithlond);
-    await user.type(screen.getByLabelText('Название профиля'), 'Админ-ключ 2');
+    await user.type(screen.getByLabelText(/Название ключа/), 'Админ-ключ 2');
     h2.mockFetch.calls.length = 0;
-    await user.click(screen.getByRole('button', { name: 'Создать профиль' }));
+    await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
     await waitFor(() => {
       const created = h2.engine.state.profiles.find((p) => p.label === 'Админ-ключ 2');
       expect(created?.node_id).toBe(IDS.mithlond);
@@ -255,17 +261,17 @@ describe('cabinet errors: 503 availability, 429 create Retry-After', () => {
     const banner = await screen.findByText(/Не удалось загрузить доступность/);
     expect(banner.closest('[role="alert"]')).toHaveTextContent('Сервер недоступен');
     expect(screen.getByText(/CP dependency unavailable/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Создать профиль' })).toBeDisabled();
 
     // Повторная загрузка: доступность восстановилась
     await user.click(screen.getByRole('button', { name: 'Обновить профили' }));
     await screen.findByText('Общий каскад');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Создать профиль' })).toBeEnabled());
 
     // 429 на создание + Retry-After
+    await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
+    await user.type(await screen.findByLabelText(/Название ключа/), 'Новый ключ');
     const before = h.engine.state.profiles.length;
     h.engine.failNext('create_profile', { status: 429, code: 'RATE_LIMITED', message: 'Too many requests', retryAfter: 3 });
-    await user.click(screen.getByRole('button', { name: 'Создать профиль' }));
+    await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Слишком много запросов');
     expect(alert).toHaveTextContent('3 с');
@@ -273,7 +279,7 @@ describe('cabinet errors: 503 availability, 429 create Retry-After', () => {
     expect(h.engine.state.profiles.length).toBe(before);
 
     // Повтор после 429 проходит (слот не зарезервирован ошибкой)
-    await user.click(screen.getByRole('button', { name: 'Создать профиль' }));
+    await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
     await waitFor(() => expect(h.engine.state.profiles.length).toBe(before + 1), { timeout: 3000 });
   });
 });

@@ -20,6 +20,7 @@ type Store interface {
 	GetUserByTelegramID(ctx context.Context, tgID string) (*User, error)
 	UpdateUser(ctx context.Context, u *User, expectedRevision int64) error
 	UpdateUserLogin(ctx context.Context, id string, at time.Time) error
+	MarkUserFirstVisit(ctx context.Context, userID, surface string, at time.Time) (bool, error)
 	LinkTelegram(ctx context.Context, userID, tgID, username string, at time.Time) error
 	UnlinkTelegram(ctx context.Context, userID string, now time.Time) error
 	CountUsers(ctx context.Context) (int, error)
@@ -65,6 +66,19 @@ type Store interface {
 	ConsumeOneTimeCodeAnyUser(ctx context.Context, purpose, codeHash string, now time.Time) (*OneTimeCode, bool, error)
 	UseInitData(ctx context.Context, hash string, expiresAt, now time.Time) (reused bool, err error)
 	CreateRecoveryRequest(ctx context.Context, r *RecoveryRequest) error
+
+	// Telegram recovery outbox (OTP delivery by avari-bot polling)
+	CreateRecoveryOutbox(ctx context.Context, item *RecoveryOutbox) error
+	ClaimRecoveryOutbox(ctx context.Context, now time.Time, lease time.Duration) (*RecoveryOutbox, error)
+	AckRecoveryOutbox(ctx context.Context, id string, now time.Time) (bool, error)
+	FailRecoveryOutbox(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
+
+	// Admin Telegram notifications outbox
+	CreateAdminNotification(ctx context.Context, n *AdminNotification) error
+	ClaimAdminNotification(ctx context.Context, now time.Time, lease time.Duration) (*AdminNotification, error)
+	AckAdminNotification(ctx context.Context, id string, now time.Time) (bool, error)
+	FailAdminNotification(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
+	ResolvePendingRecoveryRequests(ctx context.Context, userID string, now time.Time) error
 
 	// Telegram bot deep-link login
 	CreateTelegramBotLogin(ctx context.Context, req *TelegramBotLogin) error

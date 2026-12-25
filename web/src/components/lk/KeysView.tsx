@@ -1,0 +1,771 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AvailabilityResponse, MeResponse, Profile } from '../../api/types';
+import {
+  Badge,
+  Btn,
+  Chip,
+  CountryFlag,
+  ErrorBanner,
+  Icon,
+  Meter,
+  NoticeBox,
+  countryName,
+} from '../../ds/ui';
+import { formatDateTime } from '../../lib/format';
+import { PLACEHOLDER_NUM, PLACEHOLDER_TRAFFIC } from '../../lib/placeholders';
+import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
+import {
+  activeExitFor,
+  cascadeEntryFor,
+  collectAvailabilityNodes,
+  keyStatusView,
+} from '../portal/usePortal';
+import { PROTO_LABEL, PROTO_SHORT, deviceIcon, randomKeyTitleExample } from '../portal/names';
+import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
+import { profileTechnicalName } from '../portal/SecretSheet';
+import type { ProfileStatus } from '../../api/types';
+
+const LEGACY_STATUS: Record<ProfileStatus, string> = {
+  provisioning: 'создаётся',
+  active: 'активен',
+  unavailable: 'не работает / сервер недоступен',
+  rotation_pending: 'ротация выполняется',
+  revocation_pending: 'отзыв выполняется',
+  revoked: 'отозван',
+  failed: 'ошибка',
+};
+
+type FilterId = 'all' | 'active' | 'pending' | 'archive';
+
+function filterOf(profile: Profile): Exclude<FilterId, 'all'> {
+  switch (profile.status) {
+    case 'active':
+      return 'active';
+    case 'provisioning':
+    case 'rotation_pending':
+    case 'revocation_pending':
+      return 'pending';
+    default:
+      return 'archive';
+  }
+}
+
+function KeyCard({
+  profile,
+  availability,
+  onConnect,
+  onDetails,
+  onAskAction,
+}: {
+  profile: Profile;
+  availability: AvailabilityResponse | null;
+  onConnect: (p: Profile) => void;
+  onDetails: (p: Profile) => void;
+  onAskAction?: (type: 'rotate' | 'revoke', profile: Profile) => void;
+}) {
+  const sv = keyStatusView(profile.status);
+  const protoShort = PROTO_SHORT[profile.protocol];
+  const protoLabel = PROTO_LABEL[profile.protocol];
+  const routeRu = profile.route === 'cascade' ? 'Каскад' : 'Прямой';
+  const exit = activeExitFor(availability, profile);
+  const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
+  const routeText =
+    profile.route === 'cascade'
+      ? exit
+        ? `${entry ?? 'Entry'} → ${exit.display_name}`
+        : 'Состояние Exit неизвестно'
+      : `Прямой · ${profile.node.display_name}`;
+  const countryText = profile.route === 'cascade' && exit ? `${countryName(profile.country)} → ${countryName(exit.country)}` : countryName(profile.country);
+  const tech = profileTechnicalName(profile);
+  const note =
+    profile.status === 'unavailable'
+      ? 'Узел недоступен; ключ не отзывается автоматически — подключение восстановится, когда сервер вернётся в строй.'
+      : profile.status === 'revoked'
+        ? 'Профиль отозван; credential удалён на узле.'
+        : profile.status === 'provisioning'
+          ? `Профиль создаётся на узле ${profile.node.display_name}. Статус обновится автоматически, обычно это занимает до минуты.`
+          : profile.status === 'rotation_pending'
+            ? 'Ротация ключа выполняется — дождитесь подтверждения Gate.'
+            : profile.status === 'revocation_pending'
+              ? 'Отзыв выполняется — секрет больше не выдаётся до подтверждения Gate.'
+              : 'Активный профиль. Подключение работает в штатном режиме.';
+  const muted = profile.status === 'revoked' || profile.status === 'unavailable';
+  const artServer = profile.route === 'cascade' ? (exit?.display_name ?? profile.node.display_name) : profile.node.display_name;
+  const artSlug = serverArtSlug(artServer);
+
+  return (
+    <article
+      className={`card lk-key-card${profile.protocol === 'hy2' ? ' lk-key-card--teal' : ''}${muted ? ' lk-key-card--muted' : ''}`}
+      data-testid={`profile-${profile.profile_id}`}
+      data-status={profile.status}
+      data-key-name={tech}
+      data-server-art={artSlug ?? undefined}
+      style={serverArtStyle(artServer)}
+    >
+      <span className="lk-key-card__icon" aria-hidden="true">
+        <Icon name={deviceIcon(profile.label)} className="icon--lg" />
+      </span>
+      <div className="lk-key-card__body">
+        <div className="lk-key-card__title-row">
+          <h3 className={`lk-key-card__name${muted ? ' lk-key-card__name--muted' : ''}`}>{profile.label || 'Профиль'}</h3>
+          <Badge tone={sv.tone} dot title={profile.status}>
+            {sv.label}
+            <span className="sr-only"> {LEGACY_STATUS[profile.status]}</span>
+          </Badge>
+        </div>
+        <div className="lk-key-card__auto" title={tech}>
+          {tech}
+        </div>
+        <div className="lk-key-card__meta">
+          <Chip tone="gold">
+            {protoShort}
+            <span className="sr-only"> {protoLabel}</span>
+          </Chip>
+          <Chip>
+            {routeRu}
+            <span className="sr-only"> {profile.route === 'cascade' ? 'Cascade' : 'Direct'}</span>
+          </Chip>
+          <span className="lk-key-card__meta-item">
+            <Icon name={profile.route === 'cascade' ? 'route' : 'server'} />
+            {routeText}
+          </span>
+          <span className="lk-key-card__meta-item">
+            <CountryFlag code={profile.country} variant="xs" />
+            {countryText} · {profile.country}
+          </span>
+          <span className="lk-key-card__meta-item">
+            <Icon name="activity" />
+            {profile.status === 'active' ? PLACEHOLDER_TRAFFIC : '0 Б'}
+          </span>
+        </div>
+        {muted && note && (
+          <p className="small muted lk-key-card__note" data-key-note>
+            {note}
+          </p>
+        )}
+      </div>
+      <div className="lk-key-card__actions">
+        {sv.canConnect ? (
+          <Btn variant="primary" size="sm" icon="key" onClick={() => onConnect(profile)}>
+            Подключиться
+          </Btn>
+        ) : sv.busy ? (
+          <Btn variant="secondary" size="sm" disabled>
+            <span className="btn__spinner" aria-hidden="true" />
+            {sv.label}…
+          </Btn>
+        ) : null}
+        <Btn variant="ghost" size="sm" onClick={() => onDetails(profile)}>
+          Подробнее
+        </Btn>
+        {profile.status !== 'revoked' && onAskAction && (
+          <>
+            <button
+              type="button"
+              className="btn btn--icon btn--ghost btn--sm"
+              aria-label="Ротация"
+              title="Ротация"
+              disabled={sv.busy}
+              onClick={() => onAskAction('rotate', profile)}
+            >
+              <Icon name="refresh" className="icon--sm" />
+            </button>
+            <button
+              type="button"
+              className="btn btn--icon btn--ghost btn--sm"
+              aria-label="Отозвать"
+              title="Отозвать"
+              disabled={sv.busy}
+              onClick={() => onAskAction('revoke', profile)}
+            >
+              <Icon name="trash" className="icon--sm" />
+            </button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function KeysView({
+  user,
+  profiles,
+  availability,
+  onConnect,
+  onDetails,
+  onOpenCreate,
+  onOpenProfile,
+  onGoArchitecture,
+  onGoBilling,
+  secretError,
+  availabilityError,
+  progress,
+  onAskAction,
+  legacyCreateError,
+}: {
+  user: MeResponse;
+  profiles: Profile[];
+  availability: AvailabilityResponse | null;
+  onConnect: (profile: Profile) => void;
+  onDetails: (profile: Profile) => void;
+  onOpenCreate: (title?: string) => void;
+  onOpenProfile: () => void;
+  onGoArchitecture: () => void;
+  onGoBilling: () => void;
+  secretError?: unknown;
+  availabilityError?: unknown;
+  progress?: import('react').ReactNode;
+  onAskAction?: (type: 'rotate' | 'revoke', profile: Profile) => void;
+  legacyCreateError?: unknown;
+}) {
+  const [filter, setFilter] = useState<FilterId>('all');
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickPlaceholder, setQuickPlaceholder] = useState(() => randomKeyTitleExample());
+  const filterIndicator = useSlidingIndicator<HTMLDivElement>(filter);
+  const [slide, setSlide] = useState(0);
+  const touchStart = useRef<number | null>(null);
+
+  const active = useMemo(() => profiles.filter((p) => p.status === 'active'), [profiles]);
+  const counts = useMemo(
+    () => ({
+      all: profiles.length,
+      active: active.length,
+      pending: profiles.filter((p) => filterOf(p) === 'pending').length,
+      archive: profiles.filter((p) => filterOf(p) === 'archive').length,
+    }),
+    [profiles, active.length],
+  );
+  const visible = useMemo(
+    () => (filter === 'all' ? profiles : profiles.filter((p) => filterOf(p) === filter)),
+    [profiles, filter],
+  );
+
+  useEffect(() => {
+    if (slide >= active.length) setSlide(Math.max(0, active.length - 1));
+  }, [active.length, slide]);
+
+  const nodes = useMemo(() => collectAvailabilityNodes(availability), [availability]);
+  const healthyNodes = nodes.filter((n) => n.health === 'healthy').length;
+  const linkedTelegram = !!user.telegram?.linked;
+  const quota = user.quotas;
+  const currentSlide = active[slide] ?? active[0] ?? null;
+
+  const goSlide = (next: number) => {
+    if (active.length === 0) return;
+    const idx = (next + active.length) % active.length;
+    setSlide(idx);
+  };
+
+  return (
+    <section className="lk-view" data-view="keys" data-title="Ключи" aria-labelledby="lk-keys-title">
+      <div className="lk-grid">
+        <div className="lk-feed">
+          <div className="lk-greeting">
+            <div>
+              <p className="eyebrow">Личный кабинет</p>
+              <h1 id="lk-keys-title">Привет, {user.login}</h1>
+              <p>
+                Ключи, маршруты и оплата — в одном месте. Подключение остаётся активным, даже если панель временно
+                недоступна.
+              </p>
+            </div>
+            <Badge tone={user.status === 'active' ? 'success' : 'warning'} dot>
+              {user.status === 'active' ? 'Доступ активен' : 'Доступ по заявке'}
+            </Badge>
+          </div>
+
+          {secretError !== null && secretError !== undefined && (
+            <ErrorBanner error={secretError} title="Секрет недоступен:" />
+          )}
+          {availabilityError !== null && availabilityError !== undefined && (
+            <ErrorBanner error={availabilityError} title="Не удалось загрузить доступность:" />
+          )}
+          {progress}
+
+          {availability && (() => {
+            const data = availability.protocols.map((pa) => ({
+              protocol: pa.protocol,
+              cascade: pa.cascade,
+              entryName: pa.cascade.entry_nodes[0]?.display_name ?? 'Entry',
+            }));
+            const allKnown = data.every((d) => d.cascade.gate_state === 'known');
+            if (!allKnown) {
+              return (
+                <section className="card" aria-label="Состояние каскада">
+                  <h3>Общий каскад</h3>
+                  <NoticeBox tone="warning" title="Каскад: состояние неизвестно">
+                    Gate недоступен — активный Exit и здоровье пула неизвестны. Прямые (Direct) профили при этом
+                    доступны.
+                  </NoticeBox>
+                </section>
+              );
+            }
+            const availableOnes = data.filter((d) => d.cascade.available && d.cascade.active_exit);
+            const anyDegraded = availableOnes.some((d) => d.cascade.degraded);
+            const first = availableOnes[0];
+            const sameActive =
+              availableOnes.length === data.length &&
+              !!first?.cascade.active_exit &&
+              availableOnes.every(
+                (d) =>
+                  d.cascade.active_exit?.node_id === first.cascade.active_exit?.node_id && d.entryName === first.entryName,
+              );
+            if (data.length === 0) return null;
+            return (
+              <section className="card" aria-label="Состояние каскада">
+                <div className="section-head">
+                  <h3>Общий каскад</h3>
+                  <Badge tone={anyDegraded ? 'warning' : 'success'}>
+                    {anyDegraded ? 'degraded' : 'норма'}
+                  </Badge>
+                </div>
+                {sameActive && first?.cascade.active_exit ? (
+                  <p className="small" style={{ margin: 0 }}>
+                    Активный маршрут: <strong>{first.entryName} → {first.cascade.active_exit.display_name}</strong>{' '}
+                    <span className="muted">
+                      ({countryName(first.cascade.active_exit.country)},{' '}
+                      {first.cascade.active_exit.source === 'manual' ? 'ручной switch' : 'gate failover'}; общий для всех
+                      протоколов)
+                    </span>
+                  </p>
+                ) : (
+                  <ul className="small" style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 4 }}>
+                    {data.map((d) => (
+                      <li key={d.protocol}>
+                        <strong>{PROTO_LABEL[d.protocol]}:</strong>{' '}
+                        {d.cascade.gate_state === 'known' && d.cascade.available && d.cascade.active_exit ? (
+                          <>
+                            {d.entryName} → {d.cascade.active_exit.display_name}
+                            {d.cascade.degraded ? ' · 1 Exit' : ' · резервный Exit есть'}
+                          </>
+                        ) : (
+                          <>
+                            недоступен — {d.cascade.reason?.message ?? 'нет здорового Entry/Exit'}
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {anyDegraded && (
+                  <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен">
+                    В пуле один здоровый Exit. Каскад работает в degraded-режиме; при его недоступности иностранный
+                    трафик будет заблокирован (fail-closed).
+                  </NoticeBox>
+                )}
+              </section>
+            );
+          })()}
+          {legacyCreateError !== null && legacyCreateError !== undefined && (
+            <ErrorBanner error={legacyCreateError} title="Профиль не создан:" />
+          )}
+
+          {/* Активное подключение */}
+          {currentSlide ? (
+            <div className="gold-frame lk-hero" data-slider>
+              <div className="gold-frame__inner lk-hero__inner">
+                <div
+                  className="lk-hero__viewport"
+                  data-slider-viewport
+                  onTouchStart={(e) => {
+                    touchStart.current = e.touches[0]?.clientX ?? null;
+                  }}
+                  onTouchEnd={(e) => {
+                    const start = touchStart.current;
+                    const end = e.changedTouches[0]?.clientX ?? null;
+                    touchStart.current = null;
+                    if (start === null || end === null) return;
+                    if (start - end > 40) goSlide(slide + 1);
+                    else if (end - start > 40) goSlide(slide - 1);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowRight') goSlide(slide + 1);
+                    if (e.key === 'ArrowLeft') goSlide(slide - 1);
+                  }}
+                  tabIndex={0}
+                  aria-label="Активные подключения"
+                >
+                  <div className="lk-hero__track" data-slider-track style={{ transform: `translateX(-${slide * 100}%)` }}>
+                    {active.map((profile, idx) => {
+                      const sv = keyStatusView(profile.status);
+                      const exit = activeExitFor(availability, profile);
+                      const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
+                      const routeLabel = profile.route === 'cascade' ? (exit ? `${entry ?? 'Entry'} → ${exit.display_name}` : 'состояние Exit неизвестно') : profile.node.display_name;
+                      const artServer = profile.route === 'cascade' ? (exit?.display_name ?? profile.node.display_name) : profile.node.display_name;
+                      return (
+                        <article
+                          key={profile.profile_id}
+                          className="lk-hero__slide"
+                          data-slide
+                          data-server-art={serverArtSlug(artServer) ?? undefined}
+                          style={serverArtStyle(artServer)}
+                          aria-hidden={idx !== slide}
+                          inert={idx !== slide ? true : undefined}
+                          aria-label={`${idx + 1} из ${active.length}`}
+                        >
+                          <div className="lk-hero__top">
+                            <span className="eyebrow">Активное подключение</span>
+                            <div className="lk-hero__badges">
+                              <Badge tone={sv.tone} dot>
+                                {sv.label}
+                              </Badge>
+                              <Chip tone="gold">{PROTO_LABEL[profile.protocol]}</Chip>
+                              <Chip>{profile.route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
+                            </div>
+                          </div>
+                          <div>
+                            <h2 className="lk-hero__title">
+                              {profile.label || 'Профиль'} · {PROTO_LABEL[profile.protocol]} ·{' '}
+                              {profile.route === 'cascade' ? 'Каскад' : 'Прямой'}
+                            </h2>
+                            <div className="lk-hero__profile">{profileTechnicalName(profile)}</div>
+                            <p className="lk-hero__sub">
+                              {profile.label || 'Профиль'} · {PROTO_LABEL[profile.protocol]} ·{' '}
+                              {profile.route === 'cascade' ? `каскад ${entry ?? 'Entry'} → ${exit?.display_name ?? '—'}` : `прямой через ${profile.node.display_name}`}.
+                              Последнее наблюдение — {formatDateTime(profile.last_observed_at ?? profile.updated_at, 'нет данных')}.
+                            </p>
+                          </div>
+                          <div className="lk-hero__meta">
+                            <div className="lk-hero__meta-item">
+                              <Icon name={deviceIcon(profile.label)} className="icon--sm" />
+                              <div>
+                                <small>Устройство</small>
+                                <strong>{profile.label || 'Профиль'} · 444444</strong>
+                              </div>
+                            </div>
+                            <div className="lk-hero__meta-item">
+                              <Icon name="route" className="icon--sm" />
+                              <div>
+                                <small>Маршрут</small>
+                                <strong>{routeLabel}</strong>
+                              </div>
+                            </div>
+                            <div className="lk-hero__meta-item">
+                              <span className="country-flag-stack" aria-hidden="true">
+                                <CountryFlag code={profile.country} variant="lg" />
+                                {exit && exit.country !== profile.country && <CountryFlag code={exit.country} variant="lg" />}
+                              </span>
+                              <div>
+                                <small>Страна</small>
+                                <strong>
+                                  {countryName(profile.country)}
+                                  {exit && exit.country !== profile.country ? ` → ${countryName(exit.country)}` : ''}
+                                </strong>
+                              </div>
+                            </div>
+                            <div className="lk-hero__meta-item">
+                              <Icon name="activity" className="icon--sm" />
+                              <div>
+                                <small>Трафик за месяц</small>
+                                <strong>{PLACEHOLDER_TRAFFIC}</strong>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="lk-hero__actions">
+                            <Btn variant="primary" icon="key" onClick={() => onConnect(profile)}>
+                              Подключиться
+                            </Btn>
+                            <Btn variant="secondary" icon="plus" onClick={() => onOpenCreate('')}>
+                              Создать ещё ключ
+                            </Btn>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="lk-hero__footer">
+                  <button
+                    className="lk-hero__nav"
+                    type="button"
+                    aria-label="Предыдущее подключение"
+                    onClick={() => goSlide(slide - 1)}
+                    disabled={active.length < 2}
+                  >
+                    <Icon name="chevron-left" />
+                  </button>
+                  <div className="lk-hero__dots" role="group" aria-label="Выбор подключения">
+                    {active.map((p, idx) => (
+                      <button
+                        key={p.profile_id}
+                        className={`lk-hero__dot${idx === slide ? ' is-active' : ''}`}
+                        type="button"
+                        aria-label={`Подключение ${idx + 1}: ${p.label || 'Профиль'}`}
+                        aria-current={idx === slide ? 'true' : undefined}
+                        onClick={() => setSlide(idx)}
+                      />
+                    ))}
+                  </div>
+                  <span className="lk-hero__count">
+                    {active.length ? slide + 1 : 0} / {active.length}
+                  </span>
+                  <span className="spacer" />
+                  <button
+                    className="lk-hero__nav"
+                    type="button"
+                    aria-label="Следующее подключение"
+                    onClick={() => goSlide(slide + 1)}
+                    disabled={active.length < 2}
+                  >
+                    <Icon name="chevron-right" />
+                  </button>
+                </div>
+                <span className="sr-only" aria-live="polite">
+                  Показано подключение {slide + 1} из {active.length}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="gold-frame lk-hero">
+              <div className="gold-frame__inner lk-hero__inner">
+                <div className="lk-hero__top">
+                  <span className="eyebrow">Активное подключение</span>
+                  <Badge tone="neutral" dot>
+                    Нет активных ключей
+                  </Badge>
+                </div>
+                <div>
+                  <h2 className="lk-hero__title">Lorem ipsum dolor sit amet</h2>
+                  <div className="lk-hero__profile">444444-444444-444444-444444-444444</div>
+                  <p className="lk-hero__sub">
+                    Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore
+                    et dolore magna aliqua. 444444.
+                  </p>
+                </div>
+                <div className="lk-hero__actions">
+                  <Btn variant="primary" icon="plus" onClick={() => onOpenCreate('')}>
+                    Создать первый ключ
+                  </Btn>
+                  <Btn variant="secondary" icon="refresh" onClick={onGoArchitecture}>
+                    Посмотреть архитектуру
+                  </Btn>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <section aria-labelledby="lk-keys-list-title">
+            <div className="lk-section-head">
+              <h2 id="lk-keys-list-title">
+                Мои ключи <span className="count count--soft">{counts.all}</span>
+              </h2>
+              <button className="lk-section-head__link" type="button" onClick={() => onOpenCreate('')}>
+                <Icon name="plus" />
+                Создать ключ
+              </button>
+            </div>
+            <h2 className="sr-only">Мои профили</h2>
+
+            <div className="lk-keys-bar">
+              <div
+                ref={filterIndicator.groupRef}
+                className="tabs has-sliding-indicator"
+                role="tablist"
+                aria-label="Фильтр ключей"
+              >
+                <span ref={filterIndicator.indicatorRef} className="ui-indicator" aria-hidden="true" />
+                {(
+                  [
+                    ['all', 'Все', 'grid', counts.all],
+                    ['active', 'Активные', 'circle-check', counts.active],
+                    ['pending', 'На ожидании', 'clock', counts.pending],
+                    ['archive', 'Архив', 'archive', counts.archive],
+                  ] as const
+                ).map(([id, label, icon, count]) => (
+                  <button
+                    key={id}
+                    className={`tab${filter === id ? ' is-active' : ''}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === id}
+                    onClick={() => setFilter(id)}
+                  >
+                    <Icon name={icon} className="icon--sm" />
+                    {label} <span className="tab__count">{count}</span>
+                  </button>
+                ))}
+              </div>
+              <span className="lk-keys-bar__total">{visible.length} конфигурации</span>
+            </div>
+
+            <div className="lk-keys" data-filter-items="lk-keys">
+              {visible.length === 0 ? (
+                <div className="empty">
+                  <Icon name="key" />
+                  <strong>{profiles.length === 0 ? 'Профилей пока нет' : 'Ключей в этом фильтре нет'}</strong>
+                  <span className="muted small">
+                    {profiles.length === 0
+                      ? 'Создайте первый ключ — он появится в списке и начнёт настраиваться.'
+                      : 'Выберите другой фильтр или создайте новый ключ.'}
+                  </span>
+                </div>
+              ) : (
+                visible.map((p) => (
+                  <KeyCard
+                    key={p.profile_id}
+                    profile={p}
+                    availability={availability}
+                    onConnect={onConnect}
+                    onDetails={onDetails}
+                    onAskAction={onAskAction}
+                  />
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+
+        <aside className="lk-rail" aria-label="Сводка и быстрые действия">
+          <section className="card lk-rail-new" aria-labelledby="lk-new-key-title">
+            <div className="lk-rail-new__head">
+              <span className="lk-rail-new__icon" aria-hidden="true">
+                <Icon name="plus" />
+              </span>
+              <div className="lk-rail-new__text">
+                <h2 id="lk-new-key-title">Новый ключ</h2>
+                <p>Профиль для устройства: прямой или каскад, AmneziaWG по умолчанию.</p>
+              </div>
+            </div>
+            <div className="field lk-rail-new__field">
+              <label className="field__label" htmlFor="lk-quick-title">
+                Название нового ключа
+              </label>
+              <input
+                className="input"
+                id="lk-quick-title"
+                type="text"
+                placeholder={`Например, ${quickPlaceholder}`}
+                maxLength={64}
+                autoComplete="off"
+                value={quickTitle}
+                onChange={(e) => setQuickTitle(e.target.value)}
+              />
+            </div>
+            <Btn
+              variant="primary"
+              block
+              icon="plus"
+              onClick={() => {
+                const t = quickTitle.trim();
+                setQuickTitle('');
+                setQuickPlaceholder(randomKeyTitleExample(quickPlaceholder));
+                onOpenCreate(t);
+              }}
+            >
+              Создать ключ
+            </Btn>
+            <p className="lk-rail-new__meta">
+              Название — для списка. Имя профиля соберётся автоматически: Сервер-Страна-Протокол-Тип-Устройство.
+            </p>
+          </section>
+
+          <section className="card">
+            <h2 className="rail-title">
+              Сводка <Chip tone="gold">{user.role === 'admin' ? 'Администратор' : 'Стандарт'}</Chip>
+            </h2>
+            <div className="lk-summary-grid">
+              <div className="lk-summary-stat">
+                <strong>{profiles.length}</strong>
+                <span>Ключа</span>
+              </div>
+              <div className="lk-summary-stat">
+                <strong>{active.length}</strong>
+                <span>Активны</span>
+              </div>
+              <div className="lk-summary-stat">
+                <strong>{PLACEHOLDER_TRAFFIC}</strong>
+                <span>Трафик</span>
+              </div>
+              <div className="lk-summary-stat">
+                <strong>{nodes.length ? `${healthyNodes} / ${nodes.length}` : `${PLACEHOLDER_NUM} / ${PLACEHOLDER_NUM}`}</strong>
+                <span>Узлов онлайн</span>
+              </div>
+            </div>
+            <div className="meter-row">
+              <div className="meter-row__head">
+                <span>Трафик за месяц</span>
+                <strong>444444 / 444444 ГБ</strong>
+              </div>
+              <Meter value={44} label="Использовано трафика за месяц (placeholder)" tone="teal" />
+            </div>
+            <button className="lk-rail__link" type="button" onClick={onGoArchitecture}>
+              Архитектура кластера
+              <Icon name="arrow-right" />
+            </button>
+          </section>
+
+          <section className="card">
+            <h2 className="rail-title">
+              Безопасность{' '}
+              <Badge tone={linkedTelegram ? 'success' : 'neutral'} dot>
+                {linkedTelegram ? 'Telegram привязан' : 'Telegram не привязан'}
+              </Badge>
+            </h2>
+            <div className="lk-security-list">
+              <div className="lk-security-row">
+                <span className="lk-security-row__icon" aria-hidden="true">
+                  <Icon name="fingerprint" />
+                </span>
+                <div className="lk-security-row__text">
+                  <strong>Passkey</strong>
+                  <span>444444 ключа · lorem ipsum dolor sit amet</span>
+                </div>
+              </div>
+              <div className="lk-security-row">
+                <span className="lk-security-row__icon" aria-hidden="true">
+                  <Icon name="send" />
+                </span>
+                <div className="lk-security-row__text">
+                  <strong>Telegram</strong>
+                  <span>
+                    {linkedTelegram
+                      ? `${user.telegram?.telegram_username ? `@${user.telegram.telegram_username}` : user.telegram?.telegram_user_id ?? 'ID'} · вход в Mini App`
+                      : 'не привязан · lorem ipsum'}
+                  </span>
+                </div>
+                <Badge tone={linkedTelegram ? 'success' : 'neutral'}>{linkedTelegram ? 'Привязан' : 'Не привязан'}</Badge>
+              </div>
+              <div className="lk-security-row">
+                <span className="lk-security-row__icon" aria-hidden="true">
+                  <Icon name="key" />
+                </span>
+                <div className="lk-security-row__text">
+                  <strong>MCP-токены</strong>
+                  <span>444444 активных токена · lorem ipsum</span>
+                </div>
+              </div>
+            </div>
+            <Btn variant="secondary" size="sm" block className="lk-rail__cta" onClick={onOpenProfile}>
+              Настроить безопасность
+            </Btn>
+          </section>
+
+          <section className="card">
+            <h2 className="rail-title">
+              Ближайший платёж{' '}
+              <Badge tone="warning" dot>
+                К оплате
+              </Badge>
+            </h2>
+            <div className="lk-due">
+              <div className="lk-due__row">
+                <span className="lk-due__amount">
+                  444444 <span className="cur">₮</span>
+                </span>
+              </div>
+              <span className="lk-due__meta">lorem ipsum · тариф «{user.role === 'admin' ? 'Администратор' : 'Стандарт'}»</span>
+            </div>
+            <Btn variant="secondary" size="sm" block className="lk-rail__cta" onClick={onGoBilling}>
+              Перейти к оплате
+            </Btn>
+          </section>
+        </aside>
+      </div>
+      {quota && (
+        <p className="sr-only">
+          Квота: активно {quota.active_profiles} из {quota.max_active_profiles}, до {quota.max_per_protocol} на протокол
+        </p>
+      )}
+    </section>
+  );
+}

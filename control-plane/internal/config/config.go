@@ -40,6 +40,10 @@ type Config struct {
 type TelegramBot struct {
 	Username       string  `yaml:"username"`
 	AllowedUserIDs []int64 `yaml:"allowed_user_ids"`
+	// Delivery controls password-recovery OTP delivery: "direct" sends via
+	// Telegram Bot API from CP, "poll" stores pending notifications encrypted
+	// for avari-bot to claim and deliver from a host with Telegram access.
+	Delivery string `yaml:"delivery"`
 }
 
 type Settings struct {
@@ -103,6 +107,7 @@ func Default() *Config {
 		AllowedOrigins: []string{"https://cp.avari.dev"},
 		WebAuthnRPID:   "cp.avari.dev",
 		WebAuthnRPName: "Avari Control Plane",
+		TelegramBot:    TelegramBot{Delivery: "direct"},
 		Settings: Settings{
 			MaxActiveProfiles:            15,
 			MaxPerProtocol:               5,
@@ -166,6 +171,13 @@ func Load(path string) (*Config, error) {
 		if len(u) > 32 || strings.HasPrefix(u, "@") || strings.ContainsAny(u, " \t\r\n/?&#") {
 			return nil, fmt.Errorf("telegram_bot.username must be a bot username without @")
 		}
+	}
+	switch cfg.TelegramBot.Delivery {
+	case "direct", "poll":
+	case "":
+		cfg.TelegramBot.Delivery = "direct"
+	default:
+		return nil, fmt.Errorf("telegram_bot.delivery must be direct or poll")
 	}
 	for _, id := range cfg.TelegramBot.AllowedUserIDs {
 		if id <= 0 {

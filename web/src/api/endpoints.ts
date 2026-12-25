@@ -34,6 +34,7 @@ import type {
   ProfileListResponse,
   ProfileMutationRequest,
   Protocol,
+  RecordVisitResponse,
   RecoveryCodeResponse,
   RegisterRequest,
   RegisterResponse,
@@ -203,6 +204,13 @@ export class Api {
 
   getMyRegistration(): Promise<MyRegistrationResponse> {
     return this.http.request<MyRegistrationResponse>('/v1/me/registration').then((r) => r.data);
+  }
+
+  /** Отмечает первый вход в веб-кабинет или TMA; повторные вызовы идемпотентны. */
+  recordVisit(surface: 'cabinet' | 'tma'): Promise<RecordVisitResponse> {
+    return this.http
+      .request<RecordVisitResponse>('/v1/me/visits', { method: 'POST', auth: true, body: { surface }, idempotency: false })
+      .then((r) => r.data);
   }
 
   // ---- Availability / profiles ----

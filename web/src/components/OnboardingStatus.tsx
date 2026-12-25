@@ -22,6 +22,8 @@ function localErrorMessage(error: unknown): string {
 /**
  * Экран статуса заявки: polling `GET /v1/me/registration` до approved/rejected и
  * отслеживание bootstrap AWG Direct профиля (awaiting_node → provisioning → ready).
+ * Polling останавливается после rejected и после approved+ready, чтобы не
+ * нагружать Control Plane, пока пользователь изучает готовый профиль.
  * При готовности bootstrap сразу запрашивает секрет владельца через
  * `POST /v1/profiles/{id}/secret` и показывает QR, скачивание .conf и ссылку vpn://.
  */
@@ -68,7 +70,12 @@ export function OnboardingStatus({
         setData(res);
         setError(null);
         setLoading(false);
-        if (res.registration.status === 'rejected') return;
+        if (
+          res.registration.status === 'rejected' ||
+          (res.registration.status === 'approved' && res.bootstrap.status === 'ready')
+        ) {
+          return;
+        }
       } catch (err) {
         if (cancelled) return;
         setError(err);
@@ -173,7 +180,7 @@ export function OnboardingStatus({
     const extension = secretDownloadExtension(secret.format);
     const label = sanitizeFilenamePart(data.registration.login || data.bootstrap.profile_id?.slice(0, 8) || 'profile');
     const baseName = `avari-${data.bootstrap.protocol}-${data.bootstrap.route}-${label}`;
-    downloadText(`${baseName}.${extension}`, secret.payload, secret.content_type);
+    downloadText(`${baseName}.${extension}`, secret.payload, secret.content_type, { forceDownload: true });
   };
 
   const handleCopyLink = async () => {

@@ -25,3 +25,13 @@ client-profile.json
 
 # Test vps
 .vps.md
+# Local secrets and OS/cache files
+.env
+.DS_Store
+__pycache__/
+*.pyc
+
+# Local deploy artifacts (built/downloaded, not source)
+/ops/launch/assets/avari-server-gate
+/ops/launch/assets/sing-box-linux-amd64
+/dist/

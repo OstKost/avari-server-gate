@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="ru" data-theme="keys">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Avari Design System — Keys edition</title>
+  <link rel="icon" type="image/svg+xml" href="assets/avari-mark.svg">
+  <script src="js/theme-init.js"></script>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/hub.css">
+  <script defer src="js/ui.js"></script>
+</head>
+<body class="hub-body">
+  <header class="hub-header">
+    <div class="hub-wrap hub-header__inner">
+      <a class="brand" href="index.html" aria-label="Avari Design System">
+        <img class="brand__mark" src="assets/avari-mark.svg" alt="">
+        <span class="brand__text">
+          <span class="brand__name">Avari<span class="brand__accent">.DS</span></span>
+          <span class="brand__caption">Design System · Keys edition</span>
+        </span>
+      </a>
+      <nav class="hub-nav" aria-label="Разделы страницы">
+        <a href="#apps">Приложения</a>
+        <a href="#tokens">Токены</a>
+        <a href="#kit">Компоненты</a>
+        <a href="#themes">Темы</a>
+        <a href="motion-lab.html">Motion Lab</a>
+      </nav>
+      <span class="hub-header__spacer"></span>
+      <div class="theme-switch" role="group" aria-label="Тема оформления">
+        <button type="button" data-theme-set="keys" aria-pressed="true">Keys</button>
+        <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-set="tide" aria-pressed="false">Tide</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= Hero ================= -->
+    <section class="hub-wrap hub-hero" aria-labelledby="hub-title">
+      <div>
+        <p class="eyebrow">Дизайн-система · v1.0 · редизайн LK / Admin / TMA</p>
+        <h1 id="hub-title">Структура <span class="gold-text">Cluster</span>.<br>Характер <span class="gold-text">Keys</span>.</h1>
+        <p class="hub-lead">Единая система для личного кабинета, админ-панели и Telegram Mini App. Каркасы, плотность и состояния взяли из Avari Cluster, а палитру, типографику, золотую рамку, маячки и мягкие анимации вернули из Avari Keys.</p>
+        <div class="hub-actions">
+          <a class="btn btn--primary btn--lg" href="lk/index.html">
+            Открыть личный кабинет
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+          </a>
+          <a class="btn btn--secondary btn--lg" href="admin/index.html">Админ-панель</a>
+          <a class="btn btn--secondary btn--lg" href="tma/index.html">Telegram Mini App</a>
+        </div>
+        <div class="hub-meta">
+          <span class="chip chip--gold">3 приложения</span>
+          <span class="chip">3 экрана в каждом</span>
+          <span class="chip">3 темы</span>
+          <span class="chip">2 языка вёрстки: desktop + Konsta</span>
+          <span class="chip">Без сборки · чистый HTML/CSS/JS</span>
+        </div>
+      </div>
+
+      <div class="gold-frame hub-board" aria-label="Превью дизайн-системы">
+        <div class="gold-frame__inner hub-board__inner">
+          <div class="hub-board__top">
+            <span class="eyebrow">Превью системы</span>
+            <span class="badge badge--success"><span class="badge__dot"></span>Live</span>
+          </div>
+          <div class="hub-board__hero">
+            <strong>Тихий инженерный инструмент<br>с тёплым характером</strong>
+            <span>Плотность и предсказуемость Cluster · обсидиан, старое золото, бирюза и вода Avari Keys.</span>
+          </div>
+          <div class="hub-board__tiles">
+            <div class="hub-tile"><small>Тёмная база</small><strong>#06141B</strong><span>Abyss 900</span></div>
+            <div class="hub-tile"><small>Действие</small><strong>#D9B96E</strong><span>Old gold</span></div>
+            <div class="hub-tile"><small>Внимание</small><strong>#E5B85C</strong><span>Amber</span></div>
+          </div>
+          <div class="hub-board__swatches" aria-hidden="true">
+            <span class="hub-dot" style="background:#06141B"></span>
+            <span class="hub-dot" style="background:#0A1D26"></span>
+            <span class="hub-dot" style="background:#102833"></span>
+            <span class="hub-dot" style="background:#1C3945"></span>
+            <span class="hub-dot" style="background:#6EA8C4"></span>
+            <span class="hub-dot" style="background:#D9B96E"></span>
+            <span class="hub-dot" style="background:#F0D48D"></span>
+            <span class="hub-dot" style="background:#55C878"></span>
+            <span class="hub-dot" style="background:#E27777"></span>
+            <span class="hub-dot" style="background:#F2F0E8"></span>
+          </div>
+          <div class="hub-board__actions">
+            <span class="badge badge--gold">AmneziaWG</span>
+            <span class="badge badge--info"><span class="badge__dot"></span>Настраивается</span>
+            <span class="badge badge--danger"><span class="badge__dot"></span>Недоступен</span>
+            <span class="badge badge--neutral">Архив</span>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <button class="btn btn--primary btn--sm" type="button" data-toast="Так выглядит основное действие">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+              Основное действие
+            </button>
+            <button class="btn btn--secondary btn--sm" type="button" data-toast="Вторичное действие">Вторичное</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Apps ================= -->
+    <section class="hub-wrap hub-section" id="apps" aria-labelledby="hub-apps-title">
+      <div class="hub-section__head">
+        <div>
+          <p class="eyebrow">Три контура</p>
+          <h2 id="hub-apps-title">Одна система — три приложения</h2>
+        </div>
+        <p>Каждый контур собран отдельно под свою задачу, но использует общие токены, типографику, состояния и компоненты. Нажмите на карточку, чтобы открыть интерактивный HTML-прототип.</p>
+      </div>
+
+      <div class="hub-apps">
+        <a class="card hub-app-card hub-app-card--lk" href="lk/index.html">
+          <span class="hub-app-card__icon" aria-hidden="true"><svg class="icon icon--lg"><use href="#i-key"></use></svg></span>
+          <span class="eyebrow">Личный кабинет</span>
+          <h3>LK · Avari.Gate</h3>
+          <p>Сайдбар, лента и правая колонка. Крупная золотая карточка активного подключения, список ключей, архитектура серверов и оплата взноса.</p>
+          <span class="hub-app-card__screens">
+            <span class="chip chip--gold">Ключи</span>
+            <span class="chip">Архитектура</span>
+            <span class="chip">Оплата</span>
+            <span class="chip">Профиль и безопасность</span>
+          </span>
+          <span class="hub-app-card__link">Открыть прототип <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
+        </a>
+
+        <a class="card hub-app-card hub-app-card--admin" href="admin/index.html">
+          <span class="hub-app-card__icon" aria-hidden="true"><svg class="icon icon--lg"><use href="#i-activity"></use></svg></span>
+          <span class="eyebrow">Админ-панель</span>
+          <h3>Admin · контроль-плоскость</h3>
+          <p>Плотная оболочка с зонами мониторинга, инспектором, очередью заявок, узлами и каскадами. Подтверждения, операции outbox и журналы — в шитах.</p>
+          <span class="hub-app-card__screens">
+            <span class="chip chip--teal">Мониторинг</span>
+            <span class="chip">Заявки</span>
+            <span class="chip">Узлы и каскады</span>
+            <span class="chip">Операции · Аудит</span>
+          </span>
+          <span class="hub-app-card__link">Открыть прототип <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
+        </a>
+
+        <a class="card hub-app-card hub-app-card--tma" href="tma/index.html">
+          <span class="hub-app-card__icon" aria-hidden="true"><svg class="icon icon--lg"><use href="#i-send"></use></svg></span>
+          <span class="eyebrow">Telegram Mini App</span>
+          <h3>TMA · Konsta UI patterns</h3>
+          <p>Мобильный контур в духе Konsta UI: navbar, tabbar, inset-списки, segmented control, bottom sheets и safe-area. В фирменной палитре Avari Keys.</p>
+          <span class="hub-app-card__screens">
+            <span class="chip chip--success">Ключи</span>
+            <span class="chip">Мониторинг</span>
+            <span class="chip">Оплата</span>
+            <span class="chip">Bottom sheets</span>
+          </span>
+          <span class="hub-app-card__link">Открыть прототип <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
+        </a>
+      </div>
+
+      <a class="card card--gold row row--between" href="motion-lab.html" style="margin-top:14px;padding:16px 18px;gap:14px;flex-wrap:wrap;text-decoration:none;">
+        <span class="row" style="gap:11px;min-width:0;flex:1 1 320px;">
+          <span class="hub-principle__icon" style="flex:none;" aria-hidden="true"><svg class="icon"><use href="#i-sparkles"></use></svg></span>
+          <span style="min-width:0;">
+            <strong style="display:block;font-family:var(--font-display);font-size:19px;line-height:1.2;">Motion Lab — варианты анимаций</strong>
+            <span class="small muted" style="line-height:1.5;">Переходы экранов, поэлементные списки и появление/исчезновение элементов. Живые примеры, скорость 0.4×, режим «Без движения» и рекомендации по приложениям.</span>
+          </span>
+        </span>
+        <span class="link-arrow">Открыть стенд <svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-right"></use></svg></span>
+      </a>
+    </section>
+
+    <!-- ================= Tokens ================= -->
+    <section class="hub-wrap hub-section" id="tokens" aria-labelledby="hub-tokens-title">
+      <div class="hub-section__head">
+        <div>
+          <p class="eyebrow">Основа</p>
+          <h2 id="hub-tokens-title">Токены и типографика</h2>
+        </div>
+        <p>Все компоненты ссылаются только на семантические переменные тем. Смена <code>data-theme</code> на <code>&lt;html&gt;</code> меняет палитру, не трогая структуру и поведение.</p>
+      </div>
+
+      <div class="hub-swatches">
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#06141B"></div><div class="hub-swatch__meta"><strong>Abyss 900</strong><code>#06141B · canvas</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#0A1D26"></div><div class="hub-swatch__meta"><strong>Abyss 800</strong><code>#0A1D26 · surface</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#1C3945"></div><div class="hub-swatch__meta"><strong>Abyss 500</strong><code>#1C3945 · border</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#6EA8C4"></div><div class="hub-swatch__meta"><strong>Teal 500</strong><code>#6EA8C4 · info</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#D9B96E"></div><div class="hub-swatch__meta"><strong>Gold 500</strong><code>#D9B96E · action</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#55C878"></div><div class="hub-swatch__meta"><strong>Emerald 500</strong><code>#55C878 · success</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#E5B85C"></div><div class="hub-swatch__meta"><strong>Amber 500</strong><code>#E5B85C · warning</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#E27777"></div><div class="hub-swatch__meta"><strong>Rose 500</strong><code>#E27777 · danger</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#F2F0E8"></div><div class="hub-swatch__meta"><strong>Warm white</strong><code>#F2F0E8 · text</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#A8B4B7"></div><div class="hub-swatch__meta"><strong>Silver</strong><code>#A8B4B7 · secondary</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#E5E0D2"></div><div class="hub-swatch__meta"><strong>Light canvas</strong><code>#F4F0E6 · light theme</code></div></div>
+        <div class="hub-swatch"><div class="hub-swatch__color" style="background:#023661"></div><div class="hub-swatch__meta"><strong>Tide navy</strong><code>#023661 · tide theme</code></div></div>
+      </div>
+
+      <div class="hub-type">
+        <div class="hub-type-card">
+          <small><span class="only-keys">Display · Philosopher 700</span><span class="only-tide">Display · Manrope 700</span></small>
+          <div class="t-display">Ключи и маршруты</div>
+          <p><span class="only-keys">Заголовки страниц, названия ключей и серверов, суммы. Тёплый антиквенный характер Avari Keys.</span><span class="only-tide">Заголовки страниц, названия ключей и серверов, суммы. Геометричный Manrope из Avari Cluster.</span></p>
+        </div>
+        <div class="hub-type-card">
+          <small><span class="only-keys">Body · Onest 400–600</span><span class="only-tide">Body · Inter 400–700</span></small>
+          <div class="t-body">Понятный интерфейс без лишнего шума: поля, таблицы, подписи и статусы.</div>
+          <p><span class="only-keys">Основной текст, формы, навигация, таблицы. Кириллица и латиница, 300–800.</span><span class="only-tide">Основной текст, формы, навигация, таблицы. Интерфейсный Inter из Avari Cluster.</span></p>
+        </div>
+        <div class="hub-type-card">
+          <small><span class="only-keys">Mono · Victor Mono</span><span class="only-tide">Mono · JetBrains Mono</span></small>
+          <div class="t-mono">op_7f3a · Angmar-NL-Hy2-Direct-Phone</div>
+          <p><span class="only-keys">ID операций, авто-имена ключей, технические метки, время и счётчики.</span><span class="only-tide">ID операций, авто-имена ключей, технические метки, время и счётчики. JetBrains Mono из Avari Cluster.</span></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Kit ================= -->
+    <section class="hub-wrap hub-section" id="kit" aria-labelledby="hub-kit-title">
+      <div class="hub-section__head">
+        <div>
+          <p class="eyebrow">Компоненты</p>
+          <h2 id="hub-kit-title">Общий UI-кит</h2>
+        </div>
+        <p>Кнопки, бейджи, поля, вкладки, уведомления и метры используют одни и те же классы во всех трёх приложениях.</p>
+      </div>
+
+      <div class="hub-kit">
+        <div class="hub-kit__row">
+          <span class="hub-kit__label">Кнопки</span>
+          <div class="hub-kit__items">
+            <button class="btn btn--primary" type="button" data-toast="Основное действие">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+              Основное
+            </button>
+            <button class="btn btn--priority" type="button" data-toast="Priority-кнопка: вращающийся контур">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-card"></use></svg>
+              Priority
+            </button>
+            <button class="btn btn--secondary" type="button" data-toast="Вторичное действие">Вторичное</button>
+            <button class="btn btn--soft" type="button" data-toast="Мягкое действие">Soft</button>
+            <button class="btn btn--ghost" type="button" data-toast="Призрачное действие">Ghost</button>
+            <button class="btn btn--danger" type="button" data-toast="Опасное действие">Удалить</button>
+            <button class="btn btn--secondary btn--icon" type="button" aria-label="Обновить" data-toast="Иконка-кнопка"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg></button>
+          </div>
+        </div>
+
+        <div class="hub-kit__row">
+          <span class="hub-kit__label">Статусы</span>
+          <div class="hub-kit__items">
+            <span class="badge badge--success"><span class="badge__dot"></span>Работает</span>
+            <span class="badge badge--info"><span class="badge__dot"></span>Настраивается</span>
+            <span class="badge badge--warning"><span class="badge__dot"></span>Проверка</span>
+            <span class="badge badge--danger"><span class="badge__dot"></span>Недоступен</span>
+            <span class="badge badge--neutral"><span class="badge__dot"></span>Отключён</span>
+            <span class="badge badge--gold">Стандарт</span>
+            <span class="chip chip--gold">AmneziaWG</span>
+            <span class="chip">Каскад</span>
+            <span class="chip chip--teal">Hy2</span>
+          </div>
+        </div>
+
+        <div class="hub-kit__row">
+          <span class="hub-kit__label">Поля и dropdown</span>
+          <div class="hub-kit__items" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;width:100%;">
+            <div class="field">
+              <label class="field__label" for="hub-input">Название ключа</label>
+              <input class="input" id="hub-input" type="text" placeholder="Например, мама, дочка, роутер">
+              <p class="field__hint">Название ключа — любой текст; имя профиля генерируется отдельно.</p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="hub-select">Сервер</label>
+              <div class="select-wrap">
+                <select class="select" id="hub-select">
+                  <option>Bree · Нидерланды — Exit и Direct · AWG, Hy2, Mieru</option>
+                  <option>Rivendell · Россия — Entry и Direct · AWG, Hy2</option>
+                  <option>Angmar · Нидерланды — Direct · Hy2, Mieru (проверка)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hub-kit__row">
+          <span class="hub-kit__label">Фильтры</span>
+          <div class="hub-kit__items" style="width:100%;flex-direction:column;align-items:flex-start;">
+            <div class="tabs" role="tablist" aria-label="Пример вкладок" data-demo-tabs>
+              <button class="tab is-active" type="button" role="tab" aria-selected="true">Все <span class="tab__count">4</span></button>
+              <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1">Активные <span class="tab__count">2</span></button>
+              <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1">Архив <span class="tab__count">1</span></button>
+            </div>
+            <div class="segmented" role="group" aria-label="Пример segmented" data-segmented="hub-demo">
+              <button class="segmented__item is-active" type="button" data-value="direct" aria-pressed="true">Прямой</button>
+              <button class="segmented__item" type="button" data-value="cascade" aria-pressed="false">Каскад</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="hub-kit__row">
+          <span class="hub-kit__label">Сообщения</span>
+          <div class="hub-kit__items" style="width:100%;">
+            <div class="notice" style="flex:1 1 260px;">
+              <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+              <div><strong>Информация</strong>Маршрут Entry → Exit не меняется при переключении API-узла.</div>
+            </div>
+            <div class="notice notice--warning" style="flex:1 1 260px;">
+              <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+              <div><strong>Предупреждение</strong>Ключи на недоступном узле не отзываются автоматически.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hub-kit__row">
+          <span class="hub-kit__label">Метры</span>
+          <div class="hub-kit__items" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;width:100%;">
+            <div class="meter-row" style="display:grid;gap:6px;">
+              <div class="row row--between" style="font-size:12px;color:var(--color-text-muted);"><span>Трафик</span><strong style="color:var(--color-text-primary);">22%</strong></div>
+              <div class="meter meter--teal"><span class="meter__fill" style="width:22%"></span></div>
+            </div>
+            <div class="meter-row" style="display:grid;gap:6px;">
+              <div class="row row--between" style="font-size:12px;color:var(--color-text-muted);"><span>Ключи</span><strong style="color:var(--color-text-primary);">67%</strong></div>
+              <div class="meter"><span class="meter__fill" style="width:67%"></span></div>
+            </div>
+            <div class="meter-row" style="display:grid;gap:6px;">
+              <div class="row row--between" style="font-size:12px;color:var(--color-text-muted);"><span>Ёмкость Angmar</span><strong class="warning">82%</strong></div>
+              <div class="meter meter--warning"><span class="meter__fill" style="width:82%"></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Themes ================= -->
+    <section class="hub-wrap hub-section" id="themes" aria-labelledby="hub-themes-title">
+      <div class="hub-section__head">
+        <div>
+          <p class="eyebrow">Темы</p>
+          <h2 id="hub-themes-title">Три темы — одна структура</h2>
+        </div>
+        <p>Keys — основная тёмная. Light — тёплый пергамент для светлого окружения. Tide — классическая палитра Avari Cluster для сравнения и плавной миграции.</p>
+      </div>
+
+      <div class="hub-themes">
+        <div class="card hub-theme-card">
+          <div class="hub-theme-card__strip" aria-hidden="true">
+            <span style="background:#06141B"></span><span style="background:#0A1D26"></span><span style="background:#D9B96E"></span><span style="background:#6EA8C4"></span>
+          </div>
+          <div class="hub-theme-card__body">
+            <strong>Keys <span class="badge badge--gold">по умолчанию</span></strong>
+            <span>Обсидиан #06141B, старое золото #D9B96E, бирюза #6EA8C4, тёплый белый #F2F0E8. Возвращение к характеру Avari Keys.</span>
+            <button class="btn btn--secondary btn--sm" type="button" data-theme-set="keys">Включить Keys</button>
+          </div>
+        </div>
+        <div class="card hub-theme-card">
+          <div class="hub-theme-card__strip" aria-hidden="true">
+            <span style="background:#F4F0E6"></span><span style="background:#FFFDF8"></span><span style="background:#0D4148"></span><span style="background:#8A6A24"></span>
+          </div>
+          <div class="hub-theme-card__body">
+            <strong>Light</strong>
+            <span>Тёплый пергамент, тёмная бирюза для действий и старое золото для акцентов. Полноценная альтернатива, а не инверсия.</span>
+            <button class="btn btn--secondary btn--sm" type="button" data-theme-set="light">Включить Light</button>
+          </div>
+        </div>
+        <div class="card hub-theme-card">
+          <div class="hub-theme-card__strip" aria-hidden="true">
+            <span style="background:#0A0C12"></span><span style="background:#11151E"></span><span style="background:#023661"></span><span style="background:#0DC6FF"></span>
+          </div>
+          <div class="hub-theme-card__body">
+            <strong>Tide</strong>
+            <span>Тёмная база Cluster, флотский синий #023661, циан #0DC6FF и типографика Manrope / Inter / JetBrains Mono. Показывает совместимость с прежней системой.</span>
+            <button class="btn btn--secondary btn--sm" type="button" data-theme-set="tide">Включить Tide</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Principles ================= -->
+    <section class="hub-wrap hub-section" aria-labelledby="hub-principles-title">
+      <div class="hub-section__head">
+        <div>
+          <p class="eyebrow">Принципы</p>
+          <h2 id="hub-principles-title">Что берём и что не делаем</h2>
+        </div>
+      </div>
+      <div class="hub-principles">
+        <div class="hub-principle">
+          <span class="hub-principle__icon" aria-hidden="true"><svg class="icon"><use href="#i-layers"></use></svg></span>
+          <h3>Каркас из Cluster</h3>
+          <p>Сайдбар + лента + колонка в ЛК; плотная админка с зонами и инспектором; TMA в одну колонку. Раздельные контуры, без смешивания навигации.</p>
+        </div>
+        <div class="hub-principle">
+          <span class="hub-principle__icon" aria-hidden="true"><svg class="icon"><use href="#i-sparkles"></use></svg></span>
+          <h3>Цвет и свет из Keys</h3>
+          <p>Обсидиан и тёплый белый, старое золото как основное действие, бирюза для техники, изумруд/янтарь/роза для статусов. Золото — акцент, не заливка всего экрана.</p>
+        </div>
+        <div class="hub-principle">
+          <span class="hub-principle__icon" aria-hidden="true"><svg class="icon"><use href="#i-zap"></use></svg></span>
+          <h3>Движение объясняет состояние</h3>
+          <p>Медленная золотая рамка у ключевой карточки, Priority-кольцо при hover, маячки статусов, мягкие появления и свайпы. Всё отключается при <code>prefers-reduced-motion</code>.</p>
+        </div>
+        <div class="hub-principle">
+          <span class="hub-principle__icon" aria-hidden="true"><svg class="icon"><use href="#i-shield-check"></use></svg></span>
+          <h3>Один контракт и доступность</h3>
+          <p>Семантические токены, фокус-кольцо, управление с клавиатуры, <code>Escape</code> и возврат фокуса в шитах, текстовые статусы и контраст не ниже требований.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="hub-footer">
+    <div class="hub-wrap hub-footer__inner">
+      <div>
+        <strong style="color:var(--color-text-secondary);font-weight:600;">Avari Design System · Keys edition · v1.0</strong><br>
+        Прототипы используют только фиктивные данные (<code>EXAMPLE_ONLY_...</code>). Секреты не хранятся в браузере.
+      </div>
+      <div>
+        Структура папки: <code>css/tokens.css</code> · <code>css/base.css</code> · <code>css/components.css</code> · <code>css/lk.css</code> · <code>css/admin.css</code> · <code>css/tma.css</code> · <code>js/ui.js</code> · <code>lk/</code> · <code>admin/</code> · <code>tma/</code>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

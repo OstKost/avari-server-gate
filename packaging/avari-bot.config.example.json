@@ -10,6 +10,7 @@
   },
   "menu_button_text": "Открыть Avari Keys",
   "poll_timeout_seconds": 25,
+  "recovery_poll_interval_seconds": 30,
   "max_update_age_seconds": 600,
   "loader_delay_ms": 700,
   "profile": {

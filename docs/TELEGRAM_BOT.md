@@ -18,6 +18,32 @@
   `admin.allowed_user_ids`; CP дополнительно проверяет
   `telegram_bot.allowed_user_ids`. `/approve` и `/reject` понимают полный ID
   заявки и однозначный префикс (минимум 4 символа).
+- Доставка OTP восстановления пароля: если на CP включён
+  `telegram_bot.delivery: poll`, CP кладёт код в зашифрованный outbox
+  (`/v1/bot/recovery/claim`), а бот раз в
+  `recovery_poll_interval_seconds` (по умолчанию 30 с) забирает его, отправляет
+  в Telegram и подтверждает (`/sent`); при ошибке возвращает в очередь
+  (`/failed`). Так OTP работает, даже если у CP нет доступа к
+  `api.telegram.org`.
+- Уведомления администраторам: CP кладёт события в
+  `telegram_admin_notifications` для каждого Telegram ID из
+  `telegram_bot.allowed_user_ids`, бот забирает их через
+  `POST /v1/bot/admin/notifications/claim` и отправляет сообщения:
+  - новая заявка на регистрацию — кнопки «Одобрить»
+    (`POST /v1/bot/admin/registrations/{id}/approve`), «Копировать логин» и
+    «Копировать ID»;
+  - запрос сброса пароля (`channel=admin`) — кнопки «Выдать OTP»
+    (`POST /v1/bot/admin/users/{id}/reset-code`) и «Копировать логин»; после
+    выдачи бот отдельным сообщением отправляет OTP с кнопкой «Копировать код»;
+  - OTP, выданный через Web-админку, — сообщение с кодом и кнопками
+    «Копировать код» / «Копировать логин»;
+  - запрос восстановления через Telegram-бота — информационное уведомление
+    без кода;
+  - первый вход пользователя в веб-кабинет (`POST /v1/me/visits`
+    `{"surface":"cabinet"}`, `/app*`) или Telegram Mini App
+    (`{"surface":"tma"}`, `/tma`) — одно уведомление на пользователя и
+    поверхность с логином, ID и привязанным Telegram; повторные входы не
+    уведомляют, для администраторов уведомления не создаются.
 - На неизвестную команду или обычный текст отвечает подсказкой и кнопкой Mini App.
 - Нативное состояние `typing` на время обработки.
 - Фирменный беззвучный стикер-лоадер (`assets/avari-loader.webm`, 512×512, VP9 с
@@ -43,6 +69,12 @@ API: [`TELEGRAM_BOT_ROADMAP.md`](TELEGRAM_BOT_ROADMAP.md).
 `HMAC-SHA256(bot_token, "avari-control-plane:bot-api:v1")` и заголовком
 `X-Telegram-User-Id`; CP проверяет `telegram_bot.allowed_user_ids` в
 `/etc/avari-control-plane/config.yaml`.
+
+Для доставки OTP нужен только `control_plane_url`: служебные запросы
+`/v1/bot/recovery/*` подписываются тем же ключом без заголовка
+`X-Telegram-User-Id`. Период опроса — `recovery_poll_interval_seconds`
+(5–300, по умолчанию 30). На CP для этого задаётся
+`telegram_bot.delivery: poll`; по умолчанию `direct` (CP отправляет OTP сам).
 
 ## Сборка и тесты
 

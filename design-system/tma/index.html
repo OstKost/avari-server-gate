@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="ru" data-theme="keys">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06141B">
+  <title>Ключи — Avari.Gate · Telegram Mini App</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/avari-mark.svg">
+  <script src="../js/theme-init.js"></script>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="../css/lk.css">
+  <link rel="stylesheet" href="../css/tma.css">
+  <script defer src="../js/ui.js"></script>
+  <script defer src="../js/profile-names.js"></script>
+  <script defer src="../js/tma.js"></script>
+</head>
+<body class="tma-body">
+  <div class="tma-stage">
+    <span class="tma-stage__label">Avari.Gate · Telegram Mini App</span>
+    <span class="tma-stage__hint">Konsta UI patterns · iOS 26 / Material 2025<br>Avari Keys palette &amp; type · v3.0</span>
+
+    <div class="tma-device">
+      <div class="tma-screen">
+
+        <!-- ================= Navbar ================= -->
+        <header class="tma-navbar">
+          <a class="tma-navbar__brand brand" href="#keys" data-go="keys" aria-label="Avari.Gate — Ключи">
+            <img src="../assets/avari-mark.svg" alt="">
+            <span class="brand__name">Avari<span class="brand__accent">.Gate</span></span>
+          </a>
+          <span class="tma-navbar__spacer"></span>
+          <span class="tma-server" title="Сервер, через который работает TMA: Bree (Нидерланды)" data-tma-server="Bree">
+            <span class="tma-server__dot" aria-hidden="true"></span>
+            <span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span><span class="tma-server__name">Bree</span>
+            <span class="sr-only">— сервер, через который работает TMA</span>
+          </span>
+          <span class="tma-user" title="Пользователь из Системы: Алексей" data-tma-user="Алексей">
+            <span class="tma-user__name">Алексей</span>
+          </span>
+        </header>
+
+        <!-- ================= Scrollable content ================= -->
+        <main class="tma-scroll scroll-root" id="tma-scroll">
+
+          <!-- =========================================================
+               ЭКРАН 1 — КЛЮЧИ
+               ========================================================= -->
+          <section class="tma-view" data-view="keys" data-title="Ключи" aria-labelledby="tma-keys-title">
+            <div class="tma-title-row">
+              <div class="tma-title-row__text">
+                <h1 id="tma-keys-title">Ключи</h1>
+                <p>Профили, конфигурации и быстрый доступ к подключению.</p>
+              </div>
+              <button class="btn btn--primary tma-add-btn tma-title-row__action" type="button" data-sheet-open="tma-create-sheet" aria-label="Создать ключ">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+              </button>
+            </div>
+
+            <!-- Active connection: последний созданный за 48 ч или самый быстрый рабочий -->
+            <div class="gold-frame tma-hero" id="tma-hero" data-active-rule="recent">
+              <div class="gold-frame__inner tma-hero__inner" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                <div class="tma-hero__top">
+                  <span class="eyebrow">Активное подключение</span>
+                  <span class="badge badge--success" id="tma-hero-status"><span class="badge__dot"></span><span id="tma-hero-status-text">Работает</span></span>
+                </div>
+                <div>
+                  <h2 class="tma-hero__title" id="tma-hero-title">Ноутбук</h2>
+                  <div class="tma-hero__auto" id="tma-hero-auto">Rivendell-RU-AWG-Cascade-Laptop</div>
+                  <div class="tma-hero__chips" id="tma-hero-chips">
+                    <span class="chip chip--gold">AmneziaWG</span>
+                    <span class="chip">Каскад</span>
+                    <span class="chip">Rivendell → Bree</span>
+                  </div>
+                </div>
+                <div class="tma-hero__stats">
+                  <div class="tma-stat"><small>Трафик за месяц</small><strong id="tma-hero-traffic">14,2 ГБ</strong></div>
+                  <div class="tma-stat"><small>Активность</small><strong id="tma-hero-activity">сегодня, 14:32</strong></div>
+                </div>
+                <p class="tma-hero__why" id="tma-hero-why">
+                  <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                  <span>Последний созданный ключ за 48 ч · создан сегодня, 13:10</span>
+                </p>
+                <div class="tma-hero__actions">
+                  <button class="btn btn--primary" type="button" id="tma-hero-connect" data-sheet-open="tma-config-sheet" data-config-trigger data-config-id="notebook">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-key"></use></svg>
+                    <span>Подключиться</span>
+                  </button>
+                  <button class="btn btn--secondary btn--icon" type="button" id="tma-hero-details" data-sheet-open="tma-key-sheet" data-key-trigger
+                    aria-label="Подробнее о ключе Ноутбук" data-key-id="notebook"
+                    data-key-name="Rivendell-RU-AWG-Cascade-Laptop" data-key-title="Ноутбук" data-key-label="Ноутбук · MacBook"
+                    data-key-status="Работает" data-key-tone="success" data-key-protocol="AmneziaWG"
+                    data-key-route="Каскад · Rivendell → Bree" data-key-country="Россия → Нидерланды"
+                    data-key-traffic="14,2 ГБ" data-key-activity="сегодня, 14:32" data-key-exit="Bree · NL"
+                    data-key-file="Rivendell-RU-AWG-Cascade-Laptop.conf" data-key-can-connect="1"
+                    data-key-note="Активный профиль. Каскад работает в штатном режиме, Exit Bree отвечает.">
+                    <svg class="icon" aria-hidden="true"><use href="#i-qr"></use></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <p class="tma-block-title">Мои ключи <span>4</span></p>
+              <div class="segmented tma-filter-seg" role="tablist" aria-label="Фильтр ключей" data-filter-group="tma-keys">
+                <button class="segmented__item is-active" type="button" data-filter="all"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-grid"></use></svg>Все</button>
+                <button class="segmented__item" type="button" data-filter="active"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-circle-check"></use></svg>Активные</button>
+                <button class="segmented__item" type="button" data-filter="archived"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-archive"></use></svg>Архив</button>
+              </div>
+
+              <div class="tma-list" data-filter-items="tma-keys" style="margin-top:8px;">
+                <button class="tma-row" type="button" data-filter-item="active" data-sheet-open="tma-key-sheet" data-key-trigger
+                  data-key-id="notebook" data-key-name="Rivendell-RU-AWG-Cascade-Laptop" data-key-title="Ноутбук" data-key-label="Ноутбук · MacBook"
+                  data-key-status="Работает" data-key-tone="success" data-key-protocol="AmneziaWG"
+                  data-key-route="Каскад · Rivendell → Bree" data-key-country="Россия → Нидерланды"
+                  data-key-traffic="14,2 ГБ" data-key-activity="сегодня, 14:32" data-key-exit="Bree · NL"
+                  data-key-created="2026-12-25T13:10:00+03:00" data-key-latency-ms="42" data-key-speed-mbps="180" data-key-health="100"
+                  data-key-file="Rivendell-RU-AWG-Cascade-Laptop.conf" data-key-can-connect="1"
+                  data-key-note="Активный профиль. Каскад работает в штатном режиме, Exit Bree отвечает." data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                  <span class="tma-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-laptop"></use></svg><span class="tma-row__country"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Ноутбук</span>
+                    <span class="tma-row__sub tma-row__sub--mono">Rivendell-RU-AWG-Cascade-Laptop</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--ok"><span class="beacon beacon--green"></span>Работает</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+                <button class="tma-row" type="button" data-filter-item="active" data-sheet-open="tma-key-sheet" data-key-trigger
+                  data-key-id="homepc" data-key-name="Bree-NL-AWG-Direct-PC" data-key-title="Домашний ПК" data-key-label="Домашний ПК · Windows"
+                  data-key-status="Работает" data-key-tone="success" data-key-protocol="AmneziaWG"
+                  data-key-route="Прямой · Bree" data-key-country="Нидерланды"
+                  data-key-traffic="6,8 ГБ" data-key-activity="вчера, 22:10" data-key-exit="Bree · NL"
+                  data-key-created="2026-12-25T11:05:00+03:00" data-key-latency-ms="28" data-key-speed-mbps="240" data-key-health="100"
+                  data-key-file="Bree-NL-AWG-Direct-PC.conf"
+                  data-key-can-connect="1" data-key-note="Прямое подключение Hy2. Профиль активен, последний handshake — вчера в 22:10." data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                  <span class="tma-row__icon tma-row__icon--teal" aria-hidden="true"><svg class="icon"><use href="#i-hard-drive"></use></svg><span class="tma-row__country"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Домашний ПК</span>
+                    <span class="tma-row__sub tma-row__sub--mono">Bree-NL-AWG-Direct-PC</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--ok"><span class="beacon beacon--green"></span>Работает</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+                <button class="tma-row" type="button" data-filter-item="active" data-sheet-open="tma-key-sheet" data-key-trigger
+                  data-key-id="phone" data-key-name="Angmar-NL-Hy2-Direct-Phone" data-key-title="Телефон" data-key-label="Телефон · Android"
+                  data-key-status="Настраивается" data-key-tone="info" data-key-protocol="Hy2"
+                  data-key-route="Прямой · Angmar" data-key-country="Нидерланды"
+                  data-key-traffic="0 Б" data-key-activity="создан сегодня, 14:20" data-key-exit="Angmar · NL"
+                  data-key-created="2026-12-25T14:20:00+03:00" data-key-health="0"
+                  data-key-file="Angmar-NL-Hy2-Direct-Phone.uri"
+                  data-key-can-connect="0" data-key-note="Профиль создаётся на узле Angmar. Статус обновится автоматически, обычно это занимает до минуты." data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+                  <span class="tma-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-phone"></use></svg><span class="tma-row__country"><span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Телефон</span>
+                    <span class="tma-row__sub tma-row__sub--mono">Angmar-NL-Hy2-Direct-Phone</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--info"><span class="beacon beacon--amber"></span>Настраивается</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+                <button class="tma-row" type="button" data-filter-item="archived" data-sheet-open="tma-key-sheet" data-key-trigger
+                  data-key-id="oldtablet" data-key-name="Isengard-FI-Hy2-Direct-Tablet" data-key-title="Старый планшет" data-key-label="Старый планшет · iPad"
+                  data-key-status="Отключён" data-key-tone="neutral" data-key-protocol="Hy2"
+                  data-key-route="Прямой · Isengard" data-key-country="Финляндия"
+                  data-key-traffic="3,4 ГБ" data-key-activity="8 декабря 2026" data-key-exit="Isengard · FI"
+                  data-key-created="2026-12-08T09:00:00+03:00" data-key-health="0"
+                  data-key-file="Isengard-FI-Hy2-Direct-Tablet.uri"
+                  data-key-can-connect="0" data-key-note="Узел Isengard недоступен с 14:28. Ключ не отозван автоматически: подключение восстановится, когда сервер вернётся в строй." data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+                  <span class="tma-row__icon tma-row__icon--muted" aria-hidden="true"><svg class="icon"><use href="#i-tablet"></use></svg><span class="tma-row__country"><span class="country-flag country-flag--xs" data-country="FI" aria-hidden="true"></span></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Старый планшет</span>
+                    <span class="tma-row__sub tma-row__sub--mono">Isengard-FI-Hy2-Direct-Tablet</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--danger"><span class="beacon beacon--red"></span>Отключён</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="tma-limit">
+              <div class="tma-limit__head"><span>Лимит «Стандарт»</span><strong>4 / 6 ключей</strong></div>
+              <div class="meter" role="progressbar" aria-label="Использовано ключей из лимита" aria-valuemin="0" aria-valuemax="6" aria-valuenow="4"><span class="meter__fill" style="width:67%"></span></div>
+              <p>Сверх лимита новый ключ создаётся черновиком и ждёт одобрения администратора.</p>
+            </div>
+
+            <div class="tma-note">
+              <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+              <div><strong>Секреты не сохраняются в браузере.</strong> Конфигурация запрашивается заново при каждом подключении и очищается при закрытии окна.</div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               ЭКРАН 2 — МОНИТОРИНГ
+               ========================================================= -->
+          <section class="tma-view" data-view="monitor" data-title="Мониторинг" hidden aria-labelledby="tma-mon-title">
+            <div class="tma-title-row">
+              <div class="tma-title-row__text">
+                <h1 id="tma-mon-title">Мониторинг</h1>
+                <p>Доступность серверов кластера и последние проверки.</p>
+              </div>
+              <button class="btn btn--secondary btn--icon tma-title-row__action" type="button" aria-label="Обновить проверки" data-toast="Проверки обновлены · 14:33 · Collector отвечает" data-toast-icon="refresh">
+                <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+              </button>
+            </div>
+
+            <div class="tma-summary">
+              <div class="tma-summary__head">
+                <span class="tma-summary__icon" aria-hidden="true"><svg class="icon"><use href="#i-server"></use></svg></span>
+                <div class="tma-summary__text">
+                  <strong>Связь стабильна</strong>
+                  <span>Bree · Collector отвечает</span>
+                </div>
+                <span class="badge badge--success"><span class="badge__dot"></span>Онлайн</span>
+              </div>
+              <div class="tma-summary__stats">
+                <div class="tma-mini-stat"><strong>3</strong><span>Доступны</span></div>
+                <div class="tma-mini-stat"><strong class="warning">1</strong><span>Проверка</span></div>
+                <div class="tma-mini-stat"><strong class="danger">1</strong><span>Недоступен</span></div>
+              </div>
+              <div class="tma-summary__foot">
+                <span>Обновлено 2 мин назад</span>
+                <span class="chip">14:32</span>
+              </div>
+            </div>
+
+            <div>
+              <p class="tma-block-title">Серверы <span>5</span></p>
+              <div class="tma-list" style="margin-top:8px;">
+
+                <button class="tma-row" type="button" data-sheet-open="tma-server-sheet" data-server-trigger
+                  data-server-name="Rivendell" data-server-sub="Россия · Entry и Direct"
+                  data-server-status="Доступен" data-server-tone="success"
+                  data-server-role="Entry и Direct" data-server-protocols="AmneziaWG, Hy2"
+                  data-server-checked="2 мин назад · 14:32" data-server-capacity="34 / 100 · AWG"
+                  data-server-note="" data-server-art="rivendell" style="--server-art: url('../assets/nodes/rivendell.webp')">
+                  <span class="tma-row__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="RU" aria-hidden="true"></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Rivendell</span>
+                    <span class="tma-row__sub">Россия · Entry и Direct</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--ok"><span class="beacon beacon--green"></span>Доступен</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+                <button class="tma-row" type="button" data-sheet-open="tma-server-sheet" data-server-trigger
+                  data-server-name="Bree" data-server-sub="Нидерланды · Exit и Direct"
+                  data-server-status="Доступен" data-server-tone="success"
+                  data-server-role="Exit и Direct" data-server-protocols="AmneziaWG, Hy2, Mieru"
+                  data-server-checked="2 мин назад · 14:32" data-server-capacity="48 / 100 · AWG"
+                  data-server-note="" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                  <span class="tma-row__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Bree</span>
+                    <span class="tma-row__sub">Нидерланды · Exit и Direct</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--ok"><span class="beacon beacon--green"></span>Доступен</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+                <button class="tma-row" type="button" data-sheet-open="tma-server-sheet" data-server-trigger
+                  data-server-name="Narsil" data-server-sub="США · Exit и Direct"
+                  data-server-status="Доступен" data-server-tone="success"
+                  data-server-role="Exit и Direct" data-server-protocols="AmneziaWG, Hy2"
+                  data-server-checked="2 мин назад · 14:32" data-server-capacity="22 / 100 · AWG"
+                  data-server-note="" data-server-art="narsil" style="--server-art: url('../assets/nodes/narsil.webp')">
+                  <span class="tma-row__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="US" aria-hidden="true"></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Narsil</span>
+                    <span class="tma-row__sub">США · Exit и Direct</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--ok"><span class="beacon beacon--green"></span>Доступен</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+                <button class="tma-row" type="button" data-sheet-open="tma-server-sheet" data-server-trigger
+                  data-server-name="Angmar" data-server-sub="Нидерланды · Direct"
+                  data-server-status="Проверка" data-server-tone="warning"
+                  data-server-role="Direct" data-server-protocols="Hy2, Mieru"
+                  data-server-checked="проверка с 14:31 · последний ответ 14:28" data-server-capacity="82 / 100 · Mieru"
+                  data-server-note="Идёт внеочередная проверка с 14:31. Последний ответ — 14:28. Новые ключи лучше создавать на другом сервере до завершения проверки." data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+                  <span class="tma-row__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="NL" aria-hidden="true"></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Angmar</span>
+                    <span class="tma-row__sub">Нидерланды · Direct · ёмкость 82%</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--wait"><span class="beacon beacon--amber"></span>Проверка</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+                <button class="tma-row" type="button" data-sheet-open="tma-server-sheet" data-server-trigger
+                  data-server-name="Isengard" data-server-sub="Финляндия · Exit и Direct"
+                  data-server-status="Недоступен" data-server-tone="danger"
+                  data-server-role="Exit и Direct" data-server-protocols="Hy2"
+                  data-server-checked="последний ответ 14:28 · collector stale" data-server-capacity="47 / 100 · Hy2"
+                  data-server-note="Узел не отвечает на проверки с 14:28. Ключи на нём не отзываются автоматически и восстановятся после возврата сервера." data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+                  <span class="tma-row__cc" aria-hidden="true"><span class="country-flag country-flag--lg" data-country="FI" aria-hidden="true"></span></span>
+                  <span class="tma-row__main">
+                    <span class="tma-row__title">Isengard</span>
+                    <span class="tma-row__sub">Финляндия · Exit и Direct</span>
+                  </span>
+                  <span class="tma-row__trail">
+                    <span class="tma-status tma-status--danger"><span class="beacon beacon--red"></span>Недоступен</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                  </span>
+                </button>
+
+              </div>
+            </div>
+
+            <div class="tma-note">
+              <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+              <div><strong>Здесь только доступность ваших серверов.</strong> Полная диагностика и управление узлами доступны в веб-админке.</div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               ЭКРАН 3 — ОПЛАТА
+               ========================================================= -->
+          <section class="tma-view" data-view="pay" data-title="Оплата" hidden aria-labelledby="tma-pay-title">
+            <div class="tma-title-row">
+              <div class="tma-title-row__text">
+                <h1 id="tma-pay-title">Оплата</h1>
+                <p>Взнос за январь · тариф «Стандарт».</p>
+              </div>
+              <span class="badge badge--warning tma-title-row__action"><span class="badge__dot"></span>К оплате</span>
+            </div>
+
+            <div class="gold-frame tma-pay-hero">
+              <div class="gold-frame__inner tma-pay-hero__inner">
+                <div class="tma-pay-hero__top">
+                  <div>
+                    <span class="eyebrow">Сумма к оплате</span>
+                    <div class="tma-pay-amount"><strong class="gold-text">320</strong><span class="cur">₮</span></div>
+                    <p class="tma-pay-meta">до 1 февраля 2027 · 4 ключа</p>
+                  </div>
+                  <span class="badge badge--warning"><span class="badge__dot"></span>3 дня</span>
+                </div>
+
+                <div class="tma-pay-breakdown" aria-label="Структура взноса">
+                  <div class="tma-bd-row">
+                    <div class="tma-bd-row__head"><span>Профили · 37,5%</span><strong>120 ₮</strong></div>
+                    <div class="meter" aria-hidden="true"><span class="meter__fill" style="width:38%"></span></div>
+                  </div>
+                  <div class="tma-bd-row">
+                    <div class="tma-bd-row__head"><span>Серверы · 37,5%</span><strong>120 ₮</strong></div>
+                    <div class="meter meter--teal" aria-hidden="true"><span class="meter__fill" style="width:38%"></span></div>
+                  </div>
+                  <div class="tma-bd-row">
+                    <div class="tma-bd-row__head"><span>Трафик · 25%</span><strong>80 ₮</strong></div>
+                    <div class="meter meter--success" aria-hidden="true"><span class="meter__fill" style="width:25%"></span></div>
+                  </div>
+                </div>
+
+                <div class="tma-pay-actions">
+                  <button class="btn btn--priority" type="button" data-sheet-open="tma-pay-sheet">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-card"></use></svg>
+                    Оплатить 320 ₮
+                  </button>
+                  <button class="btn btn--secondary" type="button" data-toast="Напоминание отложено на 3 дня — до 28 января" data-toast-icon="clock">
+                    Отложить на 3 дня
+                  </button>
+                </div>
+                <p class="tma-pay-note">После отправки платёж проверит администратор. Баланс обновится после подтверждения.</p>
+              </div>
+            </div>
+
+            <div>
+              <p class="tma-block-title">История платежей <span>3 записи</span></p>
+              <div class="tma-list" style="margin-top:8px;">
+                <div class="tma-pay-row">
+                  <div class="tma-pay-row__main"><strong>Январский взнос · СБП</strong><span>12 января 2027, 14:12</span></div>
+                  <div class="tma-pay-row__trail">
+                    <span class="tma-pay-row__amount">320 ₮</span>
+                    <span class="badge badge--warning"><span class="badge__dot"></span>На проверке</span>
+                  </div>
+                </div>
+                <div class="tma-pay-row">
+                  <div class="tma-pay-row__main"><strong>Декабрьский взнос · СБП</strong><span>5 декабря 2026, 10:03</span></div>
+                  <div class="tma-pay-row__trail">
+                    <span class="tma-pay-row__amount">300 ₮</span>
+                    <span class="badge badge--success"><span class="badge__dot"></span>Подтверждён</span>
+                  </div>
+                </div>
+                <div class="tma-pay-row">
+                  <div class="tma-pay-row__main"><strong>Ноябрьский взнос · Карта</strong><span>3 ноября 2026, 19:40</span></div>
+                  <div class="tma-pay-row__trail">
+                    <span class="tma-pay-row__amount">300 ₮</span>
+                    <span class="badge badge--success"><span class="badge__dot"></span>Подтверждён</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tma-note">
+              <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+              <div><strong>Итог округляется до 10 ₮.</strong> Отрицательный баланс отображается явно и допустим. Реквизиты для перевода — в форме оплаты.</div>
+            </div>
+
+            <button class="btn btn--secondary btn--block" type="button" data-toast="Чат с администратором открывается в Telegram" data-toast-icon="send">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-send"></use></svg>
+              Написать администратору
+            </button>
+          </section>
+
+        </main>
+
+        <!-- ================= Tabbar ================= -->
+        <nav class="tma-tabbar" aria-label="Основная навигация">
+          <button class="tma-tabbar__item" type="button" data-go="keys">
+            <svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>
+            <span>Ключи</span>
+          </button>
+          <button class="tma-tabbar__item" type="button" data-go="monitor">
+            <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg>
+            <span>Мониторинг</span>
+          </button>
+          <button class="tma-tabbar__item" type="button" data-go="pay">
+            <svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg>
+            <span>Оплата</span>
+          </button>
+          <button class="tma-tabbar__item" type="button" data-sheet-open="tma-profile-sheet" data-profile-tab
+            aria-haspopup="dialog" aria-expanded="false" aria-controls="tma-profile-sheet">
+            <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+            <span>Профиль</span>
+          </button>
+        </nav>
+
+        <!-- =========================================================
+             SHEETS (внутри экрана устройства)
+             ========================================================= -->
+
+        <!-- Создание ключа -->
+        <div class="sheet-root" id="tma-create-sheet" aria-hidden="true">
+          <div class="sheet-scrim"></div>
+          <section class="sheet sheet--bottom" role="dialog" aria-modal="true" aria-labelledby="tma-create-title">
+            <div class="sheet__handle" aria-hidden="true"></div>
+            <div class="sheet__head">
+              <div class="sheet__head-text">
+                <p class="eyebrow">Новый профиль</p>
+                <h2 class="sheet__title" id="tma-create-title">Создать ключ</h2>
+                <p class="sheet__sub">Название ключа — для списка; имя профиля собирается из выбранных параметров.</p>
+              </div>
+              <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+            <div class="sheet__body">
+              <form class="form-grid" id="tma-create-form" novalidate>
+                <div class="field">
+                  <label class="field__label" for="tma-key-title">Название ключа <span class="optional">до 64 символов</span></label>
+                  <input class="input" id="tma-key-title" name="title" type="text" placeholder="Например, мама, дочка, роутер" maxlength="64" autocomplete="off" aria-describedby="tma-key-title-hint tma-key-title-error">
+                  <p class="field__hint" id="tma-key-title-hint">Любой текст — покажется заголовком в списке ключей. Например: «мама», «дочка», «роутер».</p>
+                  <p class="field__error" id="tma-key-title-error" hidden>Укажите название ключа.</p>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="tma-key-server">Сервер</label>
+                  <select class="lk-sr-control" id="tma-key-server" name="server" tabindex="-1" aria-hidden="true">
+                    <option value="angmar" selected>Angmar · Нидерланды — Direct · Hy2, Mieru (проверка)</option>
+                    <option value="bree">Bree · Нидерланды — Exit и Direct · AWG, Hy2, Mieru</option>
+                    <option value="rivendell">Rivendell · Россия — Entry и Direct · AWG, Hy2</option>
+                    <option value="narsil">Narsil · США — Exit и Direct · AWG, Hy2</option>
+                    <option value="isengard" disabled>Isengard · Финляндия — недоступен</option>
+                  </select>
+                  <div class="lk-choice-grid" role="radiogroup" aria-label="Доступные серверы">
+                    <button class="lk-choice is-selected" type="button" role="radio" aria-checked="true" data-server-choice="angmar" data-server-art="angmar" style="--server-art: url('../assets/nodes/angmar.webp')">
+                      <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="NL"></span></span>
+                      <span class="lk-choice__body"><strong>Angmar</strong><span>Нидерланды · проверка</span></span>
+                      <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+                    </button>
+                    <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="bree" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+                      <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="NL"></span></span>
+                      <span class="lk-choice__body"><strong>Bree</strong><span>Нидерланды · Exit и Direct</span></span>
+                      <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+                    </button>
+                    <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="rivendell" data-server-art="rivendell" style="--server-art: url('../assets/nodes/rivendell.webp')">
+                      <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="RU"></span></span>
+                      <span class="lk-choice__body"><strong>Rivendell</strong><span>Россия · Entry и Direct</span></span>
+                      <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+                    </button>
+                    <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="narsil" data-server-art="narsil" style="--server-art: url('../assets/nodes/narsil.webp')">
+                      <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="US"></span></span>
+                      <span class="lk-choice__body"><strong>Narsil</strong><span>США · Exit и Direct</span></span>
+                      <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+                    </button>
+                    <button class="lk-choice" type="button" role="radio" aria-checked="false" data-server-choice="isengard" disabled data-server-art="isengard" style="--server-art: url('../assets/nodes/isengard.webp')">
+                      <span class="lk-choice__cc" aria-hidden="true"><span class="country-flag country-flag--sm" data-country="FI"></span></span>
+                      <span class="lk-choice__body"><strong>Isengard</strong><span>Финляндия · недоступен</span></span>
+                      <span class="lk-choice__check" aria-hidden="true"><svg class="icon icon--sm"><use href="#i-check"></use></svg></span>
+                    </button>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="field">
+                    <label class="field__label" for="tma-key-protocol">Протокол</label>
+                    <div class="select-wrap">
+                      <select class="select" id="tma-key-protocol" name="protocol">
+                        <option value="awg">AmneziaWG — AWG</option>
+                        <option value="hy2" selected>Hy2</option>
+                        <option value="mieru">Mieru</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label class="field__label" for="tma-key-device">Устройство</label>
+                    <div class="select-wrap">
+                      <select class="select" id="tma-key-device" name="device">
+                        <option value="phone" selected>Phone — телефон</option>
+                        <option value="laptop">Laptop — ноутбук</option>
+                        <option value="pc">PC — компьютер</option>
+                        <option value="tablet">Tablet — планшет</option>
+                        <option value="router">Router — роутер</option>
+                        <option value="tv">TV — телевизор</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div class="field">
+                  <span class="field__label" id="tma-route-label">Тип подключения</span>
+                  <div class="segmented segmented--block" role="group" aria-labelledby="tma-route-label" data-segmented="tma-route">
+                    <button class="segmented__item is-active" type="button" data-value="direct" aria-pressed="true"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-arrow-right"></use></svg>Прямой</button>
+                    <button class="segmented__item" type="button" data-value="cascade" aria-pressed="false"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-route"></use></svg>Каскад</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="tma-key-name">Имя профиля <span class="optional">техническое · редактируемое</span></label>
+                  <input class="input profile-name-input" id="tma-key-name" name="profileName" type="text" value="Angmar-NL-Hy2-Direct-Phone" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="tma-key-name-hint tma-key-name-error tma-name-warning">
+                  <p class="field__hint" id="tma-key-name-hint">Формируется автоматически: Сервер-Страна-Протокол-Тип-Устройство · например <span class="gold">Angmar-NL-Hy2-Direct-Phone</span>. Используется в комментарии и имени файла конфигурации.</p>
+                  <p class="field__error" id="tma-key-name-error" hidden>Укажите имя профиля.</p>
+                </div>
+                <div class="notice notice--warning name-warning" id="tma-name-warning" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                  <div><strong>Такое имя уже используется</strong><span id="tma-name-warning-text">Профиль с этим именем уже есть. Дубль разрешён — или выберите похожее имя из подсказок.</span></div>
+                </div>
+                <div class="name-suggest" id="tma-name-suggest" aria-live="polite"></div>
+              </form>
+            </div>
+            <div class="sheet__footer">
+              <button class="btn btn--ghost" type="button" data-sheet-close>Отмена</button>
+              <button class="btn btn--primary" type="submit" form="tma-create-form">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"></use></svg>
+                Создать ключ
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Конфигурация -->
+        <div class="sheet-root" id="tma-config-sheet" aria-hidden="true">
+          <div class="sheet-scrim"></div>
+          <section class="sheet sheet--bottom" role="dialog" aria-modal="true" aria-labelledby="tma-config-title">
+            <div class="sheet__handle" aria-hidden="true"></div>
+            <div class="sheet__head">
+              <div class="sheet__head-text">
+                <p class="eyebrow">Подключение</p>
+                <h2 class="sheet__title" id="tma-config-title">Ноутбук</h2>
+                <p class="sheet__sub mono" id="tma-config-auto">Rivendell-RU-AWG-Cascade-Laptop</p>
+              </div>
+              <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+            <div class="sheet__body">
+              <div class="tma-qr-wrap">
+                <div class="tma-qr">
+                  <img src="../assets/qr-demo.svg" alt="QR-код демонстрационной конфигурации">
+                </div>
+                <span class="tma-qr-caption" id="tma-qr-caption">AmneziaWG .conf</span>
+              </div>
+              <div class="tma-meta-grid">
+                <div class="tma-meta-item"><small>Протокол</small><strong id="tma-config-proto">AmneziaWG</strong></div>
+                <div class="tma-meta-item"><small>Маршрут</small><strong id="tma-config-route">Каскад</strong></div>
+                <div class="tma-meta-item"><small>Exit</small><strong id="tma-config-exit">Bree · <span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>NL</strong></div>
+                <div class="tma-meta-item"><small>Формат</small><strong id="tma-config-format">AmneziaWG .conf</strong></div>
+              </div>
+              <div class="secret-row">
+                <code id="tma-config-uri">[Interface] … 17 строк · .conf</code>
+                <button class="btn btn--icon btn--sm" type="button" id="tma-copy-preview" aria-label="Скопировать конфигурацию">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+                </button>
+              </div>
+              <div class="tma-config-actions">
+                <button class="btn btn--primary btn--sm" type="button" id="tma-download-config">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>
+                  <span id="tma-download-label">Скачать .conf</span>
+                </button>
+                <button class="btn btn--secondary btn--sm" type="button" id="tma-copy-config">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+                  <span>Копировать конфиг</span>
+                </button>
+                <button class="btn btn--secondary btn--sm" type="button" id="tma-copy-link">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+                  <span>Копировать ссылку</span>
+                </button>
+              </div>
+              <p class="tma-config-note" id="tma-config-link-note">Для AmneziaWG ссылка не предусмотрена — используйте файл .conf или QR.</p>
+              <div class="notice notice--gold">
+                <svg class="icon" aria-hidden="true"><use href="#i-shield-check"></use></svg>
+                <div><strong>Секрет показывается по запросу</strong>Конфигурация не сохраняется в браузере и очищается при закрытии окна.</div>
+              </div>
+            </div>
+            <div class="sheet__footer">
+              <button class="btn btn--primary" type="button" data-sheet-close>Готово</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Детали ключа -->
+        <div class="sheet-root" id="tma-key-sheet" aria-hidden="true">
+          <div class="sheet-scrim"></div>
+          <section class="sheet sheet--bottom tma-key-sheet" role="dialog" aria-modal="true" aria-labelledby="tma-key-sheet-title" data-server-art="bree" style="--server-art: url('../assets/nodes/bree.webp')">
+            <div class="sheet__handle" aria-hidden="true"></div>
+            <div class="sheet__head">
+              <div class="sheet__head-text">
+                <p class="eyebrow">Ключ</p>
+                <h2 class="sheet__title" id="tma-key-sheet-title">Ноутбук</h2>
+                <p class="sheet__sub mono" id="tma-key-sheet-auto">Rivendell-RU-AWG-Cascade-Laptop</p>
+              </div>
+              <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+            <div class="sheet__body">
+              <div class="row" style="gap:6px;flex-wrap:wrap;">
+                <span class="badge badge--success" id="tma-key-status"><span class="badge__dot"></span><span id="tma-key-status-text">Работает</span></span>
+                <span class="chip chip--gold" id="tma-key-protocol-chip">AmneziaWG</span>
+                <span class="chip" id="tma-key-format-chip">awg_conf · .conf</span>
+              </div>
+              <div class="tma-meta-grid">
+                <div class="tma-meta-item"><small>Маршрут</small><strong id="tma-key-route">Каскад · Rivendell → Bree</strong></div>
+                <div class="tma-meta-item"><small>Страна</small><strong id="tma-key-country"><span class="country-flag country-flag--xs" data-country="RU" aria-hidden="true"></span>Россия → <span class="country-flag country-flag--xs" data-country="NL" aria-hidden="true"></span>Нидерланды</strong></div>
+                <div class="tma-meta-item"><small>Трафик за месяц</small><strong id="tma-key-traffic">14,2 ГБ</strong></div>
+                <div class="tma-meta-item"><small>Активность</small><strong id="tma-key-activity">сегодня, 14:32</strong></div>
+              </div>
+
+              <div class="tma-key-config">
+                <div class="tma-key-config__head">
+                  <span class="eyebrow">Конфигурация</span>
+                  <span class="tma-key-config__hint" id="tma-key-config-hint">Доступна сейчас</span>
+                </div>
+                <div class="tma-key-actions" id="tma-key-actions">
+                  <button class="btn btn--secondary btn--sm" type="button" id="tma-key-download">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-download"></use></svg>
+                    <span id="tma-key-download-label">Скачать .conf</span>
+                  </button>
+                  <button class="btn btn--secondary btn--sm" type="button" id="tma-key-copy-config">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+                    <span>Копировать конфиг</span>
+                  </button>
+                  <button class="btn btn--secondary btn--sm tma-key-actions__wide" type="button" id="tma-key-copy-link">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+                    <span>Копировать ссылку</span>
+                  </button>
+                </div>
+                <p class="tma-key-why" id="tma-key-why"></p>
+                <div class="tma-note" id="tma-key-unavailable" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+                  <div id="tma-key-unavailable-text"></div>
+                </div>
+              </div>
+
+              <div class="notice notice--gold">
+                <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                <div id="tma-key-note">Активный профиль. Каскад работает в штатном режиме, Exit Bree отвечает.</div>
+              </div>
+
+              <details class="tma-formats">
+                <summary>
+                  Форматы и действия по протоколам
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+                </summary>
+                <div class="tma-formats__body">
+                  <div class="tma-format-row"><strong>AmneziaWG · прямой и каскад</strong><span>QR · файл <code>.conf</code> · копировать конфиг. Ссылка не предусмотрена.</span></div>
+                  <div class="tma-format-row"><strong>Hy2 · прямой</strong><span>QR · файл <code>.uri</code> · копировать конфиг · копировать ссылку <code>hy2://</code> (это один и тот же payload).</span></div>
+                  <div class="tma-format-row"><strong>Hy2 · каскад</strong><span>QR · файл <code>.yaml</code> · копировать конфиг. Ссылка не предусмотрена.</span></div>
+                  <div class="tma-format-row"><strong>Mieru</strong><span>QR · файл <code>.json</code> · копировать конфиг. Ссылка не предусмотрена.</span></div>
+                  <p class="tma-formats__note">QR кодирует тот же payload, что и файл. Для Hy2 · прямой «Копировать конфиг» и «Копировать ссылку» дают один и тот же URI.</p>
+                </div>
+              </details>
+
+              <p class="field__hint">Секрет ключа не хранится в браузере: он запрашивается заново при каждом открытии конфигурации.</p>
+            </div>
+            <div class="sheet__footer">
+              <button class="btn btn--ghost" type="button" data-sheet-close>Закрыть</button>
+              <button class="btn btn--primary" type="button" id="tma-key-connect" data-sheet-open="tma-config-sheet" data-config-trigger>
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-qr"></use></svg>
+                Показать QR
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Детали сервера -->
+        <div class="sheet-root" id="tma-server-sheet" aria-hidden="true">
+          <div class="sheet-scrim"></div>
+          <section class="sheet sheet--bottom tma-server-sheet" role="dialog" aria-modal="true" aria-labelledby="tma-server-title" data-server-art="rivendell" style="--server-art: url('../assets/nodes/rivendell.webp')">
+            <div class="sheet__handle" aria-hidden="true"></div>
+            <div class="sheet__head">
+              <div class="sheet__head-text">
+                <p class="eyebrow">Сервер</p>
+                <h2 class="sheet__title" id="tma-server-title">Rivendell</h2>
+                <p class="sheet__sub" id="tma-server-sub"><span class="country-flag country-flag--xs" data-country="RU" aria-hidden="true"></span>Россия · Entry и Direct</p>
+              </div>
+              <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+            <div class="sheet__body">
+              <div class="row" style="gap:6px;flex-wrap:wrap;">
+                <span class="badge badge--success" id="tma-server-status"><span class="badge__dot"></span><span id="tma-server-status-text">Доступен</span></span>
+              </div>
+              <div class="tma-meta-grid">
+                <div class="tma-meta-item"><small>Роль</small><strong id="tma-server-role">Entry и Direct</strong></div>
+                <div class="tma-meta-item"><small>Протоколы</small><strong id="tma-server-protocols">AmneziaWG, Hy2</strong></div>
+                <div class="tma-meta-item"><small>Ёмкость</small><strong id="tma-server-capacity">34 / 100 · AWG</strong></div>
+                <div class="tma-meta-item"><small>Проверен</small><strong id="tma-server-checked">2 мин назад · 14:32</strong></div>
+              </div>
+              <div class="notice notice--warning" id="tma-server-note" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                <div id="tma-server-note-text"></div>
+              </div>
+              <p class="field__hint">Внутренние адреса и технические детали не показываются в Mini App.</p>
+            </div>
+            <div class="sheet__footer">
+              <button class="btn btn--primary" type="button" data-sheet-close>Понятно</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Оплата -->
+        <div class="sheet-root" id="tma-pay-sheet" aria-hidden="true">
+          <div class="sheet-scrim"></div>
+          <section class="sheet sheet--bottom" role="dialog" aria-modal="true" aria-labelledby="tma-pay-sheet-title">
+            <div class="sheet__handle" aria-hidden="true"></div>
+            <div class="sheet__head">
+              <div class="sheet__head-text">
+                <p class="eyebrow">Оплата</p>
+                <h2 class="sheet__title" id="tma-pay-sheet-title">Оплатить взнос</h2>
+                <p class="sheet__sub">Тариф «Стандарт» · до 1 февраля 2027.</p>
+              </div>
+              <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+            <div class="sheet__body">
+              <form class="form-grid" id="tma-pay-form" novalidate>
+                <div class="field">
+                  <label class="field__label" for="tma-pay-amount">Сумма <span class="optional">рекомендуемая — 320 ₮</span></label>
+                  <div class="tma-pay-field">
+                    <input class="input nums" id="tma-pay-amount" inputmode="decimal" value="320" autocomplete="off">
+                    <span class="tma-pay-field__cur" aria-hidden="true">₮</span>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="tma-pay-note">Комментарий <span class="optional">необязательно</span></label>
+                  <input class="input" id="tma-pay-note" type="text" placeholder="Например, перевод СБП в 14:40" maxlength="120" autocomplete="off">
+                </div>
+                <div class="secret-row">
+                  <code>СБП · Т-Банк · +7 (999) 000-00-00</code>
+                  <button class="btn btn--icon btn--sm" type="button" data-copy="+7 (999) 000-00-00" data-copy-toast="Номер скопирован" aria-label="Скопировать номер для СБП">
+                    <svg class="icon icon--sm" aria-hidden="true"><use href="#i-copy"></use></svg>
+                  </button>
+                </div>
+                <div class="notice">
+                  <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                  <div>После отправки заявка попадёт на проверку. Статус появится в истории платежей, а баланс обновится после подтверждения.</div>
+                </div>
+              </form>
+            </div>
+            <div class="sheet__footer">
+              <button class="btn btn--ghost" type="button" data-sheet-close>Отмена</button>
+              <button class="btn btn--primary" type="submit" form="tma-pay-form">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"></use></svg>
+                Отправить на проверку
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Профиль и настройки -->
+        <div class="sheet-root" id="tma-profile-sheet" aria-hidden="true">
+          <div class="sheet-scrim"></div>
+          <section class="sheet sheet--bottom" role="dialog" aria-modal="true" aria-labelledby="tma-profile-title">
+            <div class="sheet__handle" aria-hidden="true"></div>
+            <div class="sheet__head">
+              <div class="sheet__head-text">
+                <p class="eyebrow">Аккаунт</p>
+                <h2 class="sheet__title" id="tma-profile-title">Профиль</h2>
+                <p class="sheet__sub">@alexey · тариф «Стандарт»</p>
+              </div>
+              <button class="sheet__close" type="button" data-sheet-close aria-label="Закрыть">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+            <div class="sheet__body">
+              <div class="tma-profile-head">
+                <span class="avatar avatar--lg" aria-hidden="true">А</span>
+                <div class="tma-profile-head__text">
+                  <strong>Алексей</strong>
+                  <div class="tma-profile-head__meta">
+                    <span>@alexey</span>
+                    <span class="badge badge--gold">Стандарт</span>
+                    <span class="badge badge--success">Активен</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="tma-setting-group">
+                <button class="tma-setting-row" type="button" data-toast="Telegram привязан: @alexey_tg" data-toast-icon="send">
+                  <span class="tma-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-send"></use></svg></span>
+                  <span class="tma-setting-row__text"><strong>Telegram</strong><span>@alexey_tg · вход в Mini App и уведомления</span></span>
+                  <span class="badge badge--success">Привязан</span>
+                </button>
+                <button class="tma-setting-row" type="button" data-toast="Управление passkey доступно в веб-кабинете" data-toast-icon="fingerprint">
+                  <span class="tma-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-fingerprint"></use></svg></span>
+                  <span class="tma-setting-row__text"><strong>Passkey</strong><span>2 ключа · MacBook и iPhone</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                </button>
+                <button class="tma-setting-row" type="button" data-toast="MCP-токены: 1 активный токен — управление в веб-кабинете" data-toast-icon="key">
+                  <span class="tma-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-key"></use></svg></span>
+                  <span class="tma-setting-row__text"><strong>MCP-токены</strong><span>1 активный токен</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                </button>
+              </div>
+
+              <div>
+                <p class="tma-block-title" style="padding:0 2px 7px;">Тема оформления</p>
+                <div class="segmented segmented--block" role="group" aria-label="Тема оформления">
+                  <button class="segmented__item" type="button" data-theme-set="keys" aria-pressed="true">Keys</button>
+                  <button class="segmented__item" type="button" data-theme-set="light" aria-pressed="false">Light</button>
+                  <button class="segmented__item" type="button" data-theme-set="tide" aria-pressed="false">Tide</button>
+                </div>
+              </div>
+
+              <div class="tma-setting-group">
+                <button class="tma-setting-row" type="button" data-toast="Стартовый URL восстановлен из резервной конфигурации" data-toast-icon="refresh">
+                  <span class="tma-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-refresh"></use></svg></span>
+                  <span class="tma-setting-row__text"><strong>Восстановить стартовый URL</strong><span>Если Mini App не открывается</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                </button>
+                <button class="tma-setting-row tma-setting-row--danger" type="button" data-toast="Выход из аккаунта" data-toast-icon="logout">
+                  <span class="tma-setting-row__icon" aria-hidden="true"><svg class="icon"><use href="#i-logout"></use></svg></span>
+                  <span class="tma-setting-row__text"><strong>Выйти</strong><span>Завершить сессию на этом устройстве</span></span>
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sheet__footer">
+              <button class="btn btn--primary" type="button" data-sheet-close>Готово</button>
+            </div>
+          </section>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</body>
+</html>

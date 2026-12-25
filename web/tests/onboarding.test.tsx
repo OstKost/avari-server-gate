@@ -108,6 +108,10 @@ describe('web onboarding without Telegram (/start)', () => {
     await screen.findByText('Создаём AWG Direct профиль…', {}, { timeout: 4000 });
     await screen.findByText('AWG Direct профиль готов', {}, { timeout: 4000 });
     expect(screen.getByText(/Narsil/)).toBeInTheDocument();
+    // Polling останавливается после ready, чтобы не долбить CP каждую секунду.
+    const pollingAtReady = h.mockFetch.calls.filter((c) => c.path === '/v1/me/registration').length;
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(h.mockFetch.calls.filter((c) => c.path === '/v1/me/registration')).toHaveLength(pollingAtReady);
     // Mithlond не выбран для обычного пользователя
     expect(screen.queryByText(/Mithlond/)).not.toBeInTheDocument();
 
@@ -149,6 +153,13 @@ describe('web onboarding without Telegram (/start)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Открыть кабинет' }));
     await screen.findByRole('heading', { name: 'Мои профили' });
+    await waitFor(() =>
+      expect(
+        h.mockFetch.calls.some(
+          (c) => c.path === '/v1/me/visits' && c.method === 'POST' && JSON.parse(c.body ?? '{}').surface === 'cabinet',
+        ),
+      ).toBe(true),
+    );
     const card = (await screen.findByTestId(new RegExp('profile-'))).closest('article') as HTMLElement;
     expect(card).toHaveTextContent('Bootstrap AWG Direct');
     expect(card).toHaveTextContent('Narsil');

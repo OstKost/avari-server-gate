@@ -321,6 +321,17 @@ func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
+	a.enqueueAdminNotification(ctx, adminNotificationInput{
+		Kind:           adminNotifRegistrationNew,
+		UserID:         user.ID,
+		RegistrationID: reg.ID,
+		Login:          user.Login,
+		Payload: map[string]any{
+			"note":              req.Note,
+			"telegram_username": req.TelegramUsername,
+			"telegram_user_id":  req.TelegramUserID,
+		},
+	})
 	a.audit(ctx, r, nil, "auth.register", "user", user.ID, "", "success", auditMeta{"login": req.Login})
 	setNoStore(w)
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -808,18 +819,46 @@ func (a *App) handlePasswordForgot(w http.ResponseWriter, r *http.Request) {
 		case "telegram_bot":
 			if user.TelegramUserID != nil {
 				if tgID, perr := strconv.ParseInt(*user.TelegramUserID, 10, 64); perr == nil {
-					code, cerr := cpsec.RandomCode(10)
-					if cerr == nil {
-						ttl := time.Duration(a.Cfg.Settings.OTPTTLMinutes) * time.Minute
-						oc := &store.OneTimeCode{ID: newID(), UserID: user.ID, Purpose: "password_reset", CodeHash: cpsec.HashToken("password_reset:"+user.ID, code), ExpiresAt: now.Add(ttl), CreatedAt: now}
-						if a.Store.CreateOneTimeCode(ctx, oc) == nil {
-							_ = a.Notifier.SendRecoveryCode(ctx, tgID, code, ttl)
+					codeCreated := false
+					if a.Cfg.TelegramBot.Delivery == "poll" {
+						codeCreated = a.enqueueTelegramRecovery(ctx, user, tgID, now)
+					} else {
+						code, cerr := cpsec.RandomCode(10)
+						if cerr == nil {
+							ttl := time.Duration(a.Cfg.Settings.OTPTTLMinutes) * time.Minute
+							oc := &store.OneTimeCode{ID: newID(), UserID: user.ID, Purpose: "password_reset", CodeHash: cpsec.HashToken("password_reset:"+user.ID, code), ExpiresAt: now.Add(ttl), CreatedAt: now}
+							if a.Store.CreateOneTimeCode(ctx, oc) == nil {
+								codeCreated = true
+								if err := a.Notifier.SendRecoveryCode(ctx, tgID, code, ttl); err != nil {
+									a.Log.Warn("telegram recovery code delivery failed", "user_id", user.ID, "error", err.Error())
+								}
+							}
 						}
+					}
+					if codeCreated {
+						a.enqueueAdminNotification(ctx, adminNotificationInput{
+							Kind:   adminNotifRecoveryOTPSent,
+							UserID: user.ID,
+							Login:  user.Login,
+							Payload: map[string]any{
+								"channel":          "telegram_bot",
+								"telegram_user_id": *user.TelegramUserID,
+							},
+							TTL: time.Hour,
+						})
 					}
 				}
 			}
 		case "admin":
-			_ = a.Store.CreateRecoveryRequest(ctx, &store.RecoveryRequest{ID: reqID, Login: req.Login, UserID: &user.ID, Channel: "admin", Status: "pending", CreatedAt: now})
+			if err := a.Store.CreateRecoveryRequest(ctx, &store.RecoveryRequest{ID: reqID, Login: req.Login, UserID: &user.ID, Channel: "admin", Status: "pending", CreatedAt: now}); err == nil {
+				a.enqueueAdminNotification(ctx, adminNotificationInput{
+					Kind:              adminNotifPasswordResetRequest,
+					UserID:            user.ID,
+					RecoveryRequestID: reqID,
+					Login:             user.Login,
+					TTL:               defaultAdminNotificationLifetime,
+				})
+			}
 		}
 	} else if req.Channel == "admin" {
 		_ = a.Store.CreateRecoveryRequest(ctx, &store.RecoveryRequest{ID: reqID, Login: req.Login, Channel: "admin", Status: "pending", CreatedAt: now})

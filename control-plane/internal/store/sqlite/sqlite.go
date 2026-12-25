@@ -188,15 +188,15 @@ func mapErr(err error) error {
 
 // --- users ---
 
-const userCols = `id, login, password_hash, role, status, telegram_user_id, telegram_username, telegram_linked_at, quota_override_json, revision, last_login_at, created_at, updated_at`
+const userCols = `id, login, password_hash, role, status, telegram_user_id, telegram_username, telegram_linked_at, quota_override_json, revision, last_login_at, created_at, updated_at, cabinet_first_seen_at, tma_first_seen_at`
 
 func scanUser(sc interface{ Scan(...any) error }) (*store.User, error) {
 	var u store.User
-	var tgID, tgName, tgAt, lastLogin sql.NullString
+	var tgID, tgName, tgAt, lastLogin, cabinetSeen, tmaSeen sql.NullString
 	var quota sql.NullString
 	var rev int64
 	var created, updated string
-	err := sc.Scan(&u.ID, &u.Login, &u.PasswordHash, &u.Role, &u.Status, &tgID, &tgName, &tgAt, &quota, &rev, &lastLogin, &created, &updated)
+	err := sc.Scan(&u.ID, &u.Login, &u.PasswordHash, &u.Role, &u.Status, &tgID, &tgName, &tgAt, &quota, &rev, &lastLogin, &created, &updated, &cabinetSeen, &tmaSeen)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +206,8 @@ func scanUser(sc interface{ Scan(...any) error }) (*store.User, error) {
 	u.QuotaOverrideJSON = quota.String
 	u.Revision = rev
 	u.LastLoginAt = nTime(lastLogin)
+	u.CabinetFirstSeenAt = nTime(cabinetSeen)
+	u.TMAFirstSeenAt = nTime(tmaSeen)
 	u.CreatedAt = parseTime(created)
 	u.UpdatedAt = parseTime(updated)
 	return &u, nil
@@ -278,6 +280,27 @@ func (s *DB) UpdateUser(ctx context.Context, u *store.User, expectedRevision int
 func (s *DB) UpdateUserLogin(ctx context.Context, id string, at time.Time) error {
 	_, err := s.q().ExecContext(ctx, `UPDATE users SET last_login_at=?, updated_at=? WHERE id=?`, fmtTime(at), fmtTime(at), id)
 	return err
+}
+
+// MarkUserFirstVisit атомарно фиксирует первый вход пользователя в указанную
+// поверхность (cabinet|tma). Возвращает true только для самого первого вызова:
+// последующие вызовы видят уже заполненную колонку и ничего не меняют.
+func (s *DB) MarkUserFirstVisit(ctx context.Context, userID, surface string, at time.Time) (bool, error) {
+	var col string
+	switch surface {
+	case "cabinet":
+		col = "cabinet_first_seen_at"
+	case "tma":
+		col = "tma_first_seen_at"
+	default:
+		return false, errors.New("invalid visit surface")
+	}
+	res, err := s.q().ExecContext(ctx, `UPDATE users SET `+col+`=? WHERE id=? AND `+col+` IS NULL`, fmtTime(at), userID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 func (s *DB) LinkTelegram(ctx context.Context, userID, tgID, username string, at time.Time) error {

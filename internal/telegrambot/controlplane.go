@@ -99,6 +99,16 @@ type cpRejectResponse struct {
 }
 
 func (b *Bot) cpRequest(ctx context.Context, method, path string, telegramUserID int64, payload any, out any) error {
+	return b.cpRequestRaw(ctx, method, path, telegramUserID, payload, out)
+}
+
+// cpServiceRequest вызывает служебный bot API (доставка recovery-кодов), где
+// достаточно ключа бота: заголовок X-Telegram-User-Id не требуется.
+func (b *Bot) cpServiceRequest(ctx context.Context, method, path string, payload any, out any) error {
+	return b.cpRequestRaw(ctx, method, path, 0, payload, out)
+}
+
+func (b *Bot) cpRequestRaw(ctx context.Context, method, path string, telegramUserID int64, payload any, out any) error {
 	if b.controlPlaneURL == "" || b.controlPlaneKey == "" {
 		return errors.New("control plane API is not configured")
 	}
@@ -118,7 +128,9 @@ func (b *Bot) cpRequest(ctx context.Context, method, path string, telegramUserID
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set(botAPIKeyHeader, b.controlPlaneKey)
-	request.Header.Set(telegramUserIDHeader, strconv.FormatInt(telegramUserID, 10))
+	if telegramUserID > 0 {
+		request.Header.Set(telegramUserIDHeader, strconv.FormatInt(telegramUserID, 10))
+	}
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}

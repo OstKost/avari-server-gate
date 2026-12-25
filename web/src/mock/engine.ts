@@ -291,6 +291,7 @@ export class MockControlPlane {
       // Account
       if (method === 'GET' && path === '/v1/me') return this.handleGetMe(req, ctx);
       if (method === 'GET' && path === '/v1/me/registration') return this.handleGetMyRegistration(req, ctx);
+      if (method === 'POST' && path === '/v1/me/visits') return this.handleRecordVisit(req, ctx);
       if (method === 'GET' && path === '/v1/me/passkeys') return this.handleListPasskeys(req, ctx);
       if (method === 'DELETE' && /^\/v1\/me\/passkeys\/[^/]+$/.test(path)) {
         return this.handleDeletePasskey(req, ctx, decodeURIComponent(path.split('/')[4]!));
@@ -1332,6 +1333,19 @@ export class MockControlPlane {
     const reg = this.registrationByUser(auth.user.user_id);
     if (!reg) return this.error(404, 'REGISTRATION_NOT_FOUND', 'Registration not found', { requestId: ctx.requestId });
     return this.json(200, { registration: this.publicRegistration(reg), bootstrap: this.publicBootstrap(reg) });
+  }
+
+  private handleRecordVisit(req: MockRequest, ctx: { body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    if (auth.user.status !== 'active') {
+      return this.error(403, 'APPROVAL_REQUIRED', 'Account approval is required', { requestId: ctx.requestId });
+    }
+    const surface = isRecord(ctx.body) && typeof ctx.body.surface === 'string' ? ctx.body.surface : '';
+    if (surface !== 'cabinet' && surface !== 'tma') {
+      return this.error(400, 'VALIDATION_ERROR', 'surface must be cabinet or tma', { requestId: ctx.requestId });
+    }
+    return this.json(200, { surface, first_visit: true });
   }
 
   // ---------------------------------------------------------------------------

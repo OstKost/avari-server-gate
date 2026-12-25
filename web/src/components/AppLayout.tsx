@@ -1,73 +1,76 @@
 import type { ReactNode } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { Link, useRouter } from '../lib/router';
-import { Badge, Button } from './ui';
+import { Badge } from './ui';
+import { ThemeSwitch } from '../ds/ui';
+import markUrl from '../ds/assets/avari-mark.svg';
 
 export function AppLayout({ children, active }: { children: ReactNode; active?: 'profiles' | 'security' | 'admin' | null }) {
   const { user, status, logout } = useAuth();
   const { navigate } = useRouter();
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="app-header-inner">
-          <Link to={user ? (user.status === 'active' ? '/app' : '/start') : '/start'} className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              A
+    <div className="auth-shell">
+      <div className="ambient" aria-hidden="true">
+        <span className="ambient__orb" />
+      </div>
+      <header className="auth-header">
+        <Link to={user ? (user.status === 'active' ? '/app' : '/start') : '/start'} className="brand">
+          <img className="brand__mark" src={markUrl} alt="" />
+          <span className="brand__text">
+            <span className="brand__name">
+              Avari<span className="brand__accent">.Gate</span>
             </span>
-            <span>
-              Avari <span className="muted">Control Plane</span>
-            </span>
-          </Link>
-          {status === 'authenticated' && user && (
-            <nav className="main-nav" aria-label="Основная навигация">
-              {user.status === 'active' && (
-                <>
-                  <Link to="/app" className={active === 'profiles' ? 'active' : ''}>
-                    Профили
-                  </Link>
-                  <Link to="/app/security" className={active === 'security' ? 'active' : ''}>
-                    Безопасность
-                  </Link>
-                </>
-              )}
-              {user.role === 'admin' && (
-                <Link to="/admin" className={active === 'admin' ? 'active' : ''}>
-                  Админ-панель
-                </Link>
-              )}
-            </nav>
-          )}
-          <div className="header-actions">
-            {status === 'authenticated' && user ? (
+            <span className="brand__caption">Control Plane</span>
+          </span>
+        </Link>
+        {status === 'authenticated' && user && (
+          <nav className="main-nav row row--wrap" aria-label="Основная навигация">
+            {user.status === 'active' && (
               <>
-                <span className="user-chip">
-                  <span>{user.login}</span>
-                  <Badge tone={user.role === 'admin' ? 'info' : 'neutral'}>
-                    {user.role === 'admin' ? 'admin' : 'user'}
-                  </Badge>
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void logout().then(() => navigate('/login', { replace: true }));
-                  }}
-                >
-                  Выйти
-                </Button>
+                <Link to="/app" className={active === 'profiles' ? 'btn btn--secondary btn--sm' : 'btn btn--ghost btn--sm'}>
+                  Профили
+                </Link>
+                <Link to="/app/security" className={active === 'security' ? 'btn btn--secondary btn--sm' : 'btn btn--ghost btn--sm'}>
+                  Безопасность
+                </Link>
               </>
-            ) : (
-              <Link to="/login" className="nav-link">
-                Войти
+            )}
+            {user.role === 'admin' && (
+              <Link to="/admin" className={active === 'admin' ? 'btn btn--secondary btn--sm' : 'btn btn--ghost btn--sm'}>
+                Админ-панель
               </Link>
             )}
-          </div>
+          </nav>
+        )}
+        <div className="auth-header__actions">
+          {status === 'authenticated' && user ? (
+            <>
+              <span className="row" style={{ gap: 6 }}>
+                <span className="small">{user.login}</span>
+                <Badge tone={user.role === 'admin' ? 'info' : 'neutral'}>{user.role === 'admin' ? 'admin' : 'user'}</Badge>
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => {
+                  void logout().then(() => navigate('/login', { replace: true }));
+                }}
+              >
+                Выйти
+              </button>
+            </>
+          ) : (
+            <Link to="/login" className="btn btn--secondary btn--sm">
+              Войти
+            </Link>
+          )}
         </div>
       </header>
-      <main className="app-main">{children}</main>
-      <footer className="app-footer">
+      <main className="auth-main">{children}</main>
+      <footer className="auth-footer">
         <span>Avari Server Gate · Control Plane</span>
-        <span className="muted">https://cp.avari.dev · секреты не хранятся в браузере</span>
+        <ThemeSwitch />
+        <span>https://cp.avari.dev · секреты не хранятся в браузере</span>
       </footer>
     </div>
   );

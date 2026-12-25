@@ -1,6 +1,14 @@
 /** Скачивание текстового файла через Blob; содержимое не попадает в URL и логи. */
-export function downloadText(filename: string, content: string, contentType: string): void {
-  const blob = new Blob([content], { type: contentType });
+export function downloadText(
+  filename: string,
+  content: string,
+  contentType: string,
+  options?: { forceDownload?: boolean },
+): void {
+  // В Telegram WebView (особенно iOS) text/plain blob открывается предпросмотром
+  // вместо сохранения файла. application/octet-stream заставляет скачать файл.
+  const type = options?.forceDownload ? 'application/octet-stream' : contentType;
+  const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -10,6 +18,6 @@ export function downloadText(filename: string, content: string, contentType: str
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  // Освобождаем blob URL сразу после запуска скачивания.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  // Даём WebView время начать скачивание/открытие blob перед освобождением URL.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

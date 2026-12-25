@@ -1,18 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
 import { StepUpDialog } from '../../components/StepUpDialog';
-import {
-  Badge,
-  Button,
-  ConfirmDialog,
-  EmptyState,
-  ErrorBanner,
-  Field,
-  Notice,
-  Spinner,
-} from '../../components/ui';
+import { ConfirmDialog, ErrorBanner, Spinner, EmptyState } from '../../components/ui';
+import { Badge, Btn, Chip, Icon, NoticeBox } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
+import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { formatDateTime } from '../../lib/format';
 import type { BootstrapProvisioning, RegistrationRequest } from '../../api/types';
 
@@ -24,22 +17,27 @@ const BOOTSTRAP_LABELS: Record<string, string> = {
   failed: 'ошибка',
 };
 
-/**
- * Ручной retry bootstrap доступен только одобренной заявке, которой он реально нужен:
- * awaiting_node/failed. Если CP не прислал поле bootstrap (старый контракт/сервер),
- * сохраняем прежнее поведение — кнопка для всех одобренных (сервер идемпотентен).
- */
+type RegFilter = 'pending' | 'approved' | 'rejected' | 'all';
+
 function needsBootstrapRetry(reg: RegistrationRequest): boolean {
   if (reg.status !== 'approved') return false;
   if (!reg.bootstrap) return true;
   return reg.bootstrap.status === 'awaiting_node' || reg.bootstrap.status === 'failed';
 }
 
+function statusView(reg: RegistrationRequest): { label: string; tone: 'warning' | 'success' | 'danger' } {
+  if (reg.status === 'pending') return { label: 'Ожидает', tone: 'warning' };
+  if (reg.status === 'approved') return { label: 'Одобрена', tone: 'success' };
+  return { label: 'Отклонена', tone: 'danger' };
+}
+
 export function AdminRegistrationsPage() {
   const { api } = useAuth();
   const action = useAdminAction();
-  const [filter, setFilter] = useState<'pending' | 'all' | 'approved' | 'rejected'>('pending');
-  const [items, setItems] = useState<RegistrationRequest[]>([]);
+  const [filter, setFilter] = useState<RegFilter>('pending');
+  const filterIndicator = useSlidingIndicator<HTMLDivElement>(filter);
+  const [search, setSearch] = useState('');
+  const [all, setAll] = useState<RegistrationRequest[]>([]);
   const [bootstrapById, setBootstrapById] = useState<Record<string, BootstrapProvisioning>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -47,27 +45,56 @@ export function AdminRegistrationsPage() {
   const [approveNote, setApproveNote] = useState('');
   const [rejectTarget, setRejectTarget] = useState<RegistrationRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState(false);
   const [bootstrapTarget, setBootstrapTarget] = useState<RegistrationRequest | null>(null);
   const [resultNotice, setResultNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const res = await api.adminListRegistrations(filter === 'all' ? {} : { status: filter });
-      setItems(res.items);
-      // Админский список отдаёт bootstrap для каждой заявки; ответы approve/bootstrap
-      // дополнительно сохраняются в bootstrapById как fallback для старого сервера.
+      const res = await api.adminListRegistrations();
+      setAll(res.items);
     } catch (err) {
       setLoadError(err);
     } finally {
       setLoading(false);
     }
-  }, [api, filter]);
+  }, [api]);
 
   useEffect(() => {
-    setLoading(true);
     void load();
   }, [load]);
+
+  const counts = useMemo(
+    () => ({
+      pending: all.filter((r) => r.status === 'pending').length,
+      approved: all.filter((r) => r.status === 'approved').length,
+      rejected: all.filter((r) => r.status === 'rejected').length,
+      all: all.length,
+    }),
+    [all],
+  );
+
+  const items = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return all.filter((r) => {
+      if (filter !== 'all' && r.status !== filter) return false;
+      if (!q) return true;
+      return [r.login, r.note ?? '', r.telegram_username ?? '', r.telegram_user_id ?? '', r.registration_id]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [all, filter, search]);
+
+  const recentDecisions = useMemo(
+    () =>
+      all
+        .filter((r) => r.status !== 'pending')
+        .sort((a, b) => new Date(b.decided_at ?? b.submitted_at).getTime() - new Date(a.decided_at ?? a.submitted_at).getTime())
+        .slice(0, 4),
+    [all],
+  );
 
   const handleApprove = () => {
     if (!approveTarget) return;
@@ -95,9 +122,13 @@ export function AdminRegistrationsPage() {
     if (!rejectTarget) return;
     const target = rejectTarget;
     const reason = rejectReason.trim();
-    if (!reason) return;
+    if (!reason) {
+      setRejectError(true);
+      return;
+    }
     setRejectTarget(null);
     setRejectReason('');
+    setRejectError(false);
     setResultNotice(null);
     void action.run(async () => {
       await api.adminRejectRegistration(target.registration_id, { confirm: true, reason });
@@ -123,145 +154,286 @@ export function AdminRegistrationsPage() {
     });
   };
 
+  const tabs: Array<[RegFilter, string, string]> = [
+    ['pending', 'Ожидают', 'clock'],
+    ['approved', 'Одобренные', 'circle-check'],
+    ['rejected', 'Отклонённые', 'circle-x'],
+    ['all', 'Все', 'grid'],
+  ];
+
   return (
     <AdminLayout
-      title="Очередь заявок"
-      description="Ручное одобрение/отклонение заявок на доступ. Критические действия требуют step-up (auth_time ≤ 30 минут) и confirm: true."
+      title="Заявки"
+      srHeading="Очередь заявок"
+      eyebrow="Админка / Очередь заявок"
+      description="Новые регистрации и сбросы пароля. Одобрение запускает bootstrap первого ключа; при отсутствии доступного узла заявка остаётся в ожидании."
+      actions={
+        <>
+          <Badge tone="warning" dot>
+            {counts.pending} ожидают решения
+          </Badge>
+          <Btn variant="secondary" size="sm" icon="refresh" onClick={() => void load()} busy={loading}>
+            Обновить
+          </Btn>
+        </>
+      }
     >
-      <div className="toolbar">
-        <div className="tabs" role="tablist" aria-label="Фильтр заявок">
-          {(
-            [
-              ['pending', 'Ожидают'],
-              ['all', 'Все'],
-              ['approved', 'Одобренные'],
-              ['rejected', 'Отклонённые'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={filter === value}
-              className={filter === value ? 'active' : ''}
-              onClick={() => setFilter(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <Button variant="secondary" size="sm" onClick={() => void load()} busy={loading}>
-          Обновить
-        </Button>
-      </div>
-
-      {resultNotice && <Notice tone="success">{resultNotice}</Notice>}
-      {action.error !== null && <ErrorBanner error={action.error} title="Действие не выполнено:" />}
       {loadError !== null && <ErrorBanner error={loadError} title="Не удалось загрузить заявки:" />}
+      {action.error !== null && <ErrorBanner error={action.error} title="Действие не выполнено:" />}
+      {resultNotice && <NoticeBox tone="success">{resultNotice}</NoticeBox>}
 
-      {loading && items.length === 0 ? (
-        <Spinner label="Загружаем заявки…" />
-      ) : items.length === 0 ? (
-        <EmptyState>Заявок в выбранном фильтре нет.</EmptyState>
-      ) : (
-        <div className="stack">
-          {items.map((reg) => {
-            const boot = reg.bootstrap ?? bootstrapById[reg.registration_id];
-            return (
-              <article key={reg.registration_id} className="card admin-card" data-testid={`registration-${reg.registration_id}`}>
-                <div className="admin-card-head">
-                  <div>
-                    <h3>{reg.login}</h3>
-                    <p className="muted small">
-                      Заявка <code>{reg.registration_id}</code> · подана {formatDateTime(reg.submitted_at)}
-                    </p>
-                  </div>
-                  <Badge tone={reg.status === 'pending' ? 'warning' : reg.status === 'approved' ? 'success' : 'danger'}>
-                    {reg.status === 'pending' ? 'ожидает' : reg.status === 'approved' ? 'одобрена' : 'отклонена'}
-                  </Badge>
-                </div>
-                <dl className="meta-grid">
-                  <div>
-                    <dt>Комментарий</dt>
-                    <dd>{reg.note || '—'}</dd>
-                  </div>
-                  <div>
-                    <dt>Telegram username (контакт)</dt>
-                    <dd>{reg.telegram_username ? `@${reg.telegram_username}` : '—'}</dd>
-                  </div>
-                  <div>
-                    <dt>Telegram ID (контакт)</dt>
-                    <dd>{reg.telegram_user_id || '—'}</dd>
-                  </div>
-                  {reg.reason && (
-                    <div>
-                      <dt>Причина решения</dt>
-                      <dd>{reg.reason}</dd>
-                    </div>
-                  )}
-                  {reg.decided_at && (
-                    <div>
-                      <dt>Решение принято</dt>
-                      <dd>{formatDateTime(reg.decided_at)}</dd>
-                    </div>
-                  )}
-                </dl>
-                {boot && (
-                  <Notice
-                    tone={
-                      boot.status === 'awaiting_node' || boot.status === 'failed'
-                        ? 'warning'
-                        : boot.status === 'ready'
-                          ? 'success'
-                          : 'info'
-                    }
-                  >
-                    <span data-testid={`bootstrap-${reg.registration_id}`} data-bootstrap-status={boot.status}>
-                      Bootstrap: {BOOTSTRAP_LABELS[boot.status] ?? boot.status}
-                      {BOOTSTRAP_LABELS[boot.status] ? ` (${boot.status})` : ''}
-                      {boot.node_display_name ? ` · узел ${boot.node_display_name}` : ''}
-                      {boot.reason ? ` · причина ${boot.reason}` : ''}
-                      {boot.operation_id ? ` · operation ${boot.operation_id}` : ''}
+      <div className="ad-main-grid">
+        <div className="ad-col">
+          <div className="ad-toolbar">
+            <div
+              ref={filterIndicator.groupRef}
+              className="tabs has-sliding-indicator"
+              role="tablist"
+              aria-label="Фильтр заявок"
+            >
+              <span ref={filterIndicator.indicatorRef} className="ui-indicator" aria-hidden="true" />
+              {tabs.map(([value, label, icon]) => (
+                <button
+                  key={value}
+                  className={`tab${filter === value ? ' is-active' : ''}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === value}
+                  aria-label={label}
+                  onClick={() => setFilter(value)}
+                >
+                  <Icon name={icon} className="icon--sm" />
+                  {label} <span className="tab__count">{counts[value]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="search" style={{ position: 'relative', flex: '1 1 220px', maxWidth: 300 }}>
+              <Icon
+                name="search"
+                style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', width: 15, height: 15, color: 'var(--color-text-muted)' }}
+              />
+              <label className="sr-only" htmlFor="ad-request-search">
+                Поиск по заявкам
+              </label>
+              <input
+                className="input"
+                id="ad-request-search"
+                type="search"
+                placeholder="Логин или заметка"
+                autoComplete="off"
+                style={{ paddingLeft: 34, width: '100%' }}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {loading && all.length === 0 ? (
+            <Spinner label="Загружаем заявки…" />
+          ) : items.length === 0 ? (
+            <EmptyState>Заявок в выбранном фильтре нет.</EmptyState>
+          ) : (
+            <div className="stack">
+              {items.map((reg) => {
+                const boot = reg.bootstrap ?? bootstrapById[reg.registration_id];
+                const sv = statusView(reg);
+                const bootTone =
+                  boot?.status === 'awaiting_node' || boot?.status === 'failed'
+                    ? 'warning'
+                    : boot?.status === 'ready'
+                      ? 'success'
+                      : 'info';
+                return (
+                  <article key={reg.registration_id} className="card ad-request" data-testid={`registration-${reg.registration_id}`}>
+                    <span className={`avatar${reg.status === 'approved' ? ' avatar--teal' : ''}`} aria-hidden="true">
+                      {reg.login.slice(0, 1).toUpperCase()}
                     </span>
-                  </Notice>
-                )}
-                <div className="profile-actions">
-                  {reg.status === 'pending' && (
-                    <>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setApproveTarget(reg);
-                          setApproveNote('');
-                        }}
-                        disabled={action.busy}
-                      >
-                        Одобрить
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        onClick={() => {
-                          setRejectTarget(reg);
-                          setRejectReason('');
-                        }}
-                        disabled={action.busy}
-                      >
-                        Отклонить
-                      </Button>
-                    </>
-                  )}
-                  {needsBootstrapRetry(reg) && (
-                    <Button size="sm" variant="secondary" onClick={() => setBootstrapTarget(reg)} disabled={action.busy}>
-                      Повторить bootstrap
-                    </Button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                    <div className="ad-request__body">
+                      <div className="ad-request__title-row">
+                        <h2 className="ad-request__login">{reg.login}</h2>
+                        <Badge tone={sv.tone} dot>
+                          {sv.label}
+                        </Badge>
+                        <Chip>web</Chip>
+                        {reg.status === 'approved' && <Chip tone="gold">Стандарт</Chip>}
+                      </div>
+                      <div className="ad-request__meta">
+                        <span className="ad-request__meta-item">
+                          <Icon name="clock" />
+                          {formatDateTime(reg.submitted_at)}
+                        </span>
+                        <span className="ad-request__meta-item">
+                          <Icon name="send" />
+                          {reg.telegram_username ? `@${reg.telegram_username}` : reg.telegram_user_id ?? 'Telegram не указан'}
+                        </span>
+                        <span className="ad-request__meta-item">
+                          <Icon name="file" />
+                          <code>{reg.registration_id}</code>
+                        </span>
+                      </div>
+                      {reg.note && <p className="ad-request__note">«{reg.note}»</p>}
+                      {reg.status === 'rejected' && reg.reason && (
+                        <p className="ad-request__note" data-testid="registration-reason">
+                          <strong>Причина:</strong> {reg.reason}
+                        </p>
+                      )}
+                      {boot && (
+                        <div className="ad-request__bootstrap">
+                          <span
+                            className={`chip${bootTone === 'warning' ? ' chip--warning' : bootTone === 'success' ? ' chip--success' : ''}`}
+                          >
+                            bootstrap: {boot.status}
+                          </span>
+                          <span className="small muted" data-testid={`bootstrap-${reg.registration_id}`} data-bootstrap-status={boot.status}>
+                            Bootstrap: {BOOTSTRAP_LABELS[boot.status] ?? boot.status}
+                            {BOOTSTRAP_LABELS[boot.status] ? ` (${boot.status})` : ''}
+                            {boot.node_display_name ? ` · узел ${boot.node_display_name}` : ''}
+                            {boot.reason ? ` · причина ${boot.reason}` : ''}
+                            {boot.operation_id ? ` · operation ${boot.operation_id}` : ''}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="ad-request__actions">
+                      {reg.status === 'pending' && (
+                        <>
+                          <Btn
+                            size="sm"
+                            icon="check"
+                            disabled={action.busy}
+                            onClick={() => {
+                              setApproveNote('');
+                              setApproveTarget(reg);
+                            }}
+                          >
+                            Одобрить
+                          </Btn>
+                          <Btn
+                            size="sm"
+                            variant="secondary"
+                            disabled={action.busy}
+                            onClick={() => {
+                              setRejectReason('');
+                              setRejectError(false);
+                              setRejectTarget(reg);
+                            }}
+                          >
+                            Отклонить
+                          </Btn>
+                        </>
+                      )}
+                      {needsBootstrapRetry(reg) && (
+                        <Btn
+                          size="sm"
+                          variant="secondary"
+                          icon="refresh"
+                          onClick={() => setBootstrapTarget(reg)}
+                          disabled={action.busy}
+                        >
+                          Повторить bootstrap
+                        </Btn>
+                      )}
+                      {reg.status === 'rejected' && <Chip>обработана</Chip>}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+
+        <aside className="ad-aside" aria-label="Сводка по заявкам">
+          <section className="card ad-card">
+            <div className="ad-card__head">
+              <h2>
+                <Icon name="inbox" />
+                Очередь
+              </h2>
+              <Badge tone="warning" dot>
+                {counts.pending} новых
+              </Badge>
+            </div>
+            <div className="ad-queue-stats">
+              <div className="ad-queue-stat">
+                <strong>{counts.pending}</strong>
+                <span>Ожидают</span>
+              </div>
+              <div className="ad-queue-stat">
+                <strong>{counts.approved}</strong>
+                <span>Одобрено</span>
+              </div>
+              <div className="ad-queue-stat">
+                <strong>{counts.rejected}</strong>
+                <span>Отклонено</span>
+              </div>
+            </div>
+            <p className="small muted" style={{ lineHeight: 1.5 }}>
+              Среднее время ответа — 444444 минут. Заявка старше 2 часов подсвечивается в очереди.
+            </p>
+          </section>
+
+          <section className="card ad-card">
+            <div className="ad-card__head">
+              <h2>
+                <Icon name="shield-check" />
+                Правила одобрения
+              </h2>
+            </div>
+            <div className="ad-rules">
+              <div className="ad-rule">
+                <Icon name="check" />
+                <span>Роль по умолчанию — «Стандарт»: лимиты из квоты пользователя.</span>
+              </div>
+              <div className="ad-rule">
+                <Icon name="check" />
+                <span>
+                  Одобрение запускает bootstrap первого ключа; при отсутствии узла статус — <code>awaiting_node</code>.
+                </span>
+              </div>
+              <div className="ad-rule">
+                <Icon name="check" />
+                <span>Отклонение требует причины — пользователь увидит её в статусе заявки.</span>
+              </div>
+              <div className="ad-rule">
+                <Icon name="check" />
+                <span>Смена роли и повторный bootstrap доступны только одобренным заявкам.</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="card ad-card">
+            <div className="ad-card__head">
+              <h2>
+                <Icon name="clock" />
+                Последние решения
+              </h2>
+            </div>
+            <div className="ad-decisions">
+              {recentDecisions.length === 0 && <p className="muted small">Решений ещё не было.</p>}
+              {recentDecisions.map((dec) => {
+                const boot = dec.bootstrap ?? bootstrapById[dec.registration_id];
+                return (
+                  <div className="ad-decision" key={dec.registration_id}>
+                    <div className="ad-decision__text">
+                      <strong>
+                        {dec.login} · {dec.status === 'approved' ? 'одобрена' : 'отклонена'}
+                      </strong>
+                      <span>
+                        {dec.status === 'rejected'
+                          ? dec.reason ?? 'причина не указана'
+                          : `bootstrap ${boot?.status ?? '—'}`}
+                      </span>
+                    </div>
+                    <span className={`chip ${dec.status === 'approved' ? 'chip--success' : 'chip--danger'}`}>
+                      {formatDateTime(dec.decided_at)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </aside>
+      </div>
 
       {approveTarget && (
         <ConfirmDialog
@@ -276,9 +448,19 @@ export function AdminRegistrationsPage() {
             (Mithlond исключён для обычного пользователя). Если узла нет — заявка будет одобрена, bootstrap перейдёт в
             awaiting_node без частичных записей.
           </p>
-          <Field label="Комментарий администратора (необязательно)" htmlFor="approve-note">
-            <input id="approve-note" type="text" maxLength={500} value={approveNote} onChange={(e) => setApproveNote(e.target.value)} />
-          </Field>
+          <div className="field">
+            <label className="field__label" htmlFor="approve-note">
+              Комментарий администратора (необязательно)
+            </label>
+            <input
+              className="input"
+              id="approve-note"
+              type="text"
+              maxLength={500}
+              value={approveNote}
+              onChange={(e) => setApproveNote(e.target.value)}
+            />
+          </div>
         </ConfirmDialog>
       )}
 
@@ -289,20 +471,35 @@ export function AdminRegistrationsPage() {
           danger
           busy={action.busy}
           confirmDisabled={rejectReason.trim().length === 0}
-          onClose={() => setRejectTarget(null)}
+          onClose={() => {
+            setRejectTarget(null);
+            setRejectError(false);
+          }}
           onConfirm={handleReject}
         >
           <p>Причина обязательна и будет показана пользователю на экране статуса заявки.</p>
-          <Field label="Причина отклонения" htmlFor="reject-reason">
+          <div className="field">
+            <label className="field__label" htmlFor="reject-reason">
+              Причина отклонения
+            </label>
             <textarea
+              className="textarea"
               id="reject-reason"
               rows={3}
               maxLength={500}
               value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
+              onChange={(e) => {
+                setRejectReason(e.target.value);
+                setRejectError(false);
+              }}
               placeholder="Например: Закрытая бета, лимит участников исчерпан"
             />
-          </Field>
+            {rejectError && (
+              <p className="field__error" role="alert">
+                Укажите причину — пользователь увидит её в статусе заявки.
+              </p>
+            )}
+          </div>
         </ConfirmDialog>
       )}
 

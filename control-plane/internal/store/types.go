@@ -17,19 +17,21 @@ var (
 )
 
 type User struct {
-	ID                string
-	Login             string
-	PasswordHash      string
-	Role              string // user|admin
-	Status            string // pending_approval|active|rejected|suspended
-	TelegramUserID    *string
-	TelegramUsername  *string
-	TelegramLinkedAt  *time.Time
-	QuotaOverrideJSON string
-	Revision          int64
-	LastLoginAt       *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID                 string
+	Login              string
+	PasswordHash       string
+	Role               string // user|admin
+	Status             string // pending_approval|active|rejected|suspended
+	TelegramUserID     *string
+	TelegramUsername   *string
+	TelegramLinkedAt   *time.Time
+	QuotaOverrideJSON  string
+	Revision           int64
+	LastLoginAt        *time.Time
+	CabinetFirstSeenAt *time.Time
+	TMAFirstSeenAt     *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 type Registration struct {
@@ -265,6 +267,41 @@ type RecoveryRequest struct {
 	Status     string
 	CreatedAt  time.Time
 	ResolvedAt *time.Time
+}
+
+// RecoveryOutbox — зашифрованный OTP для доставки через avari-bot.
+type RecoveryOutbox struct {
+	ID             string
+	UserID         string
+	TelegramUserID string
+	CodeCiphertext []byte
+	Status         string
+	Attempts       int
+	ClaimedAt      *time.Time
+	LeaseUntil     *time.Time
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	SentAt         *time.Time
+}
+
+// AdminNotification — уведомление администратору для доставки через avari-bot.
+type AdminNotification struct {
+	ID                  string
+	RecipientTelegramID string
+	Kind                string
+	UserID              *string
+	RegistrationID      *string
+	RecoveryRequestID   *string
+	Login               string
+	PayloadJSON         string
+	CodeCiphertext      []byte
+	Status              string
+	Attempts            int
+	ClaimedAt           *time.Time
+	LeaseUntil          *time.Time
+	CreatedAt           time.Time
+	ExpiresAt           time.Time
+	SentAt              *time.Time
 }
 
 type ProfileFilter struct {

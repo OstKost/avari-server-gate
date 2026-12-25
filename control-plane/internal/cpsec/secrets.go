@@ -284,6 +284,56 @@ func (c *TokenCipher) EncryptToken(nodeID string, tokenVersion int, token string
 	return json.Marshal(env)
 }
 
+// EncryptData шифрует произвольные данные AES-256-GCM основным ключом с
+// заданным AAD. Формат конверта совпадает с токенами Gate (key_id, nonce,
+// ciphertext), что позволяет перешифровывать данные при ротации ключей.
+func (c *TokenCipher) EncryptData(aad string, plaintext []byte) ([]byte, error) {
+	key := c.keys[c.primary]
+	if len(key) != 32 {
+		return nil, ErrUnknownKeyID
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce, err := randomBytes(gcm.NonceSize())
+	if err != nil {
+		return nil, err
+	}
+	ct := gcm.Seal(nil, nonce, plaintext, []byte(aad))
+	env := Ciphertext{KeyID: KeyID(key), Nonce: nonce, Ciphertext: ct}
+	return json.Marshal(env)
+}
+
+// DecryptData расшифровывает данные, созданные EncryptData, проверяя key_id и AAD.
+func (c *TokenCipher) DecryptData(aad string, blob []byte) ([]byte, error) {
+	var env Ciphertext
+	if err := json.Unmarshal(blob, &env); err != nil {
+		return nil, ErrDecryptFailed
+	}
+	key, ok := c.keys[env.KeyID]
+	if !ok {
+		return nil, ErrUnknownKeyID
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, ErrDecryptFailed
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, ErrDecryptFailed
+	}
+	pt, err := gcm.Open(nil, env.Nonce, env.Ciphertext, []byte(aad))
+	if err != nil {
+		return nil, ErrDecryptFailed
+	}
+	return pt, nil
+}
+
 // DecryptToken расшифровывает токен, проверяя key_id и AAD.
 func (c *TokenCipher) DecryptToken(nodeID string, tokenVersion int, blob []byte) (string, error) {
 	var env Ciphertext

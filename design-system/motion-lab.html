@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="ru" data-theme="keys">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motion Lab — Avari Design System</title>
+  <link rel="icon" type="image/svg+xml" href="assets/avari-mark.svg">
+  <script src="js/theme-init.js"></script>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/hub.css">
+  <link rel="stylesheet" href="css/motion-lab.css">
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/motion-lab.js"></script>
+</head>
+<body class="ml-body">
+  <header class="hub-header">
+    <div class="hub-wrap hub-header__inner">
+      <a class="brand" href="index.html" aria-label="Avari Design System">
+        <img class="brand__mark" src="assets/avari-mark.svg" alt="">
+        <span class="brand__text">
+          <span class="brand__name">Avari<span class="brand__accent">.DS</span></span>
+          <span class="brand__caption">Motion Lab · варианты</span>
+        </span>
+      </a>
+      <nav class="hub-nav" aria-label="Разделы страницы">
+        <a href="#pages">Переходы</a>
+        <a href="#lists">Списки</a>
+        <a href="#elements">Элементы</a>
+        <a href="#changes">Изменения</a>
+        <a href="#reco">Рекомендации</a>
+      </nav>
+      <span class="hub-header__spacer"></span>
+      <div class="theme-switch" role="group" aria-label="Тема оформления">
+        <button type="button" data-theme-set="keys" aria-pressed="true">Keys</button>
+        <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-set="tide" aria-pressed="false">Tide</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="hub-wrap">
+    <section class="ml-hero" aria-labelledby="ml-title">
+      <p class="eyebrow">Motion Lab · v1.0 · Avari Keys edition</p>
+      <h1 id="ml-title">Движение: <span class="gold-text">выбери характер</span></h1>
+      <p class="hub-lead">Ниже — живые примеры анимаций для появления и исчезновения элементов, смены экранов и поэлементного появления списков. Нажимайте вкладки и «Повторить» у любого варианта, переключайте скорость или режим «Без движения» и выбирайте то, что нравится.</p>
+      <div class="ml-controls" role="group" aria-label="Настройки предпросмотра">
+        <span class="ml-controls__label">Скорость</span>
+        <button class="ml-toggle-btn is-active" type="button" data-ml-speed="1" aria-pressed="true">Обычная 1×</button>
+        <button class="ml-toggle-btn" type="button" data-ml-speed="2.4" aria-pressed="false">Замедленно 0.4×</button>
+        <span class="ml-controls__label" style="margin-left:8px;">Доступность</span>
+        <button class="ml-toggle-btn" type="button" id="ml-reduced" aria-pressed="false">Без движения</button>
+      </div>
+    </section>
+
+    <!-- ================= PAGE TRANSITIONS ================= -->
+    <section class="ml-section" id="pages" aria-labelledby="ml-pages-title">
+      <div class="ml-section__head">
+        <div>
+          <p class="eyebrow">1 · Смена экранов</p>
+          <h2 id="ml-pages-title">Переход между страницами</h2>
+        </div>
+        <p>Старый экран уходит, новый встаёт на его место. Кликните по вкладке «Ключи / Архитектура / Оплата» прямо в мини-макете или нажмите «Повторить».</p>
+      </div>
+
+      <div class="ml-variants">
+
+        <article class="card ml-card" data-page-demo="calm">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">A</span><h3>Тихий кроссфейд</h3></div>
+            <span class="badge badge--gold">LK desktop · Admin</span>
+          </div>
+          <p class="ml-card__desc">Старый экран мягко гаснет и уходит на 4 px вверх, новый проявляется снизу на 8 px. Без резких движений — как перелистывание страницы в инженерном инструменте.</p>
+          <div class="ml-card__spec">
+            <span class="chip">выход 140ms · ease-in</span>
+            <span class="chip">вход 320ms · standard</span>
+            <span class="chip">opacity + 8px</span>
+          </div>
+          <div class="ml-stage" data-page-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Спокойно, предсказуемо, не отвлекает от данных.</span>
+            <button class="ml-replay" type="button" data-page-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-page-demo="direction">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">B</span><h3>Сдвиг по направлению</h3></div>
+            <span class="badge badge--info">LK mobile · TMA</span>
+          </div>
+          <p class="ml-card__desc">Направление зависит от позиции вкладки: вправо — уходит влево, влево — уходит вправо. Старый экран сдвигается на 18 px, новый въезжает с противоположной стороны на 22 px.</p>
+          <div class="ml-card__spec">
+            <span class="chip">выход 170ms · ease-in</span>
+            <span class="chip">вход 340ms · standard</span>
+            <span class="chip">±18 / 22px по X</span>
+          </div>
+          <div class="ml-stage" data-page-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Даёт ощущение ленты и направления — хорошо для таббара.</span>
+            <button class="ml-replay" type="button" data-page-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-page-demo="curtain">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">C</span><h3>Глубина · blur reveal</h3></div>
+            <span class="badge badge--success">LK hero · TMA</span>
+          </div>
+          <p class="ml-card__desc">Старый экран слегка уменьшается и растворяется в размытии, новый проявляется из мягкого blur и поднимается на 10 px. Более «премиальный» и кинематографичный переход.</p>
+          <div class="ml-card__spec">
+            <span class="chip">выход 190ms · ease-in</span>
+            <span class="chip">вход 460ms · standard</span>
+            <span class="chip">blur 6px + scale 0.985</span>
+          </div>
+          <div class="ml-stage" data-page-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Заметнее и тяжелее — лучше не на каждом клике в админке.</span>
+            <button class="ml-replay" type="button" data-page-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-page-demo="instant">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">D</span><h3>Мгновенная замена + каскад блоков</h3></div>
+            <span class="badge badge--neutral">Admin · быстрый режим</span>
+          </div>
+          <p class="ml-card__desc">Экран меняется сразу, без ожидания выхода. Затем его содержимое проявляется по блокам: заголовок → карточка → строки списка с шагом 35 ms. Самый быстрый и «рабочий» вариант.</p>
+          <div class="ml-card__spec">
+            <span class="chip">замена 0ms</span>
+            <span class="chip">блоки 280ms · standard</span>
+            <span class="chip">шаг 35ms</span>
+          </div>
+          <div class="ml-stage" data-page-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Нет задержки перехода — идеально для плотной админки.</span>
+            <button class="ml-replay" type="button" data-page-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- ================= LIST STAGGER ================= -->
+    <section class="ml-section" id="lists" aria-labelledby="ml-lists-title">
+      <div class="ml-section__head">
+        <div>
+          <p class="eyebrow">2 · Списки</p>
+          <h2 id="ml-lists-title">Поэлементное появление</h2>
+        </div>
+        <p>Одинаковый список из 7 строк, но с разным шагом задержки и характером движения. Нажмите «Повторить», чтобы увидеть каскад заново.</p>
+      </div>
+
+      <div class="ml-variants">
+
+        <article class="card ml-card" data-list-demo="soft">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">A</span><h3>Мягкий каскад</h3></div>
+            <span class="badge badge--gold">LK · TMA</span>
+          </div>
+          <p class="ml-card__desc">Каждая строка поднимается на 8 px и проявляется за 320 ms. Задержка растёт на 28 ms и перестаёт увеличиваться после 8-го элемента.</p>
+          <div class="ml-card__spec">
+            <span class="chip">320ms · standard</span>
+            <span class="chip">шаг 28ms</span>
+            <span class="chip">потолок 8 элементов</span>
+          </div>
+          <div class="ml-list-stage" data-list-demo-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Базовый вариант для карточек ключей, серверов и заявок.</span>
+            <button class="ml-replay" type="button" data-list-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-list-demo="dense">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">B</span><h3>Плотный веер</h3></div>
+            <span class="badge badge--neutral">Admin · таблицы</span>
+          </div>
+          <p class="ml-card__desc">Быстрый fade с подъёмом всего на 4 px за 180 ms, шаг 15 ms. Общий хвост каскада ограничен, поэтому длинный список не заставляет ждать.</p>
+          <div class="ml-card__spec">
+            <span class="chip">180ms · ease-out</span>
+            <span class="chip">шаг 15ms</span>
+            <span class="chip">только 4px</span>
+          </div>
+          <div class="ml-list-stage" data-list-demo-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Для плотных списков и строк таблиц: движение почти незаметно, но оживляет экран.</span>
+            <button class="ml-replay" type="button" data-list-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-list-demo="spring">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">C</span><h3>Пружина</h3></div>
+            <span class="badge badge--success">LK · TMA акценты</span>
+          </div>
+          <p class="ml-card__desc">Строки появляются с лёгким пружинным доводом: подъём на 12 px и масштаб 0.985 → 1, длительность 400 ms, шаг 36 ms.</p>
+          <div class="ml-card__spec">
+            <span class="chip">400ms · ease-spring</span>
+            <span class="chip">шаг 36ms</span>
+            <span class="chip">scale 0.985 → 1</span>
+          </div>
+          <div class="ml-list-stage" data-list-demo-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Живее и эмоциональнее, но не для админки и больших списков.</span>
+            <button class="ml-replay" type="button" data-list-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-list-demo="grouped">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">D</span><h3>Секциями</h3></div>
+            <span class="badge badge--info">LK · Admin зоны</span>
+          </div>
+          <p class="ml-card__desc">Сначала появляется заголовок секции, затем её строки с шагом 24 ms. Следующая группа стартует после первой. Порядок чтения совпадает с порядком появления.</p>
+          <div class="ml-card__spec">
+            <span class="chip">300ms · standard</span>
+            <span class="chip">шаг 24ms внутри группы</span>
+            <span class="chip">пауза 80ms между группами</span>
+          </div>
+          <div class="ml-list-stage" data-list-demo-stage></div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Подчёркивает структуру: активные ключи → архив, зоны мониторинга.</span>
+            <button class="ml-replay" type="button" data-list-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Повторить</button>
+          </div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- ================= ELEMENT ENTER / EXIT ================= -->
+    <section class="ml-section" id="elements" aria-labelledby="ml-elements-title">
+      <div class="ml-section__head">
+        <div>
+          <p class="eyebrow">3 · Элементы</p>
+          <h2 id="ml-elements-title">Появление и исчезновение элементов</h2>
+        </div>
+        <p>Нажмите «Скрыть», затем «Показать»: элемент уходит и возвращается, а соседние блоки остаются на месте (кроме варианта с раскрытием по высоте).</p>
+      </div>
+
+      <div class="ml-variants">
+
+        <article class="card ml-card" data-el-demo="lift">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">A</span><h3>Появление снизу</h3></div>
+            <span class="badge badge--gold">По умолчанию</span>
+          </div>
+          <p class="ml-card__desc">Универсальный вход: fade + подъём на 10 px за 320 ms. Выход быстрее — fade + 4 px вверх за 140 ms.</p>
+          <div class="ml-card__spec"><span class="chip">вход 320ms</span><span class="chip">выход 140ms</span><span class="chip">translateY 10px</span></div>
+          <div class="ml-el-stage">
+            <div class="ml-el-static">Соседний блок · остаётся на месте</div>
+            <div class="ml-el-dynamic" data-el-dynamic>
+              <div class="ml-el-card">
+                <span class="ml-el-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-key"></use></svg></span>
+                <span class="ml-el-card__text"><strong>Новый ключ добавлен</strong><span>Angmar-NL-Hy2-Direct-Phone · появился в списке</span></span>
+              </div>
+            </div>
+            <div class="ml-el-static">Нижний блок · не сдвигается</div>
+          </div>
+          <div class="ml-el-actions">
+            <span class="ml-card__hint">Карточки, уведомления, строки, бейджи.</span>
+            <button class="ml-replay" type="button" data-el-toggle><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>Скрыть</span></button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-el-demo="scale">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">B</span><h3>Мягкий масштаб</h3></div>
+            <span class="badge badge--info">Модалки · акценты</span>
+          </div>
+          <p class="ml-card__desc">Элемент появляется с 0.98 → 1 и fade за 280 ms. Хорошо работает для всплывающих карточек, подтверждений и акцентных плашек.</p>
+          <div class="ml-card__spec"><span class="chip">вход 280ms</span><span class="chip">выход 140ms</span><span class="chip">scale 0.98 → 1</span></div>
+          <div class="ml-el-stage">
+            <div class="ml-el-static">Соседний блок · остаётся на месте</div>
+            <div class="ml-el-dynamic" data-el-dynamic>
+              <div class="ml-el-card">
+                <span class="ml-el-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-bell"></use></svg></span>
+                <span class="ml-el-card__text"><strong>Платёж подтверждён</strong><span>320 ₮ · баланс обновлён после проверки</span></span>
+              </div>
+            </div>
+            <div class="ml-el-static">Нижний блок · не сдвигается</div>
+          </div>
+          <div class="ml-el-actions">
+            <span class="ml-card__hint">Тосты, поповеры, карточки результата.</span>
+            <button class="ml-replay" type="button" data-el-toggle><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>Скрыть</span></button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-el-demo="collapse">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">C</span><h3>Раскрытие по высоте</h3></div>
+            <span class="badge badge--warning">Аккордеоны · детали</span>
+          </div>
+          <p class="ml-card__desc">Высота плавно растёт от 0 до фактической, содержимое проявляется одновременно. Нижние блоки сдвигаются без рывка. Закрытие — 220 ms.</p>
+          <div class="ml-card__spec"><span class="chip">открытие 320ms</span><span class="chip">закрытие 220ms</span><span class="chip">height + opacity</span></div>
+          <div class="ml-el-stage">
+            <div class="ml-el-static">Соседний блок · остаётся на месте</div>
+            <div class="ml-el-dynamic" data-el-dynamic>
+              <div class="ml-el-card">
+                <span class="ml-el-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-info"></use></svg></span>
+                <span class="ml-el-card__text"><strong>Как считается взнос</strong><span>Профили 37,5% · серверы 37,5% · трафик 25%</span></span>
+              </div>
+            </div>
+            <div class="ml-el-static">Нижний блок · плавно сдвигается</div>
+          </div>
+          <div class="ml-el-actions">
+            <span class="ml-card__hint">Details, аккордеоны, баннеры, подсказки.</span>
+            <button class="ml-replay" type="button" data-el-toggle><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>Скрыть</span></button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-el-demo="flash">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">D</span><h3>Золотой акцент</h3></div>
+            <span class="badge badge--success">Ключевой характер Keys</span>
+          </div>
+          <p class="ml-card__desc">Обычное появление + одноразовое золотое свечение по контуру (700 ms) для действительно важного события: новый ключ, смена статуса, успешная операция.</p>
+          <div class="ml-card__spec"><span class="chip">вход 320ms</span><span class="chip">glow 700ms once</span><span class="chip">не для каждого элемента</span></div>
+          <div class="ml-el-stage">
+            <div class="ml-el-static">Соседний блок · остаётся на месте</div>
+            <div class="ml-el-dynamic" data-el-dynamic>
+              <div class="ml-el-card">
+                <span class="ml-el-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-sparkles"></use></svg></span>
+                <span class="ml-el-card__text"><strong>Ключ готов к подключению</strong><span>Ноутбук · AmneziaWG · Rivendell → Bree</span></span>
+              </div>
+            </div>
+            <div class="ml-el-static">Нижний блок · не сдвигается</div>
+          </div>
+          <div class="ml-el-actions">
+            <span class="ml-card__hint">Один акцент на событие; при повторных обновлениях не мигает.</span>
+            <button class="ml-replay" type="button" data-el-toggle><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg><span>Скрыть</span></button>
+          </div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- ================= ELEMENT CHANGES ================= -->
+    <section class="ml-section" id="changes" aria-labelledby="ml-changes-title">
+      <div class="ml-section__head">
+        <div>
+          <p class="eyebrow">4 · Изменения</p>
+          <h2 id="ml-changes-title">Анимации при изменении элементов</h2>
+        </div>
+        <p>Скользящий индикатор в tabs и segmented, смена контента без рывка, собственный dropdown и crossfade статуса. Всё интерактивно — нажимайте на элементы прямо в примерах.</p>
+      </div>
+
+      <div class="ml-variants">
+
+        <article class="card ml-card" data-change-demo="tabs">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">A</span><h3>Tabs · скользящий индикатор + смена контента</h3></div>
+            <span class="badge badge--gold">Рекомендую</span>
+          </div>
+          <p class="ml-card__desc">Активная плашка переезжает между вкладками за 320 ms, старый контент быстро гаснет (140 ms), новый проявляется снизу на 8 px (240 ms).</p>
+          <div class="ml-card__spec">
+            <span class="chip">индикатор 320ms · standard</span>
+            <span class="chip">выход 140ms · ease-in</span>
+            <span class="chip">вход 240ms · standard</span>
+          </div>
+          <div class="ml-change-stage">
+            <div class="tabs ml-change-tabs" role="tablist" aria-label="Пример вкладок" data-demo-tabs>
+              <button class="tab is-active" type="button" role="tab" aria-selected="true">Ключи</button>
+              <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1">Архитектура</button>
+              <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1">Оплата</button>
+            </div>
+            <div class="ml-tab-panels">
+              <div class="ml-tab-panel" data-tab-panel>
+                <span class="ml-card__eyebrow eyebrow">Активное подключение</span>
+                <strong>Ноутбук · AmneziaWG · Каскад</strong>
+                <span>Rivendell → Bree · 14,2 ГБ за месяц · работает</span>
+              </div>
+              <div class="ml-tab-panel" data-tab-panel hidden>
+                <span class="ml-card__eyebrow eyebrow">Серверы</span>
+                <strong>Rivendell · Bree · Narsil</strong>
+                <span>3 из 5 доступны · Angmar на проверке · Isengard недоступен</span>
+              </div>
+              <div class="ml-tab-panel" data-tab-panel hidden>
+                <span class="ml-card__eyebrow eyebrow">К оплате</span>
+                <strong>320 ₮ · до 1 февраля</strong>
+                <span>Тариф «Стандарт» · профили, серверы и трафик</span>
+              </div>
+            </div>
+          </div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Индикатор — один элемент, который едет по координатам активной кнопки.</span>
+            <button class="ml-replay" type="button" data-change-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Следующая вкладка</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-change-demo="segmented">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">B</span><h3>Segmented · переезжающая пилюля</h3></div>
+            <span class="badge badge--info">LK · Admin · TMA</span>
+          </div>
+          <p class="ml-card__desc">Тот же приём для взаимоисключающего выбора: плашка едет за выбранным сегментом за 320 ms, подпись значения под контролом мягко меняется.</p>
+          <div class="ml-card__spec">
+            <span class="chip">индикатор 320ms · standard</span>
+            <span class="chip">смена подписи 180ms</span>
+            <span class="chip">TMA: градиентная пилюля</span>
+          </div>
+          <div class="ml-change-stage">
+            <div class="segmented segmented--block" role="group" aria-label="Пример segmented" data-segmented="ml-change">
+              <button class="segmented__item is-active" type="button" data-value="direct" aria-pressed="true">Прямой</button>
+              <button class="segmented__item" type="button" data-value="cascade" aria-pressed="false">Каскад</button>
+              <button class="segmented__item" type="button" data-value="auto" aria-pressed="false">Авто</button>
+            </div>
+            <div class="ml-seg-output" data-seg-output>
+              <span class="eyebrow">Выбранный режим</span>
+              <strong>Прямой</strong>
+              <span class="ml-seg-output__hint">Один сервер, без промежуточного Entry.</span>
+            </div>
+          </div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">В TMA активная пилюля заливается градиентом, в LK/Admin — мягкой подложкой с акцентом.</span>
+            <button class="ml-replay" type="button" data-change-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Следующий режим</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-change-demo="dropdown">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">C</span><h3>Свой dropdown</h3></div>
+            <span class="badge badge--gold">Новый компонент</span>
+          </div>
+          <p class="ml-card__desc">Нативный select постепенно улучшается в кастомный combobox: плавное открытие, каскад опций, галочка у выбранного, подсказки, disabled-опции и полная клавиатурная навигация.</p>
+          <div class="ml-card__spec">
+            <span class="chip">меню 180ms · standard</span>
+            <span class="chip">опции 18ms stagger</span>
+            <span class="chip">↑ ↓ Home End Enter Esc</span>
+          </div>
+          <div class="ml-change-stage">
+            <div class="field">
+              <label class="field__label" for="ml-dropdown-demo">Сервер для нового ключа</label>
+              <div class="select-wrap">
+                <select class="select" id="ml-dropdown-demo">
+                  <option value="bree">Bree · Нидерланды — Exit и Direct · 48%</option>
+                  <option value="rivendell">Rivendell · Россия — Entry и Direct · 34%</option>
+                  <option value="narsil">Narsil · США — Exit и Direct · 22%</option>
+                  <option value="isengard" disabled>Isengard · Финляндия — недоступен</option>
+                </select>
+              </div>
+              <p class="field__hint" data-dropdown-output>Выбрано: Bree · Нидерланды</p>
+            </div>
+            <div class="ml-change-code">role="listbox" · aria-expanded · aria-activedescendant · поддержка формы</div>
+          </div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Открывается вниз или вверх в зависимости от свободного места; внутри шитов не обрезается.</span>
+            <button class="ml-replay" type="button" data-change-replay><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>Открыть список</button>
+          </div>
+        </article>
+
+        <article class="card ml-card" data-change-demo="status">
+          <div class="ml-card__top">
+            <div class="ml-card__title"><span class="ml-card__letter">D</span><h3>Смена статуса · crossfade</h3></div>
+            <span class="badge badge--success">Keys-акцент</span>
+          </div>
+          <p class="ml-card__desc">Когда значение меняется — статус, бейдж, подпись — старый уходит вверх и гаснет за 140 ms, новый появляется снизу за 240 ms. Текст, точка и цвет меняются синхронно.</p>
+          <div class="ml-card__spec">
+            <span class="chip">выход 140ms · ease-in</span>
+            <span class="chip">вход 240ms · standard</span>
+            <span class="chip">без мигания layout</span>
+          </div>
+          <div class="ml-change-stage ml-change-stage--center">
+            <div class="ml-status-wrap">
+              <span class="badge badge--success" data-status-badge><span class="badge__dot"></span><span data-status-text>Работает</span></span>
+              <strong class="ml-status-title" data-status-title>Каскад Rivendell → Bree</strong>
+              <span class="small muted" data-status-detail>Подтверждено сегодня в 14:32 · узел отвечает стабильно</span>
+            </div>
+          </div>
+          <div class="ml-card__foot">
+            <span class="ml-card__hint">Работает → Настраивается → Недоступен. Без изменения высоты блока.</span>
+            <button class="ml-replay" type="button" data-change-replay><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>Сменить статус</button>
+          </div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- ================= RECOMMENDATIONS ================= -->
+    <section class="ml-section" id="reco" aria-labelledby="ml-reco-title">
+      <div class="ml-section__head">
+        <div>
+          <p class="eyebrow">5 · Выбранный профиль</p>
+          <h2 id="ml-reco-title">Что уже внедрено в приложения</h2>
+        </div>
+        <p>Это итог выбора: переходы у каждого приложения свои, списки — пружина в LK, мягкий каскад в TMA, пружина секциями в Admin. Элементы раскрываются и скрываются по высоте с золотым акцентом, изменения — со скользящим segmented-блоком.</p>
+      </div>
+
+      <div class="ml-reco">
+        <article class="ml-reco-card">
+          <div class="ml-reco-card__head"><span class="ml-reco-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-key"></use></svg></span><h3>LK · web</h3></div>
+          <div class="ml-reco-row"><small>Переходы</small><strong>A · Тихий кроссфейд</strong> на десктопе; <strong>B · Сдвиг по направлению</strong> в компактной раскладке с таббаром</div>
+          <div class="ml-reco-row"><small>Списки</small><strong>C · Пружина</strong> — 400 ms, шаг 36 ms, scale 0.985 → 1; карточки ключей, серверы, история</div>
+          <div class="ml-reco-row"><small>Элементы</small>Раскрытие по высоте при скрытии; высота + <strong>золотой акцент</strong> при появлении (детали, предупреждения); золотой акцент у нового ключа в списке</div>
+          <div class="ml-reco-row"><small>Изменения</small>Tabs и segmented со скользящим блоком; свой dropdown; при смене фильтра карточки появляются пружиной</div>
+        </article>
+
+        <article class="ml-reco-card">
+          <div class="ml-reco-card__head"><span class="ml-reco-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-send"></use></svg></span><h3>TMA · Konsta</h3></div>
+          <div class="ml-reco-row"><small>Переходы</small><strong>B · Сдвиг по направлению</strong> — 170 ms выход / 340 ms вход</div>
+          <div class="ml-reco-row"><small>Списки</small><strong>A · Мягкий каскад</strong> — 320 ms, 8 px, шаг 28 ms, потолок 8 элементов; все списки, включая фильтр «Все · Активные · Архив»</div>
+          <div class="ml-reco-row"><small>Элементы</small>Раскрытие по высоте при скрытии; высота + золотой акцент при появлении; золотой акцент у нового ключа в списке</div>
+          <div class="ml-reco-row"><small>Изменения</small>Segmented с градиентной переезжающей пилюлей; мягкая смена контента; свой dropdown</div>
+        </article>
+
+        <article class="ml-reco-card">
+          <div class="ml-reco-card__head"><span class="ml-reco-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-activity"></use></svg></span><h3>Admin · web</h3></div>
+          <div class="ml-reco-row"><small>Переходы</small><strong>D · Мгновенная замена + каскад блоков</strong> — заголовок, метрики, зоны и колонки с шагом 35 ms</div>
+          <div class="ml-reco-row"><small>Списки</small><strong>C · Пружина</strong> + секциями: узлы и каскады идут группами с паузой 90 ms; заявки и поиск — пружиной</div>
+          <div class="ml-reco-row"><small>Элементы</small>Зоны и детали: раскрытие по высоте при скрытии, высота + золотой акцент при появлении</div>
+          <div class="ml-reco-row"><small>Изменения</small>Tabs заявок со скользящим блоком; dropdown API-узла и селекты в шитах; каскад строк при фильтре и поиске</div>
+        </article>
+
+        <article class="ml-reco-card">
+          <div class="ml-reco-card__head"><span class="ml-reco-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-layers"></use></svg></span><h3>Общий контракт</h3></div>
+          <div class="ml-reco-row"><small>Элементы</small><code>setCollapsible(el, show, { gold })</code> — height + opacity; <code>goldAccent(el)</code> — 700 ms одноразовое кольцо; <code>revealAdded(el)</code> — пружина + золото для новой строки</div>
+          <div class="ml-reco-row"><small>Details</small>Все <code>&lt;details&gt;</code> (LK, Admin, TMA) открываются и закрываются по высоте; открытие подсвечивается золотом</div>
+          <div class="ml-reco-row"><small>Списки</small><code>animateItemsIn(items, { variant: 'spring' | 'soft' | 'grouped', delayOffset })</code></div>
+          <div class="ml-reco-row"><small>Доступность</small><code>prefers-reduced-motion: reduce</code> — переходы и списки без анимации, содержимое появляется сразу</div>
+        </article>
+      </div>
+
+      <div class="ml-note">
+        <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+        <div><strong>Выбранный набор внедрён в локальные версии LK, Admin и TMA.</strong> Переходы: LK — тихий кроссфейд / сдвиг на мобильном, TMA — сдвиг по направлению, Admin — мгновенная замена с каскадом блоков. Списки: LK — пружина, TMA — мягкий каскад, Admin — пружина секциями. Элементы: раскрытие по высоте при скрытии, высота + золотой акцент при появлении и при добавлении в список. Изменения: segmented/tabs со скользящим блоком, свой dropdown.</div>
+      </div>
+    </section>
+
+    <footer class="ml-footer">
+      <span>Avari Design System · Motion Lab · черновик для выбора</span>
+      <a class="link-arrow" href="index.html"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-left"></use></svg>Вернуться к дизайн-системе</a>
+    </footer>
+  </main>
+</body>
+</html>

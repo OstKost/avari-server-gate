@@ -51,7 +51,7 @@ export function SecretModal({
   }, [secret.payload]);
 
   const handleDownload = () => {
-    downloadText(`${baseName}.${extension}`, secret.payload, secret.content_type);
+    downloadText(`${baseName}.${extension}`, secret.payload, secret.content_type, { forceDownload: true });
   };
 
   const handleDownloadQr = () => {

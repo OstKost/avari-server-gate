@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import { useAuth } from './auth/AuthContext';
 import { ForbiddenPage } from './components/AdminLayout';
 import { AppLayout } from './components/AppLayout';
-import { Button, Spinner } from './components/ui';
+import { Spinner } from './components/ui';
+import { IconSprite, ToastHost } from './ds/ui';
 import { Link, Navigate, matchProfileRoute, useRouter } from './lib/router';
 import { AdminAuditPage } from './pages/admin/AdminAuditPage';
 import { AdminCascadesPage } from './pages/admin/AdminCascadesPage';
+import { AdminMonitoringPage } from './pages/admin/AdminMonitoringPage';
 import { AdminNodesPage } from './pages/admin/AdminNodesPage';
 import { AdminOperationsPage } from './pages/admin/AdminOperationsPage';
 import { AdminRegistrationsPage } from './pages/admin/AdminRegistrationsPage';
@@ -56,7 +58,7 @@ function NotFoundPage() {
           <h1>404 · Страница не найдена</h1>
           <p className="muted">Проверьте адрес. Секреты и токены никогда не передаются через URL.</p>
           <div className="form-actions">
-            <Link to="/" className="btn btn-primary btn-md">
+            <Link to="/" className="btn btn--primary">
               На главную
             </Link>
           </div>
@@ -66,7 +68,7 @@ function NotFoundPage() {
   );
 }
 
-export function App() {
+function AppRoutes() {
   const { path } = useRouter();
 
   if (path === '/tma') return <TmaPage />;
@@ -82,7 +84,14 @@ export function App() {
   if (path === '/admin') {
     return (
       <AdminGate>
-        <Navigate to="/admin/registrations" />
+        <Navigate to="/admin/monitoring" />
+      </AdminGate>
+    );
+  }
+  if (path === '/admin/monitoring') {
+    return (
+      <AdminGate>
+        <AdminMonitoringPage />
       </AdminGate>
     );
   }
@@ -131,13 +140,25 @@ export function App() {
   return <NotFoundPage />;
 }
 
+export function App() {
+  return (
+    <>
+      <IconSprite />
+      <AppRoutes />
+      <ToastHost />
+    </>
+  );
+}
+
 export function AppErrorBoundaryFallback() {
   return (
     <div className="page-narrow">
       <div className="card">
         <h1>Что-то пошло не так</h1>
         <p className="muted">Обновите страницу. Если ошибка повторяется, проверьте соединение с Control Plane.</p>
-        <Button onClick={() => window.location.reload()}>Перезагрузить</Button>
+        <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
+          Перезагрузить
+        </button>
       </div>
     </div>
   );
