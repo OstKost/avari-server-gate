@@ -79,7 +79,7 @@ const CODE_MESSAGES: Partial<Record<ClientErrorCode, string>> = {
   NODE_NOT_FOUND: 'Узел не найден.',
   USER_NOT_FOUND: 'Пользователь не найден.',
   PASSKEY_NOT_FOUND: 'Passkey не найден.',
-  PROFILE_QUOTA_EXCEEDED: 'Превышена квота профилей (до 10 активных, до 3 на протокол).',
+  PROFILE_QUOTA_EXCEEDED: 'Превышена квота профилей (до 15 активных, до 5 на протокол).',
   NODE_CAPACITY_EXCEEDED: 'На выбранном узле закончилась ёмкость. Выберите другой узел или протокол.',
   NO_ELIGIBLE_NODE: 'Нет доступного подходящего узла для этого профиля.',
   CASCADE_UNAVAILABLE: 'Каскад сейчас недоступен. Можно создать прямой (direct) профиль.',

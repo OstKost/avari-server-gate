@@ -633,8 +633,8 @@ export class MockControlPlane {
   private quotaSummary(user: MockUser): QuotaSummary {
     const isAdmin = user.role === 'admin';
     const override = user.quota_override;
-    const maxActive = override?.max_active_profiles ?? (isAdmin ? 20 : 10);
-    const maxPer = override?.max_per_protocol ?? (isAdmin ? 10 : 3);
+    const maxActive = override?.max_active_profiles ?? 15;
+    const maxPer = override?.max_per_protocol ?? 5;
     const owned = this.state.profiles.filter(
       (p) => p.user_id === user.user_id && p.base_status !== 'revoked' && p.base_status !== 'failed',
     );

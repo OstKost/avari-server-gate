@@ -298,7 +298,7 @@ export function ProfileWorkspace({
             <div>
               <h2>Мои профили</h2>
               <p className="muted small">
-                Квота: {quotaLabel(user.quotas ?? { active_profiles: 0, max_active_profiles: 10, max_per_protocol: 3 })} · роль: {user.role === 'admin' ? 'администратор' : 'пользователь'}
+                Квота: {quotaLabel(user.quotas ?? { active_profiles: 0, max_active_profiles: 15, max_per_protocol: 5 })} · роль: {user.role === 'admin' ? 'администратор' : 'пользователь'}
               </p>
             </div>
             <Button

@@ -89,33 +89,33 @@ func TestQuotaPerProtocolAndFailedSlotRelease(t *testing.T) {
 	e := newEnv(t)
 	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 500))
 	s := e.userSession("quotauser", "EXAMPLE_ONLY_Password_123")
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 5; i++ {
 		rec := e.createProfile(s, "awg", "direct", nil)
 		if rec.Code != 202 {
 			t.Fatalf("create %d: %d %s", i, rec.Code, rec.Body.String())
 		}
 	}
-	// 4-й профиль того же протокола: лимит 3 (pending уже резервируют)
+	// 6-й профиль того же протокола: лимит 5 (pending уже резервируют)
 	rec := e.createProfile(s, "awg", "direct", nil)
 	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "PROFILE_QUOTA_EXCEEDED" {
 		t.Fatalf("per-protocol quota: %d %s", rec.Code, rec.Body.String())
 	}
-	// процессор применяет первые 3: все успешны
+	// процессор применяет первые 5: все успешны
 	e.processOnce()
 	// новый env: ошибка создания освобождает pending-слот
 	e2 := newEnv(t)
 	e2.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 500))
 	u2 := e2.userSession("quotauser2", "EXAMPLE_ONLY_Password_123")
 	e2.fake.FailCreatePermanent = true
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 5; i++ {
 		if rec := e2.createProfile(u2, "awg", "direct", nil); rec.Code != 202 {
 			t.Fatalf("e2 create %d: %d %s", i, rec.Code, rec.Body.String())
 		}
 	}
 	e2.processOnce()
 	profiles, _, _ := e2.st.ListProfiles(context.Background(), store.ProfileFilter{UserID: u2.UserID, Status: "failed"})
-	if len(profiles) != 3 {
-		t.Fatalf("expected 3 failed profiles, got %d", len(profiles))
+	if len(profiles) != 5 {
+		t.Fatalf("expected 5 failed profiles, got %d", len(profiles))
 	}
 	// слоты освобождены (failed не занимает квоту) → создание снова доступно
 	e2.fake.FailCreatePermanent = false
@@ -128,14 +128,14 @@ func TestQuotaPerProtocolAndFailedSlotRelease(t *testing.T) {
 	}
 }
 
-func TestQuotaTotalTenAndAdminOverride(t *testing.T) {
+func TestQuotaTotalFifteenAndAdminOverride(t *testing.T) {
 	e := newEnv(t)
-	e.cfg.Settings.MaxPerProtocol = 5
+	e.cfg.Settings.MaxPerProtocol = 10
 	e.addNode("bree", "Bree", "NL", false, "healthy",
 		capDirect("awg", 500), capDirect("hy2", 500), capDirect("mieru", 500))
-	u := e.seedUser("tenuser", "EXAMPLE_ONLY_Password_123", "user", "active", "")
-	s := e.login("tenuser", "EXAMPLE_ONLY_Password_123")
-	for i := 0; i < 5; i++ {
+	u := e.seedUser("fifteenuser", "EXAMPLE_ONLY_Password_123", "user", "active", "")
+	s := e.login("fifteenuser", "EXAMPLE_ONLY_Password_123")
+	for i := 0; i < 10; i++ {
 		if rec := e.createProfile(s, "awg", "direct", nil); rec.Code != 202 {
 			t.Fatalf("awg %d: %d %s", i, rec.Code, rec.Body.String())
 		}
@@ -147,14 +147,14 @@ func TestQuotaTotalTenAndAdminOverride(t *testing.T) {
 	}
 	rec := e.createProfile(s, "mieru", "direct", nil)
 	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "PROFILE_QUOTA_EXCEEDED" {
-		t.Fatalf("total quota 10: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("total quota 15: %d %s", rec.Code, rec.Body.String())
 	}
 	// admin override #1: user_override расширяет лимит
 	admin := e.adminSession("root", "EXAMPLE_ONLY_AdminPassword_123")
 	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
 	rec = e.request("PATCH", "/v1/admin/users/"+u.ID, map[string]any{
 		"confirm": true, "expected_revision": 1,
-		"quota_override": map[string]any{"max_active_profiles": 12, "max_per_protocol": 6},
+		"quota_override": map[string]any{"max_active_profiles": 17, "max_per_protocol": 7},
 	}, admin.Access, map[string]string{"Idempotency-Key": newID()})
 	if rec.Code != 200 {
 		t.Fatalf("quota override patch: %d %s", rec.Code, rec.Body.String())
@@ -162,14 +162,13 @@ func TestQuotaTotalTenAndAdminOverride(t *testing.T) {
 	if rec := e.createProfile(s, "mieru", "direct", nil); rec.Code != 202 {
 		t.Fatalf("create after override: %d %s", rec.Code, rec.Body.String())
 	}
-	// admin override #2: обычный пользователь всё ещё ограничен 12? теперь 11 профилей,
-	// 12-й разрешён, 13-й — нет
+	// admin override #2: 16-й и 17-й профили разрешены, 18-й — нет
 	if rec := e.createProfile(s, "hy2", "direct", nil); rec.Code != 202 {
-		t.Fatalf("12th profile: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("17th profile: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = e.createProfile(s, "hy2", "direct", nil)
+	rec = e.createProfile(s, "mieru", "direct", nil)
 	if rec.Code != 409 || errCode(decodeBody(t, rec)) != "PROFILE_QUOTA_EXCEEDED" {
-		t.Fatalf("13th profile: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("18th profile: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

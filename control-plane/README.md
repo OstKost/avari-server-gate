@@ -82,7 +82,7 @@ reuse → отзыв семейства, logout, step-up 30 мин), CSRF/Origin
 (регистрация/вход/секрет), passkey register/login/delete, outbox (идемпотентность create/rotate/revoke,
 lost reply, lease/single-flight, retry/backoff, offline `rotation_pending`/`revocation_pending`, рестарт),
 reconcile (orphan → аудит + авто-отзыв после 24ч, breakglass игнорируется, профиль без credential
-не пересоздаёт секрет), квоты 10/3 и pending-резервирование, лимиты узла 80%/100%, availability
+не пересоздаёт секрет), квоты 15/5 и pending-резервирование, лимиты узла 80%/100%, availability
 (нет Entry/нет Exit/оба/1 Exit/0 Exit/Mithlond/Gate unknown), circuit breaker (3 ошибки → open 30с →
 half-open → 2 успеха → healthy), host key pin/смена ключа, secret `Cache-Control: no-store` и
 отсутствие секретов в логах/БД/аудите, bootstrap AWG Direct, ручной switch и автономный failover.
