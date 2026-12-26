@@ -5,6 +5,7 @@ import type {
   CreateProfileResponse,
   Profile,
   Protocol,
+  QuotaSummary,
   Route,
 } from '../../api/types';
 import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, NoticeBox, Sheet } from '../../ds/ui';
@@ -14,35 +15,19 @@ import {
   PROTO_LABEL,
   PROTO_SHORT,
   buildProfileName,
-  deviceIconLabel,
+  guessDevice,
   randomKeyTitleExample,
   randomKeyTitleSuggestions,
-  suggestProfileNames,
-  type DeviceId,
 } from './names';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
-import { profileTechnicalName } from './SecretSheet';
 import { nodeChoicesFor, protocolAvailability } from './usePortal';
 import { countryName } from '../../ds/flags';
 
 const PROTO_LIST: Protocol[] = ['awg', 'hy2', 'mieru'];
 
-function profileNameFor(
-  availability: AvailabilityResponse | null,
-  protocol: Protocol,
-  route: Route,
-  nodeId: string,
-  device: DeviceId,
-): string {
-  const choices = nodeChoicesFor(availability, protocol, route);
-  const node = choices.find((n) => n.node_id === nodeId) ?? choices[0] ?? null;
-  return buildProfileName({
-    serverName: node?.display_name ?? 'Auto',
-    country: node?.country ?? 'XX',
-    protocol,
-    route,
-    device,
-  });
+function protocolAvailable(availability: AvailabilityResponse | null, protocol: Protocol): boolean {
+  const pa = protocolAvailability(availability, protocol);
+  return !!pa && (pa.direct.available || (pa.cascade.available && pa.cascade.gate_state === 'known'));
 }
 
 export function CreateKeySheet({
@@ -50,6 +35,7 @@ export function CreateKeySheet({
   onClose,
   availability,
   profiles,
+  quota,
   onCreate,
   busy,
   error,
@@ -59,6 +45,7 @@ export function CreateKeySheet({
   onClose: () => void;
   availability: AvailabilityResponse | null;
   profiles: Profile[];
+  quota?: QuotaSummary;
   onCreate: (body: CreateProfileRequest) => Promise<CreateProfileResponse>;
   busy: boolean;
   error: unknown;
@@ -68,40 +55,28 @@ export function CreateKeySheet({
   const [protocol, setProtocol] = useState<Protocol>('awg');
   const [route, setRoute] = useState<Route>('direct');
   const [nodeId, setNodeId] = useState('');
-  const [device, setDevice] = useState<DeviceId>('phone');
-  const [name, setName] = useState('');
-  const [nameEdited, setNameEdited] = useState(false);
   const [titleError, setTitleError] = useState<string | null>(null);
-  const [nameError, setNameError] = useState<string | null>(null);
   const [titleExample, setTitleExample] = useState(() => randomKeyTitleExample());
   const [titleSuggestions, setTitleSuggestions] = useState<string[]>(() => randomKeyTitleSuggestions(4));
   const routeIndicator = useSlidingIndicator<HTMLDivElement>(route);
 
-  const existingNames = useMemo(() => {
-    const list: string[] = [];
-    for (const p of profiles) {
-      list.push(profileTechnicalName(p));
-      if (p.label) list.push(p.label);
-    }
-    return list;
-  }, [profiles]);
+  const usedByProtocol = quota?.profiles_by_protocol;
+  const protoFull = (p: Protocol) =>
+    !!quota && (usedByProtocol?.[p] ?? 0) >= quota.max_per_protocol;
+  const totalFull = !!quota && quota.active_profiles >= quota.max_active_profiles;
+  const selectedProtoFull = protoFull(protocol);
+  const quotaBlocked = totalFull || selectedProtoFull;
 
   useEffect(() => {
     if (!open) return;
     setTitle(initialTitle);
     setTitleError(null);
-    setNameError(null);
-    const initialProtocol: Protocol =
-      PROTO_LIST.find((p) => {
-        const pa = protocolAvailability(availability, p);
-        return pa?.direct.available || (pa?.cascade.available && pa.cascade.gate_state === 'known');
-      }) ?? 'awg';
+    const usable = PROTO_LIST.filter((p) => !protoFull(p) && protocolAvailable(availability, p));
+    const fallback = PROTO_LIST.filter((p) => !protoFull(p));
+    const initialProtocol: Protocol = usable[0] ?? fallback[0] ?? 'awg';
     setProtocol(initialProtocol);
     setRoute('direct');
     setNodeId('');
-    setDevice('phone');
-    setNameEdited(false);
-    setName(profileNameFor(availability, initialProtocol, 'direct', '', 'phone'));
     const example = randomKeyTitleExample();
     setTitleExample(example);
     setTitleSuggestions(randomKeyTitleSuggestions(4, example));
@@ -115,64 +90,36 @@ export function CreateKeySheet({
   const cascadeAvailable = !!pa?.cascade.available && pa.cascade.gate_state === 'known';
   const gateUnknown = route === 'cascade' && pa?.cascade.gate_state === 'unknown';
 
-  const autoName = profileNameFor(availability, protocol, route, nodeId, device);
-
-  useEffect(() => {
-    if (nameEdited) return;
-    setName(autoName);
-  }, [autoName, nameEdited]);
-
   useEffect(() => {
     if (!choices.some((n) => n.node_id === nodeId)) setNodeId('');
   }, [choices, nodeId]);
 
-  const duplicate = useMemo(
-    () => existingNames.some((n) => n.trim().toLowerCase() === name.trim().toLowerCase()),
-    [existingNames, name],
-  );
-
-  const suggestions = useMemo(
+  const previewName = useMemo(
     () =>
-      suggestProfileNames(
-        {
-          serverName: selectedNode?.display_name ?? 'Auto',
-          country: selectedNode?.country ?? 'XX',
-          protocol,
-          route,
-          device,
-        },
-        existingNames,
-        name,
-      ),
-    [existingNames, name, protocol, route, selectedNode, device],
+      buildProfileName({
+        serverName: selectedNode?.display_name ?? 'Auto',
+        country: selectedNode?.country ?? 'XX',
+        protocol,
+        route,
+        device: guessDevice(title),
+      }),
+    [selectedNode, protocol, route, title],
   );
 
-  const syncName = (next: { protocol: Protocol; route: Route; nodeId: string; device: DeviceId }) => {
-    setName(profileNameFor(availability, next.protocol, next.route, next.nodeId, next.device));
-    setNameEdited(false);
-    setNameError(null);
-  };
+  const existingLabels = useMemo(
+    () => new Set(profiles.map((p) => (p.label ?? '').trim().toLowerCase()).filter(Boolean)),
+    [profiles],
+  );
+  const duplicate = title.trim() !== '' && existingLabels.has(title.trim().toLowerCase());
 
   const handleProtocolChange = (next: Protocol) => {
     setProtocol(next);
     setNodeId('');
-    syncName({ protocol: next, route, nodeId: '', device });
   };
 
   const handleRouteChange = (next: Route) => {
     setRoute(next);
     setNodeId('');
-    syncName({ protocol, route: next, nodeId: '', device });
-  };
-
-  const handleNodeChange = (next: string) => {
-    setNodeId(next);
-    syncName({ protocol, route, nodeId: next, device });
-  };
-
-  const handleDeviceChange = (next: DeviceId) => {
-    setDevice(next);
-    syncName({ protocol, route, nodeId, device: next });
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -181,12 +128,11 @@ export function CreateKeySheet({
     if (!title.trim()) {
       setTitleError('Укажите название ключа.');
       ok = false;
-    } else setTitleError(null);
-    if (!name.trim()) {
-      setNameError('Укажите имя профиля.');
+    } else if ([...title.trim()].length > 64) {
+      setTitleError('Название ключа — не длиннее 64 символов.');
       ok = false;
-    } else setNameError(null);
-    if (!ok || busy) return;
+    } else setTitleError(null);
+    if (!ok || busy || quotaBlocked) return;
     try {
       await onCreate({
         protocol,
@@ -206,7 +152,7 @@ export function CreateKeySheet({
       onClose={onClose}
       title="Создать ключ"
       eyebrow="Новый профиль"
-      subtitle="Название ключа — для списка; имя профиля собирается из выбранных параметров."
+      subtitle="Выберите протокол, маршрут и сервер. Название ключа показывается в списке и используется для имени файла."
       variant="bottom"
       wide
       className="lk-create-sheet"
@@ -215,7 +161,14 @@ export function CreateKeySheet({
           <Btn variant="ghost" onClick={onClose}>
             Отмена
           </Btn>
-          <Btn variant="primary" type="submit" form="create-key-form" busy={busy}>
+          <Btn
+            variant="primary"
+            type="submit"
+            form="create-key-form"
+            busy={busy}
+            disabled={quotaBlocked}
+            title={quotaBlocked ? 'Исчерпан лимит ключей' : undefined}
+          >
             <Icon name="plus" className="icon--sm" />
             Создать ключ
           </Btn>
@@ -223,6 +176,22 @@ export function CreateKeySheet({
       }
     >
       <form className="form-grid lk-sheet-form" id="create-key-form" onSubmit={(e) => void handleSubmit(e)} noValidate>
+        {quota && (
+          <div className="row row--between row--wrap" aria-label="Лимит ключей">
+            <span className="small muted">
+              Использовано ключей: <strong>{quota.active_profiles}</strong> из {quota.max_active_profiles} · на
+              протокол до {quota.max_per_protocol}
+            </span>
+            <span className="row row--wrap" style={{ gap: 6 }}>
+              {PROTO_LIST.map((p) => (
+                <Chip key={p} tone={protoFull(p) ? 'danger' : undefined}>
+                  {PROTO_SHORT[p]}: {usedByProtocol?.[p] ?? 0}/{quota.max_per_protocol}
+                </Chip>
+              ))}
+            </span>
+          </div>
+        )}
+
         <div className="field">
           <label className="field__label" htmlFor="create-key-title">
             Название ключа <span className="optional">до 64 символов</span>
@@ -243,7 +212,7 @@ export function CreateKeySheet({
             aria-describedby="create-key-title-hint create-key-title-error"
           />
           <p className="field__hint" id="create-key-title-hint">
-            Любой текст — покажется заголовком в списке ключей. Можно выбрать один из случайных вариантов.
+            Любой текст — покажется заголовком в списке ключей. Например, «Ноутбук», «Телефон» или «Роутер».
           </p>
           <div className="name-suggest" aria-live="polite">
             <span className="name-suggest__label">Варианты</span>
@@ -266,83 +235,11 @@ export function CreateKeySheet({
               {titleError}
             </p>
           )}
-        </div>
-
-        <div className="field">
-          <label className="field__label" htmlFor="create-key-node">
-            Сервер
-          </label>
-          <select
-            className="lk-sr-control"
-            id="create-key-node"
-            name="node"
-            value={nodeId}
-            onChange={(e) => handleNodeChange(e.target.value)}
-            disabled={choices.length === 0}
-            tabIndex={-1}
-            aria-hidden="true"
-          >
-            <option value="">Автоматически (по политике CP)</option>
-            {choices.map((n) => (
-              <option key={n.node_id} value={n.node_id}>
-                {n.display_name} · {countryName(n.country)} — {n.health === 'healthy' ? 'доступен' : n.health}
-              </option>
-            ))}
-          </select>
-          {choices.length === 0 ? (
-            <p className="field__hint">Нет доступных узлов для выбранного протокола и маршрута.</p>
-          ) : (
-            <div className="lk-choice-grid" role="radiogroup" aria-label="Доступные серверы">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!nodeId}
-                className={`lk-choice lk-choice--auto${!nodeId ? ' is-selected' : ''}`}
-                onClick={() => handleNodeChange('')}
-              >
-                <span className="lk-choice__cc" aria-hidden="true">
-                  <Icon name="route" className="icon--sm" />
-                </span>
-                <span className="lk-choice__body">
-                  <strong>Автоматически</strong>
-                  <span>по политике Control Plane</span>
-                </span>
-                <span className="lk-choice__check" aria-hidden="true">
-                  <Icon name="check" className="icon--sm" />
-                </span>
-              </button>
-              {choices.map((n) => {
-                const selected = !!nodeId && selectedNode?.node_id === n.node_id;
-                return (
-                  <button
-                    key={n.node_id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={`lk-choice${selected ? ' is-selected' : ''}`}
-                    data-server-art={serverArtSlug(n.display_name) ?? undefined}
-                    style={serverArtStyle(n.display_name)}
-                    onClick={() => handleNodeChange(n.node_id)}
-                  >
-                    <span className="lk-choice__cc" aria-hidden="true">
-                      <CountryFlag code={n.country} variant="sm" />
-                    </span>
-                    <span className="lk-choice__body">
-                      <strong>{n.display_name}</strong>
-                      <span>
-                        {countryName(n.country)} ·{' '}
-                        {n.health === 'healthy' ? 'доступен' : n.health === 'unhealthy' ? 'недоступен' : 'проверка'}
-                      </span>
-                    </span>
-                    <span className="lk-choice__check" aria-hidden="true">
-                      <Icon name="check" className="icon--sm" />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+          {duplicate && (
+            <NoticeBox tone="warning" title="Ключ с таким названием уже есть" icon="alert" className="name-warning">
+              Это не запрещено: ключи различаются по идентификатору. Но удобнее выбрать другое название.
+            </NoticeBox>
           )}
-          <p className="field__hint">Доступные узлы для выбранного протокола и маршрута.</p>
         </div>
 
         <div className="form-row">
@@ -359,11 +256,11 @@ export function CreateKeySheet({
                 onChange={(e) => handleProtocolChange(e.target.value as Protocol)}
               >
                 {PROTO_LIST.map((p) => {
-                  const pPa = protocolAvailability(availability, p);
-                  const ok = pPa?.direct.available || (pPa?.cascade.available && pPa.cascade.gate_state === 'known');
+                  const ok = protocolAvailable(availability, p);
+                  const full = protoFull(p);
                   return (
-                    <option key={p} value={p}>
-                      {PROTO_LABEL[p]} — {PROTO_SHORT[p]} ({ok ? 'доступен' : 'нет доступа'})
+                    <option key={p} value={p} disabled={full}>
+                      {PROTO_LABEL[p]} — {PROTO_SHORT[p]} ({full ? 'лимит исчерпан' : ok ? 'доступен' : 'нет доступа'})
                     </option>
                   );
                 })}
@@ -372,71 +269,49 @@ export function CreateKeySheet({
             <p className="field__hint">Доступность протокола приходит из GET /v1/availability.</p>
           </div>
           <div className="field">
-            <label className="field__label" htmlFor="create-key-device">
-              Тип устройства
-            </label>
-            <div className="select-wrap">
-              <select
-                className="select"
-                id="create-key-device"
-                name="device"
-                value={device}
-                onChange={(e) => handleDeviceChange(e.target.value as DeviceId)}
+            <span className="field__label" id="create-key-route-label">
+              Тип подключения
+            </span>
+            <div
+              ref={routeIndicator.groupRef}
+              className="segmented segmented--block has-sliding-indicator"
+              role="group"
+              aria-labelledby="create-key-route-label"
+            >
+              <span ref={routeIndicator.indicatorRef} className="ui-indicator" aria-hidden="true" />
+              <button
+                className={`segmented__item${route === 'direct' ? ' is-active' : ''}`}
+                type="button"
+                aria-pressed={route === 'direct'}
+                onClick={() => handleRouteChange('direct')}
               >
-                {DEVICES.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
+                <Icon name="arrow-right" className="icon--sm" />
+                Прямой
+              </button>
+              <button
+                className={`segmented__item${route === 'cascade' ? ' is-active' : ''}`}
+                type="button"
+                aria-pressed={route === 'cascade'}
+                onClick={() => handleRouteChange('cascade')}
+              >
+                <Icon name="route" className="icon--sm" />
+                Каскад
+              </button>
             </div>
-            <p className="field__hint">Постфикс имени: Phone, Laptop, PC, Tablet, Router или TV.</p>
+            <p className="field__hint">
+              {route === 'direct'
+                ? directAvailable
+                  ? 'Прямой доступен'
+                  : 'Прямой сейчас недоступен'
+                : gateUnknown
+                  ? 'Каскад: состояние Gate неизвестно'
+                  : cascadeAvailable
+                    ? pa?.cascade.degraded
+                      ? 'Каскад доступен в degraded-режиме (1 Exit)'
+                      : 'Каскад доступен'
+                    : 'Каскад недоступен'}
+            </p>
           </div>
-        </div>
-
-        <div className="field">
-          <span className="field__label" id="create-key-route-label">
-            Тип подключения
-          </span>
-          <div
-            ref={routeIndicator.groupRef}
-            className="segmented segmented--block has-sliding-indicator"
-            role="group"
-            aria-labelledby="create-key-route-label"
-          >
-            <span ref={routeIndicator.indicatorRef} className="ui-indicator" aria-hidden="true" />
-            <button
-              className={`segmented__item${route === 'direct' ? ' is-active' : ''}`}
-              type="button"
-              aria-pressed={route === 'direct'}
-              onClick={() => handleRouteChange('direct')}
-            >
-              <Icon name="arrow-right" className="icon--sm" />
-              Прямой
-            </button>
-            <button
-              className={`segmented__item${route === 'cascade' ? ' is-active' : ''}`}
-              type="button"
-              aria-pressed={route === 'cascade'}
-              onClick={() => handleRouteChange('cascade')}
-            >
-              <Icon name="route" className="icon--sm" />
-              Каскад
-            </button>
-          </div>
-          <p className="field__hint">
-            {route === 'direct'
-              ? directAvailable
-                ? 'Прямой доступен'
-                : 'Прямой сейчас недоступен'
-              : gateUnknown
-                ? 'Каскад: состояние Gate неизвестно'
-                : cascadeAvailable
-                  ? pa?.cascade.degraded
-                    ? 'Каскад доступен в degraded-режиме (1 Exit)'
-                    : 'Каскад доступен'
-                  : 'Каскад недоступен'}
-          </p>
         </div>
 
         {gateUnknown && (
@@ -479,59 +354,103 @@ export function CreateKeySheet({
         )}
 
         <div className="field">
-          <label className="field__label" htmlFor="create-key-name">
-            Имя профиля <span className="optional">техническое · редактируемое</span>
+          <label className="field__label" htmlFor="create-key-node">
+            Сервер
           </label>
-          <input
-            className="input profile-name-input"
-            id="create-key-name"
-            name="profileName"
-            type="text"
-            value={name}
-            maxLength={80}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => {
-              setName(e.target.value);
-              setNameEdited(true);
-              if (nameError) setNameError(null);
-            }}
-            aria-describedby="create-key-name-hint create-key-name-error"
-          />
-          <p className="field__hint" id="create-key-name-hint">
-            Формируется автоматически: Сервер-Страна-Протокол-Тип-Устройство · например{' '}
-            <span className="gold">Angmar-NL-Hy2-Direct-Phone</span>. Используется в комментарии и имени файла
-            конфигурации.
-          </p>
-          {nameError && (
-            <p className="field__error" id="create-key-name-error" role="alert">
-              {nameError}
-            </p>
+          <select
+            className="lk-sr-control"
+            id="create-key-node"
+            name="node"
+            value={nodeId}
+            onChange={(e) => setNodeId(e.target.value)}
+            disabled={choices.length === 0}
+            tabIndex={-1}
+            aria-hidden="true"
+          >
+            <option value="">Автоматически (по политике CP)</option>
+            {choices.map((n) => (
+              <option key={n.node_id} value={n.node_id}>
+                {n.display_name} · {countryName(n.country)} — {n.health === 'healthy' ? 'доступен' : n.health}
+              </option>
+            ))}
+          </select>
+          {choices.length === 0 ? (
+            <p className="field__hint">Нет доступных узлов для выбранного протокола и маршрута.</p>
+          ) : (
+            <div className="lk-choice-grid" role="radiogroup" aria-label="Доступные серверы">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!nodeId}
+                className={`lk-choice lk-choice--auto${!nodeId ? ' is-selected' : ''}`}
+                onClick={() => setNodeId('')}
+              >
+                <span className="lk-choice__cc" aria-hidden="true">
+                  <Icon name="route" className="icon--sm" />
+                </span>
+                <span className="lk-choice__body">
+                  <strong>Автоматически</strong>
+                  <span>по политике Control Plane</span>
+                </span>
+                <span className="lk-choice__check" aria-hidden="true">
+                  <Icon name="check" className="icon--sm" />
+                </span>
+              </button>
+              {choices.map((n) => {
+                const selected = !!nodeId && selectedNode?.node_id === n.node_id;
+                return (
+                  <button
+                    key={n.node_id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`lk-choice${selected ? ' is-selected' : ''}`}
+                    data-server-art={serverArtSlug(n.display_name) ?? undefined}
+                    style={serverArtStyle(n.display_name)}
+                    onClick={() => setNodeId(n.node_id)}
+                  >
+                    <span className="lk-choice__cc" aria-hidden="true">
+                      <CountryFlag code={n.country} variant="sm" />
+                    </span>
+                    <span className="lk-choice__body">
+                      <strong>{n.display_name}</strong>
+                      <span>
+                        {countryName(n.country)} ·{' '}
+                        {n.health === 'healthy' ? 'доступен' : n.health === 'unhealthy' ? 'недоступен' : 'проверка'}
+                      </span>
+                    </span>
+                    <span className="lk-choice__check" aria-hidden="true">
+                      <Icon name="check" className="icon--sm" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
+          <p className="field__hint">Можно доверить выбор Control Plane или закрепить конкретный сервер.</p>
         </div>
 
-        {duplicate && (
-          <NoticeBox tone="warning" title="Такое имя уже используется" icon="alert" className="name-warning">
-            Профиль с этим именем уже есть. Дубль разрешён API — или выберите похожее имя из подсказок.
+        <div className="field">
+          <span className="field__label">Имя профиля</span>
+          <code className="profile-name-input" data-testid="create-key-profile-name" style={{ display: 'block' }}>
+            {previewName}
+          </code>
+          <p className="field__hint">
+            Формируется автоматически из сервера, страны, протокола, маршрута и типа устройства (по названию ключа) —
+            используется в комментарии и имени файла конфигурации. Не сохраняется отдельно.
+          </p>
+        </div>
+
+        {quotaBlocked && (
+          <NoticeBox
+            tone="warning"
+            title={totalFull ? 'Исчерпан общий лимит ключей' : `Исчерпан лимит протокола ${PROTO_SHORT[protocol]}`}
+            icon="alert"
+          >
+            {totalFull
+              ? `Активных ключей уже ${quota?.active_profiles} из ${quota?.max_active_profiles}. Отзовите ненужный ключ, затем создайте новый.`
+              : `На протоколе ${PROTO_LABEL[protocol]} уже ${usedByProtocol?.[protocol] ?? 0} из ${quota?.max_per_protocol} ключей. Выберите другой протокол или отзовите существующий ключ.`}
           </NoticeBox>
-        )}
-        {suggestions.length > 0 && (
-          <div className="name-suggest" aria-live="polite">
-            <span className="name-suggest__label">Похожие имена</span>
-            {suggestions.map((s) => (
-              <button
-                key={s}
-                type="button"
-                className="name-suggest__chip"
-                onClick={() => {
-                  setName(s);
-                  setNameEdited(true);
-                }}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
         )}
 
         {error !== null && error !== undefined && <ErrorBanner error={error} title="Ключ не создан:" />}
@@ -544,7 +463,7 @@ export function CreateKeySheet({
           <Badge tone="info">{PROTO_LABEL[protocol]}</Badge>
           <Chip>{route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
           <Chip>{selectedNode ? `${selectedNode.display_name} · ${countryName(selectedNode.country)}` : 'Автовыбор узла'}</Chip>
-          <Chip>{deviceIconLabel(device)}</Chip>
+          <Chip>{DEVICES.find((d) => d.id === guessDevice(title))?.label.split(' — ')[0] ?? 'PC'}</Chip>
         </div>
       </form>
     </Sheet>

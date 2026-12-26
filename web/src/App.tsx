@@ -9,12 +9,16 @@ import { AdminAuditPage } from './pages/admin/AdminAuditPage';
 import { AdminCascadesPage } from './pages/admin/AdminCascadesPage';
 import { AdminMonitoringPage } from './pages/admin/AdminMonitoringPage';
 import { AdminNodesPage } from './pages/admin/AdminNodesPage';
+import { AdminPultPage } from './pages/admin/AdminPultPage';
 import { AdminOperationsPage } from './pages/admin/AdminOperationsPage';
 import { AdminRegistrationsPage } from './pages/admin/AdminRegistrationsPage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
+import { AgentsPage } from './pages/AgentsPage';
 import { CabinetPage } from './pages/CabinetPage';
 import { ForgotPage } from './pages/ForgotPage';
+import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
+import { McpGuidePage } from './pages/McpGuidePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ResetPage } from './pages/ResetPage';
 import { SecurityPage } from './pages/SecurityPage';
@@ -47,7 +51,7 @@ function RootGate() {
   if (status === 'authenticated' && user) {
     return <Navigate to={user.status === 'active' ? '/app' : '/start'} />;
   }
-  return <Navigate to="/start" />;
+  return <LandingPage />;
 }
 
 function NotFoundPage() {
@@ -71,6 +75,7 @@ function NotFoundPage() {
 function AppRoutes() {
   const { path } = useRouter();
 
+  if (path === '/mcp-guide') return <McpGuidePage />;
   if (path === '/tma') return <TmaPage />;
   if (path === '/start') return <StartPage />;
   if (path === '/login') return <LoginPage />;
@@ -79,6 +84,7 @@ function AppRoutes() {
   if (path === '/') return <RootGate />;
   if (path === '/app') return <CabinetPage />;
   if (path === '/app/security') return <SecurityPage />;
+  if (path === '/app/agents') return <AgentsPage />;
   const profileId = matchProfileRoute(path);
   if (profileId) return <ProfilePage profileId={profileId} />;
   if (path === '/admin') {
@@ -106,6 +112,13 @@ function AppRoutes() {
     return (
       <AdminGate>
         <AdminUsersPage />
+      </AdminGate>
+    );
+  }
+  if (path === '/admin/pult') {
+    return (
+      <AdminGate>
+        <AdminPultPage />
       </AdminGate>
     );
   }

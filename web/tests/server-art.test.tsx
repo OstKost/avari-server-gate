@@ -76,7 +76,9 @@ describe('TMA and Admin server art', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Мониторинг/ }));
     await screen.findByRole('heading', { name: 'Мониторинг' });
-    const isengardRow = (await screen.findByText('Isengard')).closest('button') as HTMLElement;
+    const isengardRow = (await screen.findAllByText('Isengard'))
+      .map((el) => el.closest('button'))
+      .find((el): el is HTMLButtonElement => el !== null)!;
     expect(isengardRow).toHaveAttribute('data-server-art', 'isengard');
     await user.click(isengardRow);
     const sheet = await screen.findByRole('dialog', { name: 'Isengard' });

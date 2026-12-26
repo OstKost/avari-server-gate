@@ -674,6 +674,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/mcp/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список MCP-токенов текущего пользователя */
+        get: operations["listMcpTokens"];
+        put?: never;
+        /** Создать MCP-токен (сырой токен возвращается один раз) */
+        post: operations["createMcpToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mcp/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Отозвать MCP-токен (идемпотентно) */
+        delete: operations["revokeMcpToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mcp/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Заявки MCP-агентов текущего пользователя */
+        get: operations["listMcpActions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mcp/actions/{action_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подтвердить заявку и создать профиль
+         * @description Атомарно переводит заявку `pending → accepted` и создаёт профиль с
+         *     операцией через те же проверки квот/узлов, что и `POST /v1/profiles`.
+         *     Повторный вызов для уже принятой заявки идемпотентен.
+         */
+        post: operations["approveMcpAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mcp/actions/{action_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отклонить заявку MCP-агента */
+        post: operations["rejectMcpAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/registrations": {
         parameters: {
             query?: never;
@@ -1159,7 +1250,7 @@ export interface components {
          * @description Машиночитаемый код ошибки.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "MCP_TOKEN_NOT_FOUND" | "MCP_ACTION_NOT_FOUND" | "MCP_ACTION_EXPIRED" | "MCP_ACTION_CONFLICT" | "MCP_PENDING_LIMIT" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "INTERNAL_ERROR";
         ErrorResponse: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -1949,6 +2040,59 @@ export interface components {
             protocol: components["schemas"]["Protocol"];
             /** Format: date-time */
             accepted_at: string;
+        };
+        MCPToken: {
+            id: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            active: boolean;
+        };
+        MCPTokenListResponse: {
+            items: components["schemas"]["MCPToken"][];
+        };
+        MCPTokenCreateRequest: {
+            /** @description Человекочитаемое имя токена (например, Claude Code) */
+            name: string;
+        };
+        MCPTokenCreatedResponse: {
+            id: string;
+            name: string;
+            /** @description Сырой bearer-токен (avm_...); показывается только в этом ответе */
+            token: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        /** @enum {string} */
+        MCPActionStatus: "pending" | "accepted" | "failed" | "rejected" | "expired";
+        MCPAction: {
+            action_id: string;
+            tool: string;
+            status: components["schemas"]["MCPActionStatus"];
+            summary: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            profile_id?: string;
+            operation_id?: string;
+            error?: {
+                code: string;
+                message: string;
+            } | null;
+        };
+        MCPActionListResponse: {
+            items: components["schemas"]["MCPAction"][];
         };
         AuditEvent: {
             /** Format: uuid */
@@ -3217,6 +3361,182 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listMcpTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Метаданные токенов без сырых значений и хешей */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTokenListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createMcpToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTokenCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Токен создан; поле token показывается один раз */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTokenCreatedResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    revokeMcpToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Токен отозван; связанные pending-заявки истекли */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listMcpActions: {
+        parameters: {
+            query?: {
+                status?: "pending" | "accepted" | "failed" | "rejected" | "expired";
+                /** @description Размер страницы (1..100, по умолчанию 20). */
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Заявки (новые сначала) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPActionListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    approveMcpAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Заявка подтверждена (или уже была подтверждена) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPAction"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Заявка уже закрыта или доменная ошибка создания (например PROFILE_QUOTA_EXCEEDED) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Заявка истекла или MCP-токен отозван */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rejectMcpAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Заявка отклонена (повтор идемпотентен) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPAction"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Заявка истекла */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     adminListRegistrations: {

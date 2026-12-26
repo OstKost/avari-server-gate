@@ -1,5 +1,7 @@
 # CP Wave 1 — зафиксированные решения по открытым вопросам
 
+> **Статус: историческая запись волны 1 (2026-12-24).** Это журнал решений, а не текущая спецификация. Актуальные контракты — [`api/control-plane.openapi.yaml`](../api/control-plane.openapi.yaml), [`api/gate-credentials.openapi.yaml`](../api/gate-credentials.openapi.yaml) и [`api/openapi.yaml`](../api/openapi.yaml); навигация — [`README.md`](README.md).
+
 Дата: 2026-12-24. Основано на результатах волны 1 (`feature/cp-wave1`) и обсуждении с владельцем проекта. Контракты `api/control-plane.openapi.yaml` и `api/gate-credentials.openapi.yaml` во время волны 1 не менялись; перечисленные ниже правки контрактов/кода выполняются отдельным согласованным шагом перед волной 2.
 
 ## Решения

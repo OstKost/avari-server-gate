@@ -114,6 +114,10 @@ tags:
     description: Профили пользователя, ротация, отзыв и выдача секрета владельцу
   - name: Operations
     description: Наблюдение асинхронных операций
+  - name: MCPAgents
+    description: |
+      MCP-агенты: персональные токены (показываются один раз) и двухфазные
+      заявки на создание профиля, подтверждаемые владельцем в Web ЛК.
   - name: AdminRegistrations
     description: Администрирование заявок на доступ и bootstrap-профиля
   - name: AdminUsers
@@ -1209,6 +1213,174 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /v1/me/mcp/tokens:
+    get:
+      tags: [MCPAgents]
+      summary: Список MCP-токенов текущего пользователя
+      operationId: listMcpTokens
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Метаданные токенов без сырых значений и хешей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPTokenListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [MCPAgents]
+      summary: Создать MCP-токен (сырой токен возвращается один раз)
+      operationId: createMcpToken
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPTokenCreateRequest'
+      responses:
+        '201':
+          description: Токен создан; поле token показывается один раз
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPTokenCreatedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/mcp/tokens/{token_id}:
+    delete:
+      tags: [MCPAgents]
+      summary: Отозвать MCP-токен (идемпотентно)
+      operationId: revokeMcpToken
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Токен отозван; связанные pending-заявки истекли
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/me/mcp/actions:
+    get:
+      tags: [MCPAgents]
+      summary: Заявки MCP-агентов текущего пользователя
+      operationId: listMcpActions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, accepted, failed, rejected, expired]
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Заявки (новые сначала)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPActionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/mcp/actions/{action_id}/approve:
+    post:
+      tags: [MCPAgents]
+      summary: Подтвердить заявку и создать профиль
+      description: |
+        Атомарно переводит заявку `pending → accepted` и создаёт профиль с
+        операцией через те же проверки квот/узлов, что и `POST /v1/profiles`.
+        Повторный вызов для уже принятой заявки идемпотентен.
+      operationId: approveMcpAction
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Заявка подтверждена (или уже была подтверждена)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Заявка уже закрыта или доменная ошибка создания (например PROFILE_QUOTA_EXCEEDED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: Заявка истекла или MCP-токен отозван
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/me/mcp/actions/{action_id}/reject:
+    post:
+      tags: [MCPAgents]
+      summary: Отклонить заявку MCP-агента
+      operationId: rejectMcpAction
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Заявка отклонена (повтор идемпотентен)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          description: Заявка истекла
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /v1/admin/registrations:
     get:
@@ -2444,6 +2616,11 @@ components:
         - STEP_UP_REQUIRED
         - APPROVAL_REQUIRED
         - ADMIN_ONLY
+        - MCP_TOKEN_NOT_FOUND
+        - MCP_ACTION_NOT_FOUND
+        - MCP_ACTION_EXPIRED
+        - MCP_ACTION_CONFLICT
+        - MCP_PENDING_LIMIT
         - BOT_ADMIN_FORBIDDEN
         - BOT_API_DISABLED
         - FORBIDDEN
@@ -3801,6 +3978,78 @@ components:
         accepted_at:
           type: string
           format: date-time
+    MCPToken:
+      type: object
+      required: [id, name, created_at, expires_at, revoked_at, last_used_at, active]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 64 }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        active: { type: boolean }
+    MCPTokenListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MCPToken'
+    MCPTokenCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Человекочитаемое имя токена (например, Claude Code)
+    MCPTokenCreatedResponse:
+      type: object
+      required: [id, name, token, created_at, expires_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        token:
+          type: string
+          description: Сырой bearer-токен (avm_...); показывается только в этом ответе
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    MCPActionStatus:
+      type: string
+      enum: [pending, accepted, failed, rejected, expired]
+    MCPAction:
+      type: object
+      required: [action_id, tool, status, summary, created_at, expires_at]
+      properties:
+        action_id: { type: string }
+        tool: { type: string }
+        status:
+          $ref: '#/components/schemas/MCPActionStatus'
+        summary: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time, nullable: true }
+        profile_id: { type: string }
+        operation_id: { type: string }
+        error:
+          type: object
+          nullable: true
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    MCPActionListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MCPAction'
     AuditEvent:
       type: object
       required: [audit_id, at, actor, action, target, result, request_id]

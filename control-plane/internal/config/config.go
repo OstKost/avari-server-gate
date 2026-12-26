@@ -28,6 +28,7 @@ type Config struct {
 	Gate                     GateConfig   `yaml:"gate"`
 	Worker                   WorkerConfig `yaml:"worker"`
 	Argon2                   Argon2Config `yaml:"argon2"`
+	MCP                      MCPConfig    `yaml:"mcp"`
 
 	// Не сериализуются в YAML; заполняются Load.
 	TelegramBotToken string `yaml:"-"`
@@ -91,6 +92,14 @@ type WorkerConfig struct {
 	BatchSize      int `yaml:"batch_size"`
 }
 
+type MCPConfig struct {
+	Enabled          bool `yaml:"enabled"`
+	TokenTTLDays     int  `yaml:"token_ttl_days"`
+	ActionTTLMinutes int  `yaml:"action_ttl_minutes"`
+	MaxPending       int  `yaml:"max_pending_actions"`
+	RatePerMinute    int  `yaml:"rate_per_minute"`
+}
+
 type Argon2Config struct {
 	MemoryKiB   uint32 `yaml:"memory_kib"`
 	Iterations  uint32 `yaml:"iterations"`
@@ -151,6 +160,13 @@ func Default() *Config {
 			BatchSize:      10,
 		},
 		Argon2: Argon2Config{MemoryKiB: 64 * 1024, Iterations: 1, Parallelism: 4},
+		MCP: MCPConfig{
+			Enabled:          false,
+			TokenTTLDays:     90,
+			ActionTTLMinutes: 10,
+			MaxPending:       5,
+			RatePerMinute:    60,
+		},
 	}
 }
 
@@ -196,6 +212,40 @@ func Load(path string) (*Config, error) {
 	}
 	if v := os.Getenv("AVARI_CP_LISTEN_ADDR"); v != "" {
 		cfg.ListenAddr = v
+	}
+	if cfg.MCP.TokenTTLDays == 0 {
+		cfg.MCP.TokenTTLDays = 90
+	}
+	if cfg.MCP.TokenTTLDays < 1 || cfg.MCP.TokenTTLDays > 365 {
+		return nil, fmt.Errorf("mcp.token_ttl_days must be between 1 and 365")
+	}
+	if cfg.MCP.ActionTTLMinutes == 0 {
+		cfg.MCP.ActionTTLMinutes = 10
+	}
+	if cfg.MCP.ActionTTLMinutes < 1 || cfg.MCP.ActionTTLMinutes > 60 {
+		return nil, fmt.Errorf("mcp.action_ttl_minutes must be between 1 and 60")
+	}
+	if cfg.MCP.MaxPending == 0 {
+		cfg.MCP.MaxPending = 5
+	}
+	if cfg.MCP.MaxPending < 1 || cfg.MCP.MaxPending > 50 {
+		return nil, fmt.Errorf("mcp.max_pending_actions must be between 1 and 50")
+	}
+	if cfg.MCP.RatePerMinute == 0 {
+		cfg.MCP.RatePerMinute = 60
+	}
+	if cfg.MCP.RatePerMinute < 1 || cfg.MCP.RatePerMinute > 6000 {
+		return nil, fmt.Errorf("mcp.rate_per_minute must be between 1 and 6000")
+	}
+	if v := os.Getenv("AVARI_CP_MCP_ENABLED"); v != "" {
+		switch strings.ToLower(v) {
+		case "1", "true", "yes":
+			cfg.MCP.Enabled = true
+		case "0", "false", "no":
+			cfg.MCP.Enabled = false
+		default:
+			return nil, fmt.Errorf("AVARI_CP_MCP_ENABLED must be true or false")
+		}
 	}
 	if cfg.TelegramBotToken == "" {
 		if v := os.Getenv("AVARI_CP_TELEGRAM_BOT_TOKEN"); v != "" {

@@ -5,7 +5,7 @@ import { Badge } from './ui';
 import { ThemeSwitch } from '../ds/ui';
 import markUrl from '../ds/assets/avari-mark.svg';
 
-export function AppLayout({ children, active }: { children: ReactNode; active?: 'profiles' | 'security' | 'admin' | null }) {
+export function AppLayout({ children, active }: { children: ReactNode; active?: 'profiles' | 'security' | 'agents' | 'admin' | null }) {
   const { user, status, logout } = useAuth();
   const { navigate } = useRouter();
   return (
@@ -32,6 +32,9 @@ export function AppLayout({ children, active }: { children: ReactNode; active?: 
                 </Link>
                 <Link to="/app/security" className={active === 'security' ? 'btn btn--secondary btn--sm' : 'btn btn--ghost btn--sm'}>
                   Безопасность
+                </Link>
+                <Link to="/app/agents" className={active === 'agents' ? 'btn btn--secondary btn--sm' : 'btn btn--ghost btn--sm'}>
+                  AI-агенты
                 </Link>
               </>
             )}

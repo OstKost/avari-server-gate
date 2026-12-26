@@ -5,6 +5,7 @@ import { formatDateTime } from '../../lib/format';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import { PROTO_LABEL, PROTO_SHORT } from '../portal/names';
 import { collectAvailabilityNodes } from '../portal/usePortal';
+import { AuroraRoutes } from '../routes/AuroraRoutes';
 
 function nodeStatusBadge(health: 'healthy' | 'unhealthy' | 'unknown') {
   if (health === 'healthy') return <Badge tone="success" dot>Доступен</Badge>;
@@ -41,9 +42,6 @@ export function ArchitectureView({
     const awg = availability.protocols.find((p) => p.protocol === 'awg');
     return (awg ?? availability.protocols[0])!.protocol;
   }, [availability]);
-  const primary = primaryProtocol
-    ? availability?.protocols.find((p) => p.protocol === primaryProtocol) ?? null
-    : null;
 
   const cascadeProtocols = availability?.protocols ?? [];
 
@@ -56,8 +54,8 @@ export function ArchitectureView({
               <p className="eyebrow">Инфраструктура</p>
               <h1 id="lk-arch-title">Архитектура</h1>
               <p>
-                Серверы кластера, их роли и доступность. Внутренние адреса не показываются — только понятные статусы и
-                время последней проверки.
+                Живая схема маршрутов AvariKeys и серверы кластера. Наведите на Компьютер или Телефон, чтобы увидеть
+                свой путь и что происходит с трафиком на каждом этапе.
               </p>
             </div>
             <div className="lk-page-head__actions">
@@ -101,112 +99,9 @@ export function ArchitectureView({
                 </div>
               </div>
 
-              {primary && (
-                <section className="card lk-cascade-card" aria-labelledby="lk-cascade-title">
-                  <div className="lk-cascade-card__head">
-                    <div>
-                      <p className="eyebrow" style={{ marginBottom: 5 }}>
-                        Общий маршрут
-                      </p>
-                      <h3 id="lk-cascade-title">Каскад {PROTO_LABEL[primary.protocol]}</h3>
-                    </div>
-                    {primary.cascade.gate_state === 'unknown' ? (
-                      <Badge tone="warning" dot>
-                        gate: состояние неизвестно
-                      </Badge>
-                    ) : primary.cascade.available ? (
-                      <Badge tone={primary.cascade.degraded ? 'warning' : 'success'} dot>
-                        {primary.cascade.degraded ? '1 Exit · degraded' : 'Работает'}
-                      </Badge>
-                    ) : (
-                      <Badge tone="danger" dot>
-                        Недоступен
-                      </Badge>
-                    )}
-                  </div>
-
-                  {primary.cascade.gate_state === 'unknown' ? (
-                    <NoticeBox tone="warning" title="Каскад: состояние неизвестно" icon="shield-alert">
-                      Gate недоступен — активный Exit и здоровье пула неизвестны. Прямые (Direct) профили при этом
-                      доступны.
-                    </NoticeBox>
-                  ) : (
-                    <>
-                      <div className="lk-route" aria-label="Маршрут каскада">
-                        {primary.cascade.entry_nodes.map((entry) => (
-                          <span className="lk-route__node" key={entry.node_id}>
-                            <Icon name="server" />
-                            <span>
-                              <small>
-                                <CountryFlag code={entry.country} variant="xs" />
-                                Entry · {countryName(entry.country)}
-                              </small>
-                              {entry.display_name}
-                            </span>
-                          </span>
-                        ))}
-                        {primary.cascade.entry_nodes.length === 0 && (
-                          <span className="lk-route__node">
-                            <Icon name="server" />
-                            <span>
-                              <small>Entry</small>—
-                            </span>
-                          </span>
-                        )}
-                        <span className="lk-route__arrow" aria-hidden="true">
-                          <Icon name="arrow-right" />
-                        </span>
-                        <span className="lk-route__node">
-                          <Icon name="shield" />
-                          <span>
-                            <small>
-                              {primary.cascade.active_exit ? (
-                                <>
-                                  <CountryFlag code={primary.cascade.active_exit.country} variant="xs" />
-                                  Exit · {countryName(primary.cascade.active_exit.country)}
-                                </>
-                              ) : (
-                                'Exit'
-                              )}
-                            </small>
-                            {primary.cascade.active_exit?.display_name ?? '—'}
-                          </span>
-                        </span>
-                        <Chip tone={primary.cascade.gate_state === 'known' ? 'success' : 'warning'}>
-                          gate: {primary.cascade.gate_state === 'known' ? 'известен' : 'неизвестен'}
-                        </Chip>
-                      </div>
-                      <div className="lk-cascade-card__foot">
-                        <span className="live-dot">
-                          <span className="beacon beacon--green" />
-                          {primary.cascade.active_exit?.source === 'manual'
-                            ? 'Выбран вручную (manual)'
-                            : 'Выбран автоматически (gate_failover)'}
-                        </span>
-                        <span>
-                          Резервные Exit:{' '}
-                          {primary.cascade.exit_pool.exits
-                            .filter((e) => !e.active)
-                            .map((e) => e.display_name)
-                            .join(', ') || '—'}
-                        </span>
-                      </div>
-                      {!primary.cascade.available && (
-                        <NoticeBox tone="warning" title="Каскад недоступен" icon="alert">
-                          {primary.cascade.reason?.message ?? 'Нет здорового Entry или Exit'}
-                          {primary.cascade.reason?.code ? ` (${primary.cascade.reason.code})` : ''}
-                        </NoticeBox>
-                      )}
-                      {primary.cascade.degraded && (
-                        <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен" icon="alert">
-                          В пуле один здоровый Exit. Каскад работает в degraded-режиме; клиентские профили менять не
-                          нужно.
-                        </NoticeBox>
-                      )}
-                    </>
-                  )}
-                </section>
-              )}
+              <section className="card lk-aurora-card" aria-label="Схема маршрутов">
+                <AuroraRoutes availability={availability} surface="app" />
+              </section>
 
               <section aria-labelledby="lk-servers-title">
                 <div className="lk-section-head">

@@ -1,5 +1,7 @@
 # Допущения и расхождения по OpenAPI (CP-1/CP-3)
 
+> **Статус: исторические решения волн 1/2.** Документ объясняет принятые тогда решения, но не заменяет актуальные спецификации. Текущие контракты — [`api/openapi.yaml`](../../api/openapi.yaml), [`api/gate-credentials.openapi.yaml`](../../api/gate-credentials.openapi.yaml), [`api/control-plane.openapi.yaml`](../../api/control-plane.openapi.yaml); их границы — [`docs/API.md`](../../docs/API.md), навигация — [`docs/README.md`](../../docs/README.md).
+
 Контракт `api/control-plane.openapi.yaml` обновлён в волне 2 по решениям
 `docs/cp-wave1-decisions.md` (пункты 6, 9–12): `gate_exit_id`, cookie `avari_csrf`,
 явный перечень `Idempotency-Key`, `bootstrap` в админ-списке и `not_started`,

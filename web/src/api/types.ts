@@ -126,3 +126,12 @@ export interface TelegramBotLoginStartResponse {
 }
 
 export type TelegramBotLoginExchangeResponse = SessionResponse | { status: 'pending' };
+
+// ---- MCP agents ----
+export type MCPToken = Schemas['MCPToken'];
+export type MCPTokenListResponse = Schemas['MCPTokenListResponse'];
+export type MCPTokenCreateRequest = Schemas['MCPTokenCreateRequest'];
+export type MCPTokenCreatedResponse = Schemas['MCPTokenCreatedResponse'];
+export type MCPActionStatus = Schemas['MCPActionStatus'];
+export type MCPAction = Schemas['MCPAction'];
+export type MCPActionListResponse = Schemas['MCPActionListResponse'];

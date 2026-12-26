@@ -336,3 +336,37 @@ type UserFilter struct {
 	Cursor string
 	Limit  int
 }
+
+// MCPToken — персональный bearer-токен MCP-агента. Хранится только SHA-256.
+type MCPToken struct {
+	ID         string
+	UserID     string
+	Name       string
+	TokenHash  string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	RevokedAt  *time.Time
+	LastUsedAt *time.Time
+}
+
+// MCPAction — двухфазное действие агента (пока только создание профиля).
+// Подтверждение в Web ЛК атомарно создаёт профиль и операцию.
+type MCPAction struct {
+	ID                string
+	UserID            string
+	TokenID           string
+	Tool              string
+	ClientRequestID   string
+	ParamsJSON        string
+	ParamsDigest      string
+	Summary           string
+	Status            string // pending|accepted|failed|rejected|expired
+	CreatedAt         time.Time
+	ExpiresAt         time.Time
+	DecidedAt         *time.Time
+	DecidedBy         string
+	ResultProfileID   string
+	ResultOperationID string
+	ErrorCode         string
+	ErrorMessage      string
+}

@@ -94,6 +94,11 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, string>> = {
   INVALID_INIT_DATA: 'Invalid or expired Telegram initData',
   INVALID_CODE: 'Invalid or expired code',
   SESSION_EXPIRED: 'Session expired',
+  MCP_TOKEN_NOT_FOUND: 'MCP token not found',
+  MCP_ACTION_NOT_FOUND: 'MCP action not found',
+  MCP_ACTION_EXPIRED: 'MCP action expired',
+  MCP_ACTION_CONFLICT: 'MCP action conflict',
+  MCP_PENDING_LIMIT: 'Too many pending MCP actions',
   STEP_UP_REQUIRED: 'Fresh authentication required (step-up)',
   APPROVAL_REQUIRED: 'Account approval required',
   ADMIN_ONLY: 'Administrator role required',
@@ -163,6 +168,41 @@ export class MockControlPlane {
   private readonly allowedOrigins: string[];
   private readonly idempotency = new Map<string, { bodyHash: string; response: MockResponse }>();
   private readonly failures = new Map<string, MockFailure>();
+  private readonly mcpTokens = new Map<
+    string,
+    {
+      id: string;
+      user_id: string;
+      name: string;
+      token: string;
+      created_at: string;
+      expires_at: number;
+      revoked_at: string | null;
+      last_used_at: string | null;
+    }
+  >();
+  private readonly mcpActions = new Map<
+    string,
+    {
+      action_id: string;
+      user_id: string;
+      token_id: string;
+      tool: string;
+      request_id: string;
+      protocol: Protocol;
+      route: 'direct' | 'cascade';
+      label: string;
+      node_id: string;
+      summary: string;
+      status: 'pending' | 'accepted' | 'failed' | 'rejected' | 'expired';
+      created_at: string;
+      expires_at: number;
+      decided_at: string | null;
+      profile_id?: string;
+      operation_id?: string;
+      error?: { code: string; message: string };
+    }
+  >();
 
   constructor(options: MockEngineOptions = {}) {
     this.now = options.now ?? Date.now;
@@ -298,8 +338,18 @@ export class MockControlPlane {
       }
       if (method === 'POST' && path === '/v1/me/telegram/link-code') return this.handleCreateTelegramLinkCode(req, ctx);
       if (method === 'DELETE' && path === '/v1/me/telegram') return this.handleUnlinkTelegram(req, ctx);
+      if (method === 'GET' && path === '/v1/me/mcp/tokens') return this.handleListMcpTokens(req, ctx);
+      if (method === 'POST' && path === '/v1/me/mcp/tokens') return this.handleCreateMcpToken(req, ctx);
+      let mm = path.match(/^\/v1\/me\/mcp\/tokens\/([^/]+)$/);
+      if (method === 'DELETE' && mm) return this.handleRevokeMcpToken(req, ctx, decodeURIComponent(mm[1]!));
+      if (method === 'GET' && path === '/v1/me/mcp/actions') return this.handleListMcpActions(req, ctx);
+      mm = path.match(/^\/v1\/me\/mcp\/actions\/([^/]+)\/approve$/);
+      if (method === 'POST' && mm) return this.handleApproveMcpAction(req, ctx, decodeURIComponent(mm[1]!));
+      mm = path.match(/^\/v1\/me\/mcp\/actions\/([^/]+)\/reject$/);
+      if (method === 'POST' && mm) return this.handleRejectMcpAction(req, ctx, decodeURIComponent(mm[1]!));
 
       // Availability & profiles
+      if (method === 'GET' && path === '/v1/public/topology') return this.json(200, this.availabilityFor('user'));
       if (method === 'GET' && path === '/v1/availability') return this.handleAvailability(req, ctx);
       if (method === 'GET' && path === '/v1/profiles') return this.handleListProfiles(req, ctx);
       if (method === 'POST' && path === '/v1/profiles') return this.handleCreateProfile(req, ctx);
@@ -1622,6 +1672,312 @@ export class MockControlPlane {
       this.addAudit({ user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role }, 'telegram.unlink', { type: 'user', id: auth.user.user_id }, 'success', ctx.requestId);
       return { status: 204, headers: {} };
     });
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // MCP agents (MVP): tokens + pending create-profile actions
+  // ---------------------------------------------------------------------------
+
+  private mcpTokenView(t: {
+    id: string;
+    name: string;
+    created_at: string;
+    expires_at: number;
+    revoked_at: string | null;
+    last_used_at: string | null;
+  }) {
+    return {
+      id: t.id,
+      name: t.name,
+      created_at: t.created_at,
+      expires_at: new Date(t.expires_at).toISOString(),
+      revoked_at: t.revoked_at,
+      last_used_at: t.last_used_at,
+      active: t.revoked_at === null && t.expires_at > this.ms(),
+    };
+  }
+
+  private mcpActionView(a: {
+    action_id: string;
+    tool: string;
+    status: 'pending' | 'accepted' | 'failed' | 'rejected' | 'expired';
+    summary: string;
+    created_at: string;
+    expires_at: number;
+    decided_at: string | null;
+    profile_id?: string;
+    operation_id?: string;
+    error?: { code: string; message: string };
+  }) {
+    return {
+      action_id: a.action_id,
+      tool: a.tool,
+      status: a.status,
+      summary: a.summary,
+      created_at: a.created_at,
+      expires_at: new Date(a.expires_at).toISOString(),
+      decided_at: a.decided_at,
+      ...(a.profile_id ? { profile_id: a.profile_id } : {}),
+      ...(a.operation_id ? { operation_id: a.operation_id } : {}),
+      ...(a.error ? { error: a.error } : {}),
+    };
+  }
+
+  private expireMcpActions(filter: { userId?: string; tokenId?: string } = {}): void {
+    const now = this.ms();
+    for (const a of this.mcpActions.values()) {
+      if (a.status !== 'pending' || a.expires_at > now) continue;
+      if (filter.userId && a.user_id !== filter.userId) continue;
+      if (filter.tokenId && a.token_id !== filter.tokenId) continue;
+      a.status = 'expired';
+      a.decided_at = this.iso();
+    }
+  }
+
+  private handleListMcpTokens(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    this.expireMcpActions();
+    const items = Array.from(this.mcpTokens.values())
+      .filter((t) => t.user_id === auth.user.user_id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((t) => this.mcpTokenView(t));
+    return this.json(200, { items }, { 'Cache-Control': 'no-store' });
+  }
+
+  private handleCreateMcpToken(req: MockRequest, ctx: { body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const body = ctx.body;
+    if (!isRecord(body) || typeof body.name !== 'string') {
+      return this.error(400, 'VALIDATION_ERROR', 'name is required', { requestId: ctx.requestId });
+    }
+    const name = body.name.trim();
+    if (!name || name.length > 64 || /[\u0000-\u001f\u007f]/.test(name)) {
+      return this.error(400, 'VALIDATION_ERROR', 'name must be 1..64 characters', { requestId: ctx.requestId });
+    }
+    const id = this.nextUuid();
+    const raw = `avm_mock_${id.replace(/-/g, '')}`;
+    const now = this.iso();
+    const expiresAt = this.ms() + 90 * 24 * 3600 * 1000;
+    this.mcpTokens.set(id, {
+      id,
+      user_id: auth.user.user_id,
+      name,
+      token: raw,
+      created_at: now,
+      expires_at: expiresAt,
+      revoked_at: null,
+      last_used_at: null,
+    });
+    this.addAudit(
+      { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+      'mcp_token.issue',
+      { type: 'mcp_token', id },
+      'success',
+      ctx.requestId,
+      { metadata: { name } },
+    );
+    return this.json(
+      201,
+      { id, name, token: raw, created_at: now, expires_at: new Date(expiresAt).toISOString() },
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+
+  private handleRevokeMcpToken(req: MockRequest, ctx: { requestId: string }, tokenId: string): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const token = this.mcpTokens.get(tokenId);
+    if (!token || token.user_id !== auth.user.user_id) {
+      return this.error(404, 'MCP_TOKEN_NOT_FOUND', 'MCP token not found', { requestId: ctx.requestId });
+    }
+    if (!token.revoked_at) token.revoked_at = this.iso();
+    this.expireMcpActions({ tokenId });
+    this.addAudit(
+      { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+      'mcp_token.revoke',
+      { type: 'mcp_token', id: tokenId },
+      'success',
+      ctx.requestId,
+    );
+    return { status: 204, headers: { 'Cache-Control': 'no-store' } };
+  }
+
+  private handleListMcpActions(
+    req: MockRequest,
+    ctx: { requestId: string; query: URLSearchParams },
+  ): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    this.expireMcpActions({ userId: auth.user.user_id });
+    const status = ctx.query.get('status');
+    if (status && !['pending', 'accepted', 'failed', 'rejected', 'expired'].includes(status)) {
+      return this.error(400, 'VALIDATION_ERROR', 'invalid status', { requestId: ctx.requestId });
+    }
+    const items = Array.from(this.mcpActions.values())
+      .filter((a) => a.user_id === auth.user.user_id && (!status || a.status === status))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((a) => this.mcpActionView(a));
+    return this.json(200, { items }, { 'Cache-Control': 'no-store' });
+  }
+
+  private ownedMcpAction(
+    req: MockRequest,
+    requestId: string,
+    actionId: string,
+  ): { ok: true; auth: Extract<ReturnType<MockControlPlane['resolveAuth']>, { ok: true }>; action: NonNullable<ReturnType<MockControlPlane['mcpActions']['get']>> } | { ok: false; response: MockResponse } {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return { ok: false, response: auth.response };
+    const denied = this.requireApproved(auth.user);
+    if (denied) return { ok: false, response: denied };
+    this.expireMcpActions({ userId: auth.user.user_id });
+    const action = this.mcpActions.get(actionId);
+    if (!action || action.user_id !== auth.user.user_id) {
+      return { ok: false, response: this.error(404, 'MCP_ACTION_NOT_FOUND', 'MCP action not found', { requestId }) };
+    }
+    return { ok: true, auth, action };
+  }
+
+  private handleApproveMcpAction(
+    req: MockRequest,
+    ctx: { requestId: string },
+    actionId: string,
+  ): MockResponse {
+    const own = this.ownedMcpAction(req, ctx.requestId, actionId);
+    if (!own.ok) return own.response;
+    const { auth, action } = own;
+    if (action.status === 'accepted') {
+      return this.json(200, this.mcpActionView(action), { 'Cache-Control': 'no-store' });
+    }
+    if (action.status === 'expired') {
+      return this.error(410, 'MCP_ACTION_EXPIRED', 'Action expired', { requestId: ctx.requestId });
+    }
+    if (action.status !== 'pending') {
+      return this.error(409, 'MCP_ACTION_CONFLICT', 'Action is already closed', { requestId: ctx.requestId });
+    }
+    const token = this.mcpTokens.get(action.token_id);
+    if (!token || token.revoked_at || token.expires_at <= this.ms()) {
+      action.status = 'expired';
+      action.decided_at = this.iso();
+      return this.error(410, 'MCP_ACTION_EXPIRED', 'MCP token is no longer active', { requestId: ctx.requestId });
+    }
+    const failAction = (resp: MockResponse): MockResponse => {
+      const body = resp.body as { error?: { code?: string; message?: string } } | undefined;
+      action.status = 'failed';
+      action.decided_at = this.iso();
+      action.error = { code: body?.error?.code ?? 'INTERNAL_ERROR', message: body?.error?.message ?? 'Action failed' };
+      return resp;
+    };
+    const quotaErr = this.quotaError(auth.user, action.protocol, ctx.requestId);
+    if (quotaErr) return failAction(quotaErr);
+    const selected = this.selectNode(auth.user, action.protocol, action.route, action.node_id, ctx.requestId);
+    if (!selected.ok) return failAction(selected.response);
+    const { profile, operation } = this.createProfileRecord(
+      auth.user,
+      action.protocol,
+      action.route,
+      selected.node,
+      action.label || null,
+    );
+    action.status = 'accepted';
+    action.decided_at = this.iso();
+    action.profile_id = profile.profile_id;
+    action.operation_id = operation.operation_id;
+    this.addAudit(
+      { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+      'mcp_action.approve',
+      { type: 'mcp_action', id: action.action_id },
+      'success',
+      ctx.requestId,
+      { operationId: operation.operation_id, metadata: { profile_id: profile.profile_id } },
+    );
+    this.addAudit(
+      { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+      'profile.create',
+      { type: 'profile', id: profile.profile_id },
+      'success',
+      ctx.requestId,
+      { operationId: operation.operation_id, metadata: { protocol: action.protocol, route: action.route, source: 'mcp' } },
+    );
+    return this.json(200, this.mcpActionView(action), { 'Cache-Control': 'no-store' });
+  }
+
+  private handleRejectMcpAction(req: MockRequest, ctx: { requestId: string }, actionId: string): MockResponse {
+    const own = this.ownedMcpAction(req, ctx.requestId, actionId);
+    if (!own.ok) return own.response;
+    const { auth, action } = own;
+    if (action.status === 'rejected') {
+      return this.json(200, this.mcpActionView(action), { 'Cache-Control': 'no-store' });
+    }
+    if (action.status === 'expired') {
+      return this.error(410, 'MCP_ACTION_EXPIRED', 'Action expired', { requestId: ctx.requestId });
+    }
+    if (action.status !== 'pending') {
+      return this.error(409, 'MCP_ACTION_CONFLICT', 'Action is already closed', { requestId: ctx.requestId });
+    }
+    action.status = 'rejected';
+    action.decided_at = this.iso();
+    this.addAudit(
+      { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
+      'mcp_action.reject',
+      { type: 'mcp_action', id: action.action_id },
+      'success',
+      ctx.requestId,
+    );
+    return this.json(200, this.mcpActionView(action), { 'Cache-Control': 'no-store' });
+  }
+
+  /** Test/demo helper: create a pending create-profile action for a user. */
+  seedMcpAction(userLogin: string, input: { protocol?: Protocol; route?: 'direct' | 'cascade'; label?: string; nodeId?: string } = {}): string {
+    const user = this.state.users.find((u) => u.login === userLogin);
+    if (!user) throw new Error(`Unknown user: ${userLogin}`);
+    let token = Array.from(this.mcpTokens.values()).find((t) => t.user_id === user.user_id && !t.revoked_at);
+    if (!token) {
+      const id = this.nextUuid();
+      token = {
+        id,
+        user_id: user.user_id,
+        name: 'agent',
+        token: `avm_mock_${id.replace(/-/g, '')}`,
+        created_at: this.iso(),
+        expires_at: this.ms() + 90 * 24 * 3600 * 1000,
+        revoked_at: null,
+        last_used_at: null,
+      };
+      this.mcpTokens.set(id, token);
+    }
+    const id = this.nextUuid();
+    const protocol = input.protocol ?? 'awg';
+    const route = input.route ?? 'direct';
+    const label = input.label ?? 'Ключ агента';
+    const now = this.iso();
+    this.mcpActions.set(id, {
+      action_id: id,
+      user_id: user.user_id,
+      token_id: token.id,
+      tool: 'prepare_create_profile',
+      request_id: '',
+      protocol,
+      route,
+      label,
+      node_id: input.nodeId ?? '',
+      summary: `Создать профиль «${label}» · ${protocol.toUpperCase()} · ${route === 'cascade' ? 'каскад' : 'прямой маршрут'}`,
+      status: 'pending',
+      created_at: now,
+      expires_at: this.ms() + 10 * 60 * 1000,
+      decided_at: null,
+    });
+    return id;
   }
 
   private handlePasswordForgot(ctx: { body: unknown; requestId: string }): MockResponse {

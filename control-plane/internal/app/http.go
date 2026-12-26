@@ -14,6 +14,7 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealthz)
 	mux.HandleFunc("GET /readyz", a.handleReadyz)
+	mux.HandleFunc("GET /v1/public/topology", a.handlePublicTopology)
 
 	mux.HandleFunc("POST /v1/auth/register", a.handleRegister)
 	mux.HandleFunc("POST /v1/auth/login", a.handleLogin)
@@ -65,6 +66,21 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /v1/profiles/{profile_id}/revoke", a.handleRevokeProfile)
 	mux.HandleFunc("POST /v1/profiles/{profile_id}/secret", a.handleProfileSecret)
 	mux.HandleFunc("GET /v1/operations/{operation_id}", a.handleGetOperation)
+
+	// MCP agent access: Web cabinet management and loopback-only agent API.
+	mux.HandleFunc("GET /v1/me/mcp/tokens", a.handleListMCPTokens)
+	mux.HandleFunc("POST /v1/me/mcp/tokens", a.handleCreateMCPToken)
+	mux.HandleFunc("DELETE /v1/me/mcp/tokens/{token_id}", a.handleRevokeMCPToken)
+	mux.HandleFunc("GET /v1/me/mcp/actions", a.handleListMCPActions)
+	mux.HandleFunc("POST /v1/me/mcp/actions/{action_id}/approve", a.handleApproveMCPAction)
+	mux.HandleFunc("POST /v1/me/mcp/actions/{action_id}/reject", a.handleRejectMCPAction)
+
+	mux.HandleFunc("GET /agent/v1/me", a.handleAgentMe)
+	mux.HandleFunc("GET /agent/v1/profiles", a.handleAgentListProfiles)
+	mux.HandleFunc("GET /agent/v1/availability", a.handleAgentAvailability)
+	mux.HandleFunc("GET /agent/v1/operations/{operation_id}", a.handleAgentGetOperation)
+	mux.HandleFunc("POST /agent/v1/actions/create-profile", a.handleAgentCreateProfileAction)
+	mux.HandleFunc("GET /agent/v1/actions/{action_id}", a.handleAgentGetAction)
 
 	mux.HandleFunc("GET /v1/admin/registrations", a.handleAdminListRegistrations)
 	mux.HandleFunc("POST /v1/admin/registrations/{registration_id}/approve", a.handleAdminApproveRegistration)

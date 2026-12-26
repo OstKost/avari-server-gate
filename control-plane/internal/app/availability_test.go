@@ -59,6 +59,40 @@ func setupAvailabilityEnv(t *testing.T) (*testEnv, session, session) {
 	return e, user, admin
 }
 
+func TestPublicTopologySanitized(t *testing.T) {
+	e, _, _ := setupAvailabilityEnv(t)
+	rec := e.request("GET", "/v1/public/topology", nil, "", nil)
+	if rec.Code != 200 {
+		t.Fatalf("public topology: %d %s", rec.Code, rec.Body.String())
+	}
+	m := decodeBody(t, rec)
+	if m["role"] != "user" {
+		t.Fatalf("public topology role = %v", m["role"])
+	}
+	if rec.Header().Get("Cache-Control") == "" {
+		t.Fatal("public topology must set Cache-Control")
+	}
+	for _, p := range m["protocols"].([]any) {
+		pm := p.(map[string]any)
+		for _, n := range pm["direct"].(map[string]any)["nodes"].([]any) {
+			if n.(map[string]any)["display_name"] == "Mithlond" {
+				t.Fatal("Mithlond leaked to public topology")
+			}
+		}
+		cascade := pm["cascade"].(map[string]any)
+		for _, n := range cascade["entry_nodes"].([]any) {
+			if n.(map[string]any)["display_name"] == "Mithlond" {
+				t.Fatal("Mithlond leaked to public entry_nodes")
+			}
+		}
+		for _, n := range cascade["exit_pool"].(map[string]any)["exits"].([]any) {
+			if n.(map[string]any)["display_name"] == "Mithlond" {
+				t.Fatal("Mithlond leaked to public exit_pool")
+			}
+		}
+	}
+}
+
 func TestAvailabilityScenariosAndMithlond(t *testing.T) {
 	e, user, admin := setupAvailabilityEnv(t)
 

@@ -1,5 +1,7 @@
 # CP Wave 2 — Gate: service Hysteria 2 токены и bootstrap-файлы
 
+> **Статус: исторический отчёт волны 2 (2026-12-24).** Актуальные контракты — [`api/openapi.yaml`](../api/openapi.yaml) и [`api/gate-credentials.openapi.yaml`](../api/gate-credentials.openapi.yaml); текущие ограничения — [`PROTOCOLS.md`](PROTOCOLS.md); навигация — [`README.md`](README.md).
+
 Дата: 2026-12-24. Реализация Gate-части решений волны 1
 (`docs/cp-wave1-decisions.md`, пункты 1–5). Контракты `api/*.yaml` не менялись;
 split ошибок и числовой набор `GET /v1/capabilities` сохранены.

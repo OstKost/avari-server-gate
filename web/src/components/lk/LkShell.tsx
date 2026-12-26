@@ -110,6 +110,10 @@ export function LkShell({
             <span>Мои ключи</span>
             <span className="count count--soft">{keysCount}</span>
           </button>
+          <Link to="/app/agents" className="lk-nav__item" onClick={() => setMenuOpen(false)}>
+            <Icon name="sparkles" />
+            <span>AI-агенты</span>
+          </Link>
           <button
             className={`lk-nav__item${view === 'architecture' ? ' is-active' : ''}`}
             type="button"

@@ -14,6 +14,7 @@ import {
   useProfileSecret,
 } from '../components/portal/usePortal';
 import { PROTO_LABEL, deviceIcon } from '../components/portal/names';
+import { AuroraRoutes } from '../components/routes/AuroraRoutes';
 import { TmaKeySheet, TmaProfileSheet, TmaServerSheet } from '../components/tma/TmaSheets';
 import { PaySheet } from '../components/lk/LkSheets';
 import {
@@ -751,6 +752,10 @@ export function TmaPage() {
                 </button>
               </div>
 
+              <div className="tma-aurora">
+                <AuroraRoutes availability={portal.availability} surface="tma" compact />
+              </div>
+
               <div className="tma-summary">
                 <div className="tma-summary__head">
                   <span className="tma-summary__icon" aria-hidden="true">
@@ -988,6 +993,7 @@ export function TmaPage() {
         }}
         availability={portal.availability}
         profiles={profiles}
+        quota={quota}
         onCreate={handleCreate}
         busy={portal.createBusy}
         error={portal.createError}

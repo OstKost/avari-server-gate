@@ -52,9 +52,10 @@
 - При старте регистрирует команды и Menu Button (`web_app`). `setup-profile`
   дополнительно применяет имя, описания, аватар, privacy-настройки и команды.
 
-Сценарии из `avari-cluster`, для которых в текущем Control Plane пока нет API
-(MCP-подтверждения и `/mcp`), не включены. План их реализации и расширения CP
-API: [`TELEGRAM_BOT_ROADMAP.md`](TELEGRAM_BOT_ROADMAP.md).
+MCP MVP в Control Plane реализован отдельным шлюзом `avari-server-gate-mcp`,
+подтверждения сейчас выполняются в Web ЛК (`/app/agents`), см. [`MCP.md`](MCP.md).
+Telegram-подтверждения и команда `/mcp` в боте пока не включены; план:
+[`TELEGRAM_BOT_ROADMAP.md`](TELEGRAM_BOT_ROADMAP.md).
 
 ## Конфигурация
 

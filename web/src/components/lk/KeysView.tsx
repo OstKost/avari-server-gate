@@ -247,7 +247,7 @@ export function KeysView({
   const nodes = useMemo(() => collectAvailabilityNodes(availability), [availability]);
   const healthyNodes = nodes.filter((n) => n.health === 'healthy').length;
   const linkedTelegram = !!user.telegram?.linked;
-  const quota = user.quotas;
+  const quota = user.quotas ?? { max_active_profiles: 15, max_per_protocol: 5, active_profiles: profiles.length, profiles_by_protocol: { mieru: 0, hy2: 0, awg: 0 }, source: 'default' };
   const currentSlide = active[slide] ?? active[0] ?? null;
 
   const goSlide = (next: number) => {
@@ -655,7 +655,9 @@ export function KeysView({
               Создать ключ
             </Btn>
             <p className="lk-rail-new__meta">
-              Название — для списка. Имя профиля соберётся автоматически: Сервер-Страна-Протокол-Тип-Устройство.
+              Свободно слотов: <strong>{Math.max(0, quota.max_active_profiles - quota.active_profiles)}</strong> из{' '}
+              {quota.max_active_profiles} (до {quota.max_per_protocol} на протокол). Название — для списка; имя профиля
+              соберётся автоматически из выбранных параметров.
             </p>
           </section>
 

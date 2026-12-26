@@ -190,7 +190,7 @@ describe('Telegram Mini App (/tma)', () => {
     expect(sessionStorage.length).toBe(0);
   });
 
-  it('updates profile name on parameter changes (including after manual edit)', async () => {
+  it('updates the read-only profile name preview from title and parameters', async () => {
     const user = userEvent.setup();
     const h = setupHarness();
     stubTelegram(buildMockInitData('100000002', 'example_demo_tg'));
@@ -198,24 +198,23 @@ describe('Telegram Mini App (/tma)', () => {
     await screen.findByRole('heading', { name: 'Мои профили' });
     await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
     const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
-    const nameInput = within(dialog).getByLabelText(/Имя профиля/) as HTMLInputElement;
-    expect(nameInput.value).toMatch(/-Direct-Phone$/);
+    const preview = within(dialog).getByTestId('create-key-profile-name');
+    expect(preview.textContent).toMatch(/-Direct-PC$/);
 
-    await user.selectOptions(within(dialog).getByLabelText('Тип устройства'), 'router');
-    expect(nameInput.value).toMatch(/-Direct-Router$/);
+    const titleInput = within(dialog).getByLabelText(/Название ключа/);
+    await user.type(titleInput, 'Телефон');
+    expect(preview.textContent).toMatch(/-Direct-Phone$/);
 
     await user.selectOptions(within(dialog).getByLabelText('Протокол'), 'hy2');
-    expect(nameInput.value).toContain('-Hy2-');
-    expect(nameInput.value).toMatch(/-Router$/);
+    expect(preview.textContent).toContain('-Hy2-');
+    expect(preview.textContent).toMatch(/-Direct-Phone$/);
 
     await user.click(within(dialog).getByRole('button', { name: 'Каскад' }));
-    expect(nameInput.value).toContain('-Cascade-');
+    expect(preview.textContent).toContain('-Cascade-');
 
-    await user.clear(nameInput);
-    await user.type(nameInput, 'My-Custom-Name');
-    await user.selectOptions(within(dialog).getByLabelText('Тип устройства'), 'tv');
-    expect(nameInput.value).toMatch(/-Cascade-TV$/);
-    expect(nameInput.value).not.toBe('My-Custom-Name');
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Ноутбук');
+    expect(preview.textContent).toMatch(/-Cascade-Laptop$/);
   });
 
   it('downloads .conf directly from the TMA key sheet (and offers random title examples)', async () => {

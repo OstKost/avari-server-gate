@@ -141,4 +141,21 @@ type Store interface {
 	GetSetting(ctx context.Context, key string) (string, bool, error)
 	SetSetting(ctx context.Context, key, value string, now time.Time) error
 	ListSettings(ctx context.Context) (map[string]string, error)
+
+	// MCP agent access
+	CreateMCPToken(ctx context.Context, t *MCPToken) error
+	ListMCPTokens(ctx context.Context, userID string) ([]MCPToken, error)
+	GetMCPTokenByID(ctx context.Context, userID, id string) (*MCPToken, error)
+	GetMCPTokenByHash(ctx context.Context, hash string) (*MCPToken, error)
+	RevokeMCPToken(ctx context.Context, userID, id string, now time.Time) (bool, error)
+	TouchMCPToken(ctx context.Context, id string, at time.Time) error
+	ExpireMCPActionsForToken(ctx context.Context, tokenID string, now time.Time) error
+
+	CreateMCPAction(ctx context.Context, a *MCPAction) error
+	GetMCPAction(ctx context.Context, id string) (*MCPAction, error)
+	GetMCPActionByClientRequestID(ctx context.Context, userID, requestID string) (*MCPAction, error)
+	ListMCPActions(ctx context.Context, userID, status string, limit int) ([]MCPAction, error)
+	CountPendingMCPActions(ctx context.Context, userID string, now time.Time) (int, error)
+	ExpireOverdueMCPActions(ctx context.Context, userID string, now time.Time) error
+	ResolveMCPAction(ctx context.Context, id, fromStatus, toStatus, decidedBy string, now time.Time, profileID, operationID, errorCode, errorMessage string) (bool, error)
 }

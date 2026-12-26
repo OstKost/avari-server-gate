@@ -54,6 +54,16 @@ export function FlagSvg({ code }: { code: string }) {
       </>
     );
   }
+  if (c === 'SG') {
+    return (
+      <>
+        <rect width="24" height="16" fill="#fff" />
+        <rect width="24" height="8" fill="#EF3340" />
+        <circle cx="5.2" cy="4" r="2.2" fill="#fff" />
+        <circle cx="6" cy="4" r="1.9" fill="#EF3340" />
+      </>
+    );
+  }
   return (
     <>
       <rect width="24" height="16" fill="#0d3b4a" />

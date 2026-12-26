@@ -1,7 +1,9 @@
-# Avari Control Plane (CP backend, CP-1/CP-3)
+# Avari Control Plane
 
 Отдельный Go-модуль Control Plane для Avari Server Gate. Размещается на Moria,
 доступен как `https://cp.avari.dev`, слушает только `127.0.0.1:8099` (за nginx TLS 443).
+
+> Навигация по документации — [`docs/README.md`](../docs/README.md). Актуальная матрица протоколов — [`docs/PROTOCOLS.md`](../docs/PROTOCOLS.md), API-границы — [`docs/API.md`](../docs/API.md), эксплуатация — [`docs/OPERATIONS.md`](../docs/OPERATIONS.md).
 Не импортирует Go-пакеты Gate; общается с Gate узлов через SSH (`golang.org/x/crypto/ssh`,
 `direct-tcpip` к `127.0.0.1:9081`, отдельный Ed25519-ключ на узел, pin host key).
 
@@ -13,30 +15,35 @@
 ```
 control-plane/
   cmd/avari-control-plane/   CLI: serve, migrate, admin add, node seed/set-token, keys reencrypt, init
-  migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`)
+  migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`):
+                             0001_init … 0006_mcp_agent
   internal/config/           YAML-конфиг + env overlays (без секретов в конфиге)
   internal/cpsec/            AES-256-GCM токенов Gate (key_id, AAD node_id+token_version), Argon2id, коды/хэши
   internal/auth/             JWT HS256, проверка Telegram initData HMAC-SHA256, WebAuthn verify (ES256/EdDSA)
   internal/gate/             Gate-клиент: интерфейс Transport, SSHTransport, HTTPTransport (fake/dev),
                              circuit breaker, таймауты, лимит конкурентности/ответа, идемпотентные операции
   internal/fakegate/         in-process fake Gate для тестов (httptest/fake SSH)
-  internal/store/            доменные типы и интерфейс Store (абстракция для PostgreSQL)
-  internal/store/sqlite/     SQLite WAL-реализация репозитория
+  internal/store/            доменные типы и интерфейс Store (абстракция для PostgreSQL/SQLite)
+  internal/store/sqlite/     SQLite WAL-реализация репозитория, включая MCP-токены и заявки
   internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, outbox-воркер,
-                             reconcile, health-loop, passkey, админ-API, аудит
+                             reconcile, health-loop, passkey, админ-API, Bot API, MCP API, аудит
   internal/testutil/         тестовые векторы WebAuthn (только для тестов)
   ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
-  docs/openapi-discrepancies.md  решения волны 1/2 по OpenAPI и оставшиеся допущения (контракт
-                                 api/control-plane.openapi.yaml обновлён в волне 2)
+  docs/openapi-discrepancies.md  исторические решения волны 1/2 по OpenAPI (статус: история;
+                                 актуальные контракты — api/*.openapi.yaml)
 ```
+
+MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/) и описан в [`docs/MCP.md`](../docs/MCP.md); реализация в CP не хранит секреты MCP-токенов в открытом виде.
 
 ## Модель данных и статусы
 
-SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql`:
-`users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`, `refresh_tokens`,
-`one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`, `credentials`,
-`operations` (outbox), `audit_events`, `settings`, `cascade_states`, `idempotency_keys`,
-`password_recovery_requests`.
+SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
+`0006_mcp_agent.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
+`credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
+`idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
+(`telegram_bot_login_requests`, `telegram_recovery_outbox`, `telegram_admin_notifications`,
+`mcp_tokens`, `mcp_actions`).
 
 - Профиль: `provisioning → active|failed`; `active → unavailable|rotation_pending|revocation_pending`;
   `unavailable → active|rotation_pending|revocation_pending`; `rotation_pending → active|failed`;
@@ -206,11 +213,24 @@ Telegram ID дополнительно должен входить в `telegram_
 
 Действия пишутся в аудит от имени `telegram:<id>`; веб-маршруты
 `/v1/admin/*` и их step-up не изменены. Команды бота: `/status`, `/requests`,
-`/approve <ID> [комментарий]`, `/reject <ID> <причина>`. Deep-link
-привязка/вход и MCP пока не реализованы; план расширения контракта —
-[`docs/TELEGRAM_BOT_ROADMAP.md`](../../docs/TELEGRAM_BOT_ROADMAP.md).
+`/approve <ID> [комментарий]`, `/reject <ID> <причина>`.
 
-## Известные ограничения волны 1
+Deep-link привязка и вход через Telegram реализованы в CP и боте:
+`POST /v1/me/telegram/link-token`, `/v1/auth/telegram/bot/*` и соответствующие
+`/v1/bot/telegram/*` маршруты; актуальное поведение и команды описаны в
+[`docs/TELEGRAM_BOT.md`](../docs/TELEGRAM_BOT.md), состояние и следующие этапы —
+в [`docs/TELEGRAM_BOT_ROADMAP.md`](../docs/TELEGRAM_BOT_ROADMAP.md).
+
+## MCP-контур
+
+MCP MVP реализован отдельным шлюзом `avari-server-gate-mcp` (`mcp/`) и
+включается флагом `mcp.enabled`. CP предоставляет пользовательские маршруты
+`/v1/me/mcp/tokens*`, `/v1/me/mcp/actions*` и внутренний `/agent/v1/*`,
+который не проксируется nginx наружу. Агент может читать свои данные и
+подготовить заявку на создание профиля; подтверждение выполняет владелец в Web ЛК.
+Подробности, токены, инструменты и откат — в [`docs/MCP.md`](../docs/MCP.md).
+
+## Известные ограничения
 
 - Telegram-бот для OTP: есть интерфейс `Notifier` и HTTP-реализация `TelegramBotNotifier`
   (используется, если задан bot token); при отсутствии токена работает админ-выдача кода

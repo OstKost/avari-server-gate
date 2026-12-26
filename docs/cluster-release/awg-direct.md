@@ -1,5 +1,7 @@
 # GATE-AWG-01 · standalone Gate v1
 
+> **Статус: отчёт по задаче GATE-AWG-01.** Актуальная матрица протоколов и ограничений — [`../PROTOCOLS.md`](../PROTOCOLS.md), эксплуатация — [`../OPERATIONS.md`](../OPERATIONS.md), навигация — [`../README.md`](../README.md).
+
 ## Контракт для E04-S02 и E04-S03
 
 Версия `awg_direct_clients: 1` в /v1/capabilities означает поддержку операций standalone. Поле installed отражает обнаружение компонентов установки. Только peers_observed подтверждает успешное чтение конфигурации и списка ключей awg0. Список содержит пересечение именованных peers с runtime. Наличие peer не подтверждает handshake, трафик или возможность экспорта.

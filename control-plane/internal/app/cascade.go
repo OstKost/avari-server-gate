@@ -465,6 +465,34 @@ func (a *App) handleAvailability(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handlePublicTopology отдаёт публичный снимок доступности для лендинга:
+// те же данные, что видит роль user, без admin_only узлов и без секретов.
+func (a *App) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	now := a.now()
+	nodes, err := a.Store.ListNodesWithCapabilities(ctx)
+	if err != nil {
+		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	protocols := []map[string]any{}
+	for _, proto := range []string{"mieru", "hy2", "awg"} {
+		state, _ := a.Store.GetCascadeState(ctx, proto)
+		comp := a.computeCascade(ctx, proto, nodes, state, false, now)
+		protocols = append(protocols, map[string]any{
+			"protocol": proto,
+			"direct":   a.directAvailability(proto, nodes, false),
+			"cascade":  comp.availabilityJSON(),
+		})
+	}
+	w.Header().Set("Cache-Control", "public, max-age=10")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"generated_at": fmtTS(now),
+		"role":         "user",
+		"protocols":    protocols,
+	})
+}
+
 // --- Admin cascades ---
 
 func (a *App) cascadeProtocolViews(ctx context.Context, now time.Time) []map[string]any {

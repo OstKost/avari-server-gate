@@ -10,6 +10,7 @@ import './ds/css/lk.css';
 import './ds/css/admin.css';
 import './ds/css/tma.css';
 import './app.css';
+import './landing.css';
 import { readStoredTheme } from './ds/ui';
 
 document.documentElement.dataset.theme = readStoredTheme();

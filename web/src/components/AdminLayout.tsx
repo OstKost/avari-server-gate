@@ -33,6 +33,13 @@ const CONTOUR_NAV: NavItem[] = [
     matches: (p) => p === '/admin' || p === '/admin/monitoring',
   },
   {
+    key: 'pult',
+    to: '/admin/pult',
+    label: 'Пульт',
+    icon: 'route',
+    matches: (p) => p === '/admin/pult',
+  },
+  {
     key: 'registrations',
     to: '/admin/registrations',
     label: 'Заявки',

@@ -81,3 +81,14 @@ argon2:
   memory_kib: 65536
   iterations: 1
   parallelism: 4
+
+# MCP-агенты (MVP): персональные bearer-токены avm_... и двухфазное создание
+# профилей с подтверждением в Web ЛК. По умолчанию выключено.
+# Agent API (/agent/v1/*) слушает тот же 127.0.0.1:8099 и наружу через nginx
+# не проксируется; публичный вход — /mcp через standalone avari-server-gate-mcp.
+mcp:
+  enabled: false
+  token_ttl_days: 90
+  action_ttl_minutes: 10
+  max_pending_actions: 5
+  rate_per_minute: 60

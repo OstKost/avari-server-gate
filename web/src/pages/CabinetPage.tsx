@@ -227,6 +227,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         }}
         availability={portal.availability}
         profiles={portal.profiles}
+        quota={user.quotas}
         onCreate={handleCreate}
         busy={portal.createBusy}
         error={portal.createError}

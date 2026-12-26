@@ -91,6 +91,11 @@ const CODE_MESSAGES: Partial<Record<ClientErrorCode, string>> = {
   IDEMPOTENCY_CONFLICT: 'Повторный запрос с другим содержимым. Обновите страницу.',
   REGISTRATION_ALREADY_DECIDED: 'Заявка уже обработана.',
   REGISTRATION_NOT_APPROVED: 'Заявка ещё не одобрена.',
+  MCP_TOKEN_NOT_FOUND: 'MCP-токен не найден. Обновите список.',
+  MCP_ACTION_NOT_FOUND: 'Заявка агента не найдена. Обновите список.',
+  MCP_ACTION_EXPIRED: 'Срок действия заявки истёк или токен был отозван. Попросите агента создать заявку заново.',
+  MCP_ACTION_CONFLICT: 'Заявка уже обработана или её состояние изменилось. Обновите список.',
+  MCP_PENDING_LIMIT: 'Слишком много заявок агента в ожидании подтверждения. Подтвердите или отклоните их.',
   INTERNAL_ERROR: 'Внутренняя ошибка Control Plane.',
   UNKNOWN: 'Не удалось выполнить запрос.',
 };

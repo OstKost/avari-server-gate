@@ -14,6 +14,11 @@ import type {
   CreateProfileRequest,
   CreateProfileResponse,
   LoginRequest,
+  MCPAction,
+  MCPActionListResponse,
+  MCPActionStatus,
+  MCPTokenCreatedResponse,
+  MCPTokenListResponse,
   MeResponse,
   MyRegistrationResponse,
   Node,
@@ -206,6 +211,45 @@ export class Api {
     return this.http.request<MyRegistrationResponse>('/v1/me/registration').then((r) => r.data);
   }
 
+  // ---- MCP agents ----
+  listMcpTokens(): Promise<MCPTokenListResponse> {
+    return this.http.request<MCPTokenListResponse>('/v1/me/mcp/tokens').then((r) => r.data);
+  }
+
+  createMcpToken(name: string): Promise<MCPTokenCreatedResponse> {
+    return this.http
+      .request<MCPTokenCreatedResponse>('/v1/me/mcp/tokens', { method: 'POST', body: { name }, idempotency: false })
+      .then((r) => r.data);
+  }
+
+  revokeMcpToken(tokenId: string): Promise<void> {
+    return this.http
+      .request<void>(`/v1/me/mcp/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE', idempotency: false })
+      .then(() => undefined);
+  }
+
+  listMcpActions(status?: MCPActionStatus): Promise<MCPActionListResponse> {
+    return this.http.request<MCPActionListResponse>('/v1/me/mcp/actions', { query: { status } }).then((r) => r.data);
+  }
+
+  approveMcpAction(actionId: string): Promise<MCPAction> {
+    return this.http
+      .request<MCPAction>(`/v1/me/mcp/actions/${encodeURIComponent(actionId)}/approve`, {
+        method: 'POST',
+        idempotency: false,
+      })
+      .then((r) => r.data);
+  }
+
+  rejectMcpAction(actionId: string): Promise<MCPAction> {
+    return this.http
+      .request<MCPAction>(`/v1/me/mcp/actions/${encodeURIComponent(actionId)}/reject`, {
+        method: 'POST',
+        idempotency: false,
+      })
+      .then((r) => r.data);
+  }
+
   /** Отмечает первый вход в веб-кабинет или TMA; повторные вызовы идемпотентны. */
   recordVisit(surface: 'cabinet' | 'tma'): Promise<RecordVisitResponse> {
     return this.http
@@ -216,6 +260,10 @@ export class Api {
   // ---- Availability / profiles ----
   getAvailability(signal?: AbortSignal): Promise<AvailabilityResponse> {
     return this.http.request<AvailabilityResponse>('/v1/availability', { signal }).then((r) => r.data);
+  }
+
+  getPublicTopology(signal?: AbortSignal): Promise<AvailabilityResponse> {
+    return this.http.request<AvailabilityResponse>('/v1/public/topology', { signal, auth: false }).then((r) => r.data);
   }
 
   listProfiles(
