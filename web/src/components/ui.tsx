@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from 'react';
 import { errorMessage } from '../api/errors';
 import { STATUS_LABELS, type ProfileStatus } from '../api/types';
 import {
@@ -96,6 +96,7 @@ export function Button({
   variant = 'primary',
   size = 'md',
   busy,
+  icon,
   children,
   disabled,
   ...rest
@@ -103,12 +104,14 @@ export function Button({
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'sm' | 'md';
   busy?: boolean;
+  icon?: ComponentProps<typeof Btn>['icon'];
 }) {
   return (
     <Btn
       variant={variant}
       size={size === 'sm' ? 'sm' : undefined}
       busy={busy}
+      icon={icon}
       disabled={disabled}
       {...rest}
     >

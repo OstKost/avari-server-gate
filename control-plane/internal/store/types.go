@@ -170,6 +170,7 @@ type Profile struct {
 	ID             string
 	UserID         string
 	Label          *string
+	TechnicalName  string
 	Protocol       string
 	Route          string
 	NodeID         string
@@ -282,6 +283,60 @@ type RecoveryOutbox struct {
 	CreatedAt      time.Time
 	ExpiresAt      time.Time
 	SentAt         *time.Time
+}
+
+// StepUpChallenge — одноразовый запрос подтверждения личности (кнопка в
+// Telegram-боте или код). Хранится только keyed-hash кода.
+type StepUpChallenge struct {
+	ID             string
+	UserID         string
+	SessionID      string
+	TelegramUserID string
+	Summary        string
+	CodeHash       string
+	Status         string // pending|confirmed|consumed|failed|expired|cancelled
+	Attempts       int
+	FailureReason  string
+	MessageChatID  string
+	MessageID      string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	ConfirmedAt    *time.Time
+	ConsumedAt     *time.Time
+	FailedAt       *time.Time
+}
+
+// StepUpOutbox — зашифрованный код подтверждения для доставки avari-bot.
+type StepUpOutbox struct {
+	ID             string
+	ChallengeID    string
+	UserID         string
+	TelegramUserID string
+	Summary        string
+	CodeCiphertext []byte
+	Status         string // pending|claimed|sent|failed
+	Attempts       int
+	ClaimedAt      *time.Time
+	LeaseUntil     *time.Time
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	SentAt         *time.Time
+	MessageID      string
+}
+
+// TelegramMessageAction — команда боту удалить сообщение подтверждения или
+// заменить его на сообщение о неудаче.
+type TelegramMessageAction struct {
+	ID         string
+	ChatID     string
+	MessageID  string
+	Action     string // delete|fail
+	Status     string // pending|claimed|done|failed
+	Attempts   int
+	ClaimedAt  *time.Time
+	LeaseUntil *time.Time
+	CreatedAt  time.Time
+	DoneAt     *time.Time
 }
 
 // AdminNotification — уведомление администратору для доставки через avari-bot.

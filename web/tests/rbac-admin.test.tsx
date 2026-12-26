@@ -82,7 +82,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     expect(h.engine.state.users.find((u) => u.login === 'to_reject')!.status).toBe('rejected');
   });
 
-  it('handles 401 refresh and 403 STEP_UP_REQUIRED: opens step-up dialog and retries after password confirmation', async () => {
+  it('handles 401 refresh and 403 STEP_UP_REQUIRED: подтверждает кодом из Telegram и повторяет действие', async () => {
     const user = userEvent.setup();
     let now = Date.UTC(2026, 11, 24, 12, 0, 0);
     const h = setupHarness({ now: () => now, applyDelayMs: 20 });
@@ -90,7 +90,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     h.renderApp('/admin/registrations');
     await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
 
-    // Уходим на 31 минуту: access истёк (15 мин), auth_time устарел (30 мин).
+    // Уходим на 31 минуту: access истёк (15 мин), auth_time устарел (10 мин).
     now += 31 * 60_000;
     h.mockFetch.calls.length = 0;
     const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
@@ -98,26 +98,82 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const dialog1 = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
     await user.click(within(dialog1).getByRole('button', { name: 'Одобрить' }));
 
-    const stepUpDialog = await screen.findByRole('dialog', { name: 'Подтверждение личности (step-up)' }, { timeout: 3000 });
+    const stepUpDialog = await screen.findByRole('dialog', { name: 'Подтверждение действия' }, { timeout: 3000 });
     // 401 → refresh, затем 403 STEP_UP_REQUIRED
     expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/refresh')).toHaveLength(1);
+    await waitFor(() => expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/step-up/otp')).toHaveLength(1));
 
-    const passwordInput = within(stepUpDialog).getByLabelText('Пароль');
-    await user.type(passwordInput, 'WRONG_PASSWORD_EXAMPLE');
+    const codeInput = await within(stepUpDialog).findByLabelText('Код из Telegram');
+    await user.type(codeInput, '000000');
     await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить' }));
-    expect(await within(stepUpDialog).findByRole('alert')).toHaveTextContent('Неверный логин или пароль');
-    expect(screen.getByRole('dialog', { name: 'Подтверждение личности (step-up)' })).toBeInTheDocument();
+    expect(await within(stepUpDialog).findByRole('alert')).toHaveTextContent('Неверный или просроченный одноразовый код');
+    expect(screen.getByRole('dialog', { name: 'Подтверждение действия' })).toBeInTheDocument();
 
-    await user.clear(passwordInput);
-    await user.type(passwordInput, EXAMPLE_PASSWORDS.admin);
+    await user.clear(codeInput);
+    await user.type(codeInput, '123456');
     await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить' }));
 
     expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение личности (step-up)' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение действия' })).not.toBeInTheDocument());
     expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/step-up')).toHaveLength(2);
     // approve: 401 (expired access) → refresh → 403 STEP_UP_REQUIRED → step-up → повтор → 202
     expect(h.mockFetch.calls.filter((c) => c.path.endsWith('/approve'))).toHaveLength(3);
     expect(h.engine.state.users.find((u) => u.login === 'waiting_user')!.status).toBe('active');
+  });
+
+  it('подтверждение кнопкой в боте автоматически завершает step-up по polling', async () => {
+    const user = userEvent.setup();
+    let now = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const h = setupHarness({ now: () => now, applyDelayMs: 20 });
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/registrations');
+    await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
+
+    now += 31 * 60_000;
+    const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
+    await user.click(within(card).getByRole('button', { name: 'Одобрить' }));
+    const dialog1 = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await user.click(within(dialog1).getByRole('button', { name: 'Одобрить' }));
+    await screen.findByRole('dialog', { name: 'Подтверждение действия' }, { timeout: 3000 });
+    await waitFor(() => expect(h.engine.latestStepUpChallenge()).toBeTruthy());
+    const challenge = h.engine.latestStepUpChallenge()!;
+    expect(h.engine.confirmStepUpChallenge(challenge.challengeId)).toBe(true);
+
+    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/, {}, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение действия' })).not.toBeInTheDocument());
+    expect(
+      h.mockFetch.calls.some(
+        (c) =>
+          c.path === '/v1/auth/step-up' &&
+          typeof c.body === 'string' &&
+          c.body.includes('"method":"telegram_confirm"'),
+      ),
+    ).toBe(true);
+  });
+
+  it('step-up dialog переключается на пароль как запасной вариант', async () => {
+    const user = userEvent.setup();
+    let now = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const h = setupHarness({ now: () => now, applyDelayMs: 20 });
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/registrations');
+    await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
+
+    now += 31 * 60_000;
+    const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
+    await user.click(within(card).getByRole('button', { name: 'Одобрить' }));
+    const dialog1 = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await user.click(within(dialog1).getByRole('button', { name: 'Одобрить' }));
+    const stepUpDialog = await screen.findByRole('dialog', { name: 'Подтверждение действия' }, { timeout: 3000 });
+    await within(stepUpDialog).findByLabelText('Код из Telegram');
+    await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить паролем или passkey' }));
+
+    const passwordInput = await within(stepUpDialog).findByLabelText('Пароль');
+    await user.type(passwordInput, EXAMPLE_PASSWORDS.admin);
+    await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить' }));
+    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение действия' })).not.toBeInTheDocument());
+    expect(h.mockFetch.calls.some((c) => c.path === '/v1/auth/step-up' && typeof c.body === 'string' && c.body.includes('"method":"password"'))).toBe(true);
   });
 
   it('shows bootstrap status in admin list and retry only for approved awaiting_node/failed', async () => {

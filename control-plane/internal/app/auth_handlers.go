@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"regexp"
@@ -158,16 +159,25 @@ func (a *App) requireAdmin(w http.ResponseWriter, r *http.Request, ac *authConte
 	return true
 }
 
+func (a *App) requireFreshStepUp(w http.ResponseWriter, r *http.Request, ac *authContext) bool {
+	now := a.now()
+	if ac.AuthTime.IsZero() || now.Sub(ac.AuthTime) > a.Cfg.StepUpMaxAge() || now.Before(ac.AuthTime.Add(-time.Minute)) {
+		a.writeError(w, r, errf(http.StatusForbidden, "STEP_UP_REQUIRED", "Fresh step-up confirmation is required"))
+		return false
+	}
+	return true
+}
+
 func (a *App) requireStepUp(w http.ResponseWriter, r *http.Request, ac *authContext, confirm bool) bool {
 	if ac.User.Role != "admin" || ac.User.Status != "active" {
 		a.writeError(w, r, errf(http.StatusForbidden, "ADMIN_ONLY", "Administrator role required"))
 		return false
 	}
-	if !confirm || ac.AuthTime.IsZero() || a.now().Sub(ac.AuthTime) > a.Cfg.StepUpMaxAge() || a.now().Before(ac.AuthTime.Add(-time.Minute)) {
+	if !confirm {
 		a.writeError(w, r, errf(http.StatusForbidden, "STEP_UP_REQUIRED", "Fresh step-up confirmation is required"))
 		return false
 	}
-	return true
+	return a.requireFreshStepUp(w, r, ac)
 }
 
 // issueSession создаёт сессию, refresh-токен, access JWT и возвращает тело SessionResponse.
@@ -541,6 +551,34 @@ func (a *App) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (a *App) completeStepUp(w http.ResponseWriter, r *http.Request, ac *authContext, method string, authTime time.Time) {
+	ctx := r.Context()
+	now := a.now()
+	if authTime.IsZero() {
+		authTime = now
+	}
+	if ac.Session != nil && ac.Session.AuthTime.After(authTime) {
+		authTime = ac.Session.AuthTime
+	}
+	if err := a.Store.UpdateSessionAuthTime(ctx, ac.Session.ID, authTime); err != nil {
+		a.writeError(w, r, errf(http.StatusUnauthorized, "SESSION_EXPIRED", "Session expired"))
+		return
+	}
+	access, e := a.signAccess(ac.User, ac.Session.ID, authTime)
+	if e != nil {
+		a.writeError(w, r, e)
+		return
+	}
+	a.audit(ctx, r, ac, "auth.step_up", "user", ac.User.ID, "", "success", auditMeta{"method": method})
+	setNoStore(w)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"access_token": access,
+		"token_type":   "Bearer",
+		"expires_in":   int(a.Cfg.AccessTTL().Seconds()),
+		"auth_time":    fmtTS(authTime),
+	})
+}
+
 func (a *App) handleStepUp(w http.ResponseWriter, r *http.Request) {
 	ac, ok := a.requireAuth(w, r)
 	if !ok {
@@ -549,16 +587,15 @@ func (a *App) handleStepUp(w http.ResponseWriter, r *http.Request) {
 	if !a.requireActive(w, r, ac) {
 		return
 	}
-	ip := clientIP(r)
 	if ok, retry := a.allowRate("stepup:user:"+ac.User.ID, 10, time.Minute); !ok {
 		a.writeError(w, r, rateError(retry))
 		return
 	}
-	_ = ip
 	var req struct {
 		Method      string         `json:"method"`
 		Password    string         `json:"password"`
 		ChallengeID string         `json:"challenge_id"`
+		Code        string         `json:"code"`
 		Credential  map[string]any `json:"credential"`
 	}
 	if _, e := decodeJSONBody(r, &req, false); e != nil {
@@ -566,6 +603,8 @@ func (a *App) handleStepUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	now := a.now()
+	authTime := now
 	switch req.Method {
 	case "password":
 		if req.Password == "" {
@@ -584,7 +623,6 @@ func (a *App) handleStepUp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ch, err := a.Store.GetPasskeyChallenge(ctx, req.ChallengeID)
-		now := a.now()
 		if err != nil || ch.UsedAt != nil || !ch.ExpiresAt.After(now) || (ch.Kind != "login" && ch.Kind != "stepup") {
 			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CREDENTIALS", "Invalid passkey challenge"))
 			return
@@ -610,28 +648,71 @@ func (a *App) handleStepUp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = a.Store.UpdatePasskeyUsage(ctx, pk.ID, newCount, now)
+	case "telegram_otp":
+		if strings.TrimSpace(req.ChallengeID) == "" || strings.TrimSpace(req.Code) == "" {
+			a.writeError(w, r, badRequest("challenge_id and code are required"))
+			return
+		}
+		ch, err := a.Store.GetStepUpChallenge(ctx, req.ChallengeID)
+		if err != nil || ch.UserID != ac.User.ID || ch.SessionID != ac.Session.ID {
+			a.audit(ctx, r, ac, "auth.step_up", "user", ac.User.ID, "", "denied", auditMeta{"method": "telegram_otp", "reason": "invalid_challenge"})
+			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Invalid or expired code"))
+			return
+		}
+		if ch.Status != "pending" || !ch.ExpiresAt.After(now) {
+			if ch.Status == "pending" && !ch.ExpiresAt.After(now) {
+				_ = a.expireStepUpChallenges(ctx, now)
+			}
+			a.audit(ctx, r, ac, "auth.step_up", "user", ac.User.ID, "", "denied", auditMeta{"method": "telegram_otp", "reason": "expired"})
+			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Invalid or expired code"))
+			return
+		}
+		code := sanitizeStepUpCode(req.Code)
+		expected := a.stepUpCodeHash(ch.ID, code)
+		if code == "" || subtle.ConstantTimeCompare([]byte(expected), []byte(ch.CodeHash)) != 1 {
+			_, failed, _, rerr := a.Store.RecordStepUpFailure(ctx, ch.ID, now, stepUpMaxAttempts)
+			if rerr == nil && failed {
+				a.notifyStepUpFailure(ctx, ch, now)
+			}
+			a.audit(ctx, r, ac, "auth.step_up", "user", ac.User.ID, "", "denied", auditMeta{"method": "telegram_otp", "reason": "invalid_code"})
+			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Invalid or expired code"))
+			return
+		}
+		wasPending := ch.Status == "pending"
+		consumedAt, consumed, cerr := a.Store.ConsumeStepUpChallenge(ctx, ch.ID, false, now)
+		if cerr != nil || !consumed {
+			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Invalid or expired code"))
+			return
+		}
+		if wasPending {
+			a.notifyStepUpSuccess(ctx, ch, now)
+		}
+		authTime = consumedAt
+	case "telegram_confirm":
+		if strings.TrimSpace(req.ChallengeID) == "" {
+			a.writeError(w, r, badRequest("challenge_id is required"))
+			return
+		}
+		ch, err := a.Store.GetStepUpChallenge(ctx, req.ChallengeID)
+		if err != nil || ch.UserID != ac.User.ID || ch.SessionID != ac.Session.ID {
+			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Invalid or expired confirmation"))
+			return
+		}
+		if ch.Status != "confirmed" && ch.Status != "consumed" {
+			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Confirmation is not approved yet"))
+			return
+		}
+		consumedAt, consumed, cerr := a.Store.ConsumeStepUpChallenge(ctx, ch.ID, true, now)
+		if cerr != nil || !consumed {
+			a.writeError(w, r, errf(http.StatusUnauthorized, "INVALID_CODE", "Confirmation expired"))
+			return
+		}
+		authTime = consumedAt
 	default:
-		a.writeError(w, r, badRequest("method must be password or passkey"))
+		a.writeError(w, r, badRequest("method must be password, passkey, telegram_otp or telegram_confirm"))
 		return
 	}
-	now := a.now()
-	if err := a.Store.UpdateSessionAuthTime(ctx, ac.Session.ID, now); err != nil {
-		a.writeError(w, r, errf(http.StatusUnauthorized, "SESSION_EXPIRED", "Session expired"))
-		return
-	}
-	access, e := a.signAccess(ac.User, ac.Session.ID, now)
-	if e != nil {
-		a.writeError(w, r, e)
-		return
-	}
-	a.audit(ctx, r, ac, "auth.step_up", "user", ac.User.ID, "", "success", auditMeta{"method": req.Method})
-	setNoStore(w)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"access_token": access,
-		"token_type":   "Bearer",
-		"expires_in":   int(a.Cfg.AccessTTL().Seconds()),
-		"auth_time":    fmtTS(now),
-	})
+	a.completeStepUp(w, r, ac, req.Method, authTime)
 }
 
 // --- Telegram ---

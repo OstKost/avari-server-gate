@@ -73,6 +73,29 @@ type Store interface {
 	AckRecoveryOutbox(ctx context.Context, id string, now time.Time) (bool, error)
 	FailRecoveryOutbox(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
 
+	// Step-up OTP/button challenges and Telegram message lifecycle
+	CreateStepUpChallenge(ctx context.Context, c *StepUpChallenge) error
+	GetStepUpChallenge(ctx context.Context, id string) (*StepUpChallenge, error)
+	ListPendingStepUpChallenges(ctx context.Context, userID, sessionID string) ([]StepUpChallenge, error)
+	ConfirmStepUpChallenge(ctx context.Context, id string, now time.Time) (bool, error)
+	ConsumeStepUpChallenge(ctx context.Context, id string, requireConfirmed bool, now time.Time) (time.Time, bool, error)
+	RecordStepUpFailure(ctx context.Context, id string, now time.Time, maxAttempts int) (attempts int, failed bool, updated bool, err error)
+	FailStepUpChallenge(ctx context.Context, id, reason string, now time.Time) (bool, error)
+	CancelStepUpChallenge(ctx context.Context, id, reason string, now time.Time) (bool, error)
+	ExpireStepUpChallenges(ctx context.Context, now time.Time) ([]StepUpChallenge, error)
+	UpdateStepUpMessage(ctx context.Context, id, chatID, messageID string) error
+
+	CreateStepUpOutbox(ctx context.Context, item *StepUpOutbox) error
+	DeleteStepUpOutboxByChallenge(ctx context.Context, challengeID string) error
+	ClaimStepUpOutbox(ctx context.Context, now time.Time, lease time.Duration) (*StepUpOutbox, error)
+	AckStepUpOutbox(ctx context.Context, id, messageID string, now time.Time) (bool, error)
+	FailStepUpOutbox(ctx context.Context, id string, now time.Time, maxAttempts int) (finalFailure bool, ok bool, err error)
+
+	CreateTelegramMessageAction(ctx context.Context, a *TelegramMessageAction) error
+	ClaimTelegramMessageAction(ctx context.Context, now time.Time, lease time.Duration) (*TelegramMessageAction, error)
+	AckTelegramMessageAction(ctx context.Context, id string, now time.Time) (bool, error)
+	FailTelegramMessageAction(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
+
 	// Admin Telegram notifications outbox
 	CreateAdminNotification(ctx context.Context, n *AdminNotification) error
 	ClaimAdminNotification(ctx context.Context, now time.Time, lease time.Duration) (*AdminNotification, error)
@@ -107,6 +130,7 @@ type Store interface {
 	GetProfile(ctx context.Context, id string) (*Profile, error)
 	ListProfiles(ctx context.Context, f ProfileFilter) ([]Profile, string, error)
 	UpdateProfile(ctx context.Context, p *Profile, expectedRevision int64) error
+	ListProfileTechnicalNames(ctx context.Context, userID string) ([]string, error)
 	CountUserProfiles(ctx context.Context, userID string) (total int, byProtocol map[string]int, err error)
 	GetCredential(ctx context.Context, id string) (*Credential, error)
 	GetCredentialByProfileID(ctx context.Context, profileID string) (*Credential, error)

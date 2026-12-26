@@ -9,6 +9,7 @@ export interface TelegramWebAppLike {
   initData: string;
   ready: () => void;
   expand: () => void;
+  openTelegramLink?: (url: string) => void;
 }
 
 declare global {
@@ -93,6 +94,23 @@ export async function initTelegramWebApp(doc: Document = document): Promise<Tele
   wa.ready();
   wa.expand();
   return wa;
+}
+
+/** Открывает чат с ботом внутри Telegram (если доступно) или в новой вкладке. */
+export function openTelegramBotChat(botUsername: string): void {
+  const username = botUsername.replace(/^@/, '').trim();
+  if (!username) return;
+  const url = `https://t.me/${encodeURIComponent(username)}`;
+  const wa = getTelegramWebApp();
+  try {
+    if (wa?.openTelegramLink) {
+      wa.openTelegramLink(url);
+      return;
+    }
+  } catch {
+    // fall through to window.open
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 /** Сырая строка initData (query-string) для серверной HMAC-проверки. */

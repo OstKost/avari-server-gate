@@ -63,6 +63,7 @@ type Settings struct {
 	AccessTTLMinutes             int `yaml:"access_ttl_minutes"`
 	RefreshTTLHours              int `yaml:"refresh_ttl_hours"`
 	StepUpMaxAgeMinutes          int `yaml:"step_up_max_age_minutes"`
+	StepUpOTPTTLMinutes          int `yaml:"step_up_otp_ttl_minutes"`
 	OTPTTLMinutes                int `yaml:"otp_ttl_minutes"`
 	AdminCodeTTLMinutes          int `yaml:"admin_code_ttl_minutes"`
 	TelegramLinkTTLMinutes       int `yaml:"telegram_link_ttl_minutes"`
@@ -132,7 +133,8 @@ func Default() *Config {
 			AuthDateMaxAgeSeconds:        900,
 			AccessTTLMinutes:             15,
 			RefreshTTLHours:              720,
-			StepUpMaxAgeMinutes:          30,
+			StepUpMaxAgeMinutes:          10,
+			StepUpOTPTTLMinutes:          10,
 			OTPTTLMinutes:                10,
 			AdminCodeTTLMinutes:          30,
 			TelegramLinkTTLMinutes:       10,
@@ -282,6 +284,9 @@ func (c *Config) RefreshTTL() time.Duration {
 }
 func (c *Config) StepUpMaxAge() time.Duration {
 	return time.Duration(c.Settings.StepUpMaxAgeMinutes) * time.Minute
+}
+func (c *Config) StepUpOTPTTL() time.Duration {
+	return time.Duration(c.Settings.StepUpOTPTTLMinutes) * time.Minute
 }
 func (c *Config) AuthDateMaxAge() time.Duration {
 	return time.Duration(c.Settings.AuthDateMaxAgeSeconds) * time.Second

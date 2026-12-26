@@ -261,7 +261,9 @@ func TestBotMCPConfirmationsApproveRejectAndExport(t *testing.T) {
 	if !ok || artifact["config_base64"] == "" || artifact["qr_png_base64"] == "" {
 		t.Fatalf("export decision missing artifact: %v", edm)
 	}
-	if !strings.HasPrefix(artifact["filename"].(string), "avari-") || artifact["qr_available"] != true {
+	filename := artifact["filename"].(string)
+	base := strings.TrimSuffix(filename, ".conf")
+	if filename == base || len(base) > 15 || !strings.Contains(base, "-awg-d-") || artifact["qr_available"] != true {
 		t.Fatalf("bad export artifact metadata: %v", artifact)
 	}
 	// Артефакт остаётся доступен для MCP resources (бот не потребляет).

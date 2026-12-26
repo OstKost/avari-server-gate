@@ -14,8 +14,8 @@ import {
   DEVICES,
   PROTO_LABEL,
   PROTO_SHORT,
-  buildProfileName,
   guessDevice,
+  nextProfileName,
   randomKeyTitleExample,
   randomKeyTitleSuggestions,
 } from './names';
@@ -96,14 +96,17 @@ export function CreateKeySheet({
 
   const previewName = useMemo(
     () =>
-      buildProfileName({
-        serverName: selectedNode?.display_name ?? 'Auto',
-        country: selectedNode?.country ?? 'XX',
-        protocol,
-        route,
-        device: guessDevice(title),
-      }),
-    [selectedNode, protocol, route, title],
+      nextProfileName(
+        {
+          serverName: selectedNode?.display_name ?? 'Auto',
+          country: selectedNode?.country ?? 'XX',
+          protocol,
+          route,
+          device: guessDevice(title),
+        },
+        profiles.map((p) => p.technical_name),
+      ),
+    [profiles, selectedNode, protocol, route, title],
   );
 
   const existingLabels = useMemo(
@@ -436,8 +439,8 @@ export function CreateKeySheet({
             {previewName}
           </code>
           <p className="field__hint">
-            Формируется автоматически из сервера, страны, протокола, маршрута и типа устройства (по названию ключа) —
-            используется в комментарии и имени файла конфигурации. Не сохраняется отдельно.
+            Короткое имя для файла и импорта: узел, протокол, маршрут и устройство (по названию ключа), до 15
+            ASCII-символов — совместимо с AmneziaWG на Android. Сохраняется в профиле автоматически.
           </p>
         </div>
 

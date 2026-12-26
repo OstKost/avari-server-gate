@@ -273,6 +273,7 @@ func TestReconcileOrphanGraceAndBreakglass(t *testing.T) {
 	if rec := e.refresh(&owner); rec.Code != 200 {
 		t.Fatalf("refresh after 25h: %d %s", rec.Code, rec.Body.String())
 	}
+	e.stepUp(&owner, "EXAMPLE_ONLY_Password_123")
 	_, _ = e.app.ReconcileOnce(ctx)
 	orphan, _ = e.st.GetCredential(ctx, "orphan-cred-1")
 	if orphan.State != "revoked" {

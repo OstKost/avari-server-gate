@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { MCPAdminOverview, MCPAdminToken } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
-import { StepUpDialog } from '../../components/StepUpDialog';
 import { ConfirmDialog, EmptyState, ErrorBanner, Spinner } from '../../components/ui';
 import { Badge, Btn, Icon, NoticeBox } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
@@ -324,7 +323,6 @@ export function AdminMcpPage() {
         </ConfirmDialog>
       )}
 
-      <StepUpDialog open={action.stepUpOpen} onClose={action.closeStepUp} onSubmit={action.submitStepUp} />
     </AdminLayout>
   );
 }

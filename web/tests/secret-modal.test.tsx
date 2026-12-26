@@ -75,7 +75,7 @@ describe('profile secret modal: POST only, no-store, QR, downloads, cleanup', ()
     // Скачивание .conf
     await user.click(within(dialog).getByRole('button', { name: 'Скачать .conf' }));
     expect(downloads.blobs).toHaveLength(1);
-    expect(downloads.blobs[0]!.name).toMatch(/^Bree-NL-AWG-Direct-Laptop\.conf$/);
+    expect(downloads.blobs[0]!.name).toMatch(/^br-awg-d-lt01\.conf$/);
     expect(await downloads.blobs[0]!.blob.text()).toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalled(), { timeout: 2500 });
 

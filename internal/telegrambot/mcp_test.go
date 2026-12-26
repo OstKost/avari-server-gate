@@ -18,7 +18,7 @@ func TestDecodeMCPArtifactSafety(t *testing.T) {
 	qr := append([]byte("\x89PNG\r\n\x1a\n"), []byte("qr-bytes")...)
 	sum := sha256.Sum256(cfg)
 	good := &cpMCPArtifact{
-		Filename:     "avari-11111111-1111-7111-8111-111111111111.conf",
+		Filename:     "br-awg-d-lt01.conf",
 		ContentType:  "text/plain",
 		ConfigBase64: base64.StdEncoding.EncodeToString(cfg),
 		QRPNGBase64:  base64.StdEncoding.EncodeToString(qr),
@@ -33,6 +33,10 @@ func TestDecodeMCPArtifactSafety(t *testing.T) {
 	bad := []*cpMCPArtifact{
 		{},
 		{Filename: "../etc/passwd", ConfigBase64: good.ConfigBase64},
+		{Filename: "Bree-NL-AWG-Direct-Laptop.conf", ConfigBase64: good.ConfigBase64},
+		{Filename: "br-awg-d-lt01-extra.conf", ConfigBase64: good.ConfigBase64},
+		{Filename: "br-awg-c-unknown01.conf", ConfigBase64: good.ConfigBase64},
+		{Filename: "rr-hy2-c-lt1000.conf", ConfigBase64: good.ConfigBase64},
 		{Filename: "avari-11111111-1111-7111-8111-111111111111.conf", ConfigBase64: "!!!not-base64!!!"},
 		{Filename: good.Filename, ConfigBase64: good.ConfigBase64, Size: 1},
 		{Filename: good.Filename, ConfigBase64: good.ConfigBase64, SHA256: strings.Repeat("0", 64)},
@@ -92,7 +96,7 @@ func TestMCPConfirmationDeliveryAndCallback(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"action": map[string]any{"action_id": body["action_id"], "tool": "prepare_export_profile", "status": "accepted"},
 				"artifact": map[string]any{
-					"filename": "avari-abcd1111-0000-7000-8000-000000000001.conf", "content_type": "text/plain",
+					"filename": "rv-hy2-c-lt01.yaml", "content_type": "text/plain",
 					"config_base64": base64.StdEncoding.EncodeToString(cfg), "qr_png_base64": base64.StdEncoding.EncodeToString(qr),
 					"qr_available": true, "size": len(cfg), "sha256": hex.EncodeToString(sum[:]),
 				},
@@ -150,7 +154,7 @@ func TestMCPConfirmationDeliveryAndCallback(t *testing.T) {
 		t.Fatalf("callback was not answered/edited")
 	}
 	docs := callsByMethod(calls, "sendDocument")
-	if len(docs) != 1 || docs[0].FileName != "avari-abcd1111-0000-7000-8000-000000000001.conf" || docs[0].FileSize != len("FAKE_CONFIG") {
+	if len(docs) != 1 || docs[0].FileName != "rv-hy2-c-lt01.yaml" || docs[0].FileSize != len("FAKE_CONFIG") {
 		t.Fatalf("sendDocument = %#v", docs)
 	}
 	photos := callsByMethod(calls, "sendPhoto")

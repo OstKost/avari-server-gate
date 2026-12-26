@@ -41,9 +41,9 @@
             '<p>Rivendell → Bree · 14,2 ГБ за месяц</p>' +
           '</div>' +
           '<div class="ml-mini-list">' +
-            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-laptop"></use></svg></span><span class="ml-mini-item__text"><strong>Ноутбук</strong><span>Rivendell-RU-AWG-Cascade-Laptop</span></span><span class="ml-mini-dot"></span></div>' +
-            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-hard-drive"></use></svg></span><span class="ml-mini-item__text"><strong>Домашний ПК</strong><span>Bree-NL-AWG-Direct-PC</span></span><span class="ml-mini-dot"></span></div>' +
-            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-phone"></use></svg></span><span class="ml-mini-item__text"><strong>Телефон</strong><span>Angmar-NL-Hy2-Direct-Phone</span></span><span class="ml-mini-dot ml-mini-dot--info"></span></div>' +
+            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-laptop"></use></svg></span><span class="ml-mini-item__text"><strong>Ноутбук</strong><span>rv-awg-c-lt01</span></span><span class="ml-mini-dot"></span></div>' +
+            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-hard-drive"></use></svg></span><span class="ml-mini-item__text"><strong>Домашний ПК</strong><span>br-awg-d-pc01</span></span><span class="ml-mini-dot"></span></div>' +
+            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-phone"></use></svg></span><span class="ml-mini-item__text"><strong>Телефон</strong><span>ag-hy2-d-ph01</span></span><span class="ml-mini-dot ml-mini-dot--info"></span></div>' +
           '</div>' +
         '</div>';
     },
@@ -228,13 +228,13 @@
      ====================================================================== */
 
   const LIST_ITEMS = [
-    { icon: 'laptop', title: 'Ноутбук', sub: 'Rivendell-RU-AWG-Cascade-Laptop', status: 'Работает', tone: 'ok', beacon: 'green', group: 0 },
-    { icon: 'hard-drive', title: 'Домашний ПК', sub: 'Bree-NL-AWG-Direct-PC', status: 'Работает', tone: 'ok', beacon: 'green', group: 0 },
-    { icon: 'phone', title: 'Телефон', sub: 'Angmar-NL-Hy2-Direct-Phone', status: 'Настраивается', tone: 'info', beacon: 'amber', group: 0 },
-    { icon: 'tablet', title: 'Старый планшет', sub: 'Isengard-FI-Hy2-Direct-Tablet', status: 'Отключён', tone: 'muted', beacon: 'red', group: 1 },
-    { icon: 'key', title: 'Резервный ключ', sub: 'Narsil-AWG-Direct-Router', status: 'Архив', tone: 'muted', beacon: 'muted', group: 1 },
-    { icon: 'globe', title: 'Гостевой профиль', sub: 'guest-awg-direct-bree', status: 'Отключён', tone: 'muted', beacon: 'red', group: 1 },
-    { icon: 'file', title: 'Тестовый ключ', sub: 'Angmar-Mieru-Direct-Phone', status: 'Архив', tone: 'muted', beacon: 'muted', group: 1 }
+    { icon: 'laptop', title: 'Ноутбук', sub: 'rv-awg-c-lt01', status: 'Работает', tone: 'ok', beacon: 'green', group: 0 },
+    { icon: 'hard-drive', title: 'Домашний ПК', sub: 'br-awg-d-pc01', status: 'Работает', tone: 'ok', beacon: 'green', group: 0 },
+    { icon: 'phone', title: 'Телефон', sub: 'ag-hy2-d-ph01', status: 'Настраивается', tone: 'info', beacon: 'amber', group: 0 },
+    { icon: 'tablet', title: 'Старый планшет', sub: 'is-hy2-d-tb01', status: 'Отключён', tone: 'muted', beacon: 'red', group: 1 },
+    { icon: 'key', title: 'Резервный ключ', sub: 'ns-awg-d-rt01', status: 'Архив', tone: 'muted', beacon: 'muted', group: 1 },
+    { icon: 'globe', title: 'Гостевой профиль', sub: 'br-awg-d-tv01', status: 'Отключён', tone: 'muted', beacon: 'red', group: 1 },
+    { icon: 'file', title: 'Тестовый ключ', sub: 'ag-mi-d-ph01', status: 'Архив', tone: 'muted', beacon: 'muted', group: 1 }
   ];
 
   function listItemHtml(item, index, grouped) {

@@ -4,8 +4,10 @@ import { downloadText } from '../../lib/download';
 import { secretDownloadExtension } from '../../lib/format';
 import { qrSvgDataUrl } from '../../lib/qr';
 import { Badge, Btn, Chip, ErrorBanner, Icon, NoticeBox, Sheet, copyToClipboard } from '../../ds/ui';
-import { PROTO_LABEL, buildProfileName, guessDevice } from './names';
+import { PROTO_LABEL, profileTechnicalName } from './names';
 import { activeExitFor, cascadeEntryFor } from './usePortal';
+
+export { profileTechnicalName };
 
 const FORMAT_LABELS: Record<SecretResponse['format'], string> = {
   awg_conf: 'AmneziaWG .conf',
@@ -20,17 +22,6 @@ const FORMAT_SHORT: Record<SecretResponse['format'], string> = {
   hysteria2_yaml: 'Hy2 .yaml',
   mieru_json: 'Mieru .json',
 };
-
-export function profileTechnicalName(profile: Profile): string {
-  const exit = profile.route === 'cascade' ? null : profile.node.display_name;
-  return buildProfileName({
-    serverName: profile.node.display_name || exit || 'Node',
-    country: profile.country,
-    protocol: profile.protocol,
-    route: profile.route,
-    device: guessDevice(profile.label),
-  });
-}
 
 export function SecretSheet({
   profile,

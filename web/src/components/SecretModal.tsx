@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Profile, SecretResponse } from '../api/types';
 import { downloadText } from '../lib/download';
-import { sanitizeFilenamePart, secretDownloadExtension } from '../lib/format';
+import { secretDownloadExtension } from '../lib/format';
 import { qrSvgDataUrl } from '../lib/qr';
+import { profileTechnicalName } from './portal/names';
 import { Badge, Button, ErrorBanner, Modal, Notice } from './ui';
 
 const FORMAT_LABELS: Record<SecretResponse['format'], string> = {
@@ -32,7 +33,7 @@ export function SecretModal({
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const extension = secretDownloadExtension(secret.format);
-  const baseName = `avari-${profile.protocol}-${profile.route}-${sanitizeFilenamePart(profile.label ?? profile.profile_id.slice(0, 8))}`;
+  const baseName = profileTechnicalName(profile);
 
   useEffect(() => {
     let cancelled = false;

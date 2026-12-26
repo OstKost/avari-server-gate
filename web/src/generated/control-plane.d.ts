@@ -151,17 +151,61 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Подтверждение личности для admin step-up
-         * @description Повторная проверка пароля или passkey обновляет `auth_time` текущей сессии.
-         *     Новый access JWT содержит обновлённый `auth_time` и действует 15 минут;
-         *     критические админ-мутации разрешены в течение 30 минут после `auth_time`
-         *     и требуют `confirm: true` в теле мутации. Для passkey используется challenge из
+         * Подтверждение личности (step-up) на 10 минут
+         * @description Подтверждает личность на 10 минут: пароль, passkey, код/кнопка из
+         *     Telegram-бота. Успешный шаг обновляет `auth_time` текущей сессии; новый
+         *     access JWT содержит обновлённый `auth_time` и действует 15 минут.
+         *     Пока `auth_time` не старше 10 минут, критические действия пользователей
+         *     выполняются без повторного подтверждения; админ-мутации дополнительно
+         *     требуют `confirm: true` в теле. Для passkey используется challenge из
          *     `POST /v1/auth/passkey/login/options` (kind `login`/`stepup`); отдельный
-         *     step-up options endpoint не требуется, CP проверяет принадлежность passkey
-         *     текущему пользователю.
+         *     step-up options endpoint не требуется. Для Telegram-кода/кнопки заявка
+         *     создаётся `POST /v1/auth/step-up/otp`.
          */
         post: operations["stepUpSession"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/step-up/otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Запросить подтверждение через Telegram-бота (кнопка + код)
+         * @description Создаёт заявку подтверждения, привязанную к текущей сессии, и отправляет
+         *     в Telegram-бот сообщение с кнопкой «Подтвердить» и одноразовым кодом.
+         *     Требуется привязанный Telegram. Повторный запрос отменяет предыдущую
+         *     ожидающую заявку и отправляет новое сообщение. В режиме доставки `poll`
+         *     сообщение отправляет бот через outbox.
+         */
+        post: operations["requestStepUpOtp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/step-up/otp/{challenge_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Статус заявки подтверждения через Telegram */
+        get: operations["getStepUpOtpStatus"];
+        put?: never;
+        post?: never;
+        /** Отменить заявку подтверждения через Telegram */
+        delete: operations["cancelStepUpOtp"];
         options?: never;
         head?: never;
         patch?: never;
@@ -836,7 +880,7 @@ export interface paths {
         put?: never;
         /**
          * Одобрить заявку и запустить bootstrap AWG Direct профиль
-         * @description Требует step-up (`auth_time` ≤ 30 минут) и `confirm: true`. При одобрении CP:
+         * @description Требует step-up (`auth_time` ≤ 10 минут) и `confirm: true`. При одобрении CP:
          *     1) переводит заявку в `approved`;
          *     2) выбирает здоровый `direct`-узел с протоколом `awg` по политике размещения
          *        (Mithlond исключён для обычного пользователя, не fallback);
@@ -1288,7 +1332,7 @@ export interface components {
          * @description Машиночитаемый код ошибки.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "MCP_TOKEN_NOT_FOUND" | "MCP_ACTION_NOT_FOUND" | "MCP_ACTION_EXPIRED" | "MCP_ACTION_CONFLICT" | "MCP_PENDING_LIMIT" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "MCP_TOKEN_NOT_FOUND" | "MCP_ACTION_NOT_FOUND" | "MCP_ACTION_EXPIRED" | "MCP_ACTION_CONFLICT" | "MCP_PENDING_LIMIT" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "TELEGRAM_DELIVERY_FAILED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "INTERNAL_ERROR";
         ErrorResponse: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -1439,7 +1483,13 @@ export interface components {
         };
         StepUpRequest: {
             /** @enum {string} */
-            method?: "password" | "passkey";
+            method?: "password" | "passkey" | "telegram_otp" | "telegram_confirm";
+            /** Format: uuid */
+            challenge_id?: string;
+            code?: string;
+            credential?: {
+                [key: string]: unknown;
+            };
         } & ({
             /** @enum {string} */
             method: "password";
@@ -1453,7 +1503,43 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+        } | {
+            /** @enum {string} */
+            method: "telegram_otp";
+            /** Format: uuid */
+            challenge_id: string;
+            code: string;
+        } | {
+            /** @enum {string} */
+            method: "telegram_confirm";
+            /** Format: uuid */
+            challenge_id: string;
         });
+        StepUpOtpRequest: {
+            /** @description Краткое описание действия для сообщения бота (не является доказательством). */
+            summary?: string;
+        };
+        StepUpOtpResponse: {
+            /** Format: uuid */
+            challenge_id: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @example 30 */
+            resend_after_seconds: number;
+            /** @description Username бота без @ (может быть пустым). */
+            bot_username?: string;
+            /** @enum {string} */
+            delivery: "direct" | "poll";
+        };
+        StepUpOtpStatusResponse: {
+            /** Format: uuid */
+            challenge_id: string;
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "consumed" | "failed" | "expired" | "cancelled";
+            /** Format: date-time */
+            expires_at: string;
+            failure_reason?: string;
+        };
         StepUpResponse: {
             /** @example EXAMPLE_ACCESS_JWT_NOT_A_REAL_TOKEN */
             access_token: string;
@@ -1624,6 +1710,11 @@ export interface components {
             node_id?: string | null;
             node_display_name?: string | null;
             country?: string | null;
+            /**
+             * @description Техническое имя bootstrap-профиля (для имени скачиваемого файла).
+             * @example ns-awg-d-pc01
+             */
+            technical_name?: string | null;
             /** Format: uuid */
             operation_id?: string | null;
             /** @description Причина awaiting_node/failed (например, NO_ELIGIBLE_NODE/NODE_CAPACITY_EXCEEDED), без секретов. */
@@ -1828,6 +1919,14 @@ export interface components {
             user_id?: string;
             /** @example Ноутбук */
             label: string | null;
+            /**
+             * @description Короткое техническое имя профиля для имени файла/импорта в клиентах:
+             *     `{node}-{proto}-{route}-{dev}{nn}` (например, `rv-awg-d-ph01`).
+             *     Только ASCII `[a-z0-9-]`, не длиннее 15 символов — совместимо с
+             *     ограничением AmneziaWG/WireGuard Android (`[A-Za-z0-9_=+.-]{1,15}`).
+             * @example rv-awg-d-ph01
+             */
+            technical_name: string;
             protocol: components["schemas"]["Protocol"];
             route: components["schemas"]["Route"];
             node: components["schemas"]["ProfileNode"];
@@ -2614,6 +2713,100 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    requestStepUpOtp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StepUpOtpRequest"];
+            };
+        };
+        responses: {
+            /** @description Заявка создана, сообщение отправлено или поставлено в очередь */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpOtpResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Telegram не привязан (`TELEGRAM_NOT_LINKED`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Доставка через Telegram недоступна (`TELEGRAM_DELIVERY_FAILED`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getStepUpOtpStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Текущий статус заявки */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpOtpStatusResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    cancelStepUpOtp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                challenge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Заявка отменена (идемпотентно) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     createPasskeyLoginOptions: {

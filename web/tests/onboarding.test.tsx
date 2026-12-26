@@ -148,7 +148,7 @@ describe('web onboarding without Telegram (/start)', () => {
     const downloads = installDownloadCapture();
     await user.click(downloadButton);
     expect(downloads).toHaveLength(1);
-    expect(downloads[0]!.name).toMatch(/^avari-awg-direct-new_member\.conf$/);
+    expect(downloads[0]!.name).toMatch(/^ns-awg-d-pc01\.conf$/);
     expect(await downloads[0]!.blob.text()).toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
 
     await user.click(screen.getByRole('button', { name: 'Открыть кабинет' }));

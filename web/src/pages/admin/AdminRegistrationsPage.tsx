@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
-import { StepUpDialog } from '../../components/StepUpDialog';
 import { ConfirmDialog, ErrorBanner, Spinner, EmptyState } from '../../components/ui';
 import { Badge, Btn, Chip, Icon, NoticeBox } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
@@ -518,7 +517,6 @@ export function AdminRegistrationsPage() {
         </ConfirmDialog>
       )}
 
-      <StepUpDialog open={action.stepUpOpen} onClose={action.closeStepUp} onSubmit={action.submitStepUp} />
     </AdminLayout>
   );
 }

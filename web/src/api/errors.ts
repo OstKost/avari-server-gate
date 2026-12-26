@@ -70,6 +70,7 @@ const CODE_MESSAGES: Partial<Record<ClientErrorCode, string>> = {
   FORBIDDEN: 'Доступ запрещён.',
   TELEGRAM_NOT_LINKED: 'Telegram ID не привязан к веб-аккаунту. Получите код в веб-кабинете и привяжите Telegram.',
   TELEGRAM_ALREADY_LINKED: 'Этот Telegram ID уже привязан к другому аккаунту.',
+  TELEGRAM_DELIVERY_FAILED: 'Не удалось отправить подтверждение в Telegram. Подтвердите действие паролем или passkey.',
   USERNAME_TAKEN: 'Логин уже занят.',
   RATE_LIMITED: 'Слишком много запросов. Повторите позже.',
   NOT_FOUND: 'Ресурс не найден.',

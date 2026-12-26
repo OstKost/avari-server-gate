@@ -126,6 +126,9 @@ func (a *App) handleCreateMCPToken(w http.ResponseWriter, r *http.Request) {
 	if !a.requireActive(w, r, ac) {
 		return
 	}
+	if !a.requireFreshStepUp(w, r, ac) {
+		return
+	}
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -238,7 +241,22 @@ func (a *App) handleApproveMCPAction(w http.ResponseWriter, r *http.Request) {
 	if !a.requireActive(w, r, ac) {
 		return
 	}
-	res, ae := a.approveMCPActionForUser(r.Context(), r, ac.User, r.PathValue("action_id"), ac.User.ID, a.now())
+	actionID := r.PathValue("action_id")
+	act, err := a.Store.GetMCPAction(r.Context(), actionID)
+	if err != nil || act.UserID != ac.User.ID {
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+			return
+		}
+		a.writeError(w, r, errNotFound("MCP_ACTION_NOT_FOUND"))
+		return
+	}
+	if stepUpSensitiveMCPTools[act.Tool] {
+		if !a.requireFreshStepUp(w, r, ac) {
+			return
+		}
+	}
+	res, ae := a.approveMCPActionForUser(r.Context(), r, ac.User, actionID, ac.User.ID, a.now())
 	if ae != nil {
 		a.writeError(w, r, ae)
 		return

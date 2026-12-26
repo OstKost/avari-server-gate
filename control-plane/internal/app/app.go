@@ -30,11 +30,21 @@ import (
 // Notifier доставляет OTP через Telegram-бота (в тестах — fake).
 type Notifier interface {
 	SendRecoveryCode(ctx context.Context, tgID int64, code string, ttl time.Duration) error
+	SendStepUpCode(ctx context.Context, tgID int64, code string, ttl time.Duration, summary, challengeID string) (int64, error)
+	DeleteMessage(ctx context.Context, chatID, messageID int64) error
+	EditMessageFailure(ctx context.Context, chatID, messageID int64) error
+	EditMessageConfirmed(ctx context.Context, chatID, messageID int64) error
 }
 
 type NoopNotifier struct{}
 
 func (NoopNotifier) SendRecoveryCode(context.Context, int64, string, time.Duration) error { return nil }
+func (NoopNotifier) SendStepUpCode(context.Context, int64, string, time.Duration, string, string) (int64, error) {
+	return 0, errors.New("telegram notifier is not configured")
+}
+func (NoopNotifier) DeleteMessage(context.Context, int64, int64) error        { return nil }
+func (NoopNotifier) EditMessageFailure(context.Context, int64, int64) error   { return nil }
+func (NoopNotifier) EditMessageConfirmed(context.Context, int64, int64) error { return nil }
 
 type App struct {
 	Cfg      *config.Config

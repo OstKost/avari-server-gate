@@ -3,9 +3,10 @@ import type { Api } from '../api/endpoints';
 import { isApiError } from '../api/errors';
 import type { MyRegistrationResponse, SecretResponse } from '../api/types';
 import { downloadText } from '../lib/download';
-import { formatDateTime, sanitizeFilenamePart, secretDownloadExtension } from '../lib/format';
+import { formatDateTime, secretDownloadExtension } from '../lib/format';
 import { qrSvgDataUrl } from '../lib/qr';
 import { buildAwgVpnUri } from '../lib/vpnUri';
+import { buildProfileName, guessDevice } from './portal/names';
 import { Badge, Button, ErrorBanner, FileIcon, Notice, Spinner } from './ui';
 
 const BOOTSTRAP_REASON_TEXT: Record<string, string> = {
@@ -178,8 +179,15 @@ export function OnboardingStatus({
   const handleDownload = () => {
     if (!secret || !data) return;
     const extension = secretDownloadExtension(secret.format);
-    const label = sanitizeFilenamePart(data.registration.login || data.bootstrap.profile_id?.slice(0, 8) || 'profile');
-    const baseName = `avari-${data.bootstrap.protocol}-${data.bootstrap.route}-${label}`;
+    const baseName =
+      data.bootstrap.technical_name ||
+      buildProfileName({
+        serverName: data.bootstrap.node_display_name ?? 'Node',
+        country: data.bootstrap.country ?? undefined,
+        protocol: data.bootstrap.protocol,
+        route: data.bootstrap.route,
+        device: guessDevice(null),
+      });
     downloadText(`${baseName}.${extension}`, secret.payload, secret.content_type, { forceDownload: true });
   };
 

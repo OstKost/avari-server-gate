@@ -1,7 +1,7 @@
 /* ==========================================================================
    Avari Design System — генерация имён профилей
-   Шаблон по умолчанию: Сервер-Страна-Протокол-Тип-Устройство
-   Пример-эталон: Angmar-NL-Hy2-Direct-Phone
+   Шаблон: {node}-{proto}-{route}-{dev}{nn}, ≤15 ASCII-символов
+   Пример-эталон: ag-hy2-d-ph01
    ========================================================================== */
 (function () {
   'use strict';
@@ -40,27 +40,31 @@
   };
 
   const PROTOCOLS = {
-    awg: { short: 'AWG', label: 'AmneziaWG', optionLabel: 'AmneziaWG — AWG' },
-    hy2: { short: 'Hy2', label: 'Hy2', optionLabel: 'Hy2' },
-    mieru: { short: 'Mieru', label: 'Mieru', optionLabel: 'Mieru' }
+    awg: { short: 'AWG', label: 'AmneziaWG', optionLabel: 'AmneziaWG — AWG', code: 'awg' },
+    hy2: { short: 'Hy2', label: 'Hy2', optionLabel: 'Hy2', code: 'hy2' },
+    mieru: { short: 'Mieru', label: 'Mieru', optionLabel: 'Mieru', code: 'mi' }
+  };
+
+  const NODE_CODES = {
+    angmar: 'ag', bree: 'br', rivendell: 'rv', narsil: 'ns', isengard: 'is', mithlond: 'mt'
   };
 
   const DEVICE_ORDER = ['phone', 'laptop', 'pc', 'tablet', 'router', 'tv'];
   const DEVICES = {
-    phone: { name: 'Phone', label: 'Phone — телефон' },
-    laptop: { name: 'Laptop', label: 'Laptop — ноутбук' },
-    pc: { name: 'PC', label: 'PC — компьютер' },
-    tablet: { name: 'Tablet', label: 'Tablet — планшет' },
-    router: { name: 'Router', label: 'Router — роутер' },
-    tv: { name: 'TV', label: 'TV — телевизор' }
+    phone: { name: 'Phone', label: 'Phone — телефон', code: 'ph' },
+    laptop: { name: 'Laptop', label: 'Laptop — ноутбук', code: 'lt' },
+    pc: { name: 'PC', label: 'PC — компьютер', code: 'pc' },
+    tablet: { name: 'Tablet', label: 'Tablet — планшет', code: 'tb' },
+    router: { name: 'Router', label: 'Router — роутер', code: 'rt' },
+    tv: { name: 'TV', label: 'TV — телевизор', code: 'tv' }
   };
 
   /* Уже существующие профили пользователя (демо-сценарий) */
   const EXISTING = [
-    'Rivendell-RU-AWG-Cascade-Laptop',
-    'Bree-NL-AWG-Direct-PC',
-    'Angmar-NL-Hy2-Direct-Phone',
-    'Isengard-FI-Hy2-Direct-Tablet'
+    'rv-awg-c-lt01',
+    'br-awg-d-pc01',
+    'ag-hy2-d-ph01',
+    'is-hy2-d-tb01'
   ];
 
   const DEFAULTS = { server: 'angmar', protocol: 'hy2', route: 'direct', device: 'phone' };
@@ -69,16 +73,49 @@
     return String(value || '').trim().toLowerCase();
   }
 
-  function deviceName(device) {
-    return DEVICES[device] ? DEVICES[device].name : 'Phone';
+  function nodeCode(parts) {
+    const server = SERVERS[parts.server] || SERVERS.angmar;
+    const key = norm(server.value || server.name);
+    const known = NODE_CODES[key];
+    if (known) return known;
+    const compact = key.replace(/[^a-z0-9]/g, '').slice(0, 2);
+    if (!compact) return 'nd';
+    return compact.length === 1 ? compact + 'x' : compact;
+  }
+
+  function protocolCode(protocol) {
+    const p = PROTOCOLS[protocol] || PROTOCOLS.hy2;
+    return p.code;
+  }
+
+  function deviceCode(device) {
+    const d = DEVICES[device] || DEVICES.phone;
+    return d.code;
+  }
+
+  function prefixName(parts) {
+    const p = Object.assign({}, DEFAULTS, parts || {});
+    const route = p.route === 'cascade' ? 'c' : 'd';
+    return [nodeCode(p), protocolCode(p.protocol), route, deviceCode(p.device)].join('-');
+  }
+
+  function nextName(parts, extra) {
+    const prefix = prefixName(parts);
+    let max = 0;
+    EXISTING.concat(extra || []).forEach(function (name) {
+      if (typeof name !== 'string' || !name.startsWith(prefix)) return;
+      const suffix = name.slice(prefix.length);
+      if (!/^\d+$/.test(suffix)) return;
+      const n = Number(suffix);
+      if (n > max) max = n;
+    });
+    const seq = max + 1;
+    const suffix = seq <= 99 ? String(seq).padStart(2, '0') : String(seq);
+    return prefix + suffix;
   }
 
   function baseName(parts) {
-    const p = parts || DEFAULTS;
-    const server = SERVERS[p.server] || SERVERS.angmar;
-    const protocol = PROTOCOLS[p.protocol] || PROTOCOLS.hy2;
-    const route = p.route === 'cascade' ? 'Cascade' : 'Direct';
-    return [server.name, server.code, protocol.short, route, deviceName(p.device)].join('-');
+    return nextName(parts || DEFAULTS, []);
   }
 
   function isDuplicate(name) {
@@ -100,45 +137,29 @@
   function suggestions(parts, currentName) {
     const p = Object.assign({}, DEFAULTS, parts || {});
     const server = SERVERS[p.server] || SERVERS.angmar;
-    const base = baseName(p);
     const current = String(currentName || '').trim();
     const out = [];
     const seen = new Set([norm(current)]);
-    function push(name) {
-      const key = norm(name);
-      if (!name || seen.has(key)) return;
+    function push(candidate) {
+      const key = norm(candidate);
+      if (!candidate || seen.has(key)) return;
       seen.add(key);
-      out.push(name);
+      out.push(candidate);
     }
+    push(nextName(p, out));
 
-    if (current && norm(current) !== norm(base)) push(base);
-
-    // Если имя уже занято — сначала предлагаем свободный номерной вариант
-    if (isDuplicate(current) || (!current && isDuplicate(base))) {
-      for (let n = 2; n <= 9; n++) {
-        const candidate = base + '-' + n;
-        if (!isDuplicate(candidate)) { push(candidate); break; }
-      }
-    }
-
-    // Похожие по устройству
     rotateDevices(p.device).slice(0, 3).forEach(function (device) {
-      push(baseName(Object.assign({}, p, { device: device })));
+      push(nextName(Object.assign({}, p, { device: device }), out));
     });
 
-    // Похожие по протоколу (только поддерживаемые сервером)
     server.protocols.forEach(function (protocol) {
-      if (protocol !== p.protocol) push(baseName(Object.assign({}, p, { protocol: protocol })));
+      if (protocol !== p.protocol) push(nextName(Object.assign({}, p, { protocol: protocol }), out));
     });
 
-    // Похожий по типу подключения
     const altRoute = p.route === 'cascade' ? 'direct' : 'cascade';
     if (altRoute === 'direct' || server.cascade) {
-      push(baseName(Object.assign({}, p, { route: altRoute })));
+      push(nextName(Object.assign({}, p, { route: altRoute }), out));
     }
-
-    // Нумерованный вариант, если имя свободно
-    if (!isDuplicate(base) && !isDuplicate(current)) push(base + '-2');
 
     return out.slice(0, 7);
   }
@@ -150,7 +171,7 @@
     DEVICE_ORDER: DEVICE_ORDER,
     EXISTING: EXISTING,
     DEFAULTS: DEFAULTS,
-    TEMPLATE_EXAMPLE: 'Angmar-NL-Hy2-Direct-Phone',
+    TEMPLATE_EXAMPLE: 'ag-hy2-d-ph01',
     baseName: baseName,
     isDuplicate: isDuplicate,
     suggestions: suggestions

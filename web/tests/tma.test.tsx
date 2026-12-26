@@ -199,22 +199,23 @@ describe('Telegram Mini App (/tma)', () => {
     await user.click(screen.getByRole('button', { name: 'Создать ключ' }));
     const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
     const preview = within(dialog).getByTestId('create-key-profile-name');
-    expect(preview.textContent).toMatch(/-Direct-PC$/);
+    expect(preview.textContent).toMatch(/^[a-z0-9]{2}-awg-d-pc\d{2}$/);
+    expect(preview.textContent!.length).toBeLessThanOrEqual(15);
 
     const titleInput = within(dialog).getByLabelText(/Название ключа/);
     await user.type(titleInput, 'Телефон');
-    expect(preview.textContent).toMatch(/-Direct-Phone$/);
+    expect(preview.textContent).toMatch(/-d-ph\d{2}$/);
 
     await user.selectOptions(within(dialog).getByLabelText('Протокол'), 'hy2');
-    expect(preview.textContent).toContain('-Hy2-');
-    expect(preview.textContent).toMatch(/-Direct-Phone$/);
+    expect(preview.textContent).toContain('-hy2-d-');
+    expect(preview.textContent).toMatch(/-d-ph\d{2}$/);
 
     await user.click(within(dialog).getByRole('button', { name: 'Каскад' }));
-    expect(preview.textContent).toContain('-Cascade-');
+    expect(preview.textContent).toContain('-hy2-c-');
 
     await user.clear(titleInput);
     await user.type(titleInput, 'Ноутбук');
-    expect(preview.textContent).toMatch(/-Cascade-Laptop$/);
+    expect(preview.textContent).toMatch(/-hy2-c-lt\d{2}$/);
   });
 
   it('downloads .conf directly from the TMA key sheet (and offers random title examples)', async () => {
@@ -248,7 +249,7 @@ describe('Telegram Mini App (/tma)', () => {
       await screen.findByRole('heading', { name: 'Ноутбук' });
       await user.click(screen.getByRole('button', { name: 'Скачать .conf' }));
       await waitFor(() => expect(blobs).toHaveLength(1));
-      expect(blobs[0]!.name).toMatch(/^Bree-NL-AWG-Direct-Laptop\.conf$/);
+      expect(blobs[0]!.name).toMatch(/^br-awg-d-lt01\.conf$/);
       expect(await blobs[0]!.blob.text()).toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');
       expect(screen.queryByTestId('secret-payload')).not.toBeInTheDocument();
     } finally {

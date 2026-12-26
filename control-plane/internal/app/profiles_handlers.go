@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/gate"
+	"avari-control-plane/internal/profilename"
 	"avari-control-plane/internal/store"
 )
 
@@ -273,8 +274,17 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 	if req.Label != "" {
 		labelPtr = &req.Label
 	}
+	existingNames, err := tx.ListProfileTechnicalNames(ctx, user.ID)
+	if err != nil {
+		return nil, nil, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
+	}
+	labelText := ""
+	if labelPtr != nil {
+		labelText = *labelPtr
+	}
+	techName := profilename.Next(existingNames, profilename.Base(chosen.Node.DisplayName, req.Protocol, req.Route, labelText))
 	profile := &store.Profile{
-		ID: profileID, UserID: user.ID, Label: labelPtr, Protocol: req.Protocol, Route: req.Route,
+		ID: profileID, UserID: user.ID, Label: labelPtr, TechnicalName: techName, Protocol: req.Protocol, Route: req.Route,
 		NodeID: chosen.Node.ID, CredentialID: credID, Status: "provisioning",
 		AdminOnly: chosen.Node.AdminOnly, Revision: 1, CreatedAt: now, UpdatedAt: now,
 	}
@@ -453,6 +463,9 @@ func (a *App) profileMutation(w http.ResponseWriter, r *http.Request, opType, pe
 	if !a.requireActive(w, r, ac) {
 		return
 	}
+	if !a.requireFreshStepUp(w, r, ac) {
+		return
+	}
 	var req struct {
 		ExpectedRevision int64  `json:"expected_revision"`
 		Reason           string `json:"reason"`
@@ -554,6 +567,9 @@ func (a *App) handleProfileSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.requireActive(w, r, ac) {
+		return
+	}
+	if !a.requireFreshStepUp(w, r, ac) {
 		return
 	}
 	if ok, retry := a.allowRate("secret:user:"+ac.User.ID, a.Cfg.Settings.SecretRequestsPerUserPerMin, time.Minute); !ok {

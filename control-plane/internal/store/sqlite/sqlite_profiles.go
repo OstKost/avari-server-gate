@@ -6,19 +6,20 @@ import (
 	"strings"
 	"time"
 
+	"avari-control-plane/internal/profilename"
 	"avari-control-plane/internal/store"
 )
 
 // --- profiles ---
 
-const profileCols = `id, user_id, label, protocol, route, node_id, credential_id, status, admin_only, revision, last_observed_at, created_at, updated_at`
+const profileCols = `id, user_id, label, technical_name, protocol, route, node_id, credential_id, status, admin_only, revision, last_observed_at, created_at, updated_at`
 
 func scanProfile(sc interface{ Scan(...any) error }) (*store.Profile, error) {
 	var p store.Profile
 	var label, observed sql.NullString
 	var adminOnly int
 	var created, updated string
-	err := sc.Scan(&p.ID, &p.UserID, &label, &p.Protocol, &p.Route, &p.NodeID, &p.CredentialID, &p.Status, &adminOnly, &p.Revision, &observed, &created, &updated)
+	err := sc.Scan(&p.ID, &p.UserID, &label, &p.TechnicalName, &p.Protocol, &p.Route, &p.NodeID, &p.CredentialID, &p.Status, &adminOnly, &p.Revision, &observed, &created, &updated)
 	if err != nil {
 		return nil, err
 	}
@@ -33,8 +34,8 @@ func scanProfile(sc interface{ Scan(...any) error }) (*store.Profile, error) {
 func (s *DB) CreateProfileBundle(ctx context.Context, p *store.Profile, c *store.Credential, op *store.Operation) error {
 	return s.WithTx(ctx, func(tx store.Store) error {
 		db := tx.(*DB)
-		if _, err := db.q().ExecContext(ctx, `INSERT INTO profiles (id, user_id, label, protocol, route, node_id, credential_id, status, admin_only, revision, last_observed_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			p.ID, p.UserID, optStr(p.Label), p.Protocol, p.Route, p.NodeID, p.CredentialID, p.Status, boolInt(p.AdminOnly), maxRev(p.Revision), optTime(p.LastObservedAt), fmtTime(p.CreatedAt), fmtTime(p.UpdatedAt)); err != nil {
+		if _, err := db.q().ExecContext(ctx, `INSERT INTO profiles (id, user_id, label, technical_name, protocol, route, node_id, credential_id, status, admin_only, revision, last_observed_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			p.ID, p.UserID, optStr(p.Label), p.TechnicalName, p.Protocol, p.Route, p.NodeID, p.CredentialID, p.Status, boolInt(p.AdminOnly), maxRev(p.Revision), optTime(p.LastObservedAt), fmtTime(p.CreatedAt), fmtTime(p.UpdatedAt)); err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return store.ErrConflict
 			}
@@ -131,6 +132,76 @@ func (s *DB) UpdateProfile(ctx context.Context, p *store.Profile, expectedRevisi
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return store.ErrRevisionConflict
+	}
+	return nil
+}
+
+func (s *DB) ListProfileTechnicalNames(ctx context.Context, userID string) ([]string, error) {
+	rows, err := s.q().QueryContext(ctx, `SELECT technical_name FROM profiles WHERE user_id=? AND technical_name<>''`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+// backfillProfileTechnicalNames заполняет technical_name для профилей,
+// созданных до миграции 0009, по тем же правилам, что и новые профили.
+func (s *DB) backfillProfileTechnicalNames(ctx context.Context) error {
+	rows, err := s.q().QueryContext(ctx, `SELECT p.id, p.user_id, p.technical_name, p.label, p.protocol, p.route, n.display_name
+		FROM profiles p JOIN nodes n ON n.id=p.node_id
+		ORDER BY p.user_id, p.created_at, p.id`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id, userID, technicalName, label, protocol, route, nodeDisplayName string
+	}
+	var all []row
+	for rows.Next() {
+		var r row
+		var label sql.NullString
+		if err := rows.Scan(&r.id, &r.userID, &r.technicalName, &label, &r.protocol, &r.route, &r.nodeDisplayName); err != nil {
+			rows.Close()
+			return err
+		}
+		r.label = label.String
+		all = append(all, r)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	namesByUser := map[string][]string{}
+	for _, r := range all {
+		if r.technicalName != "" {
+			namesByUser[r.userID] = append(namesByUser[r.userID], r.technicalName)
+		}
+	}
+	var updates [][2]string
+	for _, r := range all {
+		if r.technicalName != "" {
+			continue
+		}
+		base := profilename.Base(r.nodeDisplayName, r.protocol, r.route, r.label)
+		name := profilename.Next(namesByUser[r.userID], base)
+		namesByUser[r.userID] = append(namesByUser[r.userID], name)
+		updates = append(updates, [2]string{name, r.id})
+	}
+	for _, u := range updates {
+		if _, err := s.q().ExecContext(ctx, `UPDATE profiles SET technical_name=? WHERE id=?`, u[0], u[1]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

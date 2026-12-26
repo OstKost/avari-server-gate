@@ -216,11 +216,15 @@ func (a *App) buildProfileExportArtifact(ctx context.Context, user *store.User, 
 		qrPNG = png
 	}
 	cfg := []byte(sec.Payload)
+	fileBase := p.TechnicalName
+	if fileBase == "" {
+		fileBase = fallbackTechnicalName(node.DisplayName, p.Protocol, p.Route, p.Label)
+	}
 	return &MCPExportArtifact{
 		ID:          actionID,
 		ActorID:     user.ID,
 		ProfileID:   p.ID,
-		Filename:    fmt.Sprintf("avari-%s%s", p.ID, exportExtension(sec.Format)),
+		Filename:    fmt.Sprintf("%s%s", fileBase, exportExtension(sec.Format)),
 		ContentType: sec.ContentType,
 		Format:      sec.Format,
 		Config:      cfg,

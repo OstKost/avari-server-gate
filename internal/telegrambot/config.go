@@ -28,6 +28,7 @@ const (
 	defaultMaxUpdateAgeSeconds = 600
 	defaultLoaderDelayMS       = 700
 	defaultRecoveryPollSeconds = 30
+	defaultStepUpPollSeconds   = 1
 	maxConfigBytes             = 64 << 10
 	maxTokenBytes              = 4096
 	maxAvatarBytes             = 5 << 20
@@ -50,12 +51,14 @@ type Config struct {
 	MaxUpdateAgeSeconds int            `json:"max_update_age_seconds,omitempty"`
 	LoaderDelayMS       int            `json:"loader_delay_ms,omitempty"`
 	RecoveryPollSeconds int            `json:"recovery_poll_interval_seconds,omitempty"`
+	StepUpPollSeconds   int            `json:"step_up_poll_interval_seconds,omitempty"`
 	Profile             *ProfileConfig `json:"profile,omitempty"`
 
 	pollTimeout  time.Duration
 	maxUpdateAge time.Duration
 	loaderDelay  time.Duration
 	recoveryPoll time.Duration
+	stepUpPoll   time.Duration
 }
 
 // AdminConfig enables administrator-only commands in the bot. The same
@@ -184,6 +187,13 @@ func (c *Config) normalize() error {
 		return errors.New("recovery_poll_interval_seconds must be between 5 and 300")
 	}
 	c.recoveryPoll = time.Duration(c.RecoveryPollSeconds) * time.Second
+	if c.StepUpPollSeconds == 0 {
+		c.StepUpPollSeconds = defaultStepUpPollSeconds
+	}
+	if c.StepUpPollSeconds < 1 || c.StepUpPollSeconds > 60 {
+		return errors.New("step_up_poll_interval_seconds must be between 1 and 60")
+	}
+	c.stepUpPoll = time.Duration(c.StepUpPollSeconds) * time.Second
 	if c.Profile != nil {
 		if err := c.Profile.normalize(); err != nil {
 			return err

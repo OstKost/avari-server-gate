@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth, registerPasskeyWithApi } from '../../auth/AuthContext';
+import { useStepUp } from '../../auth/StepUpContext';
+import { isApiError } from '../../api/errors';
 import type { Passkey, TelegramDeepLinkResponse, TelegramLinkCodeResponse } from '../../api/types';
 import { formatDateTime } from '../../lib/format';
 import { Badge, Btn, ErrorBanner, Icon, NoticeBox } from '../../ds/ui';
@@ -8,6 +10,7 @@ import { Link } from '../../lib/router';
 
 export function SecuritySettings({ compact = false }: { compact?: boolean }) {
   const { api, user, refreshMe } = useAuth();
+  const { runWithStepUp } = useStepUp();
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -65,11 +68,12 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setAddError(null);
     setAddBusy(true);
     try {
-      await registerPasskeyWithApi(api, label.trim() || undefined);
+      const passkeyLabel = label.trim() || 'Passkey';
+      await runWithStepUp(() => registerPasskeyWithApi(api, label.trim() || undefined), `Добавить passkey «${passkeyLabel}»`);
       setLabel('');
       await loadPasskeys();
     } catch (err) {
-      setAddError(err);
+      if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setAddError(err);
     } finally {
       setAddBusy(false);
     }
@@ -95,12 +99,12 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setLinkError(null);
     setLinkBusy(true);
     try {
-      const res = await api.createTelegramLinkCode();
+      const res = await runWithStepUp(() => api.createTelegramLinkCode(), 'Привязка Telegram: получить код');
       if (!mountedRef.current) return;
       setLinkCode(res.data);
       setLinkCacheControl(res.cacheControl);
     } catch (err) {
-      setLinkError(err);
+      if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setLinkError(err);
     } finally {
       setLinkBusy(false);
     }
@@ -110,12 +114,12 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setDeepLinkError(null);
     setDeepLinkBusy(true);
     try {
-      const res = await api.createTelegramDeepLink();
+      const res = await runWithStepUp(() => api.createTelegramDeepLink(), 'Привязка Telegram');
       if (!mountedRef.current) return;
       setDeepLink(res);
       window.open(res.deep_link, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      setDeepLinkError(err);
+      if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setDeepLinkError(err);
     } finally {
       setDeepLinkBusy(false);
     }

@@ -27,6 +27,9 @@ func TestProfileCreateIdempotencyCapacityAndQuota(t *testing.T) {
 	if m["profile"].(map[string]any)["status"] != "provisioning" {
 		t.Fatalf("expected provisioning: %+v", m)
 	}
+	if tech := m["profile"].(map[string]any)["technical_name"]; tech != "br-awg-d-lt01" {
+		t.Fatalf("expected short technical_name br-awg-d-lt01, got %v", tech)
+	}
 	// повтор с тем же ключом и телом → тот же результат
 	rec = e.request("POST", "/v1/profiles", body, "", headers)
 	if rec.Code != 202 {
@@ -51,6 +54,13 @@ func TestProfileCreateIdempotencyCapacityAndQuota(t *testing.T) {
 		rec = e.createProfile(s, "awg", "direct", nil)
 		if rec.Code != 202 {
 			t.Fatalf("profile %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+		wantTech := "br-awg-d-pc01"
+		if i > 1 {
+			wantTech = "br-awg-d-pc0" + string(rune('0'+i))
+		}
+		if got := decodeBody(t, rec)["profile"].(map[string]any)["technical_name"]; got != wantTech {
+			t.Fatalf("profile %d technical_name = %v, want %s", i, got, wantTech)
 		}
 	}
 	// 6-й профиль: ёмкость узла 5 исчерпана (pending уже занимают слоты)

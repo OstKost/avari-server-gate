@@ -31,14 +31,15 @@ describe('key creation sheet: quota awareness and profile name preview', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
 
     const preview = within(dialog).getByTestId('create-key-profile-name');
-    expect(preview.textContent).toMatch(/-Direct-PC$/);
+    expect(preview.textContent).toMatch(/^[a-z0-9]{2}-awg-d-pc\d{2}$/);
+    expect(preview.textContent!.length).toBeLessThanOrEqual(15);
     await user.type(within(dialog).getByLabelText(/Название ключа/), 'Ноутбук');
-    expect(preview.textContent).toMatch(/-Direct-Laptop$/);
+    expect(preview.textContent).toMatch(/-d-lt\d{2}$/);
     await user.selectOptions(within(dialog).getByLabelText('Протокол'), 'hy2');
-    expect(preview.textContent).toContain('-Hy2-');
-    expect(preview.textContent).toMatch(/-Direct-Laptop$/);
+    expect(preview.textContent).toContain('-hy2-d-');
+    expect(preview.textContent).toMatch(/-d-lt\d{2}$/);
     await user.click(within(dialog).getByRole('button', { name: 'Каскад' }));
-    expect(preview.textContent).toContain('-Cascade-');
+    expect(preview.textContent).toContain('-hy2-c-lt');
     expect(within(dialog).queryByDisplayValue('Ноутбук')).toBeInTheDocument();
   });
 });

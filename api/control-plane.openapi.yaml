@@ -57,9 +57,11 @@ info:
     - Публичные auth-эндпоинты и health-эндпоинты объявлены с `security: []`.
     - Административные критические мутации (одобрение/отклонение заявок, смена ролей и
       квот, изменение узлов и capabilities, ручной switch Exit, выдача кода сброса)
-      требуют step-up: `auth_time` в access JWT не старше 30 минут и явное подтверждение
-      `confirm: true` в теле запроса; подтверждение выполняется через
-      `POST /v1/auth/step-up` (повторный пароль или passkey), выдающий новый access JWT.
+      требуют step-up: `auth_time` в access JWT не старше 10 минут и явное подтверждение
+      `confirm: true` в теле запроса. Критические пользовательские действия (секрет/экспорт,
+      ротация/отзыв ключа, привязка Telegram/passkey/MCP-токена) также требуют `auth_time`
+      не старше 10 минут. Подтверждение выполняется через `POST /v1/auth/step-up`
+      (кнопка/код Telegram-бота, пароль или passkey) и выдаёт новый access JWT.
       Иначе `403 STEP_UP_REQUIRED`.
     - Rate limiting по IP/учётной записи/Telegram ID возвращает `429 RATE_LIMITED` с
       заголовком `Retry-After`. Лимит pending-заявок также возвращает
@@ -336,15 +338,17 @@ paths:
   /v1/auth/step-up:
     post:
       tags: [Auth]
-      summary: Подтверждение личности для admin step-up
+      summary: Подтверждение личности (step-up) на 10 минут
       description: |
-        Повторная проверка пароля или passkey обновляет `auth_time` текущей сессии.
-        Новый access JWT содержит обновлённый `auth_time` и действует 15 минут;
-        критические админ-мутации разрешены в течение 30 минут после `auth_time`
-        и требуют `confirm: true` в теле мутации. Для passkey используется challenge из
+        Подтверждает личность на 10 минут: пароль, passkey, код/кнопка из
+        Telegram-бота. Успешный шаг обновляет `auth_time` текущей сессии; новый
+        access JWT содержит обновлённый `auth_time` и действует 15 минут.
+        Пока `auth_time` не старше 10 минут, критические действия пользователей
+        выполняются без повторного подтверждения; админ-мутации дополнительно
+        требуют `confirm: true` в теле. Для passkey используется challenge из
         `POST /v1/auth/passkey/login/options` (kind `login`/`stepup`); отдельный
-        step-up options endpoint не требуется, CP проверяет принадлежность passkey
-        текущему пользователю.
+        step-up options endpoint не требуется. Для Telegram-кода/кнопки заявка
+        создаётся `POST /v1/auth/step-up/otp`.
       operationId: stepUpSession
       security:
         - bearerAuth: []
@@ -372,6 +376,105 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/step-up/otp:
+    post:
+      tags: [Auth]
+      summary: Запросить подтверждение через Telegram-бота (кнопка + код)
+      description: |
+        Создаёт заявку подтверждения, привязанную к текущей сессии, и отправляет
+        в Telegram-бот сообщение с кнопкой «Подтвердить» и одноразовым кодом.
+        Требуется привязанный Telegram. Повторный запрос отменяет предыдущую
+        ожидающую заявку и отправляет новое сообщение. В режиме доставки `poll`
+        сообщение отправляет бот через outbox.
+      operationId: requestStepUpOtp
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpOtpRequest'
+      responses:
+        '201':
+          description: Заявка создана, сообщение отправлено или поставлено в очередь
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpOtpResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Telegram не привязан (`TELEGRAM_NOT_LINKED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Доставка через Telegram недоступна (`TELEGRAM_DELIVERY_FAILED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/auth/step-up/otp/{challenge_id}:
+    get:
+      tags: [Auth]
+      summary: Статус заявки подтверждения через Telegram
+      operationId: getStepUpOtpStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Текущий статус заявки
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpOtpStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Auth]
+      summary: Отменить заявку подтверждения через Telegram
+      operationId: cancelStepUpOtp
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Заявка отменена (идемпотентно)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /v1/auth/passkey/login/options:
     post:
@@ -1484,7 +1587,7 @@ paths:
       tags: [AdminRegistrations]
       summary: Одобрить заявку и запустить bootstrap AWG Direct профиль
       description: |
-        Требует step-up (`auth_time` ≤ 30 минут) и `confirm: true`. При одобрении CP:
+        Требует step-up (`auth_time` ≤ 10 минут) и `confirm: true`. При одобрении CP:
         1) переводит заявку в `approved`;
         2) выбирает здоровый `direct`-узел с протоколом `awg` по политике размещения
            (Mithlond исключён для обычного пользователя, не fallback);
@@ -2385,8 +2488,8 @@ components:
       description: |
         Access JWT (15 минут), передаётся `Authorization: Bearer <token>`.
         Содержит `sub`, `role`, `sid`, `auth_time`, `jti`. Не хранится в localStorage
-        и не передаётся в cookie. Для критических админ-действий `auth_time` должен
-        быть не старше 30 минут (step-up).
+        и не передаётся в cookie. Для критических действий `auth_time` должен
+        быть не старше 10 минут (step-up).
     refreshCookie:
       type: apiKey
       in: cookie
@@ -2689,6 +2792,7 @@ components:
         - FORBIDDEN
         - TELEGRAM_NOT_LINKED
         - TELEGRAM_ALREADY_LINKED
+        - TELEGRAM_DELIVERY_FAILED
         - USERNAME_TAKEN
         - RATE_LIMITED
         - NOT_FOUND
@@ -2971,10 +3075,80 @@ components:
               type: object
               additionalProperties: true
               description: WebAuthn assertion JSON.
+        - required: [method, challenge_id, code]
+          properties:
+            method:
+              type: string
+              enum: [telegram_otp]
+            challenge_id:
+              type: string
+              format: uuid
+            code:
+              type: string
+              pattern: '^[0-9]{6}$'
+        - required: [method, challenge_id]
+          properties:
+            method:
+              type: string
+              enum: [telegram_confirm]
+            challenge_id:
+              type: string
+              format: uuid
       properties:
         method:
           type: string
-          enum: [password, passkey]
+          enum: [password, passkey, telegram_otp, telegram_confirm]
+        challenge_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        credential:
+          type: object
+          additionalProperties: true
+    StepUpOtpRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        summary:
+          type: string
+          maxLength: 200
+          description: Краткое описание действия для сообщения бота (не является доказательством).
+    StepUpOtpResponse:
+      type: object
+      required: [challenge_id, expires_at, resend_after_seconds, delivery]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+        resend_after_seconds:
+          type: integer
+          example: 30
+        bot_username:
+          type: string
+          description: Username бота без @ (может быть пустым).
+        delivery:
+          type: string
+          enum: [direct, poll]
+    StepUpOtpStatusResponse:
+      type: object
+      required: [challenge_id, status, expires_at]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, confirmed, consumed, failed, expired, cancelled]
+        expires_at:
+          type: string
+          format: date-time
+        failure_reason:
+          type: string
     StepUpResponse:
       type: object
       required: [access_token, token_type, expires_in, auth_time]
@@ -3252,6 +3426,10 @@ components:
           type: [string, 'null']
         country:
           type: [string, 'null']
+        technical_name:
+          type: [string, 'null']
+          description: Техническое имя bootstrap-профиля (для имени скачиваемого файла).
+          example: ns-awg-d-pc01
         operation_id:
           type: [string, 'null']
           format: uuid
@@ -3583,7 +3761,7 @@ components:
           example: bree
     Profile:
       type: object
-      required: [profile_id, label, protocol, route, node, country, admin_only, status, revision, created_at, updated_at]
+      required: [profile_id, label, technical_name, protocol, route, node, country, admin_only, status, revision, created_at, updated_at]
       properties:
         profile_id:
           type: string
@@ -3600,6 +3778,15 @@ components:
         label:
           type: [string, 'null']
           example: Ноутбук
+        technical_name:
+          type: string
+          maxLength: 15
+          example: rv-awg-d-ph01
+          description: |
+            Короткое техническое имя профиля для имени файла/импорта в клиентах:
+            `{node}-{proto}-{route}-{dev}{nn}` (например, `rv-awg-d-ph01`).
+            Только ASCII `[a-z0-9-]`, не длиннее 15 символов — совместимо с
+            ограничением AmneziaWG/WireGuard Android (`[A-Za-z0-9_=+.-]{1,15}`).
         protocol:
           $ref: '#/components/schemas/Protocol'
         route:

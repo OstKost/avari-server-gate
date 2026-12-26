@@ -1,4 +1,4 @@
-import type { Protocol, Route } from '../../api/types';
+import type { Profile, Protocol, Route } from '../../api/types';
 
 export const SERVER_COUNTRY: Record<string, string> = {
   Rivendell: 'RU',
@@ -68,52 +68,117 @@ export function deviceIconLabel(device: DeviceId): string {
   return map[device];
 }
 
-export function buildProfileName(parts: {
+export const NODE_CODES: Record<string, string> = {
+  rivendell: 'rv',
+  bree: 'br',
+  narsil: 'ns',
+  angmar: 'ag',
+  isengard: 'is',
+  mithlond: 'mt',
+};
+
+export const PROTO_CODES: Record<Protocol, string> = {
+  awg: 'awg',
+  hy2: 'hy2',
+  mieru: 'mi',
+};
+
+export const DEVICE_CODES: Record<DeviceId, string> = {
+  phone: 'ph',
+  laptop: 'lt',
+  pc: 'pc',
+  tablet: 'tb',
+  router: 'rt',
+  tv: 'tv',
+};
+
+export interface ProfileNameParts {
   serverName: string;
-  country: string;
+  country?: string;
   protocol: Protocol;
   route: Route;
   device: DeviceId;
-}): string {
-  const server = parts.serverName || 'Auto';
-  const cc = (parts.country || SERVER_COUNTRY[parts.serverName] || 'XX').toUpperCase();
-  const proto = PROTO_SHORT[parts.protocol] ?? parts.protocol;
-  const route = parts.route === 'cascade' ? 'Cascade' : 'Direct';
-  const device = DEVICES.find((d) => d.id === parts.device)?.name ?? 'Phone';
-  return [server, cc, proto, route, device].join('-');
+}
+
+/** 2-буквенный код узла: фиксированная таблица или первые 2 ASCII-символа имени. */
+export function profileNodeCode(serverName: string): string {
+  const key = (serverName || '').trim().toLowerCase();
+  const known = NODE_CODES[key];
+  if (known) return known;
+  const compact = key.replace(/[^a-z0-9]/g, '').slice(0, 2);
+  if (compact.length === 0) return 'nd';
+  if (compact.length === 1) return `${compact}x`;
+  return compact;
+}
+
+/**
+ * База технического имени без порядкового номера: {node}-{proto}-{route}-{dev}.
+ * Итоговое имя: {base}{nn}, например `rv-awg-d-ph01` (≤15 ASCII-символов).
+ */
+export function profileNameBase(parts: ProfileNameParts): string {
+  const node = profileNodeCode(parts.serverName || 'Auto');
+  const proto = PROTO_CODES[parts.protocol] ?? 'xx';
+  const route = parts.route === 'cascade' ? 'c' : 'd';
+  const dev = DEVICE_CODES[parts.device] ?? 'pc';
+  return `${node}-${proto}-${route}-${dev}`;
+}
+
+export function buildProfileName(parts: ProfileNameParts, sequence = 1): string {
+  const seq = sequence < 1 ? 1 : sequence;
+  const suffix = seq <= 99 ? String(seq).padStart(2, '0') : String(seq);
+  return `${profileNameBase(parts)}${suffix}`;
+}
+
+/** Следующее техническое имя для профиля с учётом уже занятых имён. */
+export function nextProfileName(parts: ProfileNameParts, existingNames: Array<string | null | undefined>): string {
+  const base = profileNameBase(parts);
+  let max = 0;
+  for (const raw of existingNames) {
+    const name = (raw ?? '').trim();
+    if (!name.startsWith(base)) continue;
+    const suffix = name.slice(base.length);
+    if (!/^\d+$/.test(suffix)) continue;
+    const n = Number(suffix);
+    if (n > max) max = n;
+  }
+  return buildProfileName(parts, max + 1);
+}
+
+/** Каноническое техническое имя профиля из API или локальный fallback. */
+export function profileTechnicalName(profile: Profile): string {
+  if (profile.technical_name) return profile.technical_name;
+  return buildProfileName({
+    serverName: profile.node.display_name || 'Node',
+    country: profile.country,
+    protocol: profile.protocol,
+    route: profile.route,
+    device: guessDevice(profile.label),
+  });
 }
 
 export function suggestProfileNames(
-  parts: { serverName: string; country: string; protocol: Protocol; route: Route; device: DeviceId },
+  parts: ProfileNameParts,
   existingNames: string[],
   currentName: string,
 ): string[] {
-  const existing = new Set(existingNames.map((n) => n.trim().toLowerCase()).filter(Boolean));
-  const base = buildProfileName(parts);
   const out: string[] = [];
   const seen = new Set<string>([currentName.trim().toLowerCase()]);
-  const push = (name: string) => {
-    const key = name.trim().toLowerCase();
+  const add = (nextParts: ProfileNameParts) => {
+    const candidate = nextProfileName(nextParts, [...existingNames, ...out]);
+    const key = candidate.toLowerCase();
     if (!key || seen.has(key)) return;
     seen.add(key);
-    out.push(name);
+    out.push(candidate);
   };
-  if (currentName && currentName.trim().toLowerCase() !== base.toLowerCase()) push(base);
-  for (let n = 2; n <= 9; n++) {
-    const candidate = `${base}-${n}`;
-    if (!existing.has(candidate.toLowerCase())) {
-      push(candidate);
-      break;
-    }
-  }
+  add(parts);
   for (const d of DEVICES) {
-    if (d.id !== parts.device) push(buildProfileName({ ...parts, device: d.id }));
+    if (d.id !== parts.device) add({ ...parts, device: d.id });
     if (out.length >= 4) break;
   }
   for (const proto of ['awg', 'hy2', 'mieru'] as Protocol[]) {
-    if (proto !== parts.protocol) push(buildProfileName({ ...parts, protocol: proto }));
+    if (proto !== parts.protocol) add({ ...parts, protocol: proto });
   }
-  push(buildProfileName({ ...parts, route: parts.route === 'cascade' ? 'direct' : 'cascade' }));
+  add({ ...parts, route: parts.route === 'cascade' ? 'direct' : 'cascade' });
   return out.slice(0, 7);
 }
 

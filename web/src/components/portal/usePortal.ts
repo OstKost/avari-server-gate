@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { isApiError } from '../../api/errors';
+import { useStepUp } from '../../auth/StepUpContext';
 import type { Api } from '../../api/endpoints';
 import type {
   AvailabilityResponse,
@@ -157,6 +159,7 @@ export interface PortalController {
 }
 
 export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => void, enabled = true): PortalController {
+  const { runWithStepUp } = useStepUp();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -230,19 +233,26 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
           expected_revision: profile.revision,
           ...(type === 'revoke' && reason?.trim() ? { reason: reason.trim() } : {}),
         };
-        const result =
-          type === 'rotate'
-            ? await api.rotateProfile(profile.profile_id, body)
-            : await api.revokeProfile(profile.profile_id, body);
+        const keyLabel = profile.label || profile.technical_name || 'Профиль';
+        const summary = type === 'rotate'
+          ? `Ротация ключа «${keyLabel}» (${profile.node.display_name})`
+          : `Отзыв ключа «${keyLabel}» (${profile.node.display_name})`;
+        const result = await runWithStepUp(
+          () =>
+            type === 'rotate'
+              ? api.rotateProfile(profile.profile_id, body)
+              : api.revokeProfile(profile.profile_id, body),
+          summary,
+        );
         actionOp.track(result.operation_id, refreshAfterOperation);
         void loadAll();
       } catch (err) {
-        setActionError(err);
+        if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setActionError(err);
       } finally {
         setActionBusy(false);
       }
     },
-    [actionOp, api, loadAll, refreshAfterOperation],
+    [actionOp, api, loadAll, refreshAfterOperation, runWithStepUp],
   );
 
   const resetCreateError = useCallback(() => setCreateError(null), []);
@@ -288,6 +298,7 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
 }
 
 export function useProfileSecret(api: Api) {
+  const { runWithStepUp } = useStepUp();
   const [secretProfile, setSecretProfile] = useState<Profile | null>(null);
   const [secret, setSecret] = useState<Awaited<ReturnType<Api['getProfileSecret']>> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -312,14 +323,18 @@ export function useProfileSecret(api: Api) {
       setError(null);
       setBusy(true);
       try {
-        const res = await api.getProfileSecret(profile.profile_id);
+        const keyLabel = profile.label || profile.technical_name || 'Профиль';
+        const res = await runWithStepUp(
+          () => api.getProfileSecret(profile.profile_id),
+          `Показать секрет ключа «${keyLabel}» (${profile.node.display_name})`,
+        );
         if (options?.show !== false) {
           setSecret(res);
           setSecretProfile(profile);
         }
         return res;
       } catch (err) {
-        setError(err);
+        if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setError(err);
         const e = err as { code?: string; retryAfter?: number };
         if (e.code === 'RATE_LIMITED' && e.retryAfter) setRetryAfter(e.retryAfter);
         return null;
@@ -327,7 +342,7 @@ export function useProfileSecret(api: Api) {
         setBusy(false);
       }
     },
-    [api, retryAfter],
+    [api, retryAfter, runWithStepUp],
   );
 
   return { secret, secretProfile, busy, error, retryAfter, request, clear };

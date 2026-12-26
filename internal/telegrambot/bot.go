@@ -74,6 +74,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 	if b.controlPlaneURL != "" && b.controlPlaneKey != "" {
 		go b.runRecoveryLoop(ctx)
+		go b.runStepUpLoop(ctx)
 	}
 	b.logger.Printf("avari-bot started username=@%s start_url=%s", me.Username, b.cfg.StartURL)
 
@@ -320,6 +321,17 @@ func (b *Bot) sendMessage(ctx context.Context, payload map[string]any) error {
 	return b.callJSON(ctx, "sendMessage", payload, nil, defaultRequestTime)
 }
 
+func (b *Bot) sendMessageWithID(ctx context.Context, payload map[string]any) (int64, error) {
+	var out sentMessage
+	if err := b.callJSON(ctx, "sendMessage", payload, &out, defaultRequestTime); err != nil {
+		return 0, err
+	}
+	if out.MessageID <= 0 {
+		return 0, errors.New("telegram returned an invalid message id")
+	}
+	return out.MessageID, nil
+}
+
 func (b *Bot) sendChatAction(ctx context.Context, chatID int64, action string) error {
 	return b.callJSON(ctx, "sendChatAction", map[string]any{
 		"chat_id": chatID,
@@ -344,7 +356,7 @@ func (b *Bot) answerCallbackQuery(ctx context.Context, callbackID, text string) 
 	}
 }
 
-func (b *Bot) editMessageText(ctx context.Context, chatID, messageID int64, text string) {
+func (b *Bot) editMessageTextErr(ctx context.Context, chatID, messageID int64, text string) error {
 	payload := map[string]any{
 		"chat_id":                  chatID,
 		"message_id":               messageID,
@@ -352,7 +364,11 @@ func (b *Bot) editMessageText(ctx context.Context, chatID, messageID int64, text
 		"disable_web_page_preview": true,
 		"reply_markup":             inlineKeyboard{InlineKeyboard: [][]inlineButton{}},
 	}
-	if err := b.callJSON(ctx, "editMessageText", payload, nil, defaultRequestTime); err != nil {
+	return b.callJSON(ctx, "editMessageText", payload, nil, defaultRequestTime)
+}
+
+func (b *Bot) editMessageText(ctx context.Context, chatID, messageID int64, text string) {
+	if err := b.editMessageTextErr(ctx, chatID, messageID, text); err != nil {
 		b.logger.Printf("telegram editMessageText failed: %v", err)
 	}
 }

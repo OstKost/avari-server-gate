@@ -26,6 +26,7 @@ import type {
 } from '../api/types';
 import { PROTOCOLS } from '../api/types';
 import { validatePassword } from '../lib/passwordPolicy';
+import { guessDevice, nextProfileName } from '../components/portal/names';
 import {
   createInitialState,
   EXAMPLE_PASSWORDS,
@@ -69,7 +70,9 @@ export interface MockEngineOptions {
 
 const ACCESS_TTL_MS = 15 * 60 * 1000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const STEP_UP_TTL_MS = 30 * 60 * 1000;
+const STEP_UP_TTL_MS = 10 * 60 * 1000;
+const STEP_UP_OTP_TTL_MS = 10 * 60 * 1000;
+const MOCK_STEP_UP_CODE = '123456';
 const INIT_DATA_TTL_SECONDS = 15 * 60;
 type AuthOk = {
   ok: true;
@@ -105,6 +108,7 @@ const CODE_MESSAGES: Partial<Record<ErrorCode, string>> = {
   FORBIDDEN: 'Forbidden',
   TELEGRAM_NOT_LINKED: 'Telegram ID is not linked',
   TELEGRAM_ALREADY_LINKED: 'Telegram ID is already linked',
+  TELEGRAM_DELIVERY_FAILED: 'Telegram delivery failed',
   USERNAME_TAKEN: 'Login is already taken',
   RATE_LIMITED: 'Too many requests',
   NOT_FOUND: 'Resource not found',
@@ -204,6 +208,21 @@ export class MockControlPlane {
       error?: { code: string; message: string };
     }
   >();
+  private readonly stepUpChallenges = new Map<
+    string,
+    {
+      challenge_id: string;
+      user_id: string;
+      session_id: string;
+      summary: string;
+      code: string;
+      attempts: number;
+      status: 'pending' | 'confirmed' | 'consumed' | 'failed' | 'expired' | 'cancelled';
+      failure_reason: string;
+      created_at: number;
+      expires_at: number;
+    }
+  >();
 
   constructor(options: MockEngineOptions = {}) {
     this.now = options.now ?? Date.now;
@@ -265,6 +284,21 @@ export class MockControlPlane {
     this.failures.set(action, failure);
   }
 
+  /** Test helper: имитирует нажатие «Подтвердить» в Telegram-боте. */
+  confirmStepUpChallenge(challengeId: string): boolean {
+    const ch = this.stepUpChallenges.get(challengeId);
+    if (!ch || ch.status !== 'pending' || ch.expires_at <= this.ms()) return false;
+    ch.status = 'confirmed';
+    return true;
+  }
+
+  /** Test helper: последняя созданная заявка подтверждения. */
+  latestStepUpChallenge(): { challengeId: string; code: string; status: string } | undefined {
+    const list = Array.from(this.stepUpChallenges.values()).sort((a, b) => b.created_at - a.created_at);
+    const ch = list[0];
+    return ch ? { challengeId: ch.challenge_id, code: ch.code, status: ch.status } : undefined;
+  }
+
   findNode(slugOrId: string): MockNode | undefined {
     return this.state.nodes.find((n) => n.slug === slugOrId || n.node_id === slugOrId);
   }
@@ -320,6 +354,10 @@ export class MockControlPlane {
       if (method === 'POST' && path === '/v1/auth/refresh') return this.handleRefresh(req, ctx);
       if (method === 'POST' && path === '/v1/auth/logout') return this.handleLogout(req, ctx);
       if (method === 'POST' && path === '/v1/auth/step-up') return this.handleStepUp(req, ctx);
+      if (method === 'POST' && path === '/v1/auth/step-up/otp') return this.handleStepUpOtpRequest(req, ctx);
+      let su = path.match(/^\/v1\/auth\/step-up\/otp\/([^/]+)$/);
+      if (su && method === 'GET') return this.handleStepUpOtpStatus(req, ctx, decodeURIComponent(su[1]!));
+      if (su && method === 'DELETE') return this.handleStepUpOtpCancel(req, ctx, decodeURIComponent(su[1]!));
       if (method === 'POST' && path === '/v1/auth/passkey/login/options') return this.handlePasskeyLoginOptions(ctx);
       if (method === 'POST' && path === '/v1/auth/passkey/login/verify') return this.handlePasskeyLoginVerify(ctx);
       if (method === 'POST' && path === '/v1/auth/passkey/register/options') return this.handlePasskeyRegisterOptions(req, ctx);
@@ -760,6 +798,7 @@ export class MockControlPlane {
       credential_id: profile.credential_id,
       ...(opts.admin ? { user_id: profile.user_id } : {}),
       label: profile.label,
+      technical_name: profile.technical_name,
       protocol: profile.protocol,
       route: profile.route,
       node: {
@@ -812,6 +851,8 @@ export class MockControlPlane {
 
   private publicBootstrap(reg: MockRegistration): BootstrapProvisioning {
     const boot: BootstrapProvisioning = { ...reg.bootstrap };
+    const profile = boot.profile_id ? this.profileById(boot.profile_id) : undefined;
+    if (profile) boot.technical_name = profile.technical_name;
     // Зеркалим контракт CP: pending → not_started, rejected → failed (решение по
     // заявке), approved без профиля → awaiting_node.
     if (reg.status === 'pending' && !boot.profile_id) {
@@ -1313,19 +1354,110 @@ export class MockControlPlane {
     };
   }
 
+  private handleStepUpOtpRequest(req: MockRequest, ctx: { body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    if (!auth.user.telegram_user_id) {
+      return this.error(409, 'TELEGRAM_NOT_LINKED', 'Telegram account is not linked', { requestId: ctx.requestId });
+    }
+    const summary = isRecord(ctx.body) && typeof ctx.body.summary === 'string' ? ctx.body.summary.trim().slice(0, 200) : '';
+    for (const ch of this.stepUpChallenges.values()) {
+      if (ch.user_id === auth.user.user_id && ch.session_id === auth.session.session_id && ch.status === 'pending') {
+        ch.status = 'cancelled';
+      }
+    }
+    const id = this.nextUuid();
+    const now = this.ms();
+    const expiresAt = now + STEP_UP_OTP_TTL_MS;
+    this.stepUpChallenges.set(id, {
+      challenge_id: id,
+      user_id: auth.user.user_id,
+      session_id: auth.session.session_id,
+      summary,
+      code: MOCK_STEP_UP_CODE,
+      attempts: 0,
+      status: 'pending',
+      failure_reason: '',
+      created_at: now,
+      expires_at: expiresAt,
+    });
+    return this.json(
+      201,
+      {
+        challenge_id: id,
+        expires_at: this.iso(expiresAt),
+        resend_after_seconds: 30,
+        bot_username: 'avari_test_bot',
+        delivery: 'direct',
+      },
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+
+  private ownedStepUpChallenge(req: MockRequest, requestId: string, challengeId: string) {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return { ok: false as const, response: auth.response };
+    const denied = this.requireApproved(auth.user);
+    if (denied) return { ok: false as const, response: denied };
+    const challenge = this.stepUpChallenges.get(challengeId);
+    if (!challenge || challenge.user_id !== auth.user.user_id || challenge.session_id !== auth.session.session_id) {
+      return { ok: false as const, response: this.error(404, 'NOT_FOUND', 'Resource not found', { requestId }) };
+    }
+    if (challenge.status === 'pending' && challenge.expires_at <= this.ms()) {
+      challenge.status = 'expired';
+      challenge.failure_reason = 'expired';
+    }
+    return { ok: true as const, auth, challenge };
+  }
+
+  private handleStepUpOtpStatus(req: MockRequest, ctx: { requestId: string }, challengeId: string): MockResponse {
+    const owned = this.ownedStepUpChallenge(req, ctx.requestId, challengeId);
+    if (!owned.ok) return owned.response;
+    const { challenge } = owned;
+    return this.json(
+      200,
+      {
+        challenge_id: challenge.challenge_id,
+        status: challenge.status,
+        expires_at: this.iso(challenge.expires_at),
+        ...(challenge.failure_reason ? { failure_reason: challenge.failure_reason } : {}),
+      },
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+
+  private handleStepUpOtpCancel(req: MockRequest, ctx: { requestId: string }, challengeId: string): MockResponse {
+    const owned = this.ownedStepUpChallenge(req, ctx.requestId, challengeId);
+    if (!owned.ok) return owned.response;
+    const { challenge } = owned;
+    if (challenge.status === 'pending' || challenge.status === 'confirmed') {
+      challenge.status = 'cancelled';
+      challenge.failure_reason = 'cancelled';
+    }
+    return { status: 204, headers: { 'Cache-Control': 'no-store' } };
+  }
+
   private handleStepUp(req: MockRequest, ctx: { body: unknown; requestId: string }): MockResponse {
     const auth = this.resolveAuth(req);
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
-    if (!isRecord(ctx.body) || (ctx.body.method !== 'password' && ctx.body.method !== 'passkey')) {
-      return this.error(400, 'VALIDATION_ERROR', 'method must be password or passkey', { requestId: ctx.requestId });
+    if (
+      !isRecord(ctx.body) ||
+      (ctx.body.method !== 'password' &&
+        ctx.body.method !== 'passkey' &&
+        ctx.body.method !== 'telegram_otp' &&
+        ctx.body.method !== 'telegram_confirm')
+    ) {
+      return this.error(400, 'VALIDATION_ERROR', 'unsupported step-up method', { requestId: ctx.requestId });
     }
     if (ctx.body.method === 'password') {
       if (typeof ctx.body.password !== 'string' || ctx.body.password !== auth.user.password) {
         return this.error(401, 'INVALID_CREDENTIALS', 'Invalid password for step-up', { requestId: ctx.requestId });
       }
-    } else {
+    } else if (ctx.body.method === 'passkey') {
       const challengeId = ctx.body.challenge_id;
       const credential = ctx.body.credential;
       const challenge =
@@ -1345,6 +1477,35 @@ export class MockControlPlane {
         });
       }
       challenge.used = true;
+    } else {
+      const challengeId = typeof ctx.body.challenge_id === 'string' ? ctx.body.challenge_id : '';
+      const challenge = this.stepUpChallenges.get(challengeId);
+      if (!challenge || challenge.user_id !== auth.user.user_id || challenge.session_id !== auth.session.session_id) {
+        return this.error(401, 'INVALID_CODE', 'Invalid or expired confirmation', { requestId: ctx.requestId });
+      }
+      if (challenge.status === 'pending' && challenge.expires_at <= this.ms()) {
+        challenge.status = 'expired';
+        challenge.failure_reason = 'expired';
+      }
+      if (ctx.body.method === 'telegram_otp') {
+        if (challenge.status !== 'pending') {
+          return this.error(401, 'INVALID_CODE', 'Invalid or expired code', { requestId: ctx.requestId });
+        }
+        if (typeof ctx.body.code !== 'string' || ctx.body.code.trim() !== challenge.code) {
+          challenge.attempts += 1;
+          if (challenge.attempts >= 5) {
+            challenge.status = 'failed';
+            challenge.failure_reason = 'too_many_attempts';
+          }
+          return this.error(401, 'INVALID_CODE', 'Invalid or expired code', { requestId: ctx.requestId });
+        }
+        challenge.status = 'consumed';
+      } else {
+        if (challenge.status !== 'confirmed' && challenge.status !== 'consumed') {
+          return this.error(401, 'INVALID_CODE', 'Confirmation is not approved yet', { requestId: ctx.requestId });
+        }
+        challenge.status = 'consumed';
+      }
     }
     const now = this.ms();
     auth.session.auth_time = now;
@@ -1466,6 +1627,8 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
+    const step = this.requireStepUp(auth.token.auth_time);
+    if (step) return step;
     if (isRecord(ctx.body) && ctx.body.label !== undefined && (typeof ctx.body.label !== 'string' || ctx.body.label.length > 64)) {
       return this.error(400, 'VALIDATION_ERROR', 'label must be <= 64 chars', { requestId: ctx.requestId });
     }
@@ -1502,6 +1665,8 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
+    const step = this.requireStepUp(auth.token.auth_time);
+    if (step) return step;
     if (!isRecord(ctx.body) || typeof ctx.body.challenge_id !== 'string' || !isRecord(ctx.body.credential)) {
       return this.error(400, 'VALIDATION_ERROR', 'challenge_id and credential are required', { requestId: ctx.requestId });
     }
@@ -1652,6 +1817,8 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
+    const step = this.requireStepUp(auth.token.auth_time);
+    if (step) return step;
     const code = `LINK-${this.nextUuid().replace(/-/g, '').slice(-6).toUpperCase()}`;
     const expiresAt = this.ms() + 10 * 60_000;
     this.state.codes.push({ code, purpose: 'telegram_link', user_id: auth.user.user_id, expires_at: expiresAt, used: false });
@@ -1758,6 +1925,8 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
+    const step = this.requireStepUp(auth.token.auth_time);
+    if (step) return step;
     const body = ctx.body;
     if (!isRecord(body) || typeof body.name !== 'string') {
       return this.error(400, 'VALIDATION_ERROR', 'name is required', { requestId: ctx.requestId });
@@ -1862,6 +2031,10 @@ export class MockControlPlane {
     const own = this.ownedMcpAction(req, ctx.requestId, actionId);
     if (!own.ok) return own.response;
     const { auth, action } = own;
+    if (['prepare_rotate_profile', 'prepare_revoke_profile', 'prepare_export_profile'].includes(action.tool)) {
+      const step = this.requireStepUp(auth.token.auth_time);
+      if (step) return step;
+    }
     if (action.status === 'accepted') {
       return this.json(200, this.mcpActionView(action), { 'Cache-Control': 'no-store' });
     }
@@ -2220,11 +2393,22 @@ export class MockControlPlane {
     if (cap) cap.current_credentials += 1;
     const profileId = this.nextUuid();
     const credentialId = this.nextUuid();
+    const technicalName = nextProfileName(
+      {
+        serverName: node.display_name,
+        country: node.country,
+        protocol,
+        route,
+        device: guessDevice(label),
+      },
+      this.state.profiles.filter((p) => p.user_id === user.user_id).map((p) => p.technical_name),
+    );
     const profile: MockProfile = {
       profile_id: profileId,
       credential_id: credentialId,
       user_id: user.user_id,
       label,
+      technical_name: technicalName,
       protocol,
       route,
       node_id: node.node_id,
@@ -2326,6 +2510,8 @@ export class MockControlPlane {
     const owned = this.ownerProfileForMutation(req, profileId, ctx.requestId);
     if (!owned.ok) return owned.response;
     const { auth, profile } = owned;
+    const step = this.requireStepUp(auth.token.auth_time);
+    if (step) return step;
     return this.withIdempotency(auth, ctx, req, () => {
       const body = ctx.body;
       if (!isRecord(body) || typeof body.expected_revision !== 'number') {
@@ -2381,6 +2567,8 @@ export class MockControlPlane {
     const owned = this.ownerProfileForMutation(req, profileId, ctx.requestId);
     if (!owned.ok) return owned.response;
     const { auth, profile } = owned;
+    const step = this.requireStepUp(auth.token.auth_time);
+    if (step) return step;
     return this.withIdempotency(auth, ctx, req, () => {
       const body = ctx.body;
       if (!isRecord(body) || typeof body.expected_revision !== 'number') {
@@ -2485,6 +2673,8 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
+    const step = this.requireStepUp(auth.token.auth_time);
+    if (step) return step;
     const fail = this.failResponse('secret', ctx.requestId);
     if (fail) return fail;
     const profile = this.profileById(profileId);

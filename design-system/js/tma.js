@@ -310,10 +310,10 @@
   const KEY_PROFILES = {
     notebook: {
       format: 'awg_conf',
-      file: 'Rivendell-RU-AWG-Cascade-Laptop.conf',
+      file: 'rv-awg-c-lt01.conf',
       payload: [
         '# Avari.Gate — демонстрационный файл (EXAMPLE_ONLY, не реальный секрет)',
-        '# Профиль: Rivendell-RU-AWG-Cascade-Laptop',
+        '# Профиль: rv-awg-c-lt01',
         '[Interface]',
         'PrivateKey = EXAMPLE_ONLY_notebook_private_key',
         'Address = 10.66.66.32/32',
@@ -342,10 +342,10 @@
     },
     homepc: {
       format: 'awg_conf',
-      file: 'Bree-NL-AWG-Direct-PC.conf',
+      file: 'br-awg-d-pc01.conf',
       payload: [
         '# Avari.Gate — демонстрационный файл (EXAMPLE_ONLY, не реальный секрет)',
-        '# Профиль: Bree-NL-AWG-Direct-PC',
+        '# Профиль: br-awg-d-pc01',
         '[Interface]',
         'PrivateKey = EXAMPLE_ONLY_homepc_private_key',
         'Address = 10.66.66.41/32',
@@ -363,13 +363,13 @@
     },
     phone: {
       format: 'hysteria2_uri',
-      file: 'Angmar-NL-Hy2-Direct-Phone.uri',
-      payload: 'hy2://EXAMPLE_ONLY_phone_not_a_real_secret@example-angmar.invalid:443/?sni=example-angmar.invalid&insecure=0#Angmar-NL-Hy2-Direct-Phone'
+      file: 'ag-hy2-d-ph01.uri',
+      payload: 'hy2://EXAMPLE_ONLY_phone_not_a_real_secret@example-angmar.invalid:443/?sni=example-angmar.invalid&insecure=0#ag-hy2-d-ph01'
     },
     oldtablet: {
       format: 'hysteria2_uri',
-      file: 'Isengard-FI-Hy2-Direct-Tablet.uri',
-      payload: 'hy2://EXAMPLE_ONLY_oldtablet_not_a_real_secret@example-isengard.invalid:443/?sni=example-isengard.invalid&insecure=0#Isengard-FI-Hy2-Direct-Tablet'
+      file: 'is-hy2-d-tb01.uri',
+      payload: 'hy2://EXAMPLE_ONLY_oldtablet_not_a_real_secret@example-isengard.invalid:443/?sni=example-isengard.invalid&insecure=0#is-hy2-d-tb01'
     }
   };
 

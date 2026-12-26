@@ -50,7 +50,8 @@ settings:
   auth_date_max_age_seconds: 900
   access_ttl_minutes: 15
   refresh_ttl_hours: 720
-  step_up_max_age_minutes: 30
+  step_up_max_age_minutes: 10
+  step_up_otp_ttl_minutes: 10
   otp_ttl_minutes: 10
   admin_code_ttl_minutes: 30
   telegram_link_ttl_minutes: 10

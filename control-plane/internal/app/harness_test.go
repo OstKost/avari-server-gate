@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -21,13 +22,44 @@ import (
 )
 
 type fakeNotifier struct {
-	codes []string
-	tgIDs []int64
+	codes            []string
+	tgIDs            []int64
+	stepUpCodes      []string
+	stepUpSummaries  []string
+	stepUpChallenges []string
+	stepUpMessageID  int64
+	deletedMessages  []string
+	failedMessages   []string
+	confirmedEdits   []string
 }
 
 func (f *fakeNotifier) SendRecoveryCode(ctx context.Context, tgID int64, code string, ttl time.Duration) error {
 	f.codes = append(f.codes, code)
 	f.tgIDs = append(f.tgIDs, tgID)
+	return nil
+}
+
+func (f *fakeNotifier) SendStepUpCode(ctx context.Context, tgID int64, code string, ttl time.Duration, summary, challengeID string) (int64, error) {
+	f.stepUpCodes = append(f.stepUpCodes, code)
+	f.stepUpSummaries = append(f.stepUpSummaries, summary)
+	f.stepUpChallenges = append(f.stepUpChallenges, challengeID)
+	f.tgIDs = append(f.tgIDs, tgID)
+	f.stepUpMessageID++
+	return f.stepUpMessageID, nil
+}
+
+func (f *fakeNotifier) DeleteMessage(ctx context.Context, chatID, messageID int64) error {
+	f.deletedMessages = append(f.deletedMessages, fmt.Sprintf("%d:%d", chatID, messageID))
+	return nil
+}
+
+func (f *fakeNotifier) EditMessageFailure(ctx context.Context, chatID, messageID int64) error {
+	f.failedMessages = append(f.failedMessages, fmt.Sprintf("%d:%d", chatID, messageID))
+	return nil
+}
+
+func (f *fakeNotifier) EditMessageConfirmed(ctx context.Context, chatID, messageID int64) error {
+	f.confirmedEdits = append(f.confirmedEdits, fmt.Sprintf("%d:%d", chatID, messageID))
 	return nil
 }
 

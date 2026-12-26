@@ -120,6 +120,9 @@ func (s *DB) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := s.backfillProfileTechnicalNames(ctx); err != nil {
+		return fmt.Errorf("backfill profile technical names: %w", err)
+	}
 	return nil
 }
 

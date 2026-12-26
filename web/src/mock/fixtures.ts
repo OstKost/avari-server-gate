@@ -7,6 +7,7 @@ import type {
   QuotaOverride,
   UserStatus,
 } from '../api/types';
+import { guessDevice, nextProfileName } from '../components/portal/names';
 
 /** Внутреннее состояние mock Control Plane. Все значения — фиктивные. */
 
@@ -82,6 +83,7 @@ export interface MockProfile {
   credential_id: string;
   user_id: string;
   label: string | null;
+  technical_name: string;
   protocol: Protocol;
   route: 'direct' | 'cascade';
   node_id: string;
@@ -486,6 +488,7 @@ export function createInitialState(nowIso: string): MockState {
     }),
   ];
 
+  const createdTechNames: string[] = [];
   const baseProfile = (
     profile_id: string,
     credential_id: string,
@@ -497,21 +500,36 @@ export function createInitialState(nowIso: string): MockState {
     base_status: MockBaseProfileStatus,
     revision: number,
     admin_only = false,
-  ): MockProfile => ({
-    profile_id,
-    credential_id,
-    user_id,
-    label,
-    protocol,
-    route,
-    node_id,
-    admin_only,
-    base_status,
-    revision,
-    created_at: nowIso,
-    updated_at: nowIso,
-    last_observed_at: base_status === 'active' ? nowIso : null,
-  });
+  ): MockProfile => {
+    const node = nodes.find((n) => n.node_id === node_id);
+    const technicalName = nextProfileName(
+      {
+        serverName: node?.display_name ?? 'Node',
+        country: node?.country,
+        protocol,
+        route,
+        device: guessDevice(label),
+      },
+      createdTechNames,
+    );
+    createdTechNames.push(technicalName);
+    return {
+      profile_id,
+      credential_id,
+      user_id,
+      label,
+      technical_name: technicalName,
+      protocol,
+      route,
+      node_id,
+      admin_only,
+      base_status,
+      revision,
+      created_at: nowIso,
+      updated_at: nowIso,
+      last_observed_at: base_status === 'active' ? nowIso : null,
+    };
+  };
 
   const profiles: MockProfile[] = [
     baseProfile(

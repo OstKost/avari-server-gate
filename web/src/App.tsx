@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useAuth } from './auth/AuthContext';
+import { StepUpProvider } from './auth/StepUpContext';
 import { ForbiddenPage } from './components/AdminLayout';
 import { AppLayout } from './components/AppLayout';
 import { Spinner } from './components/ui';
@@ -164,12 +165,12 @@ function AppRoutes() {
 
 export function App() {
   return (
-    <>
+    <StepUpProvider>
       <IconSprite />
       <AppRoutes />
       <Snowfall />
       <ToastHost />
-    </>
+    </StepUpProvider>
   );
 }
 

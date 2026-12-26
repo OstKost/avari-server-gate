@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
+import { useStepUp } from '../auth/StepUpContext';
+import { isApiError } from '../api/errors';
 import type { MCPAction, MCPActionStatus, MCPToken, MCPTokenCreatedResponse } from '../api/types';
 import { ProfileSheet } from '../components/lk/LkSheets';
 import { LkShell } from '../components/lk/LkShell';
@@ -42,6 +44,7 @@ function tokenStatus(t: MCPToken): string {
 
 export function AgentsPage() {
   const { api, status, user, logout } = useAuth();
+  const { runWithStepUp } = useStepUp();
   const { navigate } = useRouter();
   const [tokens, setTokens] = useState<MCPToken[]>([]);
   const [actions, setActions] = useState<MCPAction[]>([]);
@@ -117,14 +120,14 @@ export function AgentsPage() {
     }
     setCreateBusy(true);
     try {
-      const res = await api.createMcpToken(name);
+      const res = await runWithStepUp(() => api.createMcpToken(name), `Создать MCP-токен «${name}»`);
       if (!mountedRef.current) return;
       setCreated(res);
       setTokenName('');
       showToast('MCP-токен создан — сохраните его сейчас', 'key');
       await load();
     } catch (err) {
-      if (mountedRef.current) setCreateError(err);
+      if (mountedRef.current && !(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setCreateError(err);
     } finally {
       if (mountedRef.current) setCreateBusy(false);
     }
@@ -152,7 +155,10 @@ export function AgentsPage() {
     try {
       const updated =
         decision === 'approve'
-          ? await api.approveMcpAction(action.action_id)
+          ? await runWithStepUp(
+              () => api.approveMcpAction(action.action_id),
+              `Подтвердить заявку агента: ${action.summary}`,
+            )
           : await api.rejectMcpAction(action.action_id);
       if (!mountedRef.current) return;
       if (updated.status === 'accepted') {
@@ -165,7 +171,7 @@ export function AgentsPage() {
       await load();
     } catch (err) {
       if (mountedRef.current) {
-        setActionError(err);
+        if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setActionError(err);
         await load();
       }
     } finally {

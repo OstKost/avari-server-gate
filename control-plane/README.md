@@ -48,6 +48,10 @@ SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные мигр
 - Профиль: `provisioning → active|failed`; `active → unavailable|rotation_pending|revocation_pending`;
   `unavailable → active|rotation_pending|revocation_pending`; `rotation_pending → active|failed`;
   `revocation_pending → revoked`. Секреты профилей в CP не хранятся.
+- Имена профиля: `label` — отображаемое имя (до 64 символов), `profiles.technical_name`
+  (миграция `0009_profile_technical_name.sql`) — короткое техническое имя
+  `{node}-{proto}-{route}-{dev}{nn}` (до 15 ASCII-символов) для файлов/импорта; для старых
+  записей заполняется backfill'ом при `Migrate`.
 - Операция: `pending|dispatched|applied|failed|unknown`, lease (`lease_owner`, `lease_until`),
   single-flight на credential, backoff+jitter (детерминированный), `Idempotency-Key`.
 - Токены Gate: только шифротекст AES-256-GCM (`gate_token_ciphertext`), `key_id` в конверте,
@@ -85,7 +89,7 @@ go vet ./...
 
 Тесты (unit + httptest с fake Gate и fake SSH) покрывают матрицу roadmap: initData
 (валидный/невалидный/просроченный/повтор/чужой user/подмена), JWT (expiry, ротация refresh,
-reuse → отзыв семейства, logout, step-up 30 мин), CSRF/Origin/Referer, RBAC/IDOR, rate limit
+reuse → отзыв семейства, logout, step-up 10 мин), CSRF/Origin/Referer, RBAC/IDOR, rate limit
 (регистрация/вход/секрет), passkey register/login/delete, outbox (идемпотентность create/rotate/revoke,
 lost reply, lease/single-flight, retry/backoff, offline `rotation_pending`/`revocation_pending`, рестарт),
 reconcile (orphan → аудит + авто-отзыв после 24ч, breakglass игнорируется, профиль без credential
@@ -145,7 +149,8 @@ avari-control-plane init --config /etc/avari-control-plane/config.yaml
 ## Реализованные endpoints (по `api/control-plane.openapi.yaml`)
 
 - Service: `GET /healthz`, `GET /readyz`.
-- Auth: `POST /v1/auth/register|login|refresh|logout|step-up`, passkey login/register options+verify,
+- Auth: `POST /v1/auth/register|login|refresh|logout|step-up`, `POST/GET/DELETE /v1/auth/step-up/otp*`
+  (подтверждение кнопкой/кодом в Telegram-боте), passkey login/register options+verify,
   `POST /v1/auth/telegram/initdata|link`, `POST /v1/auth/password/forgot|reset`.
 - Account: `GET /v1/me`, `GET /v1/me/registration`, passkeys list/delete, telegram link-code/unlink.
 - Availability: `GET /v1/availability` (direct/cascade по протоколам, пул Exit, активный Exit,

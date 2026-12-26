@@ -345,8 +345,8 @@ func TestNewPrepareToolsForwarding(t *testing.T) {
 
 func TestResourcesListAndRead(t *testing.T) {
 	cp := &fakeCP{responses: map[string]string{
-		"/agent/v1/exports":      `{"items":[{"artifact_id":"art1","profile_id":"p1","filename":"avari-p1.conf","content_type":"text/plain","size":42,"sha256":"abc","qr_available":true,"expires_at":"2026-12-26T12:00:00Z"}]}`,
-		"/agent/v1/exports/art1": `{"artifact_id":"art1","profile_id":"p1","filename":"avari-p1.conf","content_type":"text/plain","format":"awg_conf","size":42,"sha256":"abc","qr_available":true,"expires_at":"2026-12-26T12:00:00Z","config_base64":"Y29uZmln","qr_png_base64":"cG5n"}`,
+		"/agent/v1/exports":      `{"items":[{"artifact_id":"art1","profile_id":"p1","filename":"rv-awg-d-ph01.conf","content_type":"text/plain","size":42,"sha256":"abc","qr_available":true,"expires_at":"2026-12-26T12:00:00Z"}]}`,
+		"/agent/v1/exports/art1": `{"artifact_id":"art1","profile_id":"p1","filename":"rv-awg-d-ph01.conf","content_type":"text/plain","format":"awg_conf","size":42,"sha256":"abc","qr_available":true,"expires_at":"2026-12-26T12:00:00Z","config_base64":"Y29uZmln","qr_png_base64":"cG5n"}`,
 	}}
 	s := newTestServer(cp)
 	rec := post(t, s, `{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`, nil)

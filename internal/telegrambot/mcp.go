@@ -14,7 +14,10 @@ import (
 
 const maxMCPArtifactBytes = 64 << 10
 
-var mcpArtifactFilenameRe = regexp.MustCompile(`^avari-[A-Za-z0-9-]{8,64}\.(conf|json|yaml|uri|txt)$`)
+// mcpArtifactFilenameRe допускает новое короткое техническое имя профиля
+// ({node}-{proto}-{route}-{dev}{nn}, ≤15 ASCII-символов) и старое имя avari-*
+// для артефактов, созданных до перехода.
+var mcpArtifactFilenameRe = regexp.MustCompile(`^(?:avari-[A-Za-z0-9-]{8,64}|[a-z0-9]{2}-(?:awg|hy2|mi)-[dc]-(?:ph|lt|pc|tb|rt|tv)[0-9]{2,3})\.(conf|json|yaml|uri|txt)$`)
 
 type cpMCPConfirmationItem struct {
 	ActionID       string `json:"action_id"`

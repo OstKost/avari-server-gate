@@ -150,6 +150,30 @@ func RandomCode(length int) (string, error) {
 	return string(out), nil
 }
 
+// RandomDigits возвращает криптографически стойкий числовой код из digits цифр.
+func RandomDigits(digits int) (string, error) {
+	if digits <= 0 {
+		digits = 6
+	}
+	out := make([]byte, 0, digits)
+	buf := make([]byte, digits*2)
+	for len(out) < digits {
+		if _, err := io.ReadFull(rand.Reader, buf); err != nil {
+			return "", err
+		}
+		for _, b := range buf {
+			if b >= 250 {
+				continue
+			}
+			out = append(out, '0'+b%10)
+			if len(out) == digits {
+				break
+			}
+		}
+	}
+	return string(out), nil
+}
+
 // HashToken возвращает SHA-256 (hex) от значения с доменным разделителем.
 // Используется для хранения только хэшей одноразовых кодов, refresh jti и initData.
 func HashToken(domain, value string) string {

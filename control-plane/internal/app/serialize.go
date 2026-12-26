@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"avari-control-plane/internal/profilename"
 	"avari-control-plane/internal/store"
 )
 
@@ -164,6 +165,11 @@ func (a *App) bootstrapJSON(ctx context.Context, reg *store.Registration) map[st
 			if n, err := a.Store.GetNode(ctx, p.NodeID); err == nil {
 				b["node_display_name"] = n.DisplayName
 				b["country"] = n.Country
+				if p.TechnicalName != "" {
+					b["technical_name"] = p.TechnicalName
+				} else {
+					b["technical_name"] = fallbackTechnicalName(n.DisplayName, p.Protocol, p.Route, p.Label)
+				}
 			}
 			switch p.Status {
 			case "active", "unavailable", "rotation_pending", "revocation_pending":
@@ -182,18 +188,31 @@ func (a *App) bootstrapJSON(ctx context.Context, reg *store.Registration) map[st
 	return b
 }
 
+func fallbackTechnicalName(nodeDisplayName, protocol, route string, label *string) string {
+	labelText := ""
+	if label != nil {
+		labelText = *label
+	}
+	return profilename.WithSequence(profilename.Base(nodeDisplayName, protocol, route, labelText), 1)
+}
+
 func (a *App) profileJSON(ctx context.Context, p *store.Profile) map[string]any {
 	nodeName, slug, country := "", "", ""
 	if n, err := a.Store.GetNode(ctx, p.NodeID); err == nil {
 		nodeName, slug, country = n.DisplayName, n.Slug, n.Country
 	}
+	techName := p.TechnicalName
+	if techName == "" {
+		techName = fallbackTechnicalName(nodeName, p.Protocol, p.Route, p.Label)
+	}
 	return map[string]any{
-		"profile_id":    p.ID,
-		"credential_id": p.CredentialID,
-		"user_id":       p.UserID,
-		"label":         strPtrVal(p.Label),
-		"protocol":      p.Protocol,
-		"route":         p.Route,
+		"profile_id":     p.ID,
+		"credential_id":  p.CredentialID,
+		"user_id":        p.UserID,
+		"label":          strPtrVal(p.Label),
+		"technical_name": techName,
+		"protocol":       p.Protocol,
+		"route":          p.Route,
 		"node": map[string]any{
 			"node_id":      p.NodeID,
 			"display_name": nodeName,

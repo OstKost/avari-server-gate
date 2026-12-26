@@ -12,7 +12,6 @@ import { PROTOCOLS, PROTOCOL_LABELS } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
 import { OperationProgress } from '../../components/OperationProgress';
-import { StepUpDialog } from '../../components/StepUpDialog';
 import { ConfirmDialog, ErrorBanner, Spinner, EmptyState } from '../../components/ui';
 import { Badge, Btn, Chip, CountryFlag, Icon, Meter, NoticeBox, Sheet, countryName } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
@@ -825,7 +824,6 @@ export function AdminInfraPage() {
         </ConfirmDialog>
       )}
 
-      <StepUpDialog open={action.stepUpOpen} onClose={action.closeStepUp} onSubmit={action.submitStepUp} />
     </AdminLayout>
   );
 }

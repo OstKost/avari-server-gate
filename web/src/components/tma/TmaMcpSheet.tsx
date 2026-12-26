@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
+import { useStepUp } from '../../auth/StepUpContext';
+import { isApiError } from '../../api/errors';
 import type { MCPAction, MCPToken, MCPTokenCreatedResponse } from '../../api/types';
 import { Badge, Btn, ErrorBanner, Icon, NoticeBox, Sheet, Spinner, copyToClipboard, showToast } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
@@ -7,6 +9,7 @@ import { MCP_AGENT_PROMPT } from '../../lib/mcpAgentPrompt';
 
 export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { api } = useAuth();
+  const { runWithStepUp } = useStepUp();
   const [tokens, setTokens] = useState<MCPToken[]>([]);
   const [actions, setActions] = useState<MCPAction[]>([]);
   const [loading, setLoading] = useState(false);
@@ -55,14 +58,14 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
     }
     setCreateBusy(true);
     try {
-      const res = await api.createMcpToken(trimmed);
+      const res = await runWithStepUp(() => api.createMcpToken(trimmed), `Создать MCP-токен «${trimmed}»`);
       if (!mountedRef.current) return;
       setCreated(res);
       setName('');
       showToast('MCP-токен создан — сохраните его сейчас', 'key');
       await load();
     } catch (err) {
-      if (mountedRef.current) setCreateError(err);
+      if (mountedRef.current && !(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setCreateError(err);
     } finally {
       if (mountedRef.current) setCreateBusy(false);
     }
@@ -89,7 +92,12 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
     setBusyId(action.action_id);
     try {
       const updated =
-        decision === 'approve' ? await api.approveMcpAction(action.action_id) : await api.rejectMcpAction(action.action_id);
+        decision === 'approve'
+          ? await runWithStepUp(
+              () => api.approveMcpAction(action.action_id),
+              `Подтвердить заявку агента: ${action.summary}`,
+            )
+          : await api.rejectMcpAction(action.action_id);
       if (!mountedRef.current) return;
       if (updated.status === 'accepted') {
         showToast(
@@ -105,7 +113,7 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
       await load();
     } catch (err) {
       if (mountedRef.current) {
-        setActionError(err);
+        if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setActionError(err);
         await load();
       }
     } finally {

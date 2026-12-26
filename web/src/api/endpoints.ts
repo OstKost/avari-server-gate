@@ -51,6 +51,8 @@ import type {
   RevokeSessionsResponse,
   SecretResponse,
   SessionResponse,
+  StepUpOtpResponse,
+  StepUpOtpStatusResponse,
   StepUpRequest,
   StepUpResponse,
   TelegramBotLoginExchangeResponse,
@@ -82,7 +84,35 @@ export class Api {
   }
 
   stepUp(body: StepUpRequest): Promise<StepUpResponse> {
-    return this.http.request<StepUpResponse>('/v1/auth/step-up', { method: 'POST', body }).then((r) => r.data);
+    return this.http.request<StepUpResponse>('/v1/auth/step-up', { method: 'POST', body, idempotency: false }).then((r) => r.data);
+  }
+
+  requestStepUpOtp(summary?: string): Promise<StepUpOtpResponse> {
+    return this.http
+      .request<StepUpOtpResponse>('/v1/auth/step-up/otp', {
+        method: 'POST',
+        body: summary ? { summary } : {},
+        idempotency: false,
+      })
+      .then((r) => r.data);
+  }
+
+  getStepUpOtpStatus(challengeId: string): Promise<StepUpOtpStatusResponse> {
+    return this.http
+      .request<StepUpOtpStatusResponse>(`/v1/auth/step-up/otp/${encodeURIComponent(challengeId)}`, {
+        method: 'GET',
+        idempotency: false,
+      })
+      .then((r) => r.data);
+  }
+
+  cancelStepUpOtp(challengeId: string): Promise<void> {
+    return this.http
+      .request<void>(`/v1/auth/step-up/otp/${encodeURIComponent(challengeId)}`, {
+        method: 'DELETE',
+        idempotency: false,
+      })
+      .then(() => undefined);
   }
 
   requestPasswordRecovery(login: string, channel: Channel): Promise<PasswordForgotResponse> {

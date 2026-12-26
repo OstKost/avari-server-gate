@@ -140,6 +140,7 @@ func cmdServe(args []string) error {
 	go a.RunOutbox(ctx)
 	go a.RunHealthLoop(ctx)
 	go a.RunReconcileLoop(ctx)
+	go a.RunStepUpLoop(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

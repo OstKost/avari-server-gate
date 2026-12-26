@@ -31,6 +31,9 @@ func (a *App) handleCreateTelegramDeepLinkToken(w http.ResponseWriter, r *http.R
 	if !a.requireActive(w, r, ac) {
 		return
 	}
+	if !a.requireFreshStepUp(w, r, ac) {
+		return
+	}
 	if ok, retry := a.allowRate("linktoken:user:"+ac.User.ID, 10, time.Hour); !ok {
 		a.writeError(w, r, rateError(retry))
 		return

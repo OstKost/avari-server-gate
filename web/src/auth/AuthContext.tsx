@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Api } from '../api/endpoints';
 import { HttpClient } from '../api/http';
-import type { MeResponse, PasskeyOptionsResponse, SessionResponse } from '../api/types';
+import type { MeResponse, PasskeyOptionsResponse, SessionResponse, StepUpOtpResponse, StepUpResponse } from '../api/types';
 import { readCookie } from '../lib/cookies';
 import { makePasskeyAssertion, makePasskeyAttestation } from '../lib/webauthn';
 
@@ -18,6 +18,10 @@ interface AuthContextValue {
   loginWithInitData: (initData: string) => Promise<MeResponse>;
   loginWithTelegramSession: (session: SessionResponse) => Promise<MeResponse>;
   stepUp: (password: string) => Promise<void>;
+  stepUpWithPasskey: () => Promise<void>;
+  requestStepUpOtp: (summary?: string) => Promise<StepUpOtpResponse>;
+  stepUpVerifyOtp: (challengeId: string, code: string) => Promise<void>;
+  stepUpConfirmTelegram: (challengeId: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<MeResponse | null>;
   setUser: (user: MeResponse | null) => void;
@@ -152,11 +156,9 @@ export function AuthProvider({
     [adoptSession],
   );
 
-  const stepUp = useCallback(
-    async (password: string): Promise<void> => {
-      const result = await api.stepUp({ method: 'password', password });
+  const adoptStepUp = useCallback(
+    async (result: StepUpResponse): Promise<void> => {
       accessTokenRef.current = result.access_token;
-      // Обновляем auth_time у пользователя.
       try {
         const me = await api.getMe();
         setUser(me);
@@ -165,6 +167,42 @@ export function AuthProvider({
       }
     },
     [api],
+  );
+
+  const stepUp = useCallback(
+    async (password: string): Promise<void> => {
+      const result = await api.stepUp({ method: 'password', password });
+      await adoptStepUp(result);
+    },
+    [api, adoptStepUp],
+  );
+
+  const stepUpWithPasskey = useCallback(async (): Promise<void> => {
+    const options: PasskeyOptionsResponse = await api.passkeyLoginOptions();
+    const credential = await makePasskeyAssertion(options);
+    const result = await api.stepUp({ method: 'passkey', challenge_id: options.challenge_id, credential });
+    await adoptStepUp(result);
+  }, [api, adoptStepUp]);
+
+  const requestStepUpOtp = useCallback(
+    (summary?: string): Promise<StepUpOtpResponse> => api.requestStepUpOtp(summary),
+    [api],
+  );
+
+  const stepUpVerifyOtp = useCallback(
+    async (challengeId: string, code: string): Promise<void> => {
+      const result = await api.stepUp({ method: 'telegram_otp', challenge_id: challengeId, code });
+      await adoptStepUp(result);
+    },
+    [api, adoptStepUp],
+  );
+
+  const stepUpConfirmTelegram = useCallback(
+    async (challengeId: string): Promise<void> => {
+      const result = await api.stepUp({ method: 'telegram_confirm', challenge_id: challengeId });
+      await adoptStepUp(result);
+    },
+    [api, adoptStepUp],
   );
 
   const logout = useCallback(async (): Promise<void> => {
@@ -202,12 +240,33 @@ export function AuthProvider({
       loginWithInitData,
       loginWithTelegramSession,
       stepUp,
+      stepUpWithPasskey,
+      requestStepUpOtp,
+      stepUpVerifyOtp,
+      stepUpConfirmTelegram,
       logout,
       refreshMe,
       setUser,
       getAccessTokenForTests: () => accessTokenRef.current,
     }),
-    [api, status, user, expiredNotice, clearExpiredNotice, login, loginWithPasskey, loginWithInitData, loginWithTelegramSession, stepUp, logout, refreshMe],
+    [
+      api,
+      status,
+      user,
+      expiredNotice,
+      clearExpiredNotice,
+      login,
+      loginWithPasskey,
+      loginWithInitData,
+      loginWithTelegramSession,
+      stepUp,
+      stepUpWithPasskey,
+      requestStepUpOtp,
+      stepUpVerifyOtp,
+      stepUpConfirmTelegram,
+      logout,
+      refreshMe,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
