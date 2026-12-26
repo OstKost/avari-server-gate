@@ -426,11 +426,13 @@ export function TmaProfileSheet({
   onClose,
   user,
   onLogout,
+  onOpenMcp,
 }: {
   open: boolean;
   onClose: () => void;
   user: MeResponse;
   onLogout: () => void;
+  onOpenMcp?: () => void;
 }) {
   const letter = (user.login[0] ?? 'A').toUpperCase();
   const tariff = user.role === 'admin' ? 'Администратор' : 'Стандарт';
@@ -506,14 +508,18 @@ export function TmaProfileSheet({
         <button
           className="tma-setting-row"
           type="button"
-          onClick={() => showToast('MCP-токены: 444444 токена — управление в веб-кабинете (placeholder)', 'key')}
+          data-testid="tma-profile-mcp"
+          onClick={() => {
+            if (onOpenMcp) onOpenMcp();
+            else showToast('AI-агенты: управление MCP-токенами', 'sparkles');
+          }}
         >
           <span className="tma-setting-row__icon" aria-hidden="true">
-            <Icon name="key" />
+            <Icon name="sparkles" />
           </span>
           <span className="tma-setting-row__text">
-            <strong>MCP-токены</strong>
-            <span>444444 активных токена · lorem ipsum</span>
+            <strong>AI-агенты (MCP)</strong>
+            <span>Токены, заявки на ключи и инструкция для агента</span>
           </span>
           <Icon name="chevron-right" />
         </button>

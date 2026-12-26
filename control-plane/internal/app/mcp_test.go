@@ -344,3 +344,95 @@ func TestMCPRateLimitAndAuditNoSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPAdminOverviewAndRevoke(t *testing.T) {
+	env := newEnv(t)
+	env.cfg.MCP.Enabled = true
+	env.seedUser("alice", "Password1", "user", "active", "")
+	env.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 100))
+	sa := env.login("alice", "Password1")
+	tokID, raw := env.createMCPToken(sa.Access, "Claude Code")
+	// Вызовы агента увеличивают call_count и попадают в статистику.
+	if rec := env.request("GET", "/agent/v1/me", nil, raw, nil); rec.Code != http.StatusOK {
+		t.Fatalf("agent me: %d", rec.Code)
+	}
+	rec := env.request("POST", "/agent/v1/actions/create-profile", map[string]any{
+		"protocol": "awg", "route": "direct", "label": "Agent key",
+	}, raw, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("prepare: %d %s", rec.Code, rec.Body.String())
+	}
+	aid := decodeBody(t, rec)["action_id"].(string)
+	if rec := env.request("POST", "/v1/me/mcp/actions/"+aid+"/approve", nil, sa.Access, nil); rec.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
+	}
+	// Ещё одна pending-заявка, которую отменит админский отзыв токена.
+	if rec := env.request("POST", "/agent/v1/actions/create-profile", map[string]any{
+		"protocol": "awg", "route": "direct", "label": "Pending key",
+	}, raw, nil); rec.Code != http.StatusCreated {
+		t.Fatalf("second prepare: %d", rec.Code)
+	}
+
+	// User не имеет доступа к админской сводке.
+	if rec := env.request("GET", "/v1/admin/mcp/overview", nil, sa.Access, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("user overview must be 403: %d", rec.Code)
+	}
+	admin := env.adminSession("root", "Password1")
+	if _, err := env.st.ListAdminMCPTokens(t.Context(), env.now); err != nil {
+		t.Fatalf("store ListAdminMCPTokens: %v", err)
+	}
+	if _, _, err := env.st.CountMCPUsageSince(t.Context(), env.now.Add(-24*3600e9)); err != nil {
+		t.Fatalf("store CountMCPUsageSince: %v", err)
+	}
+	ov := env.request("GET", "/v1/admin/mcp/overview", nil, admin.Access, nil)
+	if ov.Code != http.StatusOK {
+		t.Fatalf("admin overview: %d %s log=%s", ov.Code, ov.Body.String(), env.logBuf.String())
+	}
+	body := decodeBody(t, ov)
+	stats := body["stats"].(map[string]any)
+	if stats["total_tokens"].(float64) != 1 || stats["active_tokens"].(float64) != 1 || stats["actions_total"].(float64) != 2 {
+		t.Fatalf("unexpected stats: %v", stats)
+	}
+	if stats["actions_accepted"].(float64) != 1 || stats["actions_pending"].(float64) != 1 {
+		t.Fatalf("unexpected action stats: %v", stats)
+	}
+	if stats["total_calls"].(float64) != 3 || stats["calls_24h"].(float64) != 3 {
+		t.Fatalf("unexpected call stats: %v", stats)
+	}
+	items := body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("expected 1 item, got %d", len(items))
+	}
+	item := items[0].(map[string]any)
+	if item["login"] != "alice" || item["name"] != "Claude Code" || item["status"] != "active" || item["call_count"].(float64) != 3 {
+		t.Fatalf("unexpected item: %v", item)
+	}
+	if strings.Contains(ov.Body.String(), raw) || strings.Contains(ov.Body.String(), "token_hash") {
+		t.Fatalf("admin overview leaked token material")
+	}
+
+	// Отзыв требует confirm=true (step-up) и Idempotency-Key.
+	if rec := env.request("POST", "/v1/admin/mcp/tokens/"+tokID+"/revoke", map[string]any{"confirm": false}, admin.Access, map[string]string{"Idempotency-Key": "mcp-admin-revoke-1"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("confirm=false must be 403: %d %s", rec.Code, rec.Body.String())
+	}
+	rev := env.request("POST", "/v1/admin/mcp/tokens/"+tokID+"/revoke", map[string]any{"confirm": true, "reason": "suspicious usage"}, admin.Access, map[string]string{"Idempotency-Key": "mcp-admin-revoke-1"})
+	if rev.Code != http.StatusOK || !strings.Contains(rev.Body.String(), `"revoked":true`) {
+		t.Fatalf("admin revoke: %d %s", rev.Code, rev.Body.String())
+	}
+	if rec := env.request("GET", "/agent/v1/me", nil, raw, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token must be 401: %d", rec.Code)
+	}
+	// Повторный отзыв того же токена идемпотентен, неизвестный id — 404.
+	if rec := env.request("POST", "/v1/admin/mcp/tokens/"+tokID+"/revoke", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": "mcp-admin-revoke-2"}); rec.Code != http.StatusOK {
+		t.Fatalf("repeat admin revoke must be 200: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := env.request("POST", "/v1/admin/mcp/tokens/00000000-0000-7000-8000-000000000000/revoke", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": "mcp-admin-revoke-3"}); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown token revoke must 404: %d %s", rec.Code, rec.Body.String())
+	}
+	// После отзыва pending-заявка истекла, токен revoked.
+	ov2 := decodeBody(t, env.request("GET", "/v1/admin/mcp/overview", nil, admin.Access, nil))
+	st2 := ov2["stats"].(map[string]any)
+	if st2["revoked_tokens"].(float64) != 1 || st2["active_tokens"].(float64) != 0 || st2["actions_pending"].(float64) != 0 || st2["actions_expired"].(float64) != 1 {
+		t.Fatalf("unexpected stats after revoke: %v", st2)
+	}
+}

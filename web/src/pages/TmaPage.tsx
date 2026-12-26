@@ -16,6 +16,7 @@ import {
 import { PROTO_LABEL, deviceIcon } from '../components/portal/names';
 import { AuroraRoutes } from '../components/routes/AuroraRoutes';
 import { TmaKeySheet, TmaProfileSheet, TmaServerSheet } from '../components/tma/TmaSheets';
+import { TmaMcpSheet } from '../components/tma/TmaMcpSheet';
 import { PaySheet } from '../components/lk/LkSheets';
 import {
   Badge,
@@ -113,6 +114,7 @@ export function TmaPage() {
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [serverNodeId, setServerNodeId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
 
   const active = status === 'authenticated' && !!user && user.status === 'active';
@@ -1030,7 +1032,17 @@ export function TmaPage() {
       )}
 
       <TmaServerSheet node={serverNode} onClose={() => setServerNodeId(null)} />
-      <TmaProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} user={user} onLogout={handleLogout} />
+      <TmaProfileSheet
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        user={user}
+        onLogout={handleLogout}
+        onOpenMcp={() => {
+          setProfileOpen(false);
+          setMcpOpen(true);
+        }}
+      />
+      <TmaMcpSheet open={mcpOpen} onClose={() => setMcpOpen(false)} />
       <PaySheet open={payOpen} onClose={() => setPayOpen(false)} user={user} />
     </>
   );

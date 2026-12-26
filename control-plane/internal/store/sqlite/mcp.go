@@ -10,14 +10,14 @@ import (
 	"avari-control-plane/internal/store"
 )
 
-const mcpTokenCols = `id, user_id, name, token_hash, created_at, expires_at, revoked_at, last_used_at`
+const mcpTokenCols = `id, user_id, name, token_hash, created_at, expires_at, revoked_at, last_used_at, call_count`
 const mcpActionCols = `id, user_id, token_id, tool, client_request_id, params_json, params_digest, summary, status, created_at, expires_at, decided_at, decided_by, result_profile_id, result_operation_id, error_code, error_message`
 
 func scanMCPToken(sc interface{ Scan(...any) error }) (*store.MCPToken, error) {
 	var t store.MCPToken
 	var created, expires string
 	var revoked, lastUsed sql.NullString
-	if err := sc.Scan(&t.ID, &t.UserID, &t.Name, &t.TokenHash, &created, &expires, &revoked, &lastUsed); err != nil {
+	if err := sc.Scan(&t.ID, &t.UserID, &t.Name, &t.TokenHash, &created, &expires, &revoked, &lastUsed, &t.CallCount); err != nil {
 		return nil, err
 	}
 	t.CreatedAt = parseTime(created)
@@ -46,7 +46,7 @@ func scanMCPAction(sc interface{ Scan(...any) error }) (*store.MCPAction, error)
 }
 
 func (s *DB) CreateMCPToken(ctx context.Context, t *store.MCPToken) error {
-	_, err := s.q().ExecContext(ctx, `INSERT INTO mcp_tokens(`+mcpTokenCols+`) VALUES(?,?,?,?,?,?,?,?)`,
+	_, err := s.q().ExecContext(ctx, `INSERT INTO mcp_tokens(id, user_id, name, token_hash, created_at, expires_at, revoked_at, last_used_at) VALUES(?,?,?,?,?,?,?,?)`,
 		t.ID, t.UserID, t.Name, t.TokenHash, fmtTime(t.CreatedAt), fmtTime(t.ExpiresAt), optTime(t.RevokedAt), optTime(t.LastUsedAt))
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -105,8 +105,27 @@ func (s *DB) RevokeMCPToken(ctx context.Context, userID, id string, now time.Tim
 	return true, nil
 }
 
+func (s *DB) RevokeMCPTokenByID(ctx context.Context, id string, now time.Time) (bool, error) {
+	existing, err := scanMCPToken(s.q().QueryRowContext(ctx, `SELECT `+mcpTokenCols+` FROM mcp_tokens WHERE id=?`, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if existing.RevokedAt == nil {
+		if _, err := s.q().ExecContext(ctx, `UPDATE mcp_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, fmtTime(now), id); err != nil {
+			return false, err
+		}
+	}
+	if err := s.ExpireMCPActionsForToken(ctx, id, now); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *DB) TouchMCPToken(ctx context.Context, id string, at time.Time) error {
-	_, err := s.q().ExecContext(ctx, `UPDATE mcp_tokens SET last_used_at=? WHERE id=?`, fmtTime(at), id)
+	_, err := s.q().ExecContext(ctx, `UPDATE mcp_tokens SET last_used_at=?, call_count=call_count+1 WHERE id=?`, fmtTime(at), id)
 	return err
 }
 
@@ -189,4 +208,49 @@ func (s *DB) ResolveMCPAction(ctx context.Context, id, fromStatus, toStatus, dec
 	}
 	n, _ := res.RowsAffected()
 	return n == 1, nil
+}
+
+func (s *DB) ListAdminMCPTokens(ctx context.Context, now time.Time) ([]store.MCPAdminToken, error) {
+	nowTS := fmtTime(now)
+	rows, err := s.q().QueryContext(ctx, `
+SELECT t.id, t.user_id, u.login, u.role, u.status, t.name, t.created_at, t.expires_at, t.revoked_at, t.last_used_at, t.call_count,
+  (SELECT COUNT(1) FROM mcp_actions a WHERE a.token_id=t.id),
+  (SELECT COUNT(1) FROM mcp_actions a WHERE a.token_id=t.id AND a.status='pending' AND a.expires_at>?),
+  (SELECT COUNT(1) FROM mcp_actions a WHERE a.token_id=t.id AND a.status='accepted'),
+  (SELECT COUNT(1) FROM mcp_actions a WHERE a.token_id=t.id AND a.status='failed'),
+  (SELECT COUNT(1) FROM mcp_actions a WHERE a.token_id=t.id AND a.status='rejected'),
+  (SELECT COUNT(1) FROM mcp_actions a WHERE a.token_id=t.id AND (a.status='expired' OR (a.status='pending' AND a.expires_at<=?)))
+FROM mcp_tokens t JOIN users u ON u.id=t.user_id
+ORDER BY t.created_at DESC, t.id DESC`, nowTS, nowTS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.MCPAdminToken{}
+	for rows.Next() {
+		var t store.MCPAdminToken
+		var created, expires string
+		var revoked, lastUsed sql.NullString
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Login, &t.UserRole, &t.UserStatus, &t.Name, &created, &expires, &revoked, &lastUsed, &t.CallCount,
+			&t.ActionsTotal, &t.ActionsPending, &t.ActionsAccepted, &t.ActionsFailed, &t.ActionsRejected, &t.ActionsExpired); err != nil {
+			return nil, err
+		}
+		t.CreatedAt = parseTime(created)
+		t.ExpiresAt = parseTime(expires)
+		t.RevokedAt = nTime(revoked)
+		t.LastUsedAt = nTime(lastUsed)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *DB) CountMCPUsageSince(ctx context.Context, since time.Time) (calls int, actions int, err error) {
+	sinceTS := fmtTime(since)
+	if err = s.q().QueryRowContext(ctx, `SELECT COUNT(1) FROM audit_events WHERE action='mcp_agent.call' AND at>=?`, sinceTS).Scan(&calls); err != nil {
+		return 0, 0, err
+	}
+	if err = s.q().QueryRowContext(ctx, `SELECT COUNT(1) FROM mcp_actions WHERE created_at>=?`, sinceTS).Scan(&actions); err != nil {
+		return 0, 0, err
+	}
+	return calls, actions, nil
 }

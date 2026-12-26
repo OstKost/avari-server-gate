@@ -765,6 +765,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/mcp/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сводка MCP-токенов и статистика использования */
+        get: operations["adminMcpOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/mcp/tokens/{token_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отозвать MCP-токен пользователя
+         * @description Требует role=admin, step-up и `confirm: true`; отзыв идемпотентен и
+         *     немедленно прекращает доступ агента, а pending-заявки токена истекают.
+         */
+        post: operations["adminRevokeMcpToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/registrations": {
         parameters: {
             query?: never;
@@ -2093,6 +2131,57 @@ export interface components {
         };
         MCPActionListResponse: {
             items: components["schemas"]["MCPAction"][];
+        };
+        MCPAdminToken: {
+            id: string;
+            name: string;
+            user_id: string;
+            login: string;
+            /** @enum {string} */
+            role: "user" | "admin";
+            user_status: string;
+            /** @enum {string} */
+            status: "active" | "revoked" | "expired";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            call_count: number;
+            actions_total: number;
+            actions_pending: number;
+            actions_accepted: number;
+            actions_failed: number;
+            actions_rejected: number;
+            actions_expired: number;
+        };
+        MCPAdminStats: {
+            total_tokens: number;
+            active_tokens: number;
+            revoked_tokens: number;
+            expired_tokens: number;
+            total_calls: number;
+            calls_24h: number;
+            actions_total: number;
+            actions_24h: number;
+            actions_pending: number;
+            actions_accepted: number;
+            actions_failed: number;
+            actions_rejected: number;
+            actions_expired: number;
+        };
+        MCPAdminOverview: {
+            /** Format: date-time */
+            generated_at: string;
+            stats: components["schemas"]["MCPAdminStats"];
+            items: components["schemas"]["MCPAdminToken"][];
+        };
+        MCPAdminRevokeResponse: {
+            token_id: string;
+            revoked: boolean;
         };
         AuditEvent: {
             /** Format: uuid */
@@ -3537,6 +3626,74 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    adminMcpOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Агрегированная статистика и список токенов всех пользователей (без сырых токенов и хешей) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPAdminOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminRevokeMcpToken: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
+                 *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
+                 * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Токен отозван (повтор идемпотентен) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPAdminRevokeResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     adminListRegistrations: {

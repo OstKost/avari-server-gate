@@ -3,10 +3,12 @@ import { useAuth } from './auth/AuthContext';
 import { ForbiddenPage } from './components/AdminLayout';
 import { AppLayout } from './components/AppLayout';
 import { Spinner } from './components/ui';
+import { Snowfall } from './components/Snowfall';
 import { IconSprite, ToastHost } from './ds/ui';
 import { Link, Navigate, matchProfileRoute, useRouter } from './lib/router';
 import { AdminAuditPage } from './pages/admin/AdminAuditPage';
 import { AdminCascadesPage } from './pages/admin/AdminCascadesPage';
+import { AdminMcpPage } from './pages/admin/AdminMcpPage';
 import { AdminMonitoringPage } from './pages/admin/AdminMonitoringPage';
 import { AdminNodesPage } from './pages/admin/AdminNodesPage';
 import { AdminPultPage } from './pages/admin/AdminPultPage';
@@ -115,6 +117,13 @@ function AppRoutes() {
       </AdminGate>
     );
   }
+  if (path === '/admin/mcp') {
+    return (
+      <AdminGate>
+        <AdminMcpPage />
+      </AdminGate>
+    );
+  }
   if (path === '/admin/pult') {
     return (
       <AdminGate>
@@ -158,6 +167,7 @@ export function App() {
     <>
       <IconSprite />
       <AppRoutes />
+      <Snowfall />
       <ToastHost />
     </>
   );

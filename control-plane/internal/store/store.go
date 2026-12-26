@@ -148,6 +148,7 @@ type Store interface {
 	GetMCPTokenByID(ctx context.Context, userID, id string) (*MCPToken, error)
 	GetMCPTokenByHash(ctx context.Context, hash string) (*MCPToken, error)
 	RevokeMCPToken(ctx context.Context, userID, id string, now time.Time) (bool, error)
+	RevokeMCPTokenByID(ctx context.Context, id string, now time.Time) (bool, error)
 	TouchMCPToken(ctx context.Context, id string, at time.Time) error
 	ExpireMCPActionsForToken(ctx context.Context, tokenID string, now time.Time) error
 
@@ -158,4 +159,6 @@ type Store interface {
 	CountPendingMCPActions(ctx context.Context, userID string, now time.Time) (int, error)
 	ExpireOverdueMCPActions(ctx context.Context, userID string, now time.Time) error
 	ResolveMCPAction(ctx context.Context, id, fromStatus, toStatus, decidedBy string, now time.Time, profileID, operationID, errorCode, errorMessage string) (bool, error)
+	ListAdminMCPTokens(ctx context.Context, now time.Time) ([]MCPAdminToken, error)
+	CountMCPUsageSince(ctx context.Context, since time.Time) (calls int, actions int, err error)
 }

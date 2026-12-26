@@ -16,6 +16,8 @@ import type {
   LoginRequest,
   MCPAction,
   MCPActionListResponse,
+  MCPAdminOverview,
+  MCPAdminRevokeResponse,
   MCPActionStatus,
   MCPTokenCreatedResponse,
   MCPTokenListResponse,
@@ -438,5 +440,20 @@ export class Api {
 
   adminListAudit(params: { cursor?: string; limit?: number; actor_id?: string; action?: string } = {}): Promise<AuditListResponse> {
     return this.http.request<AuditListResponse>('/v1/admin/audit', { query: params }).then((r) => r.data);
+  }
+
+  // ---- Admin: MCP ----
+  adminMcpOverview(): Promise<MCPAdminOverview> {
+    return this.http.request<MCPAdminOverview>('/v1/admin/mcp/overview').then((r) => r.data);
+  }
+
+  adminRevokeMcpToken(tokenId: string, body: AdminConfirmRequest): Promise<MCPAdminRevokeResponse> {
+    return this.http
+      .request<MCPAdminRevokeResponse>(`/v1/admin/mcp/tokens/${encodeURIComponent(tokenId)}/revoke`, {
+        method: 'POST',
+        body,
+        idempotency: true,
+      })
+      .then((r) => r.data);
   }
 }

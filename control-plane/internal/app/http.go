@@ -100,6 +100,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /v1/admin/cascades/{protocol}/switch", a.handleAdminSwitchCascade)
 	mux.HandleFunc("GET /v1/admin/operations", a.handleAdminListOperations)
 	mux.HandleFunc("GET /v1/admin/audit", a.handleAdminListAudit)
+	mux.HandleFunc("GET /v1/admin/mcp/overview", a.handleAdminMCPOverview)
+	mux.HandleFunc("POST /v1/admin/mcp/tokens/{token_id}/revoke", a.handleAdminRevokeMCPToken)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errNotFound("NOT_FOUND"))
 	})

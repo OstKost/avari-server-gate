@@ -11,6 +11,8 @@ describe('web AI agents (MCP) page', () => {
     h.renderApp('/app/agents');
     await screen.findByRole('heading', { name: 'Подключение AI-агентов' });
     await screen.findByText('Мои токены');
+    const activeNav = screen.getAllByRole('button', { name: 'AI-агенты' }).filter((el) => el.getAttribute('aria-current') === 'page');
+    expect(activeNav.length).toBeGreaterThan(0);
     const guideBlock = screen.getByTestId('mcp-setup-guide');
     expect(within(guideBlock).getByRole('button', { name: 'Скопировать промпт для агента' })).toBeInTheDocument();
     expect(within(guideBlock).getByRole('link', { name: 'Открыть инструкцию' })).toHaveAttribute('href', '/mcp-guide');
@@ -53,7 +55,7 @@ describe('web AI agents (MCP) page', () => {
     const approveRow = await screen.findByTestId(`mcp-action-${approveId}`);
     const rejectRow = await screen.findByTestId(`mcp-action-${rejectId}`);
     expect(within(approveRow).getByText(/Создать профиль «Ключ от агента»/)).toBeInTheDocument();
-    expect(screen.getByText('2 ждут решения')).toBeInTheDocument();
+    expect(screen.getAllByText('2 ждут решения').length).toBeGreaterThan(0);
 
     await user.click(within(approveRow).getByRole('button', { name: 'Подтвердить' }));
     await waitFor(() => {
@@ -75,6 +77,6 @@ describe('web AI agents (MCP) page', () => {
       expect(within(actionEl).getByText('Отклонена')).toBeInTheDocument();
     });
     expect(h.engine.state.profiles.slice(before).some((p) => p.label === 'Лишний ключ')).toBe(false);
-    expect(screen.getByText('0 ждут решения')).toBeInTheDocument();
+    expect(screen.getAllByText('0 ждут решения').length).toBeGreaterThan(0);
   });
 });

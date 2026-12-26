@@ -5,10 +5,11 @@ import { Btn, Icon, ThemeSwitch, showToast } from '../../ds/ui';
 import { PLACEHOLDER_TARIFF } from '../../lib/placeholders';
 import markUrl from '../../ds/assets/avari-mark.svg';
 
-export type LkView = 'keys' | 'architecture' | 'billing';
+export type LkView = 'keys' | 'agents' | 'architecture' | 'billing';
 
 const VIEW_TITLES: Record<LkView, string> = {
   keys: 'Ключи',
+  agents: 'AI-агенты',
   architecture: 'Архитектура',
   billing: 'Оплата',
 };
@@ -31,7 +32,7 @@ export function LkShell({
   view: LkView;
   onView: (view: LkView) => void;
   user: MeResponse;
-  keysCount: number;
+  keysCount?: number;
   onOpenProfile: () => void;
   onLogout: () => void;
   refreshing?: boolean;
@@ -108,12 +109,17 @@ export function LkShell({
           >
             <Icon name="key" />
             <span>Мои ключи</span>
-            <span className="count count--soft">{keysCount}</span>
+            {keysCount !== undefined && <span className="count count--soft">{keysCount}</span>}
           </button>
-          <Link to="/app/agents" className="lk-nav__item" onClick={() => setMenuOpen(false)}>
+          <button
+            className={`lk-nav__item${view === 'agents' ? ' is-active' : ''}`}
+            type="button"
+            aria-current={view === 'agents' ? 'page' : undefined}
+            onClick={() => go('agents')}
+          >
             <Icon name="sparkles" />
             <span>AI-агенты</span>
-          </Link>
+          </button>
           <button
             className={`lk-nav__item${view === 'architecture' ? ' is-active' : ''}`}
             type="button"
@@ -251,6 +257,14 @@ export function LkShell({
         >
           <Icon name="key" />
           <span>Ключи</span>
+        </button>
+        <button
+          className={`lk-tabbar__item${view === 'agents' ? ' is-active' : ''}`}
+          type="button"
+          onClick={() => go('agents')}
+        >
+          <Icon name="sparkles" />
+          <span>AI-агенты</span>
         </button>
         <button
           className={`lk-tabbar__item${view === 'architecture' ? ' is-active' : ''}`}

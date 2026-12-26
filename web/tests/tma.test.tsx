@@ -258,3 +258,42 @@ describe('Telegram Mini App (/tma)', () => {
     }
   });
 });
+
+describe('Telegram Mini App MCP entry without extra bottom tabs', () => {
+  it('opens MCP actions from the existing Profile sheet and keeps four bottom tabs', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    const actionId = h.engine.seedMcpAction('demo', { protocol: 'awg', route: 'direct', label: 'Ключ из TMA' });
+    const before = h.engine.state.profiles.length;
+    stubTelegram(buildMockInitData('100000002', 'example_demo_tg'));
+    h.renderApp('/tma');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+
+    const tabbar = screen.getByRole('navigation', { name: 'Основная навигация' });
+    expect(within(tabbar).getAllByRole('button')).toHaveLength(4);
+    await user.click(within(tabbar).getByRole('button', { name: 'Профиль' }));
+    const mcpRow = await screen.findByTestId('tma-profile-mcp');
+    expect(mcpRow).toHaveTextContent('AI-агенты (MCP)');
+    await user.click(mcpRow);
+
+    await screen.findByTestId('tma-mcp-sheet');
+    const actionEl = await screen.findByTestId(`tma-mcp-action-${actionId}`);
+    expect(actionEl).toHaveTextContent(/Ключ из TMA/);
+    expect(screen.getByRole('button', { name: 'Скопировать промпт' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Открыть инструкцию' })).toHaveAttribute('href', '/mcp-guide');
+
+    await user.type(screen.getByLabelText('Название токена'), 'TMA Agent');
+    await user.click(screen.getByRole('button', { name: 'Создать токен' }));
+    const createdToken = await screen.findByTestId('tma-mcp-token-created');
+    expect(createdToken.textContent).toMatch(/^avm_mock_/);
+    expect(screen.getByText('TMA Agent')).toBeInTheDocument();
+
+    await user.click(within(actionEl).getByRole('button', { name: 'Подтвердить' }));
+    await waitFor(() => {
+      expect(h.engine.state.profiles.slice(before).some((p) => p.label === 'Ключ из TMA')).toBe(true);
+    });
+    await waitFor(() => expect(screen.queryByTestId(`tma-mcp-action-${actionId}`)).not.toBeInTheDocument());
+    // Нижнее меню не изменилось: по-прежнему 4 вкладки.
+    expect(document.querySelectorAll('.tma-tabbar__item')).toHaveLength(4);
+  });
+});

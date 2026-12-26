@@ -179,6 +179,7 @@ export class MockControlPlane {
       expires_at: number;
       revoked_at: string | null;
       last_used_at: string | null;
+      call_count: number;
     }
   >();
   private readonly mcpActions = new Map<
@@ -396,6 +397,9 @@ export class MockControlPlane {
       if (method === 'POST' && m) return this.handleAdminSwitchCascadeExit(req, ctx, decodeURIComponent(m[1]!));
       if (method === 'GET' && path === '/v1/admin/operations') return this.handleAdminListOperations(req, ctx);
       if (method === 'GET' && path === '/v1/admin/audit') return this.handleAdminListAudit(req, ctx);
+      if (method === 'GET' && path === '/v1/admin/mcp/overview') return this.handleAdminMcpOverview(req, ctx);
+      let mc = path.match(/^\/v1\/admin\/mcp\/tokens\/([^/]+)\/revoke$/);
+      if (method === 'POST' && mc) return this.handleAdminRevokeMcpToken(req, ctx, decodeURIComponent(mc[1]!));
 
       return this.error(404, 'NOT_FOUND', 'Route not found', { requestId });
     } catch {
@@ -1724,10 +1728,11 @@ export class MockControlPlane {
     };
   }
 
-  private expireMcpActions(filter: { userId?: string; tokenId?: string } = {}): void {
+  private expireMcpActions(filter: { userId?: string; tokenId?: string; force?: boolean } = {}): void {
     const now = this.ms();
     for (const a of this.mcpActions.values()) {
-      if (a.status !== 'pending' || a.expires_at > now) continue;
+      if (a.status !== 'pending') continue;
+      if (!filter.force && a.expires_at > now) continue;
       if (filter.userId && a.user_id !== filter.userId) continue;
       if (filter.tokenId && a.token_id !== filter.tokenId) continue;
       a.status = 'expired';
@@ -1774,6 +1779,7 @@ export class MockControlPlane {
       expires_at: expiresAt,
       revoked_at: null,
       last_used_at: null,
+      call_count: 0,
     });
     this.addAudit(
       { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
@@ -1800,7 +1806,7 @@ export class MockControlPlane {
       return this.error(404, 'MCP_TOKEN_NOT_FOUND', 'MCP token not found', { requestId: ctx.requestId });
     }
     if (!token.revoked_at) token.revoked_at = this.iso();
-    this.expireMcpActions({ tokenId });
+    this.expireMcpActions({ tokenId, force: true });
     this.addAudit(
       { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
       'mcp_token.revoke',
@@ -1953,6 +1959,7 @@ export class MockControlPlane {
         expires_at: this.ms() + 90 * 24 * 3600 * 1000,
         revoked_at: null,
         last_used_at: null,
+        call_count: 0,
       };
       this.mcpTokens.set(id, token);
     }
@@ -3177,6 +3184,103 @@ export class MockControlPlane {
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((op) => this.publicOperation(op));
     return this.json(200, { items, next_cursor: null });
+  }
+
+
+  /** Test/demo helper: create an MCP token for a user and simulate N calls. */
+  seedMcpToken(userLogin: string, name: string, calls = 0): string {
+    const user = this.state.users.find((u) => u.login === userLogin);
+    if (!user) throw new Error(`Unknown user: ${userLogin}`);
+    const id = this.nextUuid();
+    this.mcpTokens.set(id, {
+      id,
+      user_id: user.user_id,
+      name,
+      token: `avm_mock_${id.replace(/-/g, '')}`,
+      created_at: this.iso(),
+      expires_at: this.ms() + 90 * 24 * 3600 * 1000,
+      revoked_at: null,
+      last_used_at: calls > 0 ? this.iso() : null,
+      call_count: calls,
+    });
+    return id;
+  }
+
+  private handleAdminMcpOverview(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    this.expireMcpActions();
+    const now = this.ms();
+    const items = Array.from(this.mcpTokens.values())
+      .map((t) => {
+        const user = this.userById(t.user_id);
+        const actions = Array.from(this.mcpActions.values()).filter((a) => a.token_id === t.id);
+        const status = t.revoked_at ? 'revoked' : t.expires_at <= now ? 'expired' : 'active';
+        return {
+          id: t.id,
+          name: t.name,
+          user_id: t.user_id,
+          login: user?.login ?? 'unknown',
+          role: user?.role ?? 'user',
+          user_status: user?.status ?? 'active',
+          status,
+          created_at: t.created_at,
+          expires_at: new Date(t.expires_at).toISOString(),
+          revoked_at: t.revoked_at,
+          last_used_at: t.last_used_at,
+          call_count: t.call_count,
+          actions_total: actions.length,
+          actions_pending: actions.filter((a) => a.status === 'pending').length,
+          actions_accepted: actions.filter((a) => a.status === 'accepted').length,
+          actions_failed: actions.filter((a) => a.status === 'failed').length,
+          actions_rejected: actions.filter((a) => a.status === 'rejected').length,
+          actions_expired: actions.filter((a) => a.status === 'expired').length,
+        };
+      })
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const stats = {
+      total_tokens: items.length,
+      active_tokens: items.filter((i) => i.status === 'active').length,
+      revoked_tokens: items.filter((i) => i.status === 'revoked').length,
+      expired_tokens: items.filter((i) => i.status === 'expired').length,
+      total_calls: items.reduce((sum, i) => sum + i.call_count, 0),
+      calls_24h: items.reduce((sum, i) => sum + i.call_count, 0),
+      actions_total: items.reduce((sum, i) => sum + i.actions_total, 0),
+      actions_24h: items.reduce((sum, i) => sum + i.actions_total, 0),
+      actions_pending: items.reduce((sum, i) => sum + i.actions_pending, 0),
+      actions_accepted: items.reduce((sum, i) => sum + i.actions_accepted, 0),
+      actions_failed: items.reduce((sum, i) => sum + i.actions_failed, 0),
+      actions_rejected: items.reduce((sum, i) => sum + i.actions_rejected, 0),
+      actions_expired: items.reduce((sum, i) => sum + i.actions_expired, 0),
+    };
+    return this.json(200, { generated_at: this.iso(), stats, items }, { 'Cache-Control': 'no-store' });
+  }
+
+  private handleAdminRevokeMcpToken(
+    req: MockRequest,
+    ctx: { method: string; path: string; body: unknown; requestId: string },
+    tokenId: string,
+  ): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const token = this.mcpTokens.get(tokenId);
+      if (!token) return this.error(404, 'MCP_TOKEN_NOT_FOUND', 'MCP token not found', { requestId: ctx.requestId });
+      if (!token.revoked_at) token.revoked_at = this.iso();
+      this.expireMcpActions({ tokenId, force: true });
+      this.addAudit(
+        { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+        'admin.mcp_token.revoke',
+        { type: 'mcp_token', id: tokenId },
+        'success',
+        ctx.requestId,
+      );
+      return this.json(200, { token_id: tokenId, revoked: true }, { 'Cache-Control': 'no-store' });
+    });
   }
 
   private handleAdminListAudit(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {

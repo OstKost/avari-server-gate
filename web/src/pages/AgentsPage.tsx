@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import { AppLayout } from '../components/AppLayout';
 import type { MCPAction, MCPActionStatus, MCPToken, MCPTokenCreatedResponse } from '../api/types';
+import { ProfileSheet } from '../components/lk/LkSheets';
+import { LkShell } from '../components/lk/LkShell';
 import {
   Badge,
   Btn,
+  Chip,
   ErrorBanner,
   Icon,
   NoticeBox,
@@ -14,7 +16,7 @@ import {
 } from '../ds/ui';
 import { formatDateTime } from '../lib/format';
 import { MCP_AGENT_PROMPT } from '../lib/mcpAgentPrompt';
-import { Navigate } from '../lib/router';
+import { Navigate, useRouter } from '../lib/router';
 
 const MCP_URL = 'https://cp.avari.dev/mcp';
 
@@ -39,7 +41,8 @@ function tokenStatus(t: MCPToken): string {
 }
 
 export function AgentsPage() {
-  const { api, status, user } = useAuth();
+  const { api, status, user, logout } = useAuth();
+  const { navigate } = useRouter();
   const [tokens, setTokens] = useState<MCPToken[]>([]);
   const [actions, setActions] = useState<MCPAction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +57,7 @@ export function AgentsPage() {
 
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -83,15 +87,26 @@ export function AgentsPage() {
 
   if (status === 'loading') {
     return (
-      <AppLayout active="agents">
+      <div className="lk-body" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
         <Spinner label="Загружаем AI-агентов…" />
-      </AppLayout>
+      </div>
     );
   }
   if (status !== 'authenticated' || !user) return <Navigate to="/login" />;
   if (user.status !== 'active') return <Navigate to="/start" />;
 
   const pendingCount = actions.filter((a) => a.status === 'pending').length;
+  const activeTokens = tokens.filter((t) => t.active).length;
+
+  const handleLogout = () => {
+    void logout().then(() => navigate('/login', { replace: true }));
+  };
+
+  const handleView = (next: 'keys' | 'agents' | 'architecture' | 'billing') => {
+    if (next === 'agents') return;
+    if (next === 'keys') navigate('/app');
+    else navigate(`/app#${next}`);
+  };
 
   const handleCreate = async () => {
     const name = tokenName.trim();
@@ -159,82 +174,286 @@ export function AgentsPage() {
   };
 
   return (
-    <AppLayout active="agents">
-      <div className="page page-medium">
-        <div className="auth-hero">
-          <p className="eyebrow">MCP · AI-агенты</p>
-          <h1>Подключение AI-агентов</h1>
-          <p>
-            Создайте персональный токен и подключите Claude Code, Cursor или собственного MCP-агента. Агент видит
-            только ваши профили и может запросить создание ключа — оно выполняется после вашего подтверждения.
-          </p>
-        </div>
-
-        {loadError !== null && <ErrorBanner error={loadError} title="Не удалось загрузить данные:" />}
-
-        <section className="card stack" aria-labelledby="mcp-token-create-title">
-          <div className="row row--between row--wrap">
-            <div>
-              <p className="lk-sheet-section-title" id="mcp-token-create-title">
-                MCP-токен
-              </p>
-              <p className="muted small" style={{ margin: 0 }}>
-                URL сервера: <code>{MCP_URL}</code> · заголовок <code>Authorization: Bearer &lt;токен&gt;</code>
-              </p>
+    <>
+      <LkShell
+        view="agents"
+        onView={handleView}
+        user={user}
+        onOpenProfile={() => setProfileOpen(true)}
+        onLogout={handleLogout}
+        onRefresh={() => void load()}
+        refreshing={loading}
+      >
+        <div className="lk-view lk-grid">
+          <div className="lk-feed">
+            <div className="lk-greeting">
+              <div>
+                <p className="eyebrow">MCP · AI-агенты</p>
+                <h1 id="lk-agents-title">Подключение AI-агентов</h1>
+                <p>
+                  Создайте персональный токен и подключите Claude Code, Cursor или собственного MCP-агента. Агент видит
+                  только ваши профили и может запросить создание ключа — оно выполняется после вашего подтверждения.
+                </p>
+              </div>
+              <Badge tone={pendingCount > 0 ? 'warning' : activeTokens > 0 ? 'success' : 'neutral'} dot>
+                {pendingCount > 0 ? `${pendingCount} ждут решения` : activeTokens > 0 ? 'MCP активен' : 'MCP не подключён'}
+              </Badge>
             </div>
-            <Badge tone={tokens.some((t) => t.active) ? 'success' : 'neutral'}>
-              {tokens.filter((t) => t.active).length} активных
-            </Badge>
+
+            {loadError !== null && <ErrorBanner error={loadError} title="Не удалось загрузить данные:" />}
+
+            <section className="card stack" aria-labelledby="mcp-token-create-title">
+              <div className="row row--between row--wrap">
+                <div>
+                  <p className="lk-sheet-section-title" id="mcp-token-create-title">
+                    MCP-токен
+                  </p>
+                  <p className="muted small" style={{ margin: 0 }}>
+                    URL сервера: <code>{MCP_URL}</code> · заголовок <code>Authorization: Bearer &lt;токен&gt;</code>
+                  </p>
+                </div>
+                <Badge tone={activeTokens > 0 ? 'success' : 'neutral'}>{activeTokens} активных</Badge>
+              </div>
+
+              <div className="row row--wrap" style={{ alignItems: 'flex-end' }}>
+                <div className="field grow">
+                  <label className="field__label" htmlFor="mcp-token-name">
+                    Название токена
+                  </label>
+                  <input
+                    className="input"
+                    id="mcp-token-name"
+                    type="text"
+                    maxLength={64}
+                    placeholder="Например, Claude Code"
+                    value={tokenName}
+                    onChange={(e) => setTokenName(e.target.value)}
+                    disabled={createBusy}
+                    autoComplete="off"
+                  />
+                </div>
+                <Btn variant="primary" icon="plus" busy={createBusy} onClick={() => void handleCreate()}>
+                  Создать токен
+                </Btn>
+              </div>
+              {createError !== null && <ErrorBanner error={createError} title="Токен не создан:" />}
+
+              <div className="mcp-guide-box" data-testid="mcp-setup-guide">
+                <div className="row row--between row--wrap" style={{ alignItems: 'center' }}>
+                  <strong>Инструкция и промпт для агента</strong>
+                  <Badge tone="info">онлайн</Badge>
+                </div>
+                <p className="muted small" style={{ margin: 0 }}>
+                  Отправьте агенту готовый промпт: он подскажет, как создать токен, проверит подключение и поможет
+                  получить ключ. Полная инструкция доступна онлайн:{' '}
+                  <a href="/mcp-guide" target="_blank" rel="noreferrer">
+                    cp.avari.dev/mcp-guide
+                  </a>
+                  , прямая ссылка для агента:{' '}
+                  <a href="/mcp-agent-prompt.txt" target="_blank" rel="noreferrer">
+                    /mcp-agent-prompt.txt
+                  </a>
+                  .
+                </p>
+                <div className="row row--wrap">
+                  <a className="btn btn--secondary btn--sm" href="/mcp-guide" target="_blank" rel="noreferrer">
+                    <Icon name="file" className="icon--sm" />
+                    Открыть инструкцию
+                  </a>
+                  <Btn
+                    variant="primary"
+                    size="sm"
+                    icon="copy"
+                    onClick={() => {
+                      void copyToClipboard(MCP_AGENT_PROMPT, 'Промпт для агента скопирован').then((ok) => {
+                        if (!ok) showToast('Не удалось скопировать промпт', 'alert');
+                      });
+                    }}
+                  >
+                    Скопировать промпт для агента
+                  </Btn>
+                </div>
+                <details className="mcp-guide-details">
+                  <summary>Показать текст промпта</summary>
+                  <pre className="mcp-guide-prompt" data-testid="mcp-agent-prompt-preview">
+                    {MCP_AGENT_PROMPT}
+                  </pre>
+                </details>
+              </div>
+
+              {created && (
+                <NoticeBox tone="gold" title="Сохраните токен — он больше не будет показан" icon="key">
+                  <div className="stack stack--sm">
+                    <code data-testid="mcp-token-created" style={{ wordBreak: 'break-all' }}>
+                      {created.token}
+                    </code>
+                    <div className="row row--wrap">
+                      <Btn
+                        variant="secondary"
+                        size="sm"
+                        icon="copy"
+                        onClick={() => {
+                          void copyToClipboard(created.token, 'Токен скопирован').then((ok) => {
+                            if (!ok) showToast('Не удалось скопировать — выделите токен вручную', 'alert');
+                          });
+                        }}
+                      >
+                        Скопировать токен
+                      </Btn>
+                    </div>
+                    <p className="muted small" style={{ margin: 0 }}>
+                      Claude Code:{' '}
+                      <code>claude mcp add --transport http avari {MCP_URL} --header "Authorization: Bearer YOUR_TOKEN"</code>
+                      . Для Cursor добавьте сервер с тем же URL и заголовком. Токен действует 90 дней; после отзыва он
+                      сразу перестаёт работать.
+                    </p>
+                  </div>
+                </NoticeBox>
+              )}
+            </section>
+
+            <section className="card stack" aria-labelledby="mcp-tokens-title">
+              <div className="row row--between">
+                <p className="lk-sheet-section-title" id="mcp-tokens-title">
+                  Мои токены
+                </p>
+              </div>
+              {revokeError !== null && <ErrorBanner error={revokeError} title="Не удалось отозвать токен:" />}
+              {loading ? (
+                <p className="muted small">Загружаем токены…</p>
+              ) : tokens.length === 0 ? (
+                <p className="muted small">Токенов пока нет. Создайте первый, чтобы подключить агента.</p>
+              ) : (
+                <ul className="lk-setting-list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+                  {tokens.map((t) => (
+                    <li key={t.id} className="lk-setting-row" data-testid={`mcp-token-${t.id}`}>
+                      <span className="lk-setting-row__icon" aria-hidden="true">
+                        <Icon name="key" />
+                      </span>
+                      <div className="lk-setting-row__text">
+                        <strong>
+                          {t.name} <Badge tone={tokenTone(t)}>{tokenStatus(t)}</Badge>
+                        </strong>
+                        <span>
+                          Создан {formatDateTime(t.created_at)} · до {formatDateTime(t.expires_at)} · последнее
+                          использование {formatDateTime(t.last_used_at, 'не использовался')}
+                        </span>
+                      </div>
+                      {t.active && (
+                        <Btn
+                          variant="ghost"
+                          size="sm"
+                          icon="trash"
+                          busy={revokeBusy === t.id}
+                          onClick={() => void handleRevoke(t.id)}
+                        >
+                          Отозвать
+                        </Btn>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="card stack" aria-labelledby="mcp-actions-title">
+              <div className="row row--between row--wrap">
+                <div>
+                  <p className="lk-sheet-section-title" id="mcp-actions-title">
+                    Заявки от агентов
+                  </p>
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Агент не может создать ключ сам: он готовит заявку, а вы подтверждаете или отклоняете её здесь.
+                  </p>
+                </div>
+                <Badge tone={pendingCount > 0 ? 'warning' : 'neutral'}>{pendingCount} ждут решения</Badge>
+              </div>
+              {actionError !== null && <ErrorBanner error={actionError} title="Заявка не выполнена:" />}
+              {!loading && actions.length === 0 ? (
+                <p className="muted small">
+                  Заявок пока нет. Когда агент вызовет prepare_create_profile, заявка появится здесь.
+                </p>
+              ) : (
+                <ul className="lk-setting-list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+                  {actions.map((a) => {
+                    const st = ACTION_STATUS[a.status] ?? { label: a.status, tone: 'neutral' as const };
+                    return (
+                      <li key={a.action_id} className="lk-setting-row" data-testid={`mcp-action-${a.action_id}`}>
+                        <span className="lk-setting-row__icon" aria-hidden="true">
+                          <Icon name={a.status === 'pending' ? 'clock' : 'key'} />
+                        </span>
+                        <div className="lk-setting-row__text">
+                          <strong>
+                            {a.summary} <Badge tone={st.tone}>{st.label}</Badge>
+                          </strong>
+                          <span>
+                            Создана {formatDateTime(a.created_at)} · до {formatDateTime(a.expires_at)}
+                            {a.decided_at ? ` · решение ${formatDateTime(a.decided_at)}` : ''}
+                          </span>
+                          {a.status === 'accepted' && a.operation_id && (
+                            <span>
+                              Профиль <code>{a.profile_id}</code> · операция <code>{a.operation_id}</code> — статус в
+                              разделе <a href="/app">«Мои ключи»</a>.
+                            </span>
+                          )}
+                          {a.status === 'failed' && a.error && (
+                            <span>
+                              Ошибка: {a.error.message} (<code>{a.error.code}</code>)
+                            </span>
+                          )}
+                        </div>
+                        {a.status === 'pending' && (
+                          <div className="row row--wrap" style={{ gap: 6 }}>
+                            <Btn
+                              variant="primary"
+                              size="sm"
+                              icon="check"
+                              busy={actionBusy === a.action_id}
+                              onClick={() => void handleDecision(a, 'approve')}
+                            >
+                              Подтвердить
+                            </Btn>
+                            <Btn
+                              variant="ghost"
+                              size="sm"
+                              icon="close"
+                              disabled={actionBusy === a.action_id}
+                              onClick={() => void handleDecision(a, 'reject')}
+                            >
+                              Отклонить
+                            </Btn>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
           </div>
 
-          <div className="row row--wrap" style={{ alignItems: 'flex-end' }}>
-            <div className="field grow">
-              <label className="field__label" htmlFor="mcp-token-name">
-                Название токена
-              </label>
-              <input
-                className="input"
-                id="mcp-token-name"
-                type="text"
-                maxLength={64}
-                placeholder="Например, Claude Code"
-                value={tokenName}
-                onChange={(e) => setTokenName(e.target.value)}
-                disabled={createBusy}
-                autoComplete="off"
-              />
-            </div>
-            <Btn variant="primary" icon="plus" busy={createBusy} onClick={() => void handleCreate()}>
-              Создать токен
-            </Btn>
-          </div>
-          {createError !== null && <ErrorBanner error={createError} title="Токен не создан:" />}
-
-          <div className="mcp-guide-box" data-testid="mcp-setup-guide">
-            <div className="row row--between row--wrap" style={{ alignItems: 'center' }}>
-              <strong>Инструкция и промпт для агента</strong>
-              <Badge tone="info">онлайн</Badge>
-            </div>
-            <p className="muted small" style={{ margin: 0 }}>
-              Отправьте агенту готовый промпт: он подскажет, как создать токен, проверит подключение и поможет получить
-              ключ. Полная инструкция доступна онлайн:{' '}
-              <a href="/mcp-guide" target="_blank" rel="noreferrer">
-                cp.avari.dev/mcp-guide
-              </a>
-              , прямая ссылка для агента:{' '}
-              <a href="/mcp-agent-prompt.txt" target="_blank" rel="noreferrer">
-                /mcp-agent-prompt.txt
-              </a>
-              .
-            </p>
-            <div className="row row--wrap">
-              <a className="btn btn--secondary btn--sm" href="/mcp-guide" target="_blank" rel="noreferrer">
-                <Icon name="file" className="icon--sm" />
+          <aside className="lk-rail" aria-label="Сводка MCP">
+            <section className="card">
+              <h2 className="rail-title">
+                MCP <Chip tone="gold">AI-агенты</Chip>
+              </h2>
+              <div className="lk-summary-grid">
+                <div className="lk-summary-stat">
+                  <strong>{activeTokens}</strong>
+                  <span>Активных токенов</span>
+                </div>
+                <div className="lk-summary-stat">
+                  <strong>{pendingCount}</strong>
+                  <span>Ждут подтверждения</span>
+                </div>
+              </div>
+              <Btn variant="secondary" size="sm" block icon="file" onClick={() => navigate('/mcp-guide')}>
                 Открыть инструкцию
-              </a>
+              </Btn>
               <Btn
-                variant="primary"
+                variant="secondary"
                 size="sm"
+                block
                 icon="copy"
                 onClick={() => {
                   void copyToClipboard(MCP_AGENT_PROMPT, 'Промпт для агента скопирован').then((ok) => {
@@ -242,173 +461,27 @@ export function AgentsPage() {
                   });
                 }}
               >
-                Скопировать промпт для агента
+                Скопировать промпт
               </Btn>
-            </div>
-            <details className="mcp-guide-details">
-              <summary>Показать текст промпта</summary>
-              <pre className="mcp-guide-prompt" data-testid="mcp-agent-prompt-preview">
-                {MCP_AGENT_PROMPT}
-              </pre>
-            </details>
-          </div>
+            </section>
 
-          {created && (
-            <NoticeBox tone="gold" title="Сохраните токен — он больше не будет показан" icon="key">
-              <div className="stack stack--sm">
-                <code data-testid="mcp-token-created" style={{ wordBreak: 'break-all' }}>
-                  {created.token}
-                </code>
-                <div className="row row--wrap">
-                  <Btn
-                    variant="secondary"
-                    size="sm"
-                    icon="copy"
-                    onClick={() => {
-                      void copyToClipboard(created.token, 'Токен скопирован').then((ok) => {
-                        if (!ok) showToast('Не удалось скопировать — выделите токен вручную', 'alert');
-                      });
-                    }}
-                  >
-                    Скопировать токен
-                  </Btn>
-                </div>
-                <p className="muted small" style={{ margin: 0 }}>
-                  Claude Code: <code>claude mcp add --transport http avari {MCP_URL} --header "Authorization: Bearer YOUR_TOKEN"</code>
-                  . Для Cursor добавьте сервер с тем же URL и заголовком. Токен действует 90 дней; после отзыва он сразу
-                  перестаёт работать.
-                </p>
-              </div>
-            </NoticeBox>
-          )}
-        </section>
+            <section className="card">
+              <h2 className="rail-title">Безопасность MCP</h2>
+              <ul className="small muted" style={{ margin: '0 0 12px', paddingLeft: 18, display: 'grid', gap: 6 }}>
+                <li>Токен показывается один раз и хранится только как хеш.</li>
+                <li>Агент не получает секреты, QR и конфигурации ключей.</li>
+                <li>Заявки на создание ключа подтверждаете только вы в этом разделе.</li>
+                <li>Отзыв токена сразу закрывает доступ и отменяет его ожидающие заявки.</li>
+              </ul>
+              <Btn variant="ghost" size="sm" block icon="shield-check" onClick={() => navigate('/app/security')}>
+                Безопасность аккаунта
+              </Btn>
+            </section>
+          </aside>
+        </div>
+      </LkShell>
 
-        <section className="card stack" aria-labelledby="mcp-tokens-title">
-          <div className="row row--between">
-            <p className="lk-sheet-section-title" id="mcp-tokens-title">
-              Мои токены
-            </p>
-            <Btn variant="ghost" size="sm" icon="refresh" onClick={() => void load()}>
-              Обновить
-            </Btn>
-          </div>
-          {revokeError !== null && <ErrorBanner error={revokeError} title="Не удалось отозвать токен:" />}
-          {loading ? (
-            <p className="muted small">Загружаем токены…</p>
-          ) : tokens.length === 0 ? (
-            <p className="muted small">Токенов пока нет. Создайте первый, чтобы подключить агента.</p>
-          ) : (
-            <ul className="lk-setting-list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-              {tokens.map((t) => (
-                <li key={t.id} className="lk-setting-row" data-testid={`mcp-token-${t.id}`}>
-                  <span className="lk-setting-row__icon" aria-hidden="true">
-                    <Icon name="key" />
-                  </span>
-                  <div className="lk-setting-row__text">
-                    <strong>
-                      {t.name} <Badge tone={tokenTone(t)}>{tokenStatus(t)}</Badge>
-                    </strong>
-                    <span>
-                      Создан {formatDateTime(t.created_at)} · до {formatDateTime(t.expires_at)} · последнее использование{' '}
-                      {formatDateTime(t.last_used_at, 'не использовался')}
-                    </span>
-                  </div>
-                  {t.active && (
-                    <Btn
-                      variant="ghost"
-                      size="sm"
-                      icon="trash"
-                      busy={revokeBusy === t.id}
-                      onClick={() => void handleRevoke(t.id)}
-                    >
-                      Отозвать
-                    </Btn>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="card stack" aria-labelledby="mcp-actions-title">
-          <div className="row row--between row--wrap">
-            <div>
-              <p className="lk-sheet-section-title" id="mcp-actions-title">
-                Заявки от агентов
-              </p>
-              <p className="muted small" style={{ margin: 0 }}>
-                Агент не может создать ключ сам: он готовит заявку, а вы подтверждаете или отклоняете её здесь.
-              </p>
-            </div>
-            <Badge tone={pendingCount > 0 ? 'warning' : 'neutral'}>{pendingCount} ждут решения</Badge>
-          </div>
-          {actionError !== null && <ErrorBanner error={actionError} title="Заявка не выполнена:" />}
-          {!loading && actions.length === 0 ? (
-            <p className="muted small">Заявок пока нет. Когда агент вызовет prepare_create_profile, заявка появится здесь.</p>
-          ) : (
-            <ul className="lk-setting-list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-              {actions.map((a) => {
-                const st = ACTION_STATUS[a.status] ?? { label: a.status, tone: 'neutral' as const };
-                return (
-                  <li key={a.action_id} className="lk-setting-row" data-testid={`mcp-action-${a.action_id}`}>
-                    <span className="lk-setting-row__icon" aria-hidden="true">
-                      <Icon name={a.status === 'pending' ? 'clock' : 'key'} />
-                    </span>
-                    <div className="lk-setting-row__text">
-                      <strong>
-                        {a.summary} <Badge tone={st.tone}>{st.label}</Badge>
-                      </strong>
-                      <span>
-                        Создана {formatDateTime(a.created_at)} · до {formatDateTime(a.expires_at)}
-                        {a.decided_at ? ` · решение ${formatDateTime(a.decided_at)}` : ''}
-                      </span>
-                      {a.status === 'accepted' && a.operation_id && (
-                        <span>
-                          Профиль <code>{a.profile_id}</code> · операция <code>{a.operation_id}</code> — статус в разделе{' '}
-                          <a href="/app">«Мои ключи»</a>.
-                        </span>
-                      )}
-                      {a.status === 'failed' && a.error && (
-                        <span>
-                          Ошибка: {a.error.message} (<code>{a.error.code}</code>)
-                        </span>
-                      )}
-                    </div>
-                    {a.status === 'pending' && (
-                      <div className="row row--wrap" style={{ gap: 6 }}>
-                        <Btn
-                          variant="primary"
-                          size="sm"
-                          icon="check"
-                          busy={actionBusy === a.action_id}
-                          onClick={() => void handleDecision(a, 'approve')}
-                        >
-                          Подтвердить
-                        </Btn>
-                        <Btn
-                          variant="ghost"
-                          size="sm"
-                          icon="close"
-                          disabled={actionBusy === a.action_id}
-                          onClick={() => void handleDecision(a, 'reject')}
-                        >
-                          Отклонить
-                        </Btn>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        <NoticeBox tone="info" title="Безопасность MCP" icon="shield-check">
-          Токен показывается один раз и хранится в Control Plane только в виде хеша. Агент не имеет доступа к секретам
-          и конфигурациям ключей, не может менять или отзывать профили и не может подтверждать собственные заявки.
-          Отзыв токена сразу закрывает доступ и отменяет его ожидающие заявки.
-        </NoticeBox>
-      </div>
-    </AppLayout>
+      <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} user={user} onLogout={handleLogout} />
+    </>
   );
 }

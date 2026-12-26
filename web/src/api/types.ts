@@ -135,3 +135,8 @@ export type MCPTokenCreatedResponse = Schemas['MCPTokenCreatedResponse'];
 export type MCPActionStatus = Schemas['MCPActionStatus'];
 export type MCPAction = Schemas['MCPAction'];
 export type MCPActionListResponse = Schemas['MCPActionListResponse'];
+
+export type MCPAdminToken = Schemas['MCPAdminToken'];
+export type MCPAdminStats = Schemas['MCPAdminStats'];
+export type MCPAdminOverview = Schemas['MCPAdminOverview'];
+export type MCPAdminRevokeResponse = Schemas['MCPAdminRevokeResponse'];

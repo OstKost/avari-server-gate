@@ -654,6 +654,7 @@ func (a *App) handleAgentCreateProfileAction(w http.ResponseWriter, r *http.Requ
 				existing.DecidedAt = ptr(now)
 			}
 			a.auditAgent(r, ag, "mcp_agent.call", "agent_api", "action.create_profile", existing.ID, "success", auditMeta{"idempotent": true})
+			a.auditAgent(r, ag, "mcp_action.prepare", "mcp_action", existing.ID, "", "success", auditMeta{"idempotent": true})
 			setNoStore(w)
 			writeJSON(w, http.StatusOK, mcpActionJSON(existing))
 			return
@@ -707,6 +708,7 @@ func (a *App) handleAgentCreateProfileAction(w http.ResponseWriter, r *http.Requ
 		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
+	a.auditAgent(r, ag, "mcp_agent.call", "agent_api", "action.create_profile", action.ID, "success", nil)
 	a.auditAgent(r, ag, "mcp_action.prepare", "mcp_action", action.ID, "", "success", auditMeta{
 		"protocol": req.Protocol, "route": req.Route, "summary": summary,
 	})

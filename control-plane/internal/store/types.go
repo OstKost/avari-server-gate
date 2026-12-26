@@ -347,6 +347,29 @@ type MCPToken struct {
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
 	LastUsedAt *time.Time
+	CallCount  int64
+}
+
+// MCPAdminToken — строка списка MCP-токенов для админ-панели с владельцем и
+// агрегированной статистикой использования.
+type MCPAdminToken struct {
+	ID              string
+	UserID          string
+	Login           string
+	UserRole        string
+	UserStatus      string
+	Name            string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	RevokedAt       *time.Time
+	LastUsedAt      *time.Time
+	CallCount       int64
+	ActionsTotal    int
+	ActionsPending  int
+	ActionsAccepted int
+	ActionsFailed   int
+	ActionsRejected int
+	ActionsExpired  int
 }
 
 // MCPAction — двухфазное действие агента (пока только создание профиля).
