@@ -1,0 +1,40 @@
+[Unit]
+Description=Avari MCP Gateway (MCP Streamable HTTP adapter for Control Plane)
+After=network-online.target avari-control-plane.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=avari-mcp
+Group=avari-mcp
+ExecStart=/usr/local/bin/avari-server-gate-mcp --listen 127.0.0.1:9082 --cp-url http://127.0.0.1:8099
+Restart=on-failure
+RestartSec=2
+UMask=0077
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+# Шлюз не имеет своей БД и секретов: только сеть до CP на loopback.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=avari-server-gate-mcp
+
+LimitNOFILE=4096
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

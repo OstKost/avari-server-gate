@@ -17,19 +17,20 @@ import (
 )
 
 type AdminService struct {
-	mu           sync.Mutex
-	cfgManager   *domain.ConfigManager
-	mitaCtrl     MitaController
-	installer    *InstallerService
-	logsSvc      *LogsService
-	hysteriaCtrl HysteriaController
-	awgCtrl      AmneziaWGController
-	vlessCtrl    VlessController
-	cascadeCtrl  *CascadeController
-	version      string
-	commit       string
-	startTime    time.Time
-	configPath   string
+	mu            sync.Mutex
+	cfgManager    *domain.ConfigManager
+	mitaCtrl      MitaController
+	installer     *InstallerService
+	logsSvc       *LogsService
+	hysteriaCtrl  HysteriaController
+	awgCtrl       AmneziaWGController
+	vlessCtrl     VlessController
+	cascadeCtrl   *CascadeController
+	credentialSvc *CredentialService
+	version       string
+	commit        string
+	startTime     time.Time
+	configPath    string
 }
 
 func NewAdminService(
@@ -51,19 +52,24 @@ func NewAdminService(
 	}
 	cascadeCtrl := NewCascadeController(NewCascadeStore(DefaultCascadeStatePath), NewSystemCascadeActuator())
 	cascadeCtrl.SetProbe(NewSystemCascadeProbe())
+	credentialSvc := NewCredentialService(
+		NewCredentialStore(DefaultCredentialPath),
+		NewSystemCredentialAdapters(DefaultCredentialNodeConfig(), nil),
+	)
 	return &AdminService{
-		cfgManager:   cfgMgrOrDefault(cfgManager, cfgPath),
-		mitaCtrl:     mitaCtrl,
-		installer:    installer,
-		logsSvc:      logsSvc,
-		hysteriaCtrl: NewSystemHysteriaController(),
-		awgCtrl:      NewSystemAmneziaWGController(),
-		vlessCtrl:    NewSystemVlessController(),
-		cascadeCtrl:  cascadeCtrl,
-		version:      version,
-		commit:       commit,
-		startTime:    time.Now(),
-		configPath:   cfgPath,
+		cfgManager:    cfgMgrOrDefault(cfgManager, cfgPath),
+		mitaCtrl:      mitaCtrl,
+		installer:     installer,
+		logsSvc:       logsSvc,
+		hysteriaCtrl:  NewSystemHysteriaController(),
+		awgCtrl:       NewSystemAmneziaWGController(),
+		vlessCtrl:     NewSystemVlessController(),
+		cascadeCtrl:   cascadeCtrl,
+		credentialSvc: credentialSvc,
+		version:       version,
+		commit:        commit,
+		startTime:     time.Now(),
+		configPath:    cfgPath,
 	}
 }
 
@@ -96,6 +102,18 @@ func (s *AdminService) SetCascadeController(c *CascadeController) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cascadeCtrl = c
+}
+
+func (s *AdminService) SetCredentialService(svc *CredentialService) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.credentialSvc = svc
+}
+
+func (s *AdminService) CredentialService() *CredentialService {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.credentialSvc
 }
 
 func (s *AdminService) CascadeController() *CascadeController {

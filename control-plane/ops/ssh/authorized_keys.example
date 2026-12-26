@@ -1,0 +1,5 @@
+# Пример authorized_keys на узле для SSH-ключа Control Plane (Moria).
+# Ключ CP → узел: отдельный Ed25519 на узел, только direct-tcpip к 127.0.0.1:9081.
+# Никаких shell/pty/agent/X11/local port forwarding; from ограничивает IP Moria.
+# ЗАМЕНИТЬ: <MORIA_IP> и публичный ключ (фиктивные значения).
+restrict,port-forwarding,permitopen="127.0.0.1:9081",from="203.0.113.10" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEONLYREPLACECLIENTPUBKEY0000000000 cp-rivendell

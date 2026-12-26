@@ -1,0 +1,281 @@
+# Avari Control Plane
+
+Отдельный Go-модуль Control Plane для Avari Server Gate. Размещается на Moria,
+доступен как `https://cp.avari.dev`, слушает только `127.0.0.1:8099` (за nginx TLS 443).
+
+> Навигация по документации — [`docs/README.md`](../docs/README.md). Актуальная матрица протоколов — [`docs/PROTOCOLS.md`](../docs/PROTOCOLS.md), API-границы — [`docs/API.md`](../docs/API.md), эксплуатация — [`docs/OPERATIONS.md`](../docs/OPERATIONS.md).
+Не импортирует Go-пакеты Gate; общается с Gate узлов через SSH (`golang.org/x/crypto/ssh`,
+`direct-tcpip` к `127.0.0.1:9081`, отдельный Ed25519-ключ на узел, pin host key).
+
+> В этом репозитории только код, тесты, миграции и примеры конфигов/ops.
+> Реальные VPS/Moria не изменяются; все identifiers/токены/ключи/адреса в коде и примерах — фиктивные.
+
+## Структура
+
+```
+control-plane/
+  cmd/avari-control-plane/   CLI: serve, migrate, admin add, node seed/set-token, keys reencrypt, init
+  migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`):
+                             0001_init … 0010_step_up, 0011_billing
+  internal/config/           YAML-конфиг + env overlays (без секретов в конфиге)
+  internal/cpsec/            AES-256-GCM токенов Gate (key_id, AAD node_id+token_version), Argon2id, коды/хэши
+  internal/auth/             JWT HS256, проверка Telegram initData HMAC-SHA256, WebAuthn verify (ES256/EdDSA)
+  internal/gate/             Gate-клиент: интерфейс Transport, SSHTransport, HTTPTransport (fake/dev),
+                             circuit breaker, таймауты, лимит конкурентности/ответа, идемпотентные операции
+  internal/fakegate/         in-process fake Gate для тестов (httptest/fake SSH)
+  internal/store/            доменные типы и интерфейс Store (абстракция для PostgreSQL/SQLite)
+  internal/store/sqlite/     SQLite WAL-реализация репозитория, включая MCP-токены и заявки
+  internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, outbox-воркер,
+                             reconcile, health-loop, passkey, админ-API, Bot API, MCP API, аудит,
+                             billing (баланс Ł/LMT, дневные списания, пополнения, реквизиты) и usage poller
+  internal/billing/          чистая формула «Лимит» (basis points, целые Ł, без float)
+  internal/testutil/         тестовые векторы WebAuthn (только для тестов)
+  ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
+  docs/openapi-discrepancies.md  исторические решения волны 1/2 по OpenAPI (статус: история;
+                                 актуальные контракты — api/*.openapi.yaml)
+```
+
+MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/) и описан в [`docs/MCP.md`](../docs/MCP.md); реализация в CP не хранит секреты MCP-токенов в открытом виде.
+
+## Модель данных и статусы
+
+SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
+`0006_mcp_agent.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
+`credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
+`idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
+(`telegram_bot_login_requests`, `telegram_recovery_outbox`, `telegram_admin_notifications`,
+`mcp_tokens`, `mcp_actions`, а также биллинг/трафик (`billing_settings`, `billing_accounts`,
+`billing_transactions`, `billing_plans`, `billing_estimates`, `billing_payment_notices`,
+`usage_counter_state`, `usage_daily`, `usage_node_status`).
+
+- Профиль: `provisioning → active|failed`; `active → unavailable|rotation_pending|revocation_pending`;
+  `unavailable → active|rotation_pending|revocation_pending`; `rotation_pending → active|failed`;
+  `revocation_pending → revoked`. Секреты профилей в CP не хранятся.
+- Имена профиля: `label` — отображаемое имя (до 64 символов), `profiles.technical_name`
+  (миграция `0009_profile_technical_name.sql`) — короткое техническое имя
+  `{node}-{proto}-{route}-{dev}{nn}` (до 15 ASCII-символов) для файлов/импорта; для старых
+  записей заполняется backfill'ом при `Migrate`.
+- Операция: `pending|dispatched|applied|failed|unknown`, lease (`lease_owner`, `lease_until`),
+  single-flight на credential, backoff+jitter (детерминированный), `Idempotency-Key`.
+- Токены Gate: только шифротекст AES-256-GCM (`gate_token_ciphertext`), `key_id` в конверте,
+  AAD `node_id:token_version`, nonce уникален.
+- Заявка/bootstrap: `bootstrap.status` — `not_started` (pending/не запускался),
+  `awaiting_node` (approved без узла/профиля), `provisioning|ready|failed` (по профилю;
+  `failed` также отображается для rejected). Админ-список заявок отдаёт `bootstrap` для
+  каждой заявки; `GET /v1/me/registration` для pending отдаёт `not_started`.
+- Узел: `gate_exit_id` — mapping на `exit_id` Gate (берётся из `nodes.yaml`/seed, fallback
+  `slug`), доступен в admin GET/PATCH (`expected_revision`/`confirm`/step-up, пустая
+  строка сбрасывает явный mapping на fallback `slug`).
+- `POST /v1/admin/registrations/{id}/bootstrap` при переполнении ёмкости возвращает
+  `422 NODE_CAPACITY_EXCEEDED` (как `POST /v1/profiles`). `capacity_warning_percent` —
+  порог, warning клиент вычисляет по `current_credentials`/`max_credentials`.
+- `POST /v1/admin/users/{id}/reset-code` требует/валидирует `Idempotency-Key`, но не
+  кэширует и не реплеит ответ с plaintext-кодом в `idempotency_keys`: каждый вызов
+  генерирует новый код и инвалидирует предыдущие неиспользованные reset-коды; в БД
+  хранится только хэш кода.
+- `telegram_user_id` из регистрации — неподтверждённый контакт заявки (не пишется в
+  `users.telegram_user_id`, не даёт TMA-входа/автопривязки); два pending-контакта
+  допустимы, `409 TELEGRAM_ALREADY_LINKED` — только с уже привязанным аккаунтом.
+- IDOR: `404 PROFILE_NOT_FOUND` для несуществующего профиля, `403 FORBIDDEN` для
+  чужого существующего. IP за nginx: `X-Forwarded-For`/`X-Real-IP` только от loopback,
+  иначе `RemoteAddr`. `GET /v1/admin/operations?user_id=` фильтрует `actor_id`.
+  `CascadeSwitchResponse` — `{operation_id, protocol, accepted_at}` без `status`.
+
+## Сборка и тесты
+
+```sh
+cd control-plane
+go build ./cmd/avari-control-plane
+go test ./...
+go vet ./...
+```
+
+Тесты (unit + httptest с fake Gate и fake SSH) покрывают матрицу roadmap: initData
+(валидный/невалидный/просроченный/повтор/чужой user/подмена), JWT (expiry, ротация refresh,
+reuse → отзыв семейства, logout, step-up 10 мин), CSRF/Origin/Referer, RBAC/IDOR, rate limit
+(регистрация/вход/секрет), passkey register/login/delete, outbox (идемпотентность create/rotate/revoke,
+lost reply, lease/single-flight, retry/backoff, offline `rotation_pending`/`revocation_pending`, рестарт),
+reconcile (orphan → аудит + авто-отзыв после 24ч, breakglass игнорируется, профиль без credential
+не пересоздаёт секрет), квоты 15/5 и pending-резервирование, лимиты узла 80%/100%, availability
+(нет Entry/нет Exit/оба/1 Exit/0 Exit/Mithlond/Gate unknown), circuit breaker (3 ошибки → open 30с →
+half-open → 2 успеха → healthy), host key pin/смена ключа, secret `Cache-Control: no-store` и
+отсутствие секретов в логах/БД/аудите, bootstrap AWG Direct, ручной switch и автономный failover.
+
+## Конфигурация и секреты
+
+- `/etc/avari-control-plane/config.yaml` (`0600`) — пример: `ops/config.example.yaml`.
+- `/etc/avari-control-plane/master.key` (`0600`, каталог `0700`) — 32 случайных байта;
+  путь переопределяется `AVARI_CP_MASTER_KEY_FILE`. Для ротации ключей рядом можно положить
+  `master.key.<old>` и выполнить `keys reencrypt`.
+- `/etc/avari-control-plane/jwt.key` (`0600`) — ≥32 байт случайной строки (например hex).
+- Telegram bot token: файл `0600` (`telegram_bot_token_file`) или env `AVARI_CP_TELEGRAM_BOT_TOKEN`.
+- SSH-ключи узлов: `/etc/avari-control-plane/ssh/<slug>.key` (`0600`).
+- Токены Gate: файл `0600`, импортируются `node set-token`/`node seed` и в БД попадают только зашифрованными.
+
+Сгенерировать ключи (не перезаписывает существующие):
+
+```sh
+avari-control-plane init --config /etc/avari-control-plane/config.yaml
+```
+
+## Развёртывание CP-0 (пример; не применялось на Moria)
+
+1. Создать системного пользователя `avari-control-plane`, каталоги:
+   `/etc/avari-control-plane` (`0700`), `/etc/avari-control-plane/ssh` (`0700`),
+   `/etc/avari-control-plane/gate-tokens` (`0700`), `/var/lib/avari-control-plane` (`0700`),
+   `/var/lib/avari-control-plane/backups` (`0700`).
+2. Установить бинарь `/usr/local/bin/avari-control-plane`, `ops/config.example.yaml` → `config.yaml` (`0600`).
+3. `avari-control-plane init` (создаст `master.key`, `jwt.key`, `0600`).
+4. На каждом узле добавить публичный SSH-ключ CP в `authorized_keys` с
+   `restrict,port-forwarding,permitopen="127.0.0.1:9081",from="<MORIA_IP>"` (`ops/ssh/authorized_keys.example`),
+   снять host key pin узла, положить токен Gate в файл `0600` на Moria.
+5. Заполнить `ops/nodes.example.yaml` реальными адресами/pin (вне репозитория) и выполнить:
+   ```sh
+   avari-control-plane node seed --config /etc/avari-control-plane/config.yaml --file /etc/avari-control-plane/nodes.yaml
+   ```
+6. Создать первого администратора (CLI, пароль не в argv):
+   ```sh
+   read -rs AVARI_CP_ADMIN_PASSWORD && export AVARI_CP_ADMIN_PASSWORD
+   avari-control-plane admin add --config /etc/avari-control-plane/config.yaml \
+     --login admin --role admin --telegram-id '<telegram_user_id>'
+   unset AVARI_CP_ADMIN_PASSWORD
+   ```
+   Либо opt-in env при первом старте: `bootstrap_admin_telegram_id`, `bootstrap_admin_login`,
+   `AVARI_CP_BOOTSTRAP_ADMIN_PASSWORD` (создаётся только при пустой БД).
+7. Установить `ops/systemd/avari-control-plane.service`, `systemctl daemon-reload && systemctl enable --now avari-control-plane`.
+8. Установить `ops/nginx/cp.avari.dev.conf` (443 → `127.0.0.1:8099`), проверить, что почтовые
+   сервисы/порты Moria не затронуты, и что `https://cp.avari.dev/healthz` отвечает.
+9. Настроить бэкапы `ops/backup/` (age-ключ отдельно от архива; `master.key` в бэкап не входит).
+
+`/healthz` — liveness (200), `/readyz` — проверка БД (200/503). Секреты в логах не пишутся.
+
+## Реализованные endpoints (по `api/control-plane.openapi.yaml`)
+
+- Service: `GET /healthz`, `GET /readyz`.
+- Auth: `POST /v1/auth/register|login|refresh|logout|step-up`, `POST/GET/DELETE /v1/auth/step-up/otp*`
+  (подтверждение кнопкой/кодом в Telegram-боте), passkey login/register options+verify,
+  `POST /v1/auth/telegram/initdata|link`, `POST /v1/auth/password/forgot|reset`.
+- Account: `GET /v1/me`, `GET /v1/me/registration`, passkeys list/delete, telegram link-code/unlink.
+- Availability: `GET /v1/availability` (direct/cascade по протоколам, пул Exit, активный Exit,
+  degraded/причины, имена/страны, Mithlond исключён для `role=user`).
+- Profiles: `GET/POST /v1/profiles`, `GET /v1/profiles/{id}`, `POST .../rotate|revoke|secret`,
+  `GET /v1/operations/{id}`.
+- Admin: registrations list/approve/reject/bootstrap; users list/get/patch/reset-code/revoke-sessions;
+  profiles list; nodes list/get/patch/capabilities; cascades overview/switch; operations; audit.
+
+Cookie-эндпоинты (`refresh`, `logout`) требуют `Origin`/`Referer` только `https://cp.avari.dev`
+и `X-CSRF-Token` (double-submit с non-HttpOnly cookie `avari_csrf`); access JWT только
+`Authorization: Bearer`. `avari_csrf` (`Secure; SameSite=Lax; Path=/`) устанавливается на
+login/passkey login verify/telegram initdata/refresh и очищается на logout/reuse-detection
+и невалидном refresh. CORS без wildcard.
+`Idempotency-Key` обязателен для создания/ротации/отзыва профилей и админских
+approve/reject/bootstrap/reset-code/revoke-sessions/update user/node/capabilities/switch;
+публичные auth, step-up, passkey register options/verify, telegram link-code и профиль-secret
+исключены, `DELETE /v1/me/telegram` принимает ключ опционально.
+
+## Биллинг «Лимит» (Ł / LMT)
+
+- Валюта: целые `Ł`, тикер API `LMT`, 1 Ł = 1 ₽. Баланс пользователя и история
+  проводок (`topup`, `charge`, `adjustment`) в `cp.db`; фонд не ведётся,
+  отрицательный баланс разрешён.
+- 1-го числа формируется месячный план по трафику/профилям прошлого месяца и
+  списывается равными целыми частями каждый день; 20-го сохраняется
+  ориентировочная оценка; при остатке на ≤7 дней отправляется Telegram-напоминание.
+- Формула настраивается админом: доли `profile_share_bps`/`server_share_bps`/
+  `traffic_share_bps` (сумма 10000) и `markup_bps` на стоимость общих серверов;
+  `nodes.billing_exclusive` — бесплатный эксклюзивный сервер (например Entmoot),
+  `nodes.monthly_cost_lmt` — месячная стоимость. Роли: `users.billing_role`
+  (`standard|premium|exclusive`).
+- Реквизиты — одно текстовое поле `requisites_text`; пользователь отправляет
+  сообщение «Я пополнил» одной суммой, админ подтверждает/отклоняет или
+  пополняет вручную.
+- Маршруты: `GET /v1/me/billing`, `GET /v1/me/billing/explanation`,
+  `POST /v1/me/billing/payment-notices`; админ —
+  `GET /v1/admin/billing/overview`, `GET /v1/admin/billing/users/{user_id}`,
+  `PUT /v1/admin/billing/settings`,
+  `POST /v1/admin/billing/users/{user_id}/topup|adjust`,
+  `POST /v1/admin/billing/notices/{notice_id}/confirm|dismiss`.
+- Трафик: Gate `GET /v1/usage` (capability `usage_counters`) с durable
+  `usage.json`; CP опрашивает здоровые узлы, хранит посуточные дельты и
+  статус опроса. Сейчас источник счётчиков — AmneziaWG; Hysteria 2/Mieru
+  ожидают адаптеры и пока дают нулевые счётчики.
+- Фоновые задачи включаются `billing.enabled: true` (по умолчанию `false`);
+  интервалы — `usage_poll_interval_seconds`/`billing_poll_interval_seconds`.
+
+## Gate-клиент и устойчивость
+
+- SSH внутри процесса CP: отдельный ключ на узел, host key pin (пустой/несовпадающий pin → отказ,
+  auto-accept запрещён; смена ключа → узел `unhealthy`/`unavailable` + аудит `node.host_key_changed`),
+  `direct-tcpip` к `127.0.0.1:9081` без локальных портов.
+- Таймауты: connect 3с, запрос 10с, секрет/создание 15с; лимит ответа 1 MiB; конкурентность 10/узел;
+  circuit breaker 3 ошибки → open 30с → half-open 1 проба → 2 успеха → healthy.
+- Health-poll раз в 30с ±20% jitter: `capabilities`, `status`, для Entry — `cascades`; синхронизация
+  активного Exit и аудит `cascade.failover_observed`.
+- Outbox-воркер: lease 30с, single-flight по credential, retry с backoff+jitter; при потере ответа
+  проверяет `GET /v1/operations/{operation_id}` и/или повторяет идемпотентный вызов с тем же `operation_id`;
+  без открытой транзакции БД на время HTTP-вызовов.
+- Reconcile: сверка `credential_id`/статусов/capabilities; orphan managed → аудит и авто-отзыв после
+  grace 24ч (настраивается `settings`/`orphan_grace_hours`); `kind=breakglass` игнорируется;
+  профиль CP без credential на Gate → `unavailable`/`failed` без пересоздания секрета.
+
+## CLI
+
+```sh
+avari-control-plane serve --config /etc/avari-control-plane/config.yaml
+avari-control-plane migrate --config ...
+avari-control-plane admin add --login admin --telegram-id '...' [--password-file path]
+avari-control-plane node seed --file nodes.yaml --config ...
+avari-control-plane node set-token --slug bree --token-file /etc/avari-control-plane/gate-tokens/bree.token --config ...
+avari-control-plane keys reencrypt --config ...   # перешифровка токенов новым master.key (старые master.key.* рядом)
+avari-control-plane init --config ...             # генерация master.key и jwt.key (0600)
+```
+
+## Telegram-бот и Bot API
+
+`avari-bot` (`avari-server-gate/cmd/avari-bot`) работает как отдельный клиент
+Telegram Bot API и вызывает CP по HTTPS. Доступ к `/v1/bot/*` подтверждается
+заголовком `X-Avari-Bot-Key` (HMAC-SHA256 от Bot Token) и
+`X-Telegram-User-Id`; сам Bot Token в CP не передаётся. Для админских команд
+Telegram ID дополнительно должен входить в `telegram_bot.allowed_user_ids`
+(в production: `132058094`).
+
+Реализованные маршруты:
+
+- `GET /v1/bot/admin/status` — статус CP, число pending-заявок, health узлов;
+- `GET /v1/bot/admin/registrations` — до 10 pending-заявок в безопасной проекции;
+- `POST /v1/bot/admin/registrations/{registration_id}/approve` — одобрение
+  (активация пользователя + bootstrap AWG Direct, как в веб-админке);
+- `POST /v1/bot/admin/registrations/{registration_id}/reject` — отклонение с
+  обязательной причиной.
+
+Действия пишутся в аудит от имени `telegram:<id>`; веб-маршруты
+`/v1/admin/*` и их step-up не изменены. Команды бота: `/status`, `/requests`,
+`/approve <ID> [комментарий]`, `/reject <ID> <причина>`.
+
+Deep-link привязка и вход через Telegram реализованы в CP и боте:
+`POST /v1/me/telegram/link-token`, `/v1/auth/telegram/bot/*` и соответствующие
+`/v1/bot/telegram/*` маршруты; актуальное поведение и команды описаны в
+[`docs/TELEGRAM_BOT.md`](../docs/TELEGRAM_BOT.md), состояние и следующие этапы —
+в [`docs/TELEGRAM_BOT_ROADMAP.md`](../docs/TELEGRAM_BOT_ROADMAP.md).
+
+## MCP-контур
+
+MCP MVP реализован отдельным шлюзом `avari-server-gate-mcp` (`mcp/`) и
+включается флагом `mcp.enabled`. CP предоставляет пользовательские маршруты
+`/v1/me/mcp/tokens*`, `/v1/me/mcp/actions*` и внутренний `/agent/v1/*`,
+который не проксируется nginx наружу. Агент может читать свои данные и
+подготовить заявку на создание профиля; подтверждение выполняет владелец в Web ЛК.
+Подробности, токены, инструменты и откат — в [`docs/MCP.md`](../docs/MCP.md).
+
+## Известные ограничения
+
+- Telegram-бот для OTP: есть интерфейс `Notifier` и HTTP-реализация `TelegramBotNotifier`
+  (используется, если задан bot token); при отсутствии токена работает админ-выдача кода
+  (`POST /v1/admin/users/{id}/reset-code`). Сетевые вызовы в тестах не выполняются.
+- WebAuthn: реализована серверная проверка challenge/origin/type, CBOR attestationObject,
+  COSE-ключ и подписи assert (ES256/EdDSA); attestation statement (кроме `none`) не валидируется
+  (attestation `none`); challenge одноразовый, TTL 5 мин.
+- PostgreSQL: слой репозитория абстрагирован интерфейсом `store.Store`; реализация пока SQLite WAL.
+- Ручной switch Exit использует существующий Gate API каскадов (`api/openapi.yaml`), т.к.
+  `api/gate-credentials.openapi.yaml` не описывает cascade state/switch — см. `docs/openapi-discrepancies.md`.

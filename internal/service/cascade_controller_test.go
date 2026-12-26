@@ -284,6 +284,92 @@ func TestCascadeControllerLostReplyConfirmedOrFailedSafely(t *testing.T) {
 	})
 }
 
+func TestCascadeControllerRestoreRuntimeReappliesConfirmedState(t *testing.T) {
+	ctrl, actuator, _ := cascadeControllerFixture(t)
+	cascadeControllerPool(t, ctrl, CascadeProtocolMieru, "narsil", "bree")
+	cascadeControllerPool(t, ctrl, CascadeProtocolHysteria2, "narsil", "bree")
+	cascadeControllerPool(t, ctrl, CascadeProtocolAmneziaWG, "narsil", "bree")
+	if _, err := ctrl.SwitchExit(context.Background(), CascadeProtocolMieru, "narsil"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctrl.Block(context.Background(), CascadeProtocolHysteria2); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate reboot defaults overwriting the datapath.
+	actuator.setRoute(CascadeProtocolMieru, "bree")
+	actuator.setRoute(CascadeProtocolHysteria2, "bree")
+	actuator.setRoute(CascadeProtocolAmneziaWG, "bree")
+
+	results, err := ctrl.RestoreRuntime(context.Background())
+	if err != nil {
+		t.Fatalf("RestoreRuntime: %v", err)
+	}
+	if len(results) != 3 {
+		t.Fatalf("results = %+v", results)
+	}
+	if actuator.route(CascadeProtocolMieru) != "narsil" {
+		t.Fatalf("mieru route = %q", actuator.route(CascadeProtocolMieru))
+	}
+	if actuator.route(CascadeProtocolHysteria2) != "" {
+		t.Fatalf("hy2 route = %q", actuator.route(CascadeProtocolHysteria2))
+	}
+	if actuator.route(CascadeProtocolAmneziaWG) != "bree" {
+		t.Fatalf("configured awg route touched: %q", actuator.route(CascadeProtocolAmneziaWG))
+	}
+	mieru, _ := ctrl.Status(CascadeProtocolMieru)
+	hy2, _ := ctrl.Status(CascadeProtocolHysteria2)
+	awg, _ := ctrl.Status(CascadeProtocolAmneziaWG)
+	if mieru.Phase != CascadePhaseActive || mieru.ActiveExit != "narsil" {
+		t.Fatalf("mieru = %+v", mieru)
+	}
+	if hy2.Phase != CascadePhaseUnavailable || hy2.ActiveExit != "" {
+		t.Fatalf("hy2 = %+v", hy2)
+	}
+	if awg.Phase != CascadePhaseConfigured {
+		t.Fatalf("awg = %+v", awg)
+	}
+
+	// Unknown state with a durable last active exit and no in-flight intent is
+	// restored to that exit instead of remaining permanently unrecoverable.
+	ctrl3, actuator3, store3 := cascadeControllerFixture(t)
+	cascadeControllerPool(t, ctrl3, CascadeProtocolMieru, "narsil")
+	if _, err := ctrl3.SwitchExit(context.Background(), CascadeProtocolMieru, "narsil"); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := store3.Load()
+	if _, err := store3.Update(st.Generation, func(state *CascadeState) error {
+		cs, _ := findCascade(state, CascadeProtocolMieru)
+		cs.Phase = CascadePhaseUnknown
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	actuator3.setRoute(CascadeProtocolMieru, "bree")
+	results, err = ctrl3.RestoreRuntime(context.Background())
+	if err != nil || len(results) != 1 || results[0].Outcome != CascadeRecoveryRestored || results[0].Phase != CascadePhaseActive {
+		t.Fatalf("unknown restore = %+v, %v", results, err)
+	}
+	restored, _ := ctrl3.Status(CascadeProtocolMieru)
+	if restored.Phase != CascadePhaseActive || restored.ActiveExit != "narsil" || actuator3.route(CascadeProtocolMieru) != "narsil" {
+		t.Fatalf("restored unknown = %+v route=%q", restored, actuator3.route(CascadeProtocolMieru))
+	}
+
+	// A restore failure must not claim success: active becomes unknown.
+	ctrl2, actuator2, _ := cascadeControllerFixture(t)
+	cascadeControllerPool(t, ctrl2, CascadeProtocolMieru, "narsil")
+	if _, err := ctrl2.SwitchExit(context.Background(), CascadeProtocolMieru, "narsil"); err != nil {
+		t.Fatal(err)
+	}
+	actuator2.setApplyErr(errors.New("synthetic restore failure"), false)
+	if _, err := ctrl2.RestoreRuntime(context.Background()); !errors.Is(err, ErrCascadeNotConfirmed) {
+		t.Fatalf("failed restore error = %v", err)
+	}
+	state, _ := ctrl2.Status(CascadeProtocolMieru)
+	if state.Phase != CascadePhaseUnknown {
+		t.Fatalf("state after failed restore = %+v", state)
+	}
+}
+
 func TestCascadeControllerRecoverCrashStates(t *testing.T) {
 	t.Run("applying rollout confirmed", func(t *testing.T) {
 		ctrl, actuator, store := cascadeControllerFixture(t)

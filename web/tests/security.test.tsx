@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { EXAMPLE_PASSWORDS, setupHarness } from './helpers';
+
+describe('web Security page: passkeys and Telegram linking', () => {
+  it('adds and deletes passkeys via WebAuthn options/verify; unlinks Telegram', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app/security');
+    await screen.findByRole('heading', { name: 'Безопасность аккаунта' });
+
+    await screen.findByText('Ноутбук (Touch ID)');
+    const initialItems = screen.getAllByRole('listitem').length;
+    h.mockFetch.calls.length = 0;
+    await user.type(screen.getByLabelText('Название нового passkey'), 'Новый ключ');
+    await user.click(screen.getByRole('button', { name: 'Добавить passkey' }));
+
+    expect(await screen.findByText('Новый ключ')).toBeInTheDocument();
+    const optionsCall = h.mockFetch.calls.find((c) => c.path === '/v1/auth/passkey/register/options')!;
+    expect(optionsCall.method).toBe('POST');
+    expect(optionsCall.headers.authorization).toMatch(/^Bearer /);
+    expect(JSON.parse(optionsCall.body!)).toEqual({ label: 'Новый ключ' });
+    const verifyCall = h.mockFetch.calls.find((c) => c.path === '/v1/auth/passkey/register/verify')!;
+    const verifyBody = JSON.parse(verifyCall.body!);
+    expect(verifyBody.challenge_id).toBeTruthy();
+    expect(verifyBody.credential.type).toBe('public-key');
+    expect(verifyBody.label).toBe('Новый ключ');
+    expect(screen.getAllByRole('listitem').length).toBe(initialItems + 1);
+
+    // Удаление passkey с подтверждением
+    const newRow = screen.getByText('Новый ключ').closest('li') as HTMLElement;
+    await user.click(within(newRow).getByRole('button', { name: 'Удалить' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Удалить passkey?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+    await waitFor(() => expect(screen.queryByText('Новый ключ')).not.toBeInTheDocument());
+    expect(h.engine.state.users.find((u) => u.login === 'demo')!.passkeys).toHaveLength(initialItems);
+
+    // Отвязка Telegram (DELETE с Idempotency-Key)
+    expect(screen.getByText(/100000002/)).toBeInTheDocument();
+    h.mockFetch.calls.length = 0;
+    await user.click(screen.getByRole('button', { name: 'Отвязать Telegram' }));
+    const unlinkDialog = await screen.findByRole('dialog', { name: 'Отвязать Telegram?' });
+    await user.click(within(unlinkDialog).getByRole('button', { name: 'Отвязать' }));
+    await waitFor(() => expect(screen.getByText('не привязан')).toBeInTheDocument());
+    const unlinkCall = h.mockFetch.calls.find((c) => c.path === '/v1/me/telegram')!;
+    expect(unlinkCall.method).toBe('DELETE');
+    expect(unlinkCall.headers['idempotency-key']).toBeTruthy();
+    expect(h.engine.state.users.find((u) => u.login === 'demo')!.telegram_user_id).toBeNull();
+  });
+});

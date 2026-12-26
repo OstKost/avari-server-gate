@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Mirkwood · Avari Cluster</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%2260%22%20height%3D%2260%22%20rx%3D%2215%22%20fill%3D%22%2307110D%22%20stroke%3D%22%23D6A44A%22%20stroke-opacity%3D%22.72%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M28%2055V29h8v26z%22%20fill%3D%22%23F6F0E4%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M19%2029c0-8%206-15%2013-15s13%207%2013%2015c5-1%208%203%206%207-2%203-5%204-8%204H21c-4%200-7-2-8-5s1-6%206-6z%22%20fill%3D%22%23F6F0E4%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M28%2055l-7%204M36%2055l7%204%22%20stroke%3D%22%23F6F0E4%22%20stroke-width%3D%223%22%2F%3E%0A%0A%20%20%3Cpath%20d%3D%22M32%2017v31M32%2027l-7-6M32%2034l8-7M32%2042l-8-7%22%20stroke%3D%22%23D6A44A%22%20stroke-width%3D%222.5%22%20fill%3D%22none%22%20opacity%3D%22.85%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2245%22%20cy%3D%2222%22%20r%3D%222.4%22%20fill%3D%22%23D6A44A%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2239%22%20r%3D%222.2%22%20fill%3D%22%23D6A44A%22%2F%3E%0A%3C%2Fsvg%3E">
+  <style>
+    :root {
+      --bg: #07110D;
+      --surface: #0E1D16;
+      --surface-2: #152B20;
+      --accent: #D6A44A;
+      --accent-soft: rgba(214,164,74,.16);
+      --secondary: #8FE4DA;
+      --ink: #F6F0E4;
+      --muted: #A8BCB0;
+      --line: rgba(246, 240, 228, .14);
+      --line-strong: rgba(246, 240, 228, .24);
+      --font-display: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { min-height: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: clamp(18px, 4vw, 56px);
+      background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, .18) 100%),
+        var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+
+    .frame {
+      position: relative;
+      width: min(1080px, 100%);
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: var(--surface);
+      box-shadow: 0 36px 90px -42px rgba(0, 0, 0, .85);
+    }
+
+    .scene {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 1;
+      filter: brightness(1.08) saturate(1.06);
+    }
+
+    .scene__svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .frame::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(90deg, var(--surface) 0%, var(--surface) 30%, transparent 76%);
+      opacity: .92;
+    }
+
+    .frame::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(0, 0, 0, .04) 0%, rgba(0, 0, 0, .34) 100%);
+    }
+
+    .topbar {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 22px clamp(22px, 4vw, 46px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      font-family: var(--font-display);
+      font-weight: 700;
+      letter-spacing: -.02em;
+      font-size: 16px;
+    }
+
+    .brand__mark {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      flex: none;
+      border: 1px solid rgba(143, 228, 255, .46);
+      border-radius: 9px;
+      background: var(--surface-2);
+      color: var(--secondary);
+      font-family: var(--font-serif);
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .brand__accent { color: var(--accent); }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      font-size: 11px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .country { white-space: nowrap; }
+    .country__flag {
+      font: normal 13px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+      letter-spacing: 0;
+      vertical-align: middle;
+    }
+
+    .chip:not(:has(.country__flag))::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .hero {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(240px, .8fr);
+      gap: clamp(24px, 5vw, 64px);
+      align-items: center;
+      padding: clamp(36px, 7vw, 84px) clamp(22px, 4vw, 46px) clamp(34px, 6vw, 72px);
+    }
+
+    .eyebrow {
+      margin: 0 0 18px;
+      color: var(--accent);
+      font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      font-family: var(--font-display);
+      font-size: clamp(48px, 9vw, 104px);
+      font-weight: 700;
+      line-height: .92;
+      letter-spacing: -.045em;
+      color: var(--ink);
+    }
+
+    .epigraph {
+      margin: 20px 0 0;
+      color: var(--secondary);
+      font-family: var(--font-serif);
+      font-size: clamp(20px, 2.5vw, 30px);
+      font-style: italic;
+      line-height: 1.2;
+    }
+
+    .tagline {
+      max-width: 44ch;
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-size: clamp(15px, 1.6vw, 18px);
+      line-height: 1.65;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 30px;
+      padding: 10px 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 13px;
+      letter-spacing: .01em;
+    }
+
+    .status__dot {
+      width: 8px;
+      height: 8px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 4px var(--accent-soft);
+    }
+
+    .status small {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .emblem {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 280px;
+      isolation: isolate;
+    }
+
+    .emblem__seal {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: clamp(150px, 20vw, 224px);
+      aspect-ratio: 1;
+      border: 1px solid var(--line-strong);
+      border-radius: 28px;
+      background: var(--surface-2);
+      color: var(--accent);
+      box-shadow: inset 0 0 0 8px rgba(0, 0, 0, .12), 0 24px 60px -30px rgba(0, 0, 0, .9);
+    }
+
+    .emblem__seal::before,
+    .emblem__seal::after {
+      content: "";
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-color: var(--accent);
+      border-style: solid;
+      opacity: .85;
+    }
+
+    .emblem__seal::before {
+      top: 12px;
+      left: 12px;
+      border-width: 1px 0 0 1px;
+    }
+
+    .emblem__seal::after {
+      right: 12px;
+      bottom: 12px;
+      border-width: 0 1px 1px 0;
+    }
+
+    .emblem__icon {
+      width: 64%;
+      height: 64%;
+      display: block;
+      color: var(--accent);
+      filter: drop-shadow(0 0 18px var(--accent-soft));
+    }
+
+    .foot {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 24px;
+      padding: 18px clamp(22px, 4vw, 46px);
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .foot__meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 18px;
+    }
+
+    .foot__role { color: var(--ink); }
+
+    .foot__mark {
+      color: var(--accent);
+      font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 760px) {
+      .hero { grid-template-columns: 1fr; }
+      .emblem { order: -1; min-height: 200px; }
+      .emblem__seal { width: 144px; border-radius: 22px; }
+      .chip { font-size: 10px; padding: 6px 9px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <div class="scene" aria-hidden="true"><svg class="scene__svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#050D0A"/>
+  <stop offset=".52" stop-color="#213E33"/>
+  <stop offset="1" stop-color="#3C4328"/>
+</linearGradient>
+<linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#213E33" stop-opacity="0"/>
+  <stop offset="1" stop-color="#213E33" stop-opacity=".92"/>
+</linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5">
+  <stop offset="0" stop-color="#D6A44A" stop-opacity=".55"/>
+  <stop offset=".45" stop-color="#D6A44A" stop-opacity=".18"/>
+  <stop offset="1" stop-color="#D6A44A" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="coolglow" cx=".5" cy=".5" r=".5">
+  <stop offset="0" stop-color="#8FE4DA" stop-opacity=".38"/>
+  <stop offset="1" stop-color="#8FE4DA" stop-opacity="0"/>
+</radialGradient>
+<radialGradient id="vignette" cx=".5" cy=".48" r=".72">
+  <stop offset=".55" stop-color="#000" stop-opacity="0"/>
+  <stop offset="1" stop-color="#000" stop-opacity=".62"/>
+</radialGradient>
+<linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#8FE4DA" stop-opacity=".28"/>
+  <stop offset="1" stop-color="#050D0A" stop-opacity=".9"/>
+</linearGradient>
+
+<linearGradient id="beam" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D6A44A" stop-opacity=".28"/><stop offset="1" stop-color="#D6A44A" stop-opacity="0"/></linearGradient>
+<linearGradient id="fog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8FE4DA" stop-opacity="0"/><stop offset="1" stop-color="#8FE4DA" stop-opacity=".14"/></linearGradient>
+</defs>
+<rect width="1200" height="700" fill="url(#sky)"/>
+<circle cx="760" cy="120" r="300" fill="url(#coolglow)"/>
+<path d="M0 700V190c140-80 280-110 430-60 150-90 320-90 470 0 120-40 220-30 300 20v550z" fill="#3C4328" opacity=".42"/>
+<path d="M60 700V220M250 700V160M520 700V120M780 700V180M1040 700V240" stroke="#213E33" stroke-width="72" opacity=".9"/>
+<path d="M60 240c-90-10-170 60-170 150 0 90 80 160 170 160s170-70 170-160c0-90-80-160-170-150zM250 180c-120-20-220 70-220 180 0 120 100 210 220 210s220-90 220-210c0-110-100-200-220-180zM520 140c-130-20-240 80-240 200 0 130 110 230 240 230s240-100 240-230c0-120-110-220-240-200zM780 200c-115-20-210 70-210 190 0 120 95 210 210 210s210-90 210-210c0-120-95-210-210-190zM1040 260c-90-10-170 60-170 150 0 90 80 160 170 160s170-70 170-160c0-90-80-160-170-150z" fill="#213E33" opacity=".94"/>
+<path d="M760 0 220 700h150L910 0zM1030 0 570 700h110L1140 0z" fill="url(#beam)"/>
+<path d="M0 700V520c180-60 340-50 500 0s360 40 700-50v230z" fill="#050D0A" opacity=".7"/>
+<path d="M0 560c260-60 470-50 670 0s340 50 530 0v140H0z" fill="#213E33" opacity=".55"/>
+<path d="M300 700c90-70 180-110 320-130 140 20 240 60 330 130z" fill="#050D0A" opacity=".58"/>
+<g fill="#8FE4DA" opacity=".55"><circle cx="430" cy="360" r="4"/><circle cx="560" cy="300" r="3"/><circle cx="680" cy="380" r="4"/><circle cx="860" cy="330" r="3"/><circle cx="950" cy="420" r="4"/><circle cx="350" cy="460" r="3"/></g>
+<rect width="1200" height="700" fill="url(#fog)"/>
+<rect width="1200" height="700" fill="url(#vignette)"/>
+</svg></div>
+    <header class="topbar">
+      <div class="brand" aria-label="Avari Cluster">
+        <span class="brand__mark" aria-hidden="true">A</span>
+        <span>Avari<span class="brand__accent">.Cluster</span></span>
+      </div>
+      <span class="chip"><span class="country"><span class="country__flag" aria-hidden="true">🇷🇺</span> Россия</span> · Entry</span>
+    </header>
+
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Узел сети · Entry</p>
+        <h1>Mirkwood</h1>
+        <p class="epigraph">Тёмный лес</p>
+        <p class="tagline">Лесная твердыня на страже входа в сеть.</p>
+        <p class="status">
+          <span class="status__dot" aria-hidden="true"></span>
+          <span>Скоро <small>· страница-заглушка</small></span>
+        </p>
+      </div>
+
+      <div class="emblem" aria-hidden="true">
+        <div class="emblem__seal"><svg class="emblem__icon" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M28 55V29h8v26z" fill="#F6F0E4"/>
+  <path d="M19 29c0-8 6-15 13-15s13 7 13 15c5-1 8 3 6 7-2 3-5 4-8 4H21c-4 0-7-2-8-5s1-6 6-6z" fill="#F6F0E4"/>
+  <path d="M28 55l-7 4M36 55l7 4" stroke="#F6F0E4" stroke-width="3"/>
+
+  <path d="M32 17v31M32 27l-7-6M32 34l8-7M32 42l-8-7" stroke="#D6A44A" stroke-width="2.5" fill="none" opacity=".85"/>
+  <circle cx="45" cy="22" r="2.4" fill="#D6A44A"/><circle cx="18" cy="39" r="2.2" fill="#D6A44A"/>
+</svg></div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <div class="foot__meta">
+        <span class="foot__role">Входной узел · основной</span>
+        
+      </div>
+      <span class="foot__mark">Avari Cluster</span>
+    </footer>
+  </main>
+</body>
+</html>

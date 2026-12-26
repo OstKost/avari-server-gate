@@ -1,0 +1,24 @@
+Avari full server backup restore
+================================
+
+Each archive is an age-encrypted tar.gz containing:
+  rootfs/etc/...      original configs: avari-control-plane, avari-server-gate, avari-bot,
+                      mita, amnezia, hysteria, cascade, vless, nginx, letsencrypt, systemd units, ssh
+  rootfs/var/lib/...  profiles/credentials, CP cp.db (consistent SQLite backup), mita metrics, state
+  rootfs/var/www/...  Control Plane web dist / node landing sites
+  MANIFEST.json       host, timestamp and contents
+  RESTORE.txt         this file
+
+Restore on a replacement server (as root):
+  1. Copy the archive and its .sha256. Private age identity must come from offline
+     storage, NOT from Bree or the backup host.
+  2. Check without changing anything:
+       avari-restore.sh avari-<host>-<UTC>.tar.gz.age --identity /root/age-identity --check
+  3. Apply (stops known services, saves cp.db.pre-restore.*, restores files, reloads systemd):
+       avari-restore.sh avari-<host>-<UTC>.tar.gz.age --identity /root/age-identity --apply
+  4. Verify: systemctl is-active avari-control-plane avari-server-gate-mcp avari-server-gate avari-bot nginx mita
+     and curl -fsS https://cp.avari.dev/healthz on Moria.
+  5. Services that were not unit files on the original host (hysteria/cv2 entrypoints)
+     are restored as unit files; enable them as needed.
+
+Do NOT store the age private identity on Bree. Keep it in a separate offline location.

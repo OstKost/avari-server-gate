@@ -2,9 +2,13 @@ openapi: 3.0.3
 info:
   title: Avari Server Gate Management API
   description: >
-    API-first management daemon for Mieru (mita) proxy server.
+    API-first management daemon for Mieru (mita), Hysteria 2, AmneziaWG and VLESS + Reality.
     Listens only on 127.0.0.1:9081. Authenticated via Bearer token stored in /etc/avari-server-gate/token (0600).
     Business rules and lifecycle management for Ubuntu 24.04 and Debian 13 x86_64.
+    Every operation requires the bearer token and can therefore fail with 401 UNAUTHORIZED before
+    the handler runs; the recovery middleware can turn an unexpected panic into 500 INTERNAL_ERROR.
+    Error bodies use ErrorResponse. Per-operation error statuses and their code values are listed
+    in x-error-codes; documenting a status or code there that the runtime cannot emit is drift.
   version: 1.0.0
 
 servers:
@@ -26,22 +30,85 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [hysteria_http_auth, vless_clients, vless_empty_clients]
+                required:
+                  - credential_api
+                  - hysteria_http_auth
+                  - mieru_cascade
+                  - awg_pools
+                  - cascade
+                  - awg_direct_clients
+                  - vless_clients
+                  - vless_empty_clients
                 properties:
+                  credential_api:
+                    type: integer
+                    minimum: 1
+                    description: Version of the per-user credential API contract.
+                  hysteria_http_auth:
+                    type: integer
+                    minimum: 1
+                    description: Version of Gate-owned loopback HTTP auth support for Hysteria 2.
+                  mieru_cascade:
+                    type: integer
+                    minimum: 1
+                    description: Version of the separate Gate-managed Mieru cascade instance.
+                  awg_pools:
+                    type: integer
+                    minimum: 1
+                    description: Version of AWG direct/cascade IP pools and split rules.
                   awg_direct_clients:
                     type: integer
                     description: Standalone lifecycle contract version. Check installed and peers_observed separately.
                   cascade:
                     type: integer
                     description: Versioned cascade ApplyCascade/ObserveCascade contract version.
-                  hysteria_http_auth:
-                    type: integer
                   vless_clients:
                     type: integer
                   vless_empty_clients:
                     type: integer
+                  usage_counters:
+                    type: integer
+                    minimum: 1
+                    description: Version of cumulative per-credential traffic counters API.
+                  gate_version:
+                    type: string
+                    description: Gate build version (secret-free).
+                  supported_formats:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProfileFormat'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
+  /usage:
+    get:
+      summary: Cumulative traffic counters per credential
+      operationId: getUsage
+      description: >
+        Returns secret-free cumulative rx/tx byte counters per managed credential.
+        CP polls this endpoint and applies deltas idempotently; counters survive
+        Gate restarts through the durable usage state file.
+      responses:
+        '200':
+          description: Usage snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageSnapshot'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '503': [USAGE_UNAVAILABLE]
+        '500': [INTERNAL_ERROR]
   /cascades:
     get:
       summary: List cascade pools and observed runtime state
@@ -226,7 +293,6 @@ paths:
           $ref: '#/components/responses/ServerError'
         '500':
           $ref: '#/components/responses/ServerError'
-
   /status:
     get:
       summary: Get system, service, and mita proxy status
@@ -242,6 +308,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
 
   /installation:
     post:
@@ -266,6 +335,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INSTALLATION_REJECTED]
+        '401': [UNAUTHORIZED]
+        '500': [INSTALLATION_FAILED, INTERNAL_ERROR]
 
   /config:
     get:
@@ -282,6 +355,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [LOAD_CONFIG_FAILED, INTERNAL_ERROR]
     put:
       summary: Apply configuration with optimistic locking and rollback
       operationId: applyServerConfig
@@ -310,6 +386,11 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, MISSING_CONFIG, VALIDATION_FAILED]
+        '401': [UNAUTHORIZED]
+        '409': [CONFLICT]
+        '500': [APPLY_FAILED, INTERNAL_ERROR]
 
   /config/preview:
     post:
@@ -334,6 +415,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, PREVIEW_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
 
   /users:
     get:
@@ -350,6 +435,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
     post:
       summary: Add a new user with password hashing
       operationId: addUser
@@ -378,6 +466,11 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, INVALID_ARGUMENT, VALIDATION_FAILED]
+        '401': [UNAUTHORIZED]
+        '409': [USER_EXISTS]
+        '500': [ADD_USER_FAILED, INTERNAL_ERROR]
 
   /users/{name}:
     patch:
@@ -410,6 +503,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [RESET_PASSWORD_FAILED, INTERNAL_ERROR]
     delete:
       summary: Delete user
       operationId: deleteUser
@@ -426,12 +524,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [DELETE_USER_FAILED, INTERNAL_ERROR]
 
   /service:
     post:
@@ -456,6 +561,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
 
   /logs:
     get:
@@ -480,6 +589,9 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [LOGS_FAILED, INTERNAL_ERROR]
 
   /profiles/export:
     post:
@@ -502,7 +614,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          description: Password does not match stored hash
+          description: Missing or invalid bearer token, or password does not match the stored hash
           content:
             application/json:
               schema:
@@ -511,6 +623,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, INVALID_ARGUMENT, EXPORT_FAILED]
+        '401': [UNAUTHORIZED, INVALID_CREDENTIALS]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
 
   /profiles/export-bundle:
     post:
@@ -542,9 +659,20 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          description: Missing or invalid bearer token, or password does not match the stored hash
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, INVALID_ARGUMENT, EXPORT_FAILED]
+        '401': [UNAUTHORIZED, INVALID_CREDENTIALS]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
   /hysteria/install:
     post:
       summary: Install Hysteria
@@ -565,12 +693,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/InstallResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [HYSTERIA_INSTALL_FAILED, INTERNAL_ERROR]
   /hysteria/config:
     get:
       summary: Get Hysteria configuration
@@ -582,12 +711,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HysteriaConfig'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [HYSTERIA_CONFIG_FAILED, INTERNAL_ERROR]
     put:
       summary: Apply Hysteria configuration
       operationId: put_hysteria_config
@@ -626,6 +756,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, SAVE_CONFIG_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /hysteria/service:
     post:
       summary: Control Hysteria service
@@ -654,6 +788,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /hysteria/export:
     get:
       summary: Export Hysteria client
@@ -665,12 +803,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HysteriaExport'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [EXPORT_FAILED, INTERNAL_ERROR]
   /amneziawg/install:
     post:
       summary: Install AmneziaWG
@@ -700,8 +839,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AWGInstallResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
@@ -710,6 +847,11 @@ paths:
           $ref: '#/components/responses/ServerError'
         '504':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '409': [AWG_INSTALL_IN_PROGRESS]
+        '500': [AWG_INSTALL_FAILED, AWG_INSTALL_VERIFICATION_FAILED, INTERNAL_ERROR]
+        '504': [AWG_INSTALL_TIMEOUT]
   /amneziawg/status:
     get:
       summary: Get AmneziaWG status
@@ -721,12 +863,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AWGStatus'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [AWG_STATUS_FAILED, INTERNAL_ERROR]
   /amneziawg/clients:
     get:
       summary: List AmneziaWG clients
@@ -739,12 +882,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClientNames'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [AWG_LIST_FAILED, INTERNAL_ERROR]
     post:
       summary: Add AmneziaWG client
       description: Returns the same verified active profile on retry. Names are reserved after revoke. An uncertain create requires reconciliation.
@@ -781,6 +925,11 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [CLIENT_NOT_FOUND]
+        '500': [AWG_CLIENT_OPERATION_FAILED, INTERNAL_ERROR]
   /amneziawg/clients/{name}:
     parameters:
       - name: name
@@ -806,14 +955,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AWGClient'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [CLIENT_NOT_FOUND]
+        '500': [AWG_CLIENT_OPERATION_FAILED, INTERNAL_ERROR]
     delete:
       summary: Revoke an AmneziaWG client
       description: Repeated deletion verifies absence using the retained public key. An unknown name returns 404.
@@ -829,6 +983,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '404': [CLIENT_NOT_FOUND]
+        '500': [AWG_CLIENT_OPERATION_FAILED, INTERNAL_ERROR]
   /amneziawg/service:
     post:
       summary: Control AmneziaWG service
@@ -857,6 +1016,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /vless/status:
     get:
       summary: Get VLESS status
@@ -868,12 +1031,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessStatus'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [VLESS_STATUS_FAILED, INTERNAL_ERROR]
   /vless/install:
     post:
       summary: Install VLESS
@@ -885,12 +1049,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ActionResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [VLESS_INSTALL_FAILED, INTERNAL_ERROR]
   /vless/config:
     get:
       summary: Get redacted VLESS configuration
@@ -902,12 +1067,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessConfig'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [LOAD_CONFIG_FAILED, INTERNAL_ERROR]
     put:
       summary: Create VLESS configuration
       operationId: put_vless_config
@@ -952,6 +1118,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_JSON, SAVE_CONFIG_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /vless/service:
     post:
       summary: Control VLESS service
@@ -980,6 +1150,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [SERVICE_ACTION_FAILED, INTERNAL_ERROR]
   /vless/export:
     get:
       summary: Export VLESS profile
@@ -1000,12 +1174,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessExport'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [EXPORT_FAILED, INTERNAL_ERROR]
   /vless/migrations/prepare:
     post:
       summary: Read-only migration assessment; commit is currently unavailable
@@ -1033,13 +1208,17 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
-          description: Sanitized conflict categories
+          description: Sanitized conflict categories; the body is a plan, not ErrorResponse
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessMigrationPlan'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHORIZED]
+        '500': [MIGRATION_PREPARE_FAILED, INTERNAL_ERROR]
   /vless/migrations/commit:
     post:
       summary: Commit is disabled pending durable recovery and legacy-writer exclusion
@@ -1057,12 +1236,18 @@ paths:
       responses:
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
         '503':
           description: Commit is unavailable and has made no changes
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
+        '503': [MIGRATION_DISABLED]
   /vless/clients:
     get:
       summary: List VLESS clients
@@ -1080,12 +1265,13 @@ paths:
                     type: array
                     items:
                       type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '500': [VLESS_CLIENTS_FAILED, INTERNAL_ERROR]
     post:
       summary: Create or return existing VLESS client
       operationId: post_vless_clients
@@ -1112,6 +1298,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [INVALID_ARGUMENT, VLESS_CLIENT_FAILED]
+        '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
   /vless/clients/{name}:
     parameters:
       - name: name
@@ -1129,28 +1319,401 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VlessClientProfile'
-        '404':
-          description: Client not found
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [VLESS_CLIENT_FAILED]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
     delete:
       summary: Delete VLESS client
       operationId: delete_vless_clients_name
       responses:
         '204':
           description: Operation succeeded
-        '404':
-          description: Client not found
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '400': [VLESS_CLIENT_FAILED]
+        '401': [UNAUTHORIZED]
+        '404': [NOT_FOUND]
+        '500': [INTERNAL_ERROR]
+
+  /credentials:
+    get:
+      tags: [Credentials]
+      summary: Список метаданных credentials (без секретов)
+      description: |
+        Возвращает метаданные credentials для reconcile/наблюдения:
+        `credential_id`, `revision`, `protocol`, `route`, `kind` (`managed|breakglass`),
+        `state` (`active|revoked`), `secret_version`, `spec`, timestamps. Секретов нет.
+        CP при reconcile обрабатывает только `kind=managed`; `kind=breakglass`
+        исключается из orphan-детекции и квот. Курсорная пагинация `cursor`/`limit`.
+      operationId: listCredentials
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: protocol
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Protocol'
+        - name: route
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Route'
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CredentialKind'
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CredentialState'
+      responses:
+        '200':
+          description: Страница метаданных credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialListResponse'
+        '400':
+          $ref: '#/components/responses/CredentialBadRequest'
+        '401':
+          $ref: '#/components/responses/CredentialUnauthorized'
+        '500':
+          $ref: '#/components/responses/CredentialServerError'
+    post:
+      tags: [Credentials]
+      summary: Создать managed credential (идемпотентно по credential_id + operation_id)
+      description: |
+        CP передаёт сгенерированный `credential_id`, `operation_id`, `protocol`,
+        `route`, опциональные `label` и несекретный `spec`. Gate генерирует и хранит
+        секрет, применяет конфиг и состояние атомарно с откатом при ошибке адаптера;
+        при ошибке не остаётся частичных записей. `kind` всегда `managed`
+        (`breakglass` через API не создаётся). Повтор с теми же `credential_id` и
+        `operation_id` и тем же телом возвращает существующий credential (`200`);
+        первое создание — `201`. Конфликт параметров/повтор с другим operation_id —
+        `409 CREDENTIAL_CONFLICT`. Неподдерживаемый протокол/маршрут —
+        `422 PROTOCOL_NOT_SUPPORTED`; переполнение ёмкости узла/пула —
+        `422 CAPACITY_EXCEEDED`; некорректный spec — `400 INVALID_SPEC`.
+        Секрет в ответе не возвращается.
+      operationId: createCredential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCredentialRequest'
+            example:
+              credential_id: 0192f0a0-7b3c-7d4e-8f60-123456789ab7
+              operation_id: 0192f0a0-7b3c-7d4e-8f60-123456789ab2
+              protocol: awg
+              route: direct
+              label: Пример профиля
+              spec:
+                client_ip: 10.66.66.32
+      responses:
+        '201':
+          description: Credential создан, операция applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialMutationResponse'
+        '200':
+          description: Идемпотентный повтор — возвращён существующий credential и операция
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialMutationResponse'
+        '400':
+          description: Некорректный запрос или spec (`VALIDATION_ERROR`, `INVALID_SPEC`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '401':
+          $ref: '#/components/responses/CredentialUnauthorized'
+        '409':
+          description: |
+            Конфликт credential_id/operation_id или параметров (`CREDENTIAL_CONFLICT`),
+            либо расхождение ревизии (`REVISION_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '422':
+          description: Протокол/маршрут не поддержан (`PROTOCOL_NOT_SUPPORTED`) или превышена ёмкость (`CAPACITY_EXCEEDED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '503':
+          description: Применение не удалось, состояние откачено (`APPLY_FAILED`), частичных записей нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '500':
+          $ref: '#/components/responses/CredentialServerError'
+
+  /credentials/{credential_id}:
+    get:
+      tags: [Credentials]
+      summary: Наблюдение состояния credential (без секрета)
+      description: |
+        Метаданные и состояние credential. Для `kind=breakglass` возвращаются только
+        метаданные; секрет не отдаётся ни этим, ни secret-эндпоинтом.
+      operationId: getCredential
+      parameters:
+        - $ref: '#/components/parameters/CredentialIdPath'
+      responses:
+        '200':
+          description: Credential без секрета
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Credential'
+        '401':
+          $ref: '#/components/responses/CredentialUnauthorized'
+        '404':
+          description: Credential не найден (`CREDENTIAL_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '500':
+          $ref: '#/components/responses/CredentialServerError'
+
+  /credentials/{credential_id}/rotate:
+    post:
+      tags: [Credentials]
+      summary: Ротация секрета credential
+      description: |
+        Идемпотентно по `operation_id` (повтор возвращает сохранённый результат).
+        Требует `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
+        Gate генерирует новую `secret_version`, применяет конфиг и инвалидирует старый
+        секрет атомарно с откатом при ошибке. Вращение `breakglass`, `revoked` или
+        конфликт operation_id — `409 CREDENTIAL_CONFLICT`. Секрет в ответе не
+        возвращается. Для offline-узла CP ставит операцию в очередь на своей стороне
+        и повторяет вызов позже с тем же `operation_id`.
+      operationId: rotateCredential
+      parameters:
+        - $ref: '#/components/parameters/CredentialIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotateCredentialRequest'
+            example:
+              operation_id: 0192f0a0-7b3c-7d4e-8f60-123456789ab8
+              expected_revision: 2
+      responses:
+        '200':
+          description: Ротация применена, `secret_version` увеличена, старый секрет инвалидирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialMutationResponse'
+        '400':
+          $ref: '#/components/responses/CredentialBadRequest'
+        '401':
+          $ref: '#/components/responses/CredentialUnauthorized'
+        '404':
+          description: Credential не найден (`CREDENTIAL_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '409':
+          description: Расхождение ревизии, revoked/breakglass или конфликт operation_id (`REVISION_CONFLICT`, `CREDENTIAL_CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '503':
+          description: Применение не удалось, состояние и старый секрет сохранены (`APPLY_FAILED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '500':
+          $ref: '#/components/responses/CredentialServerError'
+
+  /credentials/{credential_id}/revoke:
+    post:
+      tags: [Credentials]
+      summary: Отзыв credential с подтверждением удаления из конфига и рантайма
+      description: |
+        Идемпотентно по `operation_id`. Требует `expected_revision`; расхождение —
+        `409 REVISION_CONFLICT`. Gate удаляет credential из конфигурации и рантайма
+        (для Hysteria 2 — мгновенная инвалидация токена loopback HTTP auth, для
+        Mieru — удаление пользователя без остальных, для AWG — удаление peer из
+        `awg0.conf` и `awg set`) и подтверждает удаление. При ошибке состояние
+        остаётся `active`, возвращается `503 APPLY_FAILED`. Повтор для уже revoked с тем
+        же `operation_id` возвращает сохранённый результат; новый `operation_id` для
+        revoked/breakglass — `409 CREDENTIAL_CONFLICT`. Секретов в ответе нет.
+      operationId: revokeCredential
+      parameters:
+        - $ref: '#/components/parameters/CredentialIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeCredentialRequest'
+            example:
+              operation_id: 0192f0a0-7b3c-7d4e-8f60-123456789ab9
+              expected_revision: 2
+              reason: Устройство утилизировано
+      responses:
+        '200':
+          description: Credential отозван (`state=revoked`), удаление подтверждено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialMutationResponse'
+        '400':
+          $ref: '#/components/responses/CredentialBadRequest'
+        '401':
+          $ref: '#/components/responses/CredentialUnauthorized'
+        '404':
+          description: Credential не найден (`CREDENTIAL_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '409':
+          description: Расхождение ревизии, breakglass или конфликт operation_id (`REVISION_CONFLICT`, `CREDENTIAL_CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '503':
+          description: Удаление не применено, credential остался `active` (`APPLY_FAILED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '500':
+          $ref: '#/components/responses/CredentialServerError'
+
+  /credentials/{credential_id}/secret:
+    post:
+      tags: [Credentials]
+      summary: Получить готовый клиентский профиль (только для active, no-store)
+      description: |
+        Владелец credential (CP) запрашивает готовый клиентский профиль:
+        `{format, content_type, payload}`. Доступно только для `kind=managed` и
+        `state=active`; иначе `409 SECRET_UNAVAILABLE`. Если публичный домен/IP
+        узла не настроен (`--node-domain` / `AVARI_NODE_DOMAIN`), профиль не
+        выдаётся: `409 NODE_DOMAIN_UNAVAILABLE`. Ответ всегда содержит
+        `Cache-Control: no-store` и не логируется. Секрет не в URL и не в теле GET.
+        Формат по умолчанию зависит от протокола (`mieru_json` для mieru,
+        `hysteria2_uri` для hy2, `awg_conf` для awg); можно запросить совместимый
+        формат (`hysteria2_yaml` для hy2). Неподдерживаемый/несовместимый формат —
+        `400 VALIDATION_ERROR`. Payload в примере фиктивный.
+      operationId: getCredentialSecret
+      parameters:
+        - $ref: '#/components/parameters/CredentialIdPath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecretRequest'
+      responses:
+        '200':
+          description: Клиентский профиль (пример фиктивный, не реальный секрет)
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Pragma:
+              description: no-cache
+              schema:
+                type: string
+                example: no-cache
+            X-Content-Type-Options:
+              description: nosniff
+              schema:
+                type: string
+                example: nosniff
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretResponse'
+              example:
+                format: awg_conf
+                content_type: text/plain; charset=utf-8
+                payload: EXAMPLE_ONLY_NOT_A_REAL_SECRET
+        '400':
+          description: Неподдерживаемый или несовместимый формат (`VALIDATION_ERROR`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '401':
+          $ref: '#/components/responses/CredentialUnauthorized'
+        '404':
+          description: Credential не найден (`CREDENTIAL_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '409':
+          description: 'Секрет недоступен (`SECRET_UNAVAILABLE`): revoked, breakglass или не active; либо не настроен публичный домен узла (`NODE_DOMAIN_UNAVAILABLE`)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '500':
+          $ref: '#/components/responses/CredentialServerError'
+
+  /operations/{operation_id}:
+    get:
+      tags: [Operations]
+      summary: Результат операции Gate по operation_id
+      description: |
+        Возвращает сохранённый результат мутации Gate для наблюдения и lost-reply
+        (например, если ответ на create/rotate/revoke был потерян). Секретов не содержит.
+        Неизвестный `operation_id` — `404 OPERATION_NOT_FOUND`.
+      operationId: getGateOperation
+      parameters:
+        - $ref: '#/components/parameters/OperationIdPath'
+      responses:
+        '200':
+          description: Операция Gate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GateOperation'
+        '401':
+          $ref: '#/components/responses/CredentialUnauthorized'
+        '404':
+          description: Операция не найдена (`OPERATION_NOT_FOUND`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialErrorResponse'
+        '500':
+          $ref: '#/components/responses/CredentialServerError'
 
 components:
   securitySchemes:
@@ -1159,6 +1722,53 @@ components:
       scheme: bearer
       bearerFormat: Token
 
+  parameters:
+    CredentialIdPath:
+      name: credential_id
+      in: path
+      required: true
+      description: Credential identifier generated by CP (UUIDv7).
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab7
+    OperationIdPath:
+      name: operation_id
+      in: path
+      required: true
+      description: Idempotent Gate operation identifier (UUIDv7).
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab2
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque next-page cursor returned by the previous response.
+      schema:
+        type: string
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Page size (1..100, default 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+  headers:
+    WWWAuthenticate:
+      description: Authentication challenge for 401.
+      schema:
+        type: string
+        example: Bearer realm="avari-server-gate", error="invalid_token"
+    CacheControlNoStore:
+      description: Forbids caching of a response carrying secret material.
+      schema:
+        type: string
+        example: no-store
   responses:
     BadRequest:
       description: Invalid request parameters or payload
@@ -1167,7 +1777,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
-      description: Authentication failed or token missing
+      description: Authentication failed or token missing; the body code is always UNAUTHORIZED
       content:
         application/json:
           schema:
@@ -1185,11 +1795,35 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     ServerError:
-      description: Internal server error (sanitized, no raw stderr)
+      description: >
+        Internal server error (sanitized, no raw stderr). Also covers the recovery middleware
+        turning an unexpected panic into INTERNAL_ERROR for any operation.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+
+    CredentialBadRequest:
+      description: Invalid request parameters or payload
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CredentialErrorResponse'
+    CredentialUnauthorized:
+      description: Gate token missing or invalid
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/WWWAuthenticate'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CredentialErrorResponse'
+    CredentialServerError:
+      description: Internal Gate error (sanitized, no secrets or raw stderr)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CredentialErrorResponse'
 
   schemas:
     VlessMigrationPlan:
@@ -1643,18 +2277,25 @@ components:
           type: string
     ErrorResponse:
       type: object
+      description: >
+        Uniform error envelope returned by writeError. The code identifies the exact failure and is
+        stable for clients; message is sanitized and may be displayed. Every operation lists the
+        statuses and code values it can produce in x-error-codes.
       required:
         - code
         - message
       properties:
         code:
           type: string
+          description: Machine-readable failure code, see x-error-codes of the operation
           example: INVALID_ARGUMENT
         message:
           type: string
+          description: Sanitized human-readable message without secrets
           example: Invalid port specified
         details:
           type: string
+          description: Optional additional context; currently never populated by the runtime
           example: Port must be between 1 and 65535
 
     StatusResponse:
@@ -2013,3 +2654,374 @@ components:
         traffic_pattern:
           type: string
           minLength: 1
+    Protocol:
+      type: string
+      enum: [mieru, hy2, awg]
+      description: Канонический протокол.
+    Route:
+      type: string
+      enum: [direct, cascade]
+    CredentialKind:
+      type: string
+      enum: [managed, breakglass]
+      description: |
+        `managed` — пользовательский credential под управлением CP.
+        `breakglass` — один зарезервированный статический direct-доступ на узел,
+        создаётся вне API/CP, исключается из reconcile-orphan и квот CP.
+    CredentialState:
+      type: string
+      enum: [active, revoked]
+    ProfileFormat:
+      type: string
+      enum: [mieru_json, hysteria2_uri, hysteria2_yaml, awg_conf]
+      description: |
+        Формат клиентского профиля: Mieru JSON; Hysteria 2 URI или YAML;
+        AmneziaWG `.conf`.
+    CredentialErrorCode:
+      type: string
+      description: Машиночитаемый код ошибки.
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHENTICATED
+        - CREDENTIAL_CONFLICT
+        - REVISION_CONFLICT
+        - CREDENTIAL_NOT_FOUND
+        - PROTOCOL_NOT_SUPPORTED
+        - CAPACITY_EXCEEDED
+        - SECRET_UNAVAILABLE
+        - NODE_DOMAIN_UNAVAILABLE
+        - OPERATION_NOT_FOUND
+        - INVALID_SPEC
+        - APPLY_FAILED
+        - INTERNAL_ERROR
+    CredentialErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id, details]
+          properties:
+            code:
+              $ref: '#/components/schemas/CredentialErrorCode'
+            message:
+              type: string
+              description: Человекочитаемое описание без секретов.
+              example: Credential conflict
+            request_id:
+              type: string
+              description: Идентификатор запроса Gate для корреляции.
+              example: req_0192f0a0-7b3c-7d4e-8f60-123456789abc
+            details:
+              type: object
+              nullable: true
+              additionalProperties: true
+              description: Необязательные структурированные детали (без секретов).
+    UsageEntry:
+      type: object
+      required: [credential_id, protocol, route, rx_bytes, tx_bytes, updated_at]
+      properties:
+        credential_id:
+          type: string
+          format: uuid
+        protocol:
+          type: string
+          enum: [mieru, hy2, awg]
+        route:
+          type: string
+          enum: [direct, cascade]
+        rx_bytes:
+          type: integer
+          format: int64
+        tx_bytes:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+    UsageSnapshot:
+      type: object
+      required: [contract_version, generation, captured_at, entries]
+      properties:
+        contract_version:
+          type: integer
+          example: 1
+        generation:
+          type: string
+        captured_at:
+          type: string
+          format: date-time
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageEntry'
+    CapabilitiesResponse:
+      type: object
+      required:
+        - credential_api
+        - hysteria_http_auth
+        - mieru_cascade
+        - awg_pools
+        - cascade
+        - awg_direct_clients
+        - vless_clients
+        - vless_empty_clients
+      properties:
+        credential_api:
+          type: integer
+          minimum: 1
+          description: Версия контракта per-user credential API.
+          example: 1
+        hysteria_http_auth:
+          type: integer
+          minimum: 1
+          description: Версия поддержки Gate-owned loopback HTTP auth для Hysteria 2.
+          example: 1
+        mieru_cascade:
+          type: integer
+          minimum: 1
+          description: Версия поддержки отдельного Gate-managed cascade-инстанса Mieru.
+          example: 1
+        awg_pools:
+          type: integer
+          minimum: 1
+          description: Версия поддержки AWG IP-пулов direct/cascade и split-правил.
+          example: 1
+        cascade:
+          type: integer
+          minimum: 1
+          description: Существующая версия cascade Apply/Observe контракта.
+          example: 1
+        awg_direct_clients:
+          type: integer
+          minimum: 1
+          description: Существующая версия lifecycle-контракта AmneziaWG direct clients.
+          example: 1
+        vless_clients:
+          type: integer
+          minimum: 1
+          description: Существующая версия контракта VLESS clients.
+          example: 1
+        vless_empty_clients:
+          type: integer
+          minimum: 1
+          description: Существующая версия контракта пустого VLESS client set.
+          example: 1
+        usage_counters:
+          type: integer
+          minimum: 1
+          description: Version of cumulative per-credential traffic counters API.
+          example: 1
+        gate_version:
+          type: string
+          description: Версия сборки Gate (без секретов).
+          example: 1.1.0-example
+        supported_formats:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileFormat'
+    CredentialSpec:
+      type: object
+      additionalProperties: false
+      description: |
+        Несекретные параметры credential. Секреты (пароли, токены, приватные ключи,
+        PSK) здесь запрещены и генерируются/хранятся только на Gate.
+        Для AWG используется `client_ip` из пула direct (10.66.66.32–127) или
+        cascade (10.66.66.128–239), резерв `.1/.11/.21/.22/.200` не выделяется.
+        Для Mieru/Hysteria 2 может содержать `username` и/или `listener` (имя
+        listener'а/инстанса).
+      properties:
+        username:
+          type: string
+          maxLength: 128
+          description: Несекретное имя пользователя/идентификатор (без пароля).
+        listener:
+          type: string
+          maxLength: 128
+          description: Логическое имя listener'а/инстанса.
+        client_ip:
+          type: string
+          format: ipv4
+          description: Выделенный AWG-адрес клиента из разрешённого пула (не адрес узла).
+          example: 10.66.66.32
+    Credential:
+      type: object
+      required: [credential_id, revision, protocol, route, kind, state, secret_version, spec, created_at, updated_at]
+      properties:
+        credential_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab7
+        revision:
+          type: integer
+          minimum: 1
+          example: 2
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        route:
+          $ref: '#/components/schemas/Route'
+        kind:
+          $ref: '#/components/schemas/CredentialKind'
+        state:
+          $ref: '#/components/schemas/CredentialState'
+        secret_version:
+          type: integer
+          minimum: 0
+          example: 2
+          description: Версия секрета; увеличивается при ротации. `0` допустим только для breakglass до первичного секрета.
+        label:
+          type: string
+          nullable: true
+          example: Пример профиля
+        spec:
+          $ref: '#/components/schemas/CredentialSpec'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_applied_at:
+          type: string
+          nullable: true
+          format: date-time
+    CreateCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [credential_id, operation_id, protocol, route]
+      properties:
+        credential_id:
+          type: string
+          format: uuid
+          description: Идентификатор, сгенерированный CP (UUIDv7).
+        operation_id:
+          type: string
+          format: uuid
+          description: Идемпотентный идентификатор операции.
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        route:
+          $ref: '#/components/schemas/Route'
+        label:
+          type: string
+          maxLength: 64
+        spec:
+          $ref: '#/components/schemas/CredentialSpec'
+    RotateCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, expected_revision]
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+          maxLength: 500
+    RevokeCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, expected_revision]
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          minimum: 1
+        reason:
+          type: string
+          maxLength: 500
+    SecretRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        format:
+          $ref: '#/components/schemas/ProfileFormat'
+    SecretResponse:
+      type: object
+      required: [format, content_type, payload]
+      properties:
+        format:
+          $ref: '#/components/schemas/ProfileFormat'
+        content_type:
+          type: string
+          description: MIME-тип содержимого payload.
+          enum:
+            - application/json
+            - text/plain; charset=utf-8
+            - text/yaml; charset=utf-8
+          example: text/plain; charset=utf-8
+        payload:
+          type: string
+          description: |
+            Готовый клиентский профиль. Не логируется и не кэшируется
+            (`Cache-Control: no-store`). Пример — фиктивный заполнитель.
+          example: EXAMPLE_ONLY_NOT_A_REAL_SECRET
+    CredentialMutationResponse:
+      type: object
+      required: [credential, operation]
+      properties:
+        credential:
+          $ref: '#/components/schemas/Credential'
+        operation:
+          $ref: '#/components/schemas/GateOperation'
+    GateOperation:
+      type: object
+      required: [operation_id, credential_id, type, state, created_at, updated_at]
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab2
+        credential_id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [create, rotate, revoke]
+        state:
+          type: string
+          enum: [pending, applied, failed]
+          description: |
+            Состояние операции Gate. Штатные мутации применяются синхронно
+            (`applied` или `failed`); `pending` допустим для наблюдаемого
+            незавершённого применения/повтора после рестарта.
+        revision_after:
+          type: integer
+          nullable: true
+          minimum: 1
+        secret_version_after:
+          type: integer
+          nullable: true
+          minimum: 0
+        error:
+          type: object
+          nullable: true
+          required: [code, message]
+          properties:
+            code:
+              $ref: '#/components/schemas/CredentialErrorCode'
+            message:
+              type: string
+          description: Ошибка операции без секретов.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CredentialListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Credential'
+        next_cursor:
+          type: string
+          nullable: true

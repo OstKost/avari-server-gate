@@ -1,0 +1,150 @@
+{
+  "manifest": "avari-mcp-tools-v1",
+  "tools": [
+    {
+      "name": "get_me",
+      "description": "Return the authenticated account: login, role, status, quotas and token metadata.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "list_profiles",
+      "description": "List the authenticated user's VPN profiles (metadata and status only; never secrets).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get_availability",
+      "description": "Return current protocol, route and node availability for the authenticated user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "get_operation",
+      "description": "Return status of one operation owned by the authenticated user.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "description": "Operation identifier returned after an action is applied.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "prepare_create_profile",
+      "description": "Prepare creation of a VPN profile. Creates a pending action that the user must approve in the Avari web cabinet; no profile is created until approval. Use get_action to check the result.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "Human-readable key title shown in the cabinet, for example «Ноутбук».",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "node_id": {
+            "description": "Optional explicit node id from get_availability. Omit for automatic selection.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "protocol": {
+            "description": "VPN protocol: mieru, hy2 (Hysteria 2) or awg (AmneziaWG).",
+            "enum": [
+              "mieru",
+              "hy2",
+              "awg"
+            ],
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Optional idempotency key: repeating the request with the same parameters returns the same action.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "route": {
+            "description": "direct — connect to one node; cascade — common cascade route.",
+            "enum": [
+              "direct",
+              "cascade"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocol",
+          "route",
+          "label"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "get_action",
+      "description": "Return status of a pending action prepared by this agent: status (pending, accepted, failed, rejected, expired), profile_id, operation_id or safe error.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action_id": {
+            "description": "Action identifier returned by prepare_create_profile.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

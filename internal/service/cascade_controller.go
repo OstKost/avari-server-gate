@@ -589,6 +589,96 @@ func (c *CascadeController) Recover(ctx context.Context) ([]CascadeRecoveryResul
 	return results, recoverErr
 }
 
+// RestoreRuntime re-applies durable confirmed cascade state (active exit or
+// fail-closed block) to the live datapath after a Gate or node restart. Boot
+// recreates nftables maps and routing tables with defaults, while cascades.json
+// still records the last confirmed exit; without this rewrite the monitor's
+// healthy active exit is treated as sticky and the runtime stays on defaults.
+func (c *CascadeController) RestoreRuntime(ctx context.Context) ([]CascadeRecoveryResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if c == nil {
+		return nil, ErrCascadeActuationUnavailable
+	}
+	if c.actuator == nil {
+		return nil, ErrCascadeActuationUnavailable
+	}
+	var results []CascadeRecoveryResult
+	var restoreErr error
+	err := c.withOperationLock(func() error {
+		state, err := c.store.Load()
+		if err != nil {
+			return err
+		}
+		for _, observedState := range state.Cascades {
+			cascade := cloneCascade(observedState)
+			restoreUnknown := cascade.Phase == CascadePhaseUnknown && cascade.PendingExit == "" &&
+				!cascade.PendingBlocked && cascade.ActiveExit != ""
+			if cascade.Phase != CascadePhaseActive && cascade.Phase != CascadePhaseUnavailable && !restoreUnknown {
+				results = append(results, CascadeRecoveryResult{Protocol: cascade.Protocol, Outcome: CascadeRecoverySkipped, Phase: cascade.Phase})
+				continue
+			}
+			target := ""
+			if cascade.Phase == CascadePhaseActive || restoreUnknown {
+				target = cascade.ActiveExit
+				if target == "" {
+					continue
+				}
+				if _, ok := cascadeExitByID(cascade, target); !ok {
+					restoreErr = errors.Join(restoreErr, ErrCascadeNotConfirmed)
+					results = append(results, CascadeRecoveryResult{Protocol: cascade.Protocol, Outcome: CascadeRecoveryUnknown, Phase: cascade.Phase})
+					continue
+				}
+			}
+			applyErr := c.actuator.ApplyCascadeRoute(ctx, cascade.Protocol, target)
+			observed, observeErr := c.actuator.ObserveCascadeRoute(ctx, cascade.Protocol)
+			if applyErr != nil || observeErr != nil || observed != target {
+				now := c.currentTime()
+				updated, updateErr := c.updateCascadeProtocol(cascade.Protocol, func(cs *Cascade) error {
+					cs.Phase = CascadePhaseUnknown
+					cs.UpdatedAt = now
+					return nil
+				})
+				if updateErr != nil {
+					restoreErr = errors.Join(restoreErr, updateErr)
+				}
+				phase := cascade.Phase
+				if updated != nil {
+					phase = updated.Phase
+				}
+				results = append(results, CascadeRecoveryResult{Protocol: cascade.Protocol, Outcome: CascadeRecoveryUnknown, Phase: phase})
+				restoreErr = errors.Join(restoreErr, ErrCascadeNotConfirmed)
+				continue
+			}
+			if restoreUnknown {
+				now := c.currentTime()
+				updated, updateErr := c.updateCascadeProtocol(cascade.Protocol, func(cs *Cascade) error {
+					confirmCascadeTarget(cs, target, now)
+					return nil
+				})
+				if updateErr != nil {
+					restoreErr = errors.Join(restoreErr, updateErr)
+					results = append(results, CascadeRecoveryResult{Protocol: cascade.Protocol, Outcome: CascadeRecoveryUnknown, Phase: CascadePhaseUnknown})
+					continue
+				}
+				phase := CascadePhaseActive
+				if updated != nil {
+					phase = updated.Phase
+				}
+				results = append(results, CascadeRecoveryResult{Protocol: cascade.Protocol, Outcome: CascadeRecoveryRestored, Phase: phase})
+				continue
+			}
+			results = append(results, CascadeRecoveryResult{Protocol: cascade.Protocol, Outcome: CascadeRecoveryConfirmed, Phase: cascade.Phase})
+		}
+		return nil
+	})
+	if err != nil {
+		return results, err
+	}
+	return results, restoreErr
+}
+
 func (c *CascadeController) updateCascadeProtocol(protocol CascadeProtocol, mutate func(*Cascade) error) (*Cascade, error) {
 	state, err := c.mutateCurrent(func(state *CascadeState) error {
 		cascade, ok := findCascade(state, protocol)

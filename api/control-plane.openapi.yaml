@@ -1,0 +1,5004 @@
+openapi: 3.1.0
+
+info:
+  title: Avari Control Plane API
+  version: 1.0.0
+  description: |
+    Control Plane (CP) для Avari Server Gate. Размещается на Moria и доступен как
+    `https://cp.avari.dev`; не зависит от доступности Telegram, Mirkwood или Isengard.
+
+    ## Базовые соглашения
+    - Базовый путь API: `/v1`. JSON (`application/json`), даты в RFC3339 (`date-time`),
+      все идентификаторы — строки UUIDv7.
+    - Единый формат ошибок:
+      `{"error":{"code":"...","message":"...","request_id":"...","details":null}}`;
+      `details` — свободный JSON-объект или `null` (без секретов).
+    - Списки используют курсорную пагинацию: query `cursor` (opaque) и `limit`,
+      ответ `{items, next_cursor}`.
+    - `Idempotency-Key` обязателен для мутаций: создание/ротация/отзыв профилей
+      (`POST /v1/profiles`, `POST /v1/profiles/{profile_id}/rotate|revoke`) и админские
+      мутации (approve/reject/bootstrap/reset-code/revoke-sessions,
+      `PATCH /v1/admin/users/{user_id}`, `PATCH /v1/admin/nodes/{node_id}`,
+      `PUT /v1/admin/nodes/{node_id}/capabilities`,
+      `POST /v1/admin/cascades/{protocol}/switch`). Явно исключены/необязательны:
+      публичные auth-эндпоинты (включая passkey login/register options/verify),
+      `POST /v1/auth/step-up`, `POST /v1/me/telegram/link-code`,
+      `POST /v1/profiles/{profile_id}/secret`; `DELETE /v1/me/telegram` принимает ключ
+      опционально. Асинхронные операции возвращают `202 Accepted` и `operation_id`;
+      повтор с тем же `Idempotency-Key` возвращает тот же результат, конфликт тела —
+      `409 IDEMPOTENCY_CONFLICT`. `POST /v1/admin/users/{user_id}/reset-code` требует и
+      валидирует ключ, но не кэширует и не реплеит тело ответа с одноразовым кодом:
+      каждый вызов генерирует новый код и инвалидирует предыдущие неиспользованные
+      reset-коды пользователя.
+    - Все мутации с конкурентным состоянием принимают `expected_revision` и при
+      расхождении возвращают `409 REVISION_CONFLICT`.
+    - `bootstrap.status`: `not_started` для pending/ещё не запускавшегося bootstrap;
+      `awaiting_node` для одобренной заявки без узла/профиля; `provisioning|ready|failed`
+      отражают состояние bootstrap-профиля/решения.
+
+    ## Безопасность
+    - Access JWT: 15 минут, хранится только в памяти клиента, передаётся
+      `Authorization: Bearer <access_token>`. В JWT есть `sub`, `role`, `sid`, `auth_time`,
+      `jti`, `iat`, `exp`; `auth_time` используется для admin step-up.
+    - Refresh JWT: 30 дней, хранится в `HttpOnly; Secure; SameSite=Lax` cookie
+      `avari_refresh` (Path=/v1/auth), при каждом refresh ротируется. Сервер хранит
+      `jti`-хэш и семейство сессии; повторное использование старого refresh отзывает всю
+      цепочку и возвращает `401 SESSION_EXPIRED` (reuse detection).
+    - Non-HttpOnly cookie `avari_csrf` (`Secure; SameSite=Lax; Path=/`) со значением
+      CSRF-токена (double-submit, совпадает с `csrf_token` в теле `SessionResponse`)
+      устанавливается на `POST /v1/auth/login`, `POST /v1/auth/passkey/login/verify`,
+      `POST /v1/auth/telegram/initdata` и `POST /v1/auth/refresh`; очищается на
+      `POST /v1/auth/logout`, reuse-detection и невалидном/просроченном refresh.
+      Значение не логируется.
+    - Cookie-эндпоинты (`/v1/auth/refresh`, `/v1/auth/logout`) требуют заголовок
+      `X-CSRF-Token` (double-submit: значение non-HttpOnly cookie `avari_csrf` или
+      `csrf_token` из `SessionResponse`) и проверяют `Origin`/`Referer` (разрешён только
+      `https://cp.avari.dev`). Access JWT никогда не передаётся в cookie.
+    - Публичные auth-эндпоинты и health-эндпоинты объявлены с `security: []`.
+    - Административные критические мутации (одобрение/отклонение заявок, смена ролей и
+      квот, изменение узлов и capabilities, ручной switch Exit, выдача кода сброса)
+      требуют step-up: `auth_time` в access JWT не старше 10 минут и явное подтверждение
+      `confirm: true` в теле запроса. Критические пользовательские действия (секрет/экспорт,
+      ротация/отзыв ключа, привязка Telegram/passkey/MCP-токена) также требуют `auth_time`
+      не старше 10 минут. Подтверждение выполняется через `POST /v1/auth/step-up`
+      (кнопка/код Telegram-бота, пароль или passkey) и выдаёт новый access JWT.
+      Иначе `403 STEP_UP_REQUIRED`.
+    - Rate limiting по IP/учётной записи/Telegram ID возвращает `429 RATE_LIMITED` с
+      заголовком `Retry-After`. Лимит pending-заявок также возвращает
+      `429 RATE_LIMITED` + `Retry-After` (отдельный код не вводится).
+    - IP клиента за nginx: `X-Forwarded-For` (первый адрес) и `X-Real-IP` доверяются
+      только если непосредственный peer — loopback; для не-loopback источников
+      используется `RemoteAddr`. IP используется для rate limit и session IP.
+    - IDOR: для несуществующего ресурса возвращается `404` (например
+      `PROFILE_NOT_FOUND`), для существующего чужого — `403 FORBIDDEN`; frontend
+      обрабатывает оба кода.
+    - Секреты профилей CP не хранит и не логирует. Секрет запрашивается у Gate по
+      требованию только для владельца через `POST /v1/profiles/{profile_id}/secret`;
+      ответ всегда содержит `Cache-Control: no-store` и не попадает в URL, кэш или логи.
+    - Токены доступа CP → Gate хранятся на CP только в зашифрованном виде
+      (AEAD AES-256-GCM на токен, уникальный nonce, AAD=`node_id + token_version`,
+      мастер-ключ вне БД и бэкапа) и наружу через API не отдаются и не логируются.
+    - Веб-кабинет `https://cp.avari.dev` доступен без Telegram; регистрация открыта,
+      выдача ключей — только после ручного одобрения администратором. Администратор
+      входит в веб-кабинет независимо от Telegram (логин/пароль или passkey).
+    - Узел Mithlond (`admin_only=true`) недоступен для `role=user`, не является fallback
+      и не выбирается для bootstrap-профиля обычного пользователя.
+    - Отображаемые имена узлов (`display_name`) не зависят от `node_id` и `credential_id`;
+      переименование узла не перевыпускает ключи.
+    - Политика failover общего каскада принадлежит Gate; CP отображает состояние и
+      выполняет ручной switch через Gate с аудитом. Gate cascade API описан в
+      `api/openapi.yaml` (`GET /v1/cascades`, `POST /v1/cascades/{protocol}/switch`) и не
+      дублируется в `api/gate-credentials.openapi.yaml`.
+    - `gate_exit_id` узла — mapping CP node на `exit_id` Gate: значение берётся из
+      `nodes.yaml`/seed, fallback — `slug` узла; поле доступно в admin GET/PATCH узла.
+    - Статусы узла: `NodeHealth.state`/`NodeDisplay.health` — `healthy|unhealthy|unknown`;
+      профиль на недоступном/неизвестном узле отображается как `unavailable`, причина —
+      `last_error_class`.
+
+    ## Примеры
+    Все значения в примерах (токены, идентификаторы, коды, payload) — фиктивные
+    заполнители, не являются рабочими секретами или адресами реальных узлов.
+servers:
+  - url: https://cp.avari.dev
+    description: Production Control Plane (Moria, TLS 443)
+tags:
+  - name: Auth
+    description: Регистрация, вход, refresh/logout, step-up, восстановление пароля
+  - name: Passkeys
+    description: WebAuthn passkey вход и управление passkey
+  - name: Telegram
+    description: Серверная проверка Telegram initData, вход и привязка Telegram ID
+  - name: Account
+    description: Текущий пользователь, заявка на одобрение, привязка Telegram
+  - name: Availability
+    description: Доступность маршрутов, узлов, пула Exit и активного Exit по протоколам
+  - name: Profiles
+    description: Профили пользователя, ротация, отзыв и выдача секрета владельцу
+  - name: Operations
+    description: Наблюдение асинхронных операций
+  - name: MCPAgents
+    description: |
+      MCP-агенты: персональные токены (показываются один раз) и двухфазные
+      заявки на создание профиля, подтверждаемые владельцем в Web ЛК.
+  - name: AdminMCP
+    description: |
+      Администрирование MCP: сводка использования, список токенов всех
+      пользователей и отзыв токена (требует step-up).
+  - name: AdminRegistrations
+    description: Администрирование заявок на доступ и bootstrap-профиля
+  - name: AdminUsers
+    description: Пользователи, роли, квоты, сброс пароля и сессии
+  - name: AdminNodes
+    description: Узлы, отображаемые имена, capabilities, health
+  - name: AdminCascades
+    description: |
+      Общий активный Exit по протоколам и ручной switch. Gate cascade API описан в
+      `api/openapi.yaml` (`GET /v1/cascades`, `POST /v1/cascades/{protocol}/switch`) и
+      не дублируется в `api/gate-credentials.openapi.yaml`.
+  - name: AdminAudit
+    description: Операции и аудит без секретов
+  - name: BotAdmin
+    description: |
+      Bot API для админских команд Telegram-бота. Аутентификация: ключ, производный
+      от Bot Token (`X-Avari-Bot-Key`), плюс Telegram ID из `X-Telegram-User-Id`,
+      который должен входить в `telegram_bot.allowed_user_ids` на CP.
+  - name: Service
+    description: Health/readiness проверки
+
+paths:
+  /healthz:
+    get:
+      tags: [Service]
+      summary: Liveness probe
+      operationId: getHealthz
+      security: []
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /readyz:
+    get:
+      tags: [Service]
+      summary: Readiness probe
+      description: Проверяет доступность БД CP. Не раскрывает детали конфигурации и секреты.
+      operationId: getReadyz
+      security: []
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация веб-аккаунта без Telegram и без инвайт-кода
+      description: |
+        Создаёт пользователя в статусе `pending_approval` и заявку на одобрение.
+        Пароль хэшируется Argon2id и никогда не возвращается. `telegram_username` и
+        `telegram_user_id` сохраняются только как неподтверждённый контакт в заявке для
+        администратора: не пишутся в `users.telegram_user_id`, не подтверждают личность,
+        не дают входа через TMA и не выполняют автопривязку до link-code.
+        `409 TELEGRAM_ALREADY_LINKED` возвращается только при конфликте с уже привязанным
+        к аккаунту Telegram ID; два pending-контакта с одинаковым `telegram_user_id`
+        допустимы. Passkey при регистрации не добавляется: enrollment доступен только в
+        веб-кабинете после одобрения администратором через passkey-эндпоинты. Выдача
+        ключей и добавление passkey недоступны до одобрения. Защита: rate limit по IP;
+        превышение лимита pending-заявок — `429 RATE_LIMITED` + `Retry-After`.
+      operationId: registerUser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              login: example_user
+              password: EXAMPLE_ONLY_NotARealPassword_123
+              note: Доступ для личного ноутбука
+              telegram_username: example_user_tg
+              telegram_user_id: '100000001'
+      responses:
+        '201':
+          description: Аккаунт и заявка созданы в статусе pending_approval
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: |
+            Логин уже занят (`USERNAME_TAKEN`) или Telegram ID уже привязан к аккаунту
+            (`TELEGRAM_ALREADY_LINKED`); неподтверждённые контакты в pending-заявках не
+            конфликтуют.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход по логину и паролю
+      description: |
+        Возвращает access JWT (15 минут) и устанавливает refresh cookie (30 дней), а также
+        non-HttpOnly cookie `avari_csrf` со значением `csrf_token` (`Secure; SameSite=Lax;
+        Path=/`, double-submit). Для пользователя в статусе `pending_approval` сессия
+        ограничена только `/v1/me` и `/v1/me/registration`; остальные защищённые эндпоинты
+        вернут `403 APPROVAL_REQUIRED`. `Cache-Control: no-store` на ответе.
+      operationId: loginUser
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              login: example_user
+              password: EXAMPLE_ONLY_NotARealPassword_123
+      responses:
+        '200':
+          description: Сессия создана, refresh cookie установлена
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Учётная запись приостановлена или отклонена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Ротация refresh cookie и выпуск нового access JWT
+      description: |
+        Требует refresh cookie `avari_refresh` и заголовок `X-CSRF-Token` (double-submit
+        с non-HttpOnly cookie `avari_csrf`). При успехе ротирует refresh cookie и
+        `avari_csrf`. Refresh JWT одноразовый: при повторе старого токена вся цепочка
+        сессии отзывается (reuse detection), возвращается `401 SESSION_EXPIRED`, а
+        `avari_refresh` и `avari_csrf` очищаются; невалидный/просроченный refresh также
+        очищает обе cookie.
+      operationId: refreshSession
+      security:
+        - refreshCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      responses:
+        '200':
+          description: Новая пара access/refresh
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход и отзыв сессии
+      description: |
+        Отзывает refresh-семейство и access JWT текущей сессии, очищает `avari_refresh`
+        и non-HttpOnly cookie `avari_csrf`.
+      operationId: logoutSession
+      security:
+        - refreshCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      responses:
+        '204':
+          description: Сессия отозвана
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/auth/step-up:
+    post:
+      tags: [Auth]
+      summary: Подтверждение личности (step-up) на 10 минут
+      description: |
+        Подтверждает личность на 10 минут: пароль, passkey, код/кнопка из
+        Telegram-бота. Успешный шаг обновляет `auth_time` текущей сессии; новый
+        access JWT содержит обновлённый `auth_time` и действует 15 минут.
+        Пока `auth_time` не старше 10 минут, критические действия пользователей
+        выполняются без повторного подтверждения; админ-мутации дополнительно
+        требуют `confirm: true` в теле. Для passkey используется challenge из
+        `POST /v1/auth/passkey/login/options` (kind `login`/`stepup`); отдельный
+        step-up options endpoint не требуется. Для Telegram-кода/кнопки заявка
+        создаётся `POST /v1/auth/step-up/otp`.
+      operationId: stepUpSession
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpRequest'
+      responses:
+        '200':
+          description: Step-up выполнен, выдан новый access JWT
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/step-up/otp:
+    post:
+      tags: [Auth]
+      summary: Запросить подтверждение через Telegram-бота (кнопка + код)
+      description: |
+        Создаёт заявку подтверждения, привязанную к текущей сессии, и отправляет
+        в Telegram-бот сообщение с кнопкой «Подтвердить» и одноразовым кодом.
+        Требуется привязанный Telegram. Повторный запрос отменяет предыдущую
+        ожидающую заявку и отправляет новое сообщение. В режиме доставки `poll`
+        сообщение отправляет бот через outbox.
+      operationId: requestStepUpOtp
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepUpOtpRequest'
+      responses:
+        '201':
+          description: Заявка создана, сообщение отправлено или поставлено в очередь
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpOtpResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Telegram не привязан (`TELEGRAM_NOT_LINKED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Доставка через Telegram недоступна (`TELEGRAM_DELIVERY_FAILED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/auth/step-up/otp/{challenge_id}:
+    get:
+      tags: [Auth]
+      summary: Статус заявки подтверждения через Telegram
+      operationId: getStepUpOtpStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Текущий статус заявки
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepUpOtpStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Auth]
+      summary: Отменить заявку подтверждения через Telegram
+      operationId: cancelStepUpOtp
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Заявка отменена (идемпотентно)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/auth/passkey/login/options:
+    post:
+      tags: [Passkeys]
+      summary: WebAuthn options для входа по passkey
+      operationId: createPasskeyLoginOptions
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyLoginOptionsRequest'
+      responses:
+        '200':
+          description: WebAuthn request options и challenge_id
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyOptionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/passkey/login/verify:
+    post:
+      tags: [Passkeys]
+      summary: Проверка WebAuthn assertion и вход по passkey
+      description: |
+        При успехе создаёт сессию, устанавливает refresh cookie `avari_refresh` и
+        non-HttpOnly cookie `avari_csrf` со значением `csrf_token` (`Secure; SameSite=Lax;
+        Path=/`).
+      operationId: verifyPasskeyLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyVerifyRequest'
+      responses:
+        '200':
+          description: Сессия создана, refresh и avari_csrf cookie установлены
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/passkey/register/options:
+    post:
+      tags: [Passkeys]
+      summary: WebAuthn options для добавления passkey
+      description: Доступно только одобренному активному пользователю в веб-кабинете; иначе `403 APPROVAL_REQUIRED`.
+      operationId: createPasskeyRegisterOptions
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegisterOptionsRequest'
+      responses:
+        '200':
+          description: WebAuthn creation options и challenge_id
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyOptionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/passkey/register/verify:
+    post:
+      tags: [Passkeys]
+      summary: Проверка WebAuthn attestation и сохранение passkey
+      description: Доступно только одобренному активному пользователю; иначе `403 APPROVAL_REQUIRED`.
+      operationId: verifyPasskeyRegister
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyRegisterVerifyRequest'
+      responses:
+        '201':
+          description: Passkey сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Passkey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/telegram/initdata:
+    post:
+      tags: [Telegram]
+      summary: Вход в TMA по Telegram initData
+      description: |
+        Сервер проверяет сырой `init_data` по HMAC-SHA256 (Telegram bot token),
+        constant-time, свежесть `auth_date` не более 15 минут и `user.id`.
+        `query_id` необязателен (Telegram не присылает его при запуске Main Mini App
+        или из меню), но при наличии участвует в HMAC и дублироваться не должен.
+        `initDataUnsafe` не используется и не принимается. Вход разрешён только для
+        Telegram ID, уже привязанного к веб-аккаунту через link-code; неподтверждённый
+        контакт `telegram_user_id` из регистрации не даёт TMA-входа. Иначе
+        `409 TELEGRAM_NOT_LINKED`. Неуспешная проверка (например, `TELEGRAM_NOT_LINKED`)
+        не потребляет initData, чтобы его можно было использовать для привязки в том же
+        открытом Mini App. Устанавливает refresh cookie и non-HttpOnly `avari_csrf`.
+        Неодобренный пользователь получает ограниченную сессию, как при login.
+      operationId: loginWithTelegramInitData
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelegramInitDataRequest'
+      responses:
+        '200':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: |
+            Невалидная подпись initData, просроченный auth_date, отсутствует user.id.
+            Код `INVALID_INIT_DATA`.
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Telegram ID не привязан к веб-аккаунту
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/telegram/link:
+    post:
+      tags: [Telegram]
+      summary: Привязка Telegram ID к существующему веб-аккаунту
+      description: |
+        TMA отправляет свежий `init_data` и одноразовый код, полученный в веб-кабинете.
+        Сервер проверяет initData (HMAC, свежесть 15 минут, user.id; query_id необязателен) и код
+        (срок действия, одноразовость), после чего привязывает Telegram ID и сразу
+        выдаёт сессию в поле `session` (refresh cookie и non-HttpOnly `avari_csrf`).
+        Автопривязка по `telegram_username` и по контакту из регистрации запрещена.
+        Повторная привязка Telegram ID, уже привязанного к другому аккаунту, —
+        `409 TELEGRAM_ALREADY_LINKED` (неподтверждённые pending-контакты в заявках
+        конфликтом не являются). `initData` потребляется только успешной привязкой;
+        неверный код его не сжигает.
+      operationId: linkTelegramAccount
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelegramLinkRequest'
+      responses:
+        '200':
+          description: Telegram ID привязан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelegramLinkResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Невалидный или просроченный initData/код. Коды `INVALID_INIT_DATA`, `INVALID_CODE`.
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Telegram ID уже привязан к другому аккаунту
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/password/forgot:
+    post:
+      tags: [Auth]
+      summary: Запрос OTP/кода восстановления пароля
+      description: |
+        Не раскрывает существование аккаунта: всегда `202`. Для `channel=telegram_bot`
+        OTP отправляется через Telegram-бота на привязанный Telegram ID. Для
+        `channel=admin` заявка попадает администратору, который выдаёт одноразовый код
+        в админке. Код имеет ограниченный срок действия и одноразовый. TTL по умолчанию:
+        10 минут для `telegram_bot`, 30 минут для `admin` (конфигурируемо).
+      operationId: requestPasswordRecovery
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordForgotRequest'
+      responses:
+        '202':
+          description: Запрос принят
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordForgotResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/auth/password/reset:
+    post:
+      tags: [Auth]
+      summary: Сброс пароля по OTP/коду администратора
+      description: |
+        Проверяет одноразовый код, меняет пароль (Argon2id), отзывает все сессии и
+        refresh-семейства пользователя. Код одноразовый; TTL по умолчанию: 10 минут
+        для OTP через Telegram-бота, 30 минут для кода администратора
+        (конфигурируемо). Публичный эндпоинт с rate limit.
+      operationId: resetPasswordWithCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '200':
+          description: Пароль изменён, сессии отозваны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Неверный или просроченный код
+          headers:
+            WWW-Authenticate:
+              $ref: '#/components/headers/WWWAuthenticate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/me:
+    get:
+      tags: [Account]
+      summary: Текущий пользователь
+      operationId: getMe
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Профиль пользователя и квоты
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/me/registration:
+    get:
+      tags: [Account]
+      summary: Статус заявки на одобрение и bootstrap-профиля
+      description: |
+        Доступно в том числе неодобренному пользователю. Возвращает
+        `pending|approved|rejected`, причину отклонения и состояние bootstrap AWG Direct
+        профиля (`not_started|awaiting_node|provisioning|ready|failed`). Для pending
+        bootstrap имеет `status=not_started` и `reason=null`; `awaiting_node` — для
+        одобренной заявки без узла/профиля. Секретов не содержит.
+      operationId: getMyRegistration
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Статус заявки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyRegistrationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/me/passkeys:
+    get:
+      tags: [Passkeys]
+      summary: Список passkey текущего пользователя
+      operationId: listMyPasskeys
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Passkey без приватных ключей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/me/passkeys/{passkey_id}:
+    delete:
+      tags: [Passkeys]
+      summary: Удалить passkey текущего пользователя
+      operationId: deleteMyPasskey
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PasskeyIdPath'
+      responses:
+        '204':
+          description: Passkey удалён
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/me/telegram/link-code:
+    post:
+      tags: [Telegram]
+      summary: Создать одноразовый код привязки Telegram из веб-кабинета
+      description: Код показывается один раз, имеет короткий TTL и не логируется.
+      operationId: createTelegramLinkCode
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Одноразовый код создан
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelegramLinkCodeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/me/telegram:
+    delete:
+      tags: [Telegram]
+      summary: Отвязать Telegram ID от текущего аккаунта
+      description: |
+        Принимает `Idempotency-Key` опционально. Если Telegram ID не привязан,
+        возвращает `409 TELEGRAM_NOT_LINKED`.
+      operationId: unlinkTelegram
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OptionalIdempotencyKeyHeader'
+      responses:
+        '204':
+          description: Telegram ID отвязан
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Telegram ID не привязан (`TELEGRAM_NOT_LINKED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/me/visits:
+    post:
+      tags: [Account]
+      summary: Отметить первый вход в веб-кабинет или Telegram Mini App
+      description: |
+        Доступно только active-пользователю. Первый вызов для поверхности
+        (`cabinet|tma`) атомарно фиксирует время входа и ставит уведомление
+        администраторам из `telegram_bot.allowed_user_ids` в outbox бота.
+        Повторные вызовы возвращают `first_visit=false` и новых уведомлений не
+        создают. Для роли `admin` время фиксируется, но уведомление не создаётся.
+      operationId: markMyVisit
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordVisitRequest'
+      responses:
+        '200':
+          description: Визит отмечен
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordVisitResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/availability:
+    get:
+      tags: [Availability]
+      summary: Доступность direct/cascade, узлов, пула Exit и активного Exit
+      description: |
+        Возвращает для протоколов `mieru|hy2|awg`: direct-доступность и узлы,
+        cascade-доступность, здоровый пул Exit, активный Exit по протоколу, флаги
+        `degraded`, причины и отображаемые имена узлов/страны. Учитывает роль:
+        для `role=user` узел Mithlond (`admin_only`) исключён и не является fallback.
+        Наличие одного здорового Exit допустимо: `degraded=true` и предупреждение
+        `SINGLE_EXIT_NO_RESERVE`. Нет здорового Entry или Exit — cascade недоступен,
+        direct-ключ при этом доступен. Если Gate недоступен, состояние каскада
+        показывается как `unknown` (`GATE_UNREACHABLE`) без выдуманного состояния.
+        Секреты и внутренние адреса узлов не возвращаются.
+      operationId: getAvailability
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Снимок доступности
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/profiles:
+    get:
+      tags: [Profiles]
+      summary: Список профилей пользователя
+      description: |
+        Возвращает все профили владельца, включая профили на недоступных узлах
+        (статус `unavailable`), без секретов. Курсорная пагинация `cursor`/`limit`.
+      operationId: listProfiles
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: protocol
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Protocol'
+        - name: route
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Route'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProfileStatus'
+      responses:
+        '200':
+          description: Страница профилей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Profiles]
+      summary: Создать профиль (per-user credential через Gate)
+      description: |
+        Проверяет квоты (15 активных профилей всего, до 5 на протокол; pending-создание
+        резервирует слот, ошибка слот освобождает), выбирает подходящий здоровый узел
+        по возможностям (direct — любой здоровый узел с протоколом, Mithlond запрещён
+        для `role=user`; cascade — здоровый `cascade_entry` и непустой здоровый пул Exit;
+        один Exit допустим), генерирует `credential_id` и создаёт запись профиля и
+        операцию в одной транзакции. Если подходящего здорового узла нет или узел
+        недоступен, возвращается ошибка без частичных записей (`409 NO_ELIGIBLE_NODE`,
+        `409 CASCADE_UNAVAILABLE`, `503 NODE_UNAVAILABLE`, `409 PROFILE_QUOTA_EXCEEDED`,
+        `422 NODE_CAPACITY_EXCEEDED`). При успехе возвращает `202` с профилем в статусе
+        `provisioning` и `operation_id`; секрет клиенту не возвращается. Ответ всегда
+        `202`, даже если Gate применил операцию синхронно (тогда операция может быть
+        уже `applied`).
+      operationId: createProfile
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfileRequest'
+            example:
+              protocol: awg
+              route: direct
+              label: Ноутбук
+      responses:
+        '202':
+          description: Профиль создан в статусе provisioning, операция принята
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateProfileResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Требуется одобрение, действие запрещено или узел admin_only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |
+            Нарушены квоты/доступность/конфликт идемпотентности или ревизии.
+            Коды: `PROFILE_QUOTA_EXCEEDED`, `NO_ELIGIBLE_NODE`, `CASCADE_UNAVAILABLE`,
+            `CREDENTIAL_CONFLICT`, `REVISION_CONFLICT`, `IDEMPOTENCY_CONFLICT`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Переполнение ёмкости узла (`NODE_CAPACITY_EXCEEDED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Выбранный узел/Gate недоступен (`NODE_UNAVAILABLE`), частичных записей нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/profiles/{profile_id}:
+    get:
+      tags: [Profiles]
+      summary: Профиль по идентификатору
+      description: Доступно только владельцу (администратор использует админ-эндпоинты). Секретов нет.
+      operationId: getProfile
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdPath'
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/profiles/{profile_id}/rotate:
+    post:
+      tags: [Profiles]
+      summary: Ротация секрета профиля через Gate
+      description: |
+        Запускает операцию ротации: Gate выпускает новую `secret_version` и
+        инвалидирует старый секрет. Для активного узла операция выполняется сразу,
+        для offline-узла ставится в очередь; в обоих случаях возвращается `202` и
+        `operation_id`, профиль переходит в `rotation_pending` до подтверждения.
+        Ответ всегда `202`, даже если Gate применил операцию синхронно (операция
+        может быть уже `applied`). Требует `expected_revision`; расхождение —
+        `409 REVISION_CONFLICT`.
+      operationId: rotateProfile
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileMutationRequest'
+            example:
+              expected_revision: 3
+      responses:
+        '202':
+          description: Операция ротации принята
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Расхождение ревизии, профиль отозван, операция уже идёт или конфликт
+            идемпотентности (`REVISION_CONFLICT`, `CREDENTIAL_CONFLICT`,
+            `OPERATION_PENDING`, `IDEMPOTENCY_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Узел/Gate недоступен, операция поставлена в очередь (`NODE_UNAVAILABLE`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/profiles/{profile_id}/revoke:
+    post:
+      tags: [Profiles]
+      summary: Отзыв профиля через Gate
+      description: |
+        Отзывает credential. При offline-узле операция ставится в очередь (статус
+        профиля `revocation_pending`, секрет больше не выдаётся, профиль остаётся
+        видимым до подтверждения Gate). Возвращает `202` и `operation_id` всегда, даже
+        если Gate применил операцию синхронно (операция может быть уже `applied`).
+        Требует `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
+      operationId: revokeProfile
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileMutationRequest'
+            example:
+              expected_revision: 3
+              reason: Устройство утилизировано
+      responses:
+        '202':
+          description: Операция отзыва принята
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Расхождение ревизии или конфликт состояния
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Узел/Gate недоступен, операция поставлена в очередь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/profiles/{profile_id}/secret:
+    post:
+      tags: [Profiles]
+      summary: Получить готовый клиентский профиль (только владелец)
+      description: |
+        Только POST (секрет не попадает в URL/логи/историю). Доступно только владельцу
+        профиля. CP запрашивает секрет у Gate транзитом и не сохраняет его.
+        Ответ содержит `format`, `content_type`, `payload`, заголовок
+        `Cache-Control: no-store`; клиент не должен кэшировать/логировать payload.
+        Для профиля в статусе `revocation_pending`/`revoked` или `provisioning`/
+        `rotation_pending` секрет не выдаётся: `409 OPERATION_PENDING`,
+        `503 SECRET_UNAVAILABLE`. При недоступном узле/Gate — `503 NODE_UNAVAILABLE`/
+        `503 SECRET_UNAVAILABLE`. Rate limit возвращает `429` с `Retry-After`.
+        Запрос не имеет тела; секрет никогда не возвращается списками/наблюдением.
+      operationId: getProfileSecret
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdPath'
+      responses:
+        '200':
+          description: Клиентский профиль (фиктивный пример, не реальный секрет)
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Pragma:
+              description: no-cache
+              schema:
+                type: string
+                example: no-cache
+            X-Content-Type-Options:
+              description: nosniff
+              schema:
+                type: string
+                example: nosniff
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretResponse'
+              example:
+                format: awg_conf
+                content_type: text/plain; charset=utf-8
+                payload: EXAMPLE_ONLY_NOT_A_REAL_SECRET
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Не владелец или профиль admin_only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Секрет временно недоступен или операция в процессе (`OPERATION_PENDING`, `SECRET_UNAVAILABLE`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Узел/Gate недоступен или секрет недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/operations/{operation_id}:
+    get:
+      tags: [Operations]
+      summary: Статус операции
+      description: |
+        Статусы: `pending`, `dispatched`, `applied`, `failed`, `unknown`. Доступно
+        владельцу связанного профиля или администратору. Секретов не содержит.
+      operationId: getOperation
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OperationIdPath'
+      responses:
+        '200':
+          description: Операция
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/me/mcp/tokens:
+    get:
+      tags: [MCPAgents]
+      summary: Список MCP-токенов текущего пользователя
+      operationId: listMcpTokens
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Метаданные токенов без сырых значений и хешей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPTokenListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [MCPAgents]
+      summary: Создать MCP-токен (сырой токен возвращается один раз)
+      operationId: createMcpToken
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPTokenCreateRequest'
+      responses:
+        '201':
+          description: Токен создан; поле token показывается один раз
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPTokenCreatedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/mcp/tokens/{token_id}:
+    delete:
+      tags: [MCPAgents]
+      summary: Отозвать MCP-токен (идемпотентно)
+      operationId: revokeMcpToken
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Токен отозван; связанные pending-заявки истекли
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/me/mcp/actions:
+    get:
+      tags: [MCPAgents]
+      summary: Заявки MCP-агентов текущего пользователя
+      operationId: listMcpActions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, accepted, failed, rejected, expired]
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Заявки (новые сначала)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPActionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/mcp/actions/{action_id}/approve:
+    post:
+      tags: [MCPAgents]
+      summary: Подтвердить заявку и создать профиль
+      description: |
+        Атомарно переводит заявку `pending → accepted` и создаёт профиль с
+        операцией через те же проверки квот/узлов, что и `POST /v1/profiles`.
+        Повторный вызов для уже принятой заявки идемпотентен.
+      operationId: approveMcpAction
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Заявка подтверждена (или уже была подтверждена)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Заявка уже закрыта или доменная ошибка создания (например PROFILE_QUOTA_EXCEEDED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: Заявка истекла или MCP-токен отозван
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/me/mcp/actions/{action_id}/reject:
+    post:
+      tags: [MCPAgents]
+      summary: Отклонить заявку MCP-агента
+      operationId: rejectMcpAction
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Заявка отклонена (повтор идемпотентен)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          description: Заявка истекла
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/admin/mcp/overview:
+    get:
+      tags: [AdminMCP]
+      summary: Сводка MCP-токенов и статистика использования
+      operationId: adminMcpOverview
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Агрегированная статистика и список токенов всех пользователей (без сырых токенов и хешей)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPAdminOverview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/mcp/tokens/{token_id}/revoke:
+    post:
+      tags: [AdminMCP]
+      summary: Отозвать MCP-токен пользователя
+      description: |
+        Требует role=admin, step-up и `confirm: true`; отзыв идемпотентен и
+        немедленно прекращает доступ агента, а pending-заявки токена истекают.
+      operationId: adminRevokeMcpToken
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminConfirmRequest'
+      responses:
+        '200':
+          description: Токен отозван (повтор идемпотентен)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCPAdminRevokeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/admin/registrations:
+    get:
+      tags: [AdminRegistrations]
+      summary: Список заявок на одобрение
+      description: |
+        Каждая заявка содержит опциональное поле `bootstrap` (`BootstrapProvisioning`):
+        для pending — `status=not_started`, для approved без узла/профиля —
+        `awaiting_node`, для rejected — `failed` (отображение решения).
+      operationId: adminListRegistrations
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+      responses:
+        '200':
+          description: Страница заявок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/admin/registrations/{registration_id}/approve:
+    post:
+      tags: [AdminRegistrations]
+      summary: Одобрить заявку и запустить bootstrap AWG Direct профиль
+      description: |
+        Требует step-up (`auth_time` ≤ 10 минут) и `confirm: true`. При одобрении CP:
+        1) переводит заявку в `approved`;
+        2) выбирает здоровый `direct`-узел с протоколом `awg` по политике размещения
+           (Mithlond исключён для обычного пользователя, не fallback);
+        3) резервирует квоту и создаёт профиль `provisioning` + операцию через Gate/outbox.
+        При отсутствии подходящего здорового узла заявка всё равно одобряется, но
+        bootstrap-профиль не создаётся частично: `bootstrap.status=awaiting_node`,
+        `profile_id=null`, причина `NO_ELIGIBLE_NODE`/`CASCADE_UNAVAILABLE`/`NODE_UNAVAILABLE`.
+        Автоматического повторного создания нет: bootstrap создаётся позже вручную —
+        администратором через `POST /v1/admin/registrations/{registration_id}/bootstrap`
+        либо пользователь самостоятельно создаёт профиль через `POST /v1/profiles`.
+        Иначе возвращается `202` с `operation_id` и bootstrap-профилем. Секретов нет.
+      operationId: adminApproveRegistration
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveRegistrationRequest'
+            example:
+              confirm: true
+              note: Одобрено администратором
+      responses:
+        '202':
+          description: Заявка одобрена, bootstrap-профиль создаётся (или ожидает узел)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApproveRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Не администратор или требуется step-up (`ADMIN_ONLY`, `STEP_UP_REQUIRED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Заявка уже обработана или конфликт идемпотентности
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/admin/registrations/{registration_id}/bootstrap:
+    post:
+      tags: [AdminRegistrations]
+      summary: Ручной повтор создания bootstrap AWG Direct профиля
+      description: |
+        Используется для одобренной заявки в состоянии `bootstrap.status=awaiting_node`
+        (автоматического фонового повтора нет). Требует step-up и `confirm: true`.
+        Выбирает здоровый `direct`-узел с `awg` (Mithlond исключён для обычного
+        пользователя, не fallback), резервирует квоту и создаёт профиль
+        `provisioning` + операцию через Gate/outbox. При отсутствии подходящего
+        узла/квоты возвращает `409 NO_ELIGIBLE_NODE`/`CASCADE_UNAVAILABLE`/
+        `PROFILE_QUOTA_EXCEEDED` или `503 NODE_UNAVAILABLE` без частичных записей;
+        переполнение ёмкости узла — `422 NODE_CAPACITY_EXCEEDED` (как у
+        `POST /v1/profiles`). Если bootstrap-профиль уже создан (`provisioning|ready`),
+        возвращает `200` с текущим состоянием без создания дубля. Для
+        неодобренной/отклонённой заявки — `409 REGISTRATION_NOT_APPROVED`. Секретов нет.
+      operationId: adminRetryBootstrap
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminConfirmRequest'
+            example:
+              confirm: true
+      responses:
+        '202':
+          description: Bootstrap-профиль создаётся, операция принята
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApproveRegistrationResponse'
+        '200':
+          description: Bootstrap-профиль уже существует, возвращено текущее состояние
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApproveRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Заявка не одобрена, нет подходящего узла/квоты или конфликт
+            идемпотентности (`REGISTRATION_NOT_APPROVED`, `NO_ELIGIBLE_NODE`,
+            `CASCADE_UNAVAILABLE`, `PROFILE_QUOTA_EXCEEDED`, `IDEMPOTENCY_CONFLICT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Переполнение ёмкости узла (`NODE_CAPACITY_EXCEEDED`), частичных записей нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Узел/Gate недоступен (`NODE_UNAVAILABLE`), частичных записей нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/admin/registrations/{registration_id}/reject:
+    post:
+      tags: [AdminRegistrations]
+      summary: Отклонить заявку с причиной
+      description: 'Требует step-up и `confirm: true`; причина обязательна и видна пользователю.'
+      operationId: adminRejectRegistration
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectRegistrationRequest'
+            example:
+              confirm: true
+              reason: Закрытая бета, доступ не предоставлен
+      responses:
+        '200':
+          description: Заявка отклонена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/admin/users:
+    get:
+      tags: [AdminUsers]
+      summary: Список пользователей
+      operationId: adminListUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [user, admin]
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+      responses:
+        '200':
+          description: Страница пользователей (без паролей и секретов)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/admin/users/{user_id}:
+    get:
+      tags: [AdminUsers]
+      summary: Пользователь по идентификатору
+      operationId: adminGetUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Пользователь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [AdminUsers]
+      summary: Изменить роль, статус или квоты пользователя
+      description: 'Требует step-up и `confirm: true`. Требует `expected_revision`.'
+      operationId: adminUpdateUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserUpdateRequest'
+      responses:
+        '200':
+          description: Пользователь обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/admin/users/{user_id}/reset-code:
+    post:
+      tags: [AdminUsers]
+      summary: Выдать одноразовый код восстановления/OTP пользователю
+      description: |
+        Требует step-up и `confirm: true`. Администратор передаёт код пользователю
+        вне канала (одноразовый, TTL по умолчанию 30 минут, конфигурируемо). Ответ
+        содержит `Cache-Control: no-store`; код не логируется и не сохраняется в БД CP
+        в открытом виде (хранится только хэш). `Idempotency-Key` обязателен и
+        валидируется, но endpoint исключён из replay-кэша `idempotency_keys`: тело
+        ответа с кодом не кэшируется и не реплеится, каждый вызов генерирует новый код
+        и инвалидирует предыдущие неиспользованные reset-коды пользователя.
+      operationId: adminIssueRecoveryCode
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminConfirmRequest'
+      responses:
+        '201':
+          description: Одноразовый код выдан (показан один раз)
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /v1/admin/users/{user_id}/revoke-sessions:
+    post:
+      tags: [AdminUsers]
+      summary: Отозвать все сессии пользователя
+      description: 'Требует step-up и `confirm: true`.'
+      operationId: adminRevokeUserSessions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminConfirmRequest'
+      responses:
+        '200':
+          description: Сессии отозваны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevokeSessionsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/admin/profiles:
+    get:
+      tags: [AdminUsers]
+      summary: Список всех профилей (наблюдение, без секретов)
+      operationId: adminListProfiles
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: user_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProfileStatus'
+        - name: protocol
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Protocol'
+      responses:
+        '200':
+          description: Страница профилей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProfileListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/admin/nodes:
+    get:
+      tags: [AdminNodes]
+      summary: Список узлов, capabilities, health и отображаемых имён
+      description: |
+        Возвращает метаданные узлов и capabilities (`direct`, `cascade_entry`,
+        `cascade_exit`, `split_enabled`, `admin_only`, `enabled`), health/last_checked,
+        а также `gate_exit_id` (mapping на `exit_id` Gate; пустое значение означает
+        fallback на `slug`). Внутренние адреса/токены Gate и секреты не возвращаются.
+      operationId: adminListNodes
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Страница узлов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/admin/nodes/{node_id}:
+    get:
+      tags: [AdminNodes]
+      summary: Узел по идентификатору
+      operationId: adminGetNode
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      responses:
+        '200':
+          description: Узел и capabilities
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Node'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [AdminNodes]
+      summary: Изменить отображаемое имя/страну/включение узла и gate_exit_id
+      description: |
+        Требует step-up и `confirm: true`. `display_name` можно менять без влияния на
+        `node_id`/`credential_id` и без перевыпуска ключей. `gate_exit_id` меняет
+        mapping узла CP на `exit_id` Gate (непустое значение — валидный Gate exit id;
+        пустая строка сбрасывает явный mapping, действует fallback `slug`). Требует
+        `expected_revision`; изменение пишется в аудит без секретов.
+      operationId: adminUpdateNode
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NodeUpdateRequest'
+      responses:
+        '200':
+          description: Узел обновлён, событие записано в аудит
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Node'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/admin/nodes/{node_id}/capabilities:
+    put:
+      tags: [AdminNodes]
+      summary: Обновить capabilities узла по протоколам
+      description: |
+        Требует step-up, `confirm: true` и `expected_revision`. Изменяет флаги
+        `direct`, `cascade_entry`, `cascade_exit`, `split_enabled` и лимиты по
+        протоколам. `admin_only` меняется на уровне узла через PATCH узла.
+      operationId: adminPutNodeCapabilities
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NodeCapabilitiesUpdateRequest'
+      responses:
+        '200':
+          description: Capabilities обновлены, событие записано в аудит
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Node'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/admin/cascades:
+    get:
+      tags: [AdminCascades]
+      summary: Общий пул Exit и активный Exit по протоколам
+      description: |
+        Отображает состояние, синхронизированное с Gate: пул Exit, здоровье egress,
+        активный Exit по каждому протоколу (`mieru|hy2|awg`), состояние Gate
+        (`known|unknown`), предупреждения degraded. Политика failover принадлежит
+        Gate (probe/failover независимо по протоколам, cooldown, без auto-failback);
+        CP показывает её как read-only снимок и не изменяет напрямую. Если Gate
+        недоступен, возвращается `gate_state=unknown` и время последней проверки.
+        Gate cascade API (`GET /v1/cascades`, `POST /v1/cascades/{protocol}/switch`)
+        остаётся в `api/openapi.yaml` и не дублируется в
+        `api/gate-credentials.openapi.yaml`. Секретов и внутренних адресов нет.
+      operationId: adminGetCascades
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Состояние каскадов по протоколам
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CascadeOverviewResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/admin/cascades/{protocol}/switch:
+    post:
+      tags: [AdminCascades]
+      summary: Ручной switch активного Exit для протокола
+      description: |
+        Требует step-up и `confirm: true`; выполняется через Gate API и фиксируется
+        в аудите. Меняет маршрут всех пользователей протокола без перевыпуска
+        клиентских профилей. Требует `expected_revision` (optimistic concurrency);
+        при расхождении — `409 REVISION_CONFLICT`. Целевой узел должен быть
+        включён и подтверждённо здоров как `cascade_exit`; иначе `409 NO_ELIGIBLE_NODE`
+        или `503 NODE_UNAVAILABLE`. Возвращает `202` и `CascadeSwitchResponse`
+        (`operation_id`, `protocol`, `accepted_at`, без `status`); наблюдение
+        подтверждения — через `GET /v1/operations/{operation_id}`. Gate cascade API —
+        см. `api/openapi.yaml` (`POST /v1/cascades/{protocol}/switch`).
+      operationId: adminSwitchCascadeExit
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProtocolPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CascadeSwitchRequest'
+      responses:
+        '202':
+          description: Switch принят, операция выполняется через Gate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CascadeSwitchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Расхождение ревизии, недопустимый/нездоровый целевой Exit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Gate/узел недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/admin/operations:
+    get:
+      tags: [AdminAudit]
+      summary: Список операций
+      description: |
+        Фильтр `user_id` применяется к `actor_id` (инициатору операции), а не к
+        владельцу профиля; отдельный фильтр владельца профиля в v1 не вводится.
+        Для операций, инициированных администратором (approve/switch), владелец
+        профиля может отличаться от актора.
+      operationId: adminListOperations
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/OperationStatus'
+        - name: user_id
+          in: query
+          required: false
+          description: Фильтр по `actor_id` (инициатору операции).
+          schema:
+            type: string
+            format: uuid
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/OperationType'
+      responses:
+        '200':
+          description: Страница операций
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/bot/admin/status:
+    get:
+      tags: [BotAdmin]
+      summary: Сводка Control Plane для админских команд Telegram-бота
+      description: |
+        Возвращает статус CP, число pending-заявок и счётчики узлов по health.
+        Доступно только с ключом бота и Telegram ID из `telegram_bot.allowed_user_ids`.
+      operationId: botAdminStatus
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      responses:
+        '200':
+          description: Сводка для админского бота
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, checked_at, pending_registrations, nodes]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  checked_at:
+                    type: string
+                    format: date-time
+                  pending_registrations:
+                    type: integer
+                    minimum: 0
+                  nodes:
+                    type: object
+                    required: [healthy, unhealthy, unknown, total]
+                    properties:
+                      healthy:
+                        type: integer
+                      unhealthy:
+                        type: integer
+                      unknown:
+                        type: integer
+                      total:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/bot/admin/registrations:
+    get:
+      tags: [BotAdmin]
+      summary: Pending-заявки на регистрацию для админского Telegram-бота
+      description: |
+        Возвращает до 10 последних pending-заявок в безопасной проекции
+        (без паролей и хешей) и общее число pending-заявок.
+      operationId: botAdminListRegistrations
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      responses:
+        '200':
+          description: Список pending-заявок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, pending_total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RegistrationRequest'
+                  pending_total:
+                    type: integer
+                    minimum: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/bot/admin/registrations/{registration_id}/approve:
+    post:
+      tags: [BotAdmin]
+      summary: Одобрить заявку из админского Telegram-бота
+      description: |
+        Выполняет тот же сценарий, что веб-одобрение (активация пользователя,
+        bootstrap AWG Direct), от имени `telegram:<id>`. Вместо веб-step-up
+        используется allowlist Telegram ID и bot API key.
+      operationId: botAdminApproveRegistration
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationIdPath'
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '202':
+          description: Заявка одобрена, bootstrap запущен
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registration, bootstrap]
+                properties:
+                  registration:
+                    $ref: '#/components/schemas/RegistrationRequest'
+                  bootstrap:
+                    type: object
+                    additionalProperties: true
+                  operation_id:
+                    type: string
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/bot/admin/registrations/{registration_id}/reject:
+    post:
+      tags: [BotAdmin]
+      summary: Отклонить заявку из админского Telegram-бота
+      description: |
+        Отклоняет pending-заявку с обязательной причиной от имени `telegram:<id>`.
+      operationId: botAdminRejectRegistration
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/RegistrationIdPath'
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: Заявка отклонена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [registration]
+                properties:
+                  registration:
+                    $ref: '#/components/schemas/RegistrationRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          description: Слишком много запросов (`RATE_LIMITED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/admin/audit:
+    get:
+      tags: [AdminAudit]
+      summary: Журнал аудита без секретов
+      description: События содержат актора, действие, цель, operation_id, результат, request_id и метаданные без секретов.
+      operationId: adminListAudit
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: actor_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Страница событий аудита
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /v1/me/billing:
+    get:
+      tags: [Billing]
+      summary: Баланс «Лимит» (Ł / LMT), примерный расчёт и история
+      operationId: getMyBilling
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Данные биллинга пользователя без формулы и чужих данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyBillingResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/billing/explanation:
+    get:
+      tags: [Billing]
+      summary: Примерное объяснение расчёта без формулы
+      operationId: getMyBillingExplanation
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Факторы расчёта и ориентировочная оценка
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/billing/payment-notices:
+    post:
+      tags: [Billing]
+      summary: Сообщить администратору о пополнении (одна сумма и кнопка)
+      operationId: createMyBillingPaymentNotice
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPaymentNoticeRequest'
+      responses:
+        '201':
+          description: Сообщение создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingNoticeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/admin/billing/overview:
+    get:
+      tags: [AdminBilling]
+      summary: Обзор биллинга для администратора
+      operationId: adminBillingOverview
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Настройки, серверы, пользователи, заявки и предпросмотр
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/billing/users/{user_id}:
+    get:
+      tags: [AdminBilling]
+      summary: Баланс и история пользователя
+      operationId: adminBillingUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Данные пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/billing/settings:
+    put:
+      tags: [AdminBilling]
+      summary: Настроить реквизиты, доли формулы и наценку
+      operationId: adminUpdateBillingSettings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingSettingsUpdateRequest'
+      responses:
+        '200':
+          description: Настройки сохранены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/users/{user_id}/topup:
+    post:
+      tags: [AdminBilling]
+      summary: Пополнить баланс пользователя
+      operationId: adminBillingTopup
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingTopupRequest'
+      responses:
+        '200':
+          description: Баланс пополнен
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/users/{user_id}/adjust:
+    post:
+      tags: [AdminBilling]
+      summary: Ручная корректировка баланса
+      operationId: adminBillingAdjust
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingAdjustRequest'
+      responses:
+        '200':
+          description: Корректировка применена
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/notices/{notice_id}/confirm:
+    post:
+      tags: [AdminBilling]
+      summary: Подтвердить сообщение о пополнении
+      operationId: adminBillingNoticeConfirm
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notice_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingConfirmRequest'
+      responses:
+        '200':
+          description: Сообщение подтверждено, баланс пополнен
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/notices/{notice_id}/dismiss:
+    post:
+      tags: [AdminBilling]
+      summary: Отклонить сообщение о пополнении
+      operationId: adminBillingNoticeDismiss
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notice_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingConfirmRequest'
+      responses:
+        '200':
+          description: Сообщение отклонено
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access JWT (15 минут), передаётся `Authorization: Bearer <token>`.
+        Содержит `sub`, `role`, `sid`, `auth_time`, `jti`. Не хранится в localStorage
+        и не передаётся в cookie. Для критических действий `auth_time` должен
+        быть не старше 10 минут (step-up).
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: avari_refresh
+      description: |
+        Refresh JWT (30 дней) в `HttpOnly; Secure; SameSite=Lax` cookie
+        (Path=/v1/auth). Ротируется при каждом refresh; повтор старого токена
+        отзывает семейство сессии. Требует `X-CSRF-Token` и проверки Origin/Referer.
+    csrfCookie:
+      type: apiKey
+      in: cookie
+      name: avari_csrf
+      description: |
+        Non-HttpOnly cookie `avari_csrf` (`Secure; SameSite=Lax; Path=/`) со значением
+        CSRF-токена (double-submit, совпадает с `csrf_token` в `SessionResponse`).
+        Устанавливается на login/passkey login verify/telegram initdata/refresh;
+        очищается на logout, reuse-detection и невалидном/просроченном refresh.
+        Значение не логируется.
+    botApiKey:
+      type: apiKey
+      in: header
+      name: X-Avari-Bot-Key
+      description: |
+        Ключ Bot API, производный от Bot Token:
+        `hex(HMAC-SHA256(key=bot_token, msg="avari-control-plane:bot-api:v1"))`.
+        Передаётся только по HTTPS; сам Bot Token в CP не передаётся и не логируется.
+        Для админских маршрутов дополнительно обязателен `X-Telegram-User-Id`,
+        входящий в `telegram_bot.allowed_user_ids`.
+  parameters:
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque курсор следующей страницы из предыдущего ответа.
+      schema:
+        type: string
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Размер страницы (1..100, по умолчанию 20).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    TelegramUserIdHeader:
+      name: X-Telegram-User-Id
+      in: header
+      required: true
+      description: |
+        Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+        проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+      schema:
+        type: string
+        pattern: '^[0-9]{1,20}$'
+      example: '132058094'
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
+        Повтор с тем же ключом и тем же телом возвращает исходный результат;
+        другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+        профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+        update user/node/capabilities/switch. Публичные auth-эндпоинты,
+        `POST /v1/auth/step-up`, passkey login/register options/verify,
+        `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+        исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+        `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+        реплеит ответ с plaintext-кодом.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789abc
+    OptionalIdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Необязательный ключ идемпотентности (UUIDv7-строка или opaque токен).
+        Если передан, валидируется длина 8..128 символов.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789abc
+    CsrfTokenHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: |
+        CSRF-токен для double-submit: значение non-HttpOnly cookie `avari_csrf`
+        (или `csrf_token` из `SessionResponse`), выданное при входе/refresh.
+      schema:
+        type: string
+        minLength: 16
+      example: EXAMPLE_CSRF_TOKEN_NOT_A_SECRET
+    ProfileIdPath:
+      name: profile_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab1
+    OperationIdPath:
+      name: operation_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab2
+    RegistrationIdPath:
+      name: registration_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab3
+    UserIdPath:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab4
+    NodeIdPath:
+      name: node_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab5
+    PasskeyIdPath:
+      name: passkey_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0192f0a0-7b3c-7d4e-8f60-123456789ab6
+    ProtocolPath:
+      name: protocol
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Protocol'
+  headers:
+    WWWAuthenticate:
+      description: Вызов аутентификации для 401 (Bearer realm="avari-cp").
+      schema:
+        type: string
+        example: Bearer realm="avari-cp", error="invalid_token"
+    RetryAfter:
+      description: Секунды до повторной попытки (обязателен при 429).
+      schema:
+        type: integer
+        minimum: 0
+        example: 60
+    CacheControlNoStore:
+      description: Запрет кэширования ответов с секретами/токенами.
+      schema:
+        type: string
+        example: no-store
+    SetCookie:
+      description: |
+        Установка/очистка cookie:
+        - `avari_refresh` — `HttpOnly; Secure; SameSite=Lax; Path=/v1/auth` (refresh JWT);
+        - `avari_csrf` — non-HttpOnly `Secure; SameSite=Lax; Path=/` со значением
+          CSRF-токена (double-submit); устанавливается на login/passkey login
+          verify/telegram initdata/refresh, очищается на logout/reuse-detection и
+          невалидном refresh. Значения не логируются.
+      schema:
+        type: string
+        example: avari_refresh=EXAMPLE_REFRESH_TOKEN; HttpOnly; Secure; SameSite=Lax; Path=/v1/auth
+  responses:
+    BadRequest:
+      description: Некорректный запрос или параметры
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Требуется аутентификация или токен недействителен/просрочен
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/WWWAuthenticate'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: |
+        Доступ запрещён (роль, одобрение, step-up или владение). Для существующего
+        чужого ресурса (IDOR) возвращается `403 FORBIDDEN`; для несуществующего — `404`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: |
+        Ресурс не найден (для несуществующего ресурса/чужого несуществующего профиля —
+        `404 PROFILE_NOT_FOUND` и т.п.).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Конфликт состояния, ревизии, квот или идемпотентности
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unprocessable:
+      description: Семантически некорректные данные
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    TooManyRequests:
+      description: Превышен rate limit
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: Сервис или зависимость временно недоступны
+      headers:
+        Retry-After:
+          description: Рекомендуемая задержка перед повтором (секунды), если применимо.
+          schema:
+            type: integer
+            minimum: 0
+            example: 10
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    Protocol:
+      type: string
+      enum: [mieru, hy2, awg]
+      description: Канонический протокол (Mieru, Hysteria 2, AmneziaWG).
+    Route:
+      type: string
+      enum: [direct, cascade]
+    ProfileStatus:
+      type: string
+      enum: [provisioning, active, unavailable, rotation_pending, revocation_pending, revoked, failed]
+      description: |
+        Профиль на недоступном/неизвестном узле отображается как `unavailable`
+        (причина — `NodeHealth.last_error_class`); `NodeHealth.state`/`NodeDisplay.health`
+        при этом остаются `healthy|unhealthy|unknown`.
+    OperationStatus:
+      type: string
+      enum: [pending, dispatched, applied, failed, unknown]
+    OperationType:
+      type: string
+      enum:
+        - create_profile
+        - rotate_profile
+        - revoke_profile
+        - approve_registration
+        - switch_cascade_exit
+        - gate_bootstrap
+    UserStatus:
+      type: string
+      enum: [pending_approval, active, rejected, suspended]
+    ErrorCode:
+      type: string
+      description: Машиночитаемый код ошибки.
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - INVALID_INIT_DATA
+        - INVALID_CODE
+        - SESSION_EXPIRED
+        - REFRESH_REUSE_DETECTED
+        - STEP_UP_REQUIRED
+        - APPROVAL_REQUIRED
+        - ADMIN_ONLY
+        - MCP_TOKEN_NOT_FOUND
+        - MCP_ACTION_NOT_FOUND
+        - MCP_ACTION_EXPIRED
+        - MCP_ACTION_CONFLICT
+        - MCP_PENDING_LIMIT
+        - BOT_ADMIN_FORBIDDEN
+        - BOT_API_DISABLED
+        - FORBIDDEN
+        - TELEGRAM_NOT_LINKED
+        - TELEGRAM_ALREADY_LINKED
+        - TELEGRAM_DELIVERY_FAILED
+        - USERNAME_TAKEN
+        - RATE_LIMITED
+        - NOT_FOUND
+        - REGISTRATION_NOT_FOUND
+        - PROFILE_NOT_FOUND
+        - OPERATION_NOT_FOUND
+        - NODE_NOT_FOUND
+        - USER_NOT_FOUND
+        - PASSKEY_NOT_FOUND
+        - PROFILE_QUOTA_EXCEEDED
+        - NODE_CAPACITY_EXCEEDED
+        - NO_ELIGIBLE_NODE
+        - CASCADE_UNAVAILABLE
+        - SECRET_UNAVAILABLE
+        - NODE_UNAVAILABLE
+        - OPERATION_PENDING
+        - CREDENTIAL_CONFLICT
+        - REVISION_CONFLICT
+        - IDEMPOTENCY_CONFLICT
+        - REGISTRATION_ALREADY_DECIDED
+        - REGISTRATION_NOT_APPROVED
+        - PAYMENT_NOTICE_PENDING
+        - NOTICE_NOT_FOUND
+        - NOTICE_ALREADY_RESOLVED
+        - INVALID_FORMULA
+        - INTERNAL_ERROR
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id, details]
+          properties:
+            code:
+              $ref: '#/components/schemas/ErrorCode'
+            message:
+              type: string
+              description: Человекочитаемое описание без секретов.
+              example: Profile quota exceeded
+            request_id:
+              type: string
+              description: Идентификатор запроса для корреляции.
+              example: req_0192f0a0-7b3c-7d4e-8f60-123456789abc
+            details:
+              type: [object, 'null']
+              additionalProperties: true
+              description: |
+                Свободный JSON-объект или `null` — необязательные структурированные
+                детали без секретов; конкретные коды 409/503 уточняются в описаниях
+                endpoints.
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, unavailable]
+        checked_at:
+          type: string
+          format: date-time
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 3
+          maxLength: 64
+          pattern: '^[a-zA-Z0-9._-]+$'
+          example: example_user
+        password:
+          type: string
+          minLength: 6
+          maxLength: 256
+          writeOnly: true
+          description: '6–256 символов, минимум одна буква и одна цифра.'
+          example: EXAMPLE_ONLY_NotARealPassword_123
+        note:
+          type: string
+          maxLength: 500
+          description: Комментарий для администратора.
+        telegram_username:
+          type: string
+          maxLength: 64
+          description: Только контакт, не подтверждённая личность и не основание для привязки.
+        telegram_user_id:
+          type: string
+          maxLength: 32
+          pattern: '^[0-9]+$'
+          description: |
+            Неподтверждённый контактный Telegram ID в заявке: не пишется в
+            `users.telegram_user_id`, не даёт TMA-входа/автопривязки до link-code;
+            конфликт `TELEGRAM_ALREADY_LINKED` — только с уже привязанным аккаунтом.
+    RegisterResponse:
+      type: object
+      required: [user_id, login, status, registration]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab4
+        login:
+          type: string
+          example: example_user
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        registration:
+          $ref: '#/components/schemas/RegistrationRequest'
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+        password:
+          type: string
+          writeOnly: true
+    BillingTransaction:
+      type: object
+      required: [id, kind, amount_lmt, created_at]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [topup, charge, adjustment]
+        amount_lmt:
+          type: integer
+          format: int64
+        period:
+          type: string
+        charge_date:
+          type: string
+        comment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    BillingPlan:
+      type: object
+      required: [period, monthly_amount_lmt, daily_amount_lmt]
+      properties:
+        period:
+          type: string
+        monthly_amount_lmt:
+          type: integer
+          format: int64
+        daily_amount_lmt:
+          type: integer
+          format: int64
+        profiles_with_traffic:
+          type: integer
+        traffic_bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    BillingEstimate:
+      type: object
+      required: [period, estimated_monthly_lmt, estimated_daily_lmt]
+      properties:
+        period:
+          type: string
+        estimated_monthly_lmt:
+          type: integer
+          format: int64
+        estimated_daily_lmt:
+          type: integer
+          format: int64
+        profiles_with_traffic:
+          type: integer
+        traffic_bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    BillingNotice:
+      type: object
+      required: [id, user_id, amount_lmt, status, created_at]
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        login:
+          type: string
+        amount_lmt:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [new, done, dismissed]
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: [string, 'null']
+          format: date-time
+        resolved_by:
+          type: string
+        transaction_id:
+          type: string
+    BillingNoticeResponse:
+      type: object
+      required: [notice]
+      properties:
+        notice:
+          $ref: '#/components/schemas/BillingNotice'
+    MyBillingResponse:
+      type: object
+      required: [currency, symbol, balance_lmt, billing_role, requisites_text, current_period, low_balance, explanation, transactions, notices]
+      properties:
+        currency:
+          type: string
+          example: LMT
+        symbol:
+          type: string
+          example: Ł
+        balance_lmt:
+          type: integer
+          format: int64
+        billing_role:
+          type: string
+          enum: [standard, premium, exclusive]
+        requisites_text:
+          type: string
+        current_period:
+          type: string
+        plan:
+          oneOf:
+            - $ref: '#/components/schemas/BillingPlan'
+            - type: 'null'
+        estimate:
+          oneOf:
+            - $ref: '#/components/schemas/BillingEstimate'
+            - type: 'null'
+        days_left:
+          type: [integer, 'null']
+        low_balance:
+          type: boolean
+        explanation:
+          type: object
+          required: [profiles_with_traffic, traffic_bytes, server_share_note, note]
+          properties:
+            profiles_with_traffic:
+              type: integer
+            traffic_bytes:
+              type: integer
+              format: int64
+            server_share_note:
+              type: string
+            note:
+              type: string
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingTransaction'
+        notices:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingNotice'
+    BillingSettings:
+      type: object
+      required: [currency, symbol, requisites_text, profile_share_bps, server_share_bps, traffic_share_bps, markup_bps, markup_percent]
+      properties:
+        currency:
+          type: string
+        symbol:
+          type: string
+        requisites_text:
+          type: string
+        profile_share_bps:
+          type: integer
+        server_share_bps:
+          type: integer
+        traffic_share_bps:
+          type: integer
+        markup_bps:
+          type: integer
+        markup_percent:
+          type: number
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+    BillingPaymentNoticeRequest:
+      type: object
+      additionalProperties: false
+      required: [amount_lmt]
+      properties:
+        amount_lmt:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10000000
+    BillingSettingsUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        requisites_text:
+          type: string
+          maxLength: 4000
+        profile_share_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        server_share_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        traffic_share_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        markup_bps:
+          type: integer
+          minimum: 0
+          maximum: 100000
+    BillingConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+    BillingTopupRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, amount_lmt]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        amount_lmt:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10000000
+        comment:
+          type: string
+          maxLength: 500
+    BillingAdjustRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, amount_lmt, comment]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        amount_lmt:
+          type: integer
+          format: int64
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 500
+    User:
+      type: object
+      required: [user_id, login, role, status, revision, created_at, updated_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab4
+        login:
+          type: string
+          example: example_user
+        role:
+          type: string
+          enum: [user, admin]
+        billing_role:
+          type: string
+          enum: [standard, premium, exclusive]
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        telegram:
+          $ref: '#/components/schemas/TelegramBinding'
+        quotas:
+          $ref: '#/components/schemas/QuotaSummary'
+        revision:
+          type: integer
+          minimum: 1
+          example: 4
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [session_count, active_profiles]
+          properties:
+            passkeys_count:
+              type: integer
+              minimum: 0
+              example: 1
+            active_profiles:
+              type: integer
+              minimum: 0
+              example: 2
+            session_count:
+              type: integer
+              minimum: 0
+              example: 1
+            last_login_at:
+              type: [string, 'null']
+              format: date-time
+            quota_override:
+              $ref: '#/components/schemas/QuotaOverride'
+            balance_lmt:
+              type: integer
+              example: 500
+    TelegramBinding:
+      type: object
+      required: [linked]
+      properties:
+        linked:
+          type: boolean
+          example: false
+        telegram_user_id:
+          type: [string, 'null']
+          description: Привязанный Telegram ID (только после подтверждения initData).
+        telegram_username:
+          type: [string, 'null']
+        linked_at:
+          type: [string, 'null']
+          format: date-time
+    QuotaSummary:
+      type: object
+      required: [max_active_profiles, max_per_protocol, active_profiles, profiles_by_protocol, source]
+      properties:
+        max_active_profiles:
+          type: integer
+          minimum: 1
+          example: 10
+        max_per_protocol:
+          type: integer
+          minimum: 1
+          example: 3
+        active_profiles:
+          type: integer
+          minimum: 0
+          example: 2
+        profiles_by_protocol:
+          type: object
+          required: [mieru, hy2, awg]
+          properties:
+            mieru:
+              type: integer
+            hy2:
+              type: integer
+            awg:
+              type: integer
+        source:
+          type: string
+          enum: [default, user_override, role_default]
+    QuotaOverride:
+      type: object
+      additionalProperties: false
+      properties:
+        max_active_profiles:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 100
+        max_per_protocol:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 50
+    SessionResponse:
+      type: object
+      required: [access_token, token_type, expires_in, csrf_token, user]
+      properties:
+        access_token:
+          type: string
+          description: JWT access token (15 минут), фиктивный пример.
+          example: EXAMPLE_ACCESS_JWT_NOT_A_REAL_TOKEN
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          example: 900
+        csrf_token:
+          type: string
+          description: Токен для заголовка X-CSRF-Token на cookie-эндпоинтах.
+          example: EXAMPLE_CSRF_TOKEN_NOT_A_SECRET
+        user:
+          $ref: '#/components/schemas/User'
+    MeResponse:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [auth_time, registration_status]
+          properties:
+            auth_time:
+              type: string
+              format: date-time
+              description: Время последней сильной аутентификации для step-up.
+            registration_status:
+              type: string
+              enum: [pending, approved, rejected, not_required]
+    StepUpRequest:
+      type: object
+      additionalProperties: false
+      oneOf:
+        - required: [method, password]
+          properties:
+            method:
+              type: string
+              enum: [password]
+            password:
+              type: string
+              writeOnly: true
+        - required: [method, challenge_id, credential]
+          properties:
+            method:
+              type: string
+              enum: [passkey]
+            challenge_id:
+              type: string
+              format: uuid
+            credential:
+              type: object
+              additionalProperties: true
+              description: WebAuthn assertion JSON.
+        - required: [method, challenge_id, code]
+          properties:
+            method:
+              type: string
+              enum: [telegram_otp]
+            challenge_id:
+              type: string
+              format: uuid
+            code:
+              type: string
+              pattern: '^[0-9]{6}$'
+        - required: [method, challenge_id]
+          properties:
+            method:
+              type: string
+              enum: [telegram_confirm]
+            challenge_id:
+              type: string
+              format: uuid
+      properties:
+        method:
+          type: string
+          enum: [password, passkey, telegram_otp, telegram_confirm]
+        challenge_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        credential:
+          type: object
+          additionalProperties: true
+    StepUpOtpRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        summary:
+          type: string
+          maxLength: 200
+          description: Краткое описание действия для сообщения бота (не является доказательством).
+    StepUpOtpResponse:
+      type: object
+      required: [challenge_id, expires_at, resend_after_seconds, delivery]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+        resend_after_seconds:
+          type: integer
+          example: 30
+        bot_username:
+          type: string
+          description: Username бота без @ (может быть пустым).
+        delivery:
+          type: string
+          enum: [direct, poll]
+    StepUpOtpStatusResponse:
+      type: object
+      required: [challenge_id, status, expires_at]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, confirmed, consumed, failed, expired, cancelled]
+        expires_at:
+          type: string
+          format: date-time
+        failure_reason:
+          type: string
+    StepUpResponse:
+      type: object
+      required: [access_token, token_type, expires_in, auth_time]
+      properties:
+        access_token:
+          type: string
+          example: EXAMPLE_ACCESS_JWT_NOT_A_REAL_TOKEN
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          example: 900
+        auth_time:
+          type: string
+          format: date-time
+    PasskeyLoginOptionsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        login:
+          type: string
+          description: Если указан, allowCredentials ограничивается passkey пользователя.
+    PasskeyRegisterOptionsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+          maxLength: 64
+    PasskeyOptionsResponse:
+      type: object
+      required: [challenge_id, publicKey, expires_at]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        publicKey:
+          type: object
+          additionalProperties: true
+          description: WebAuthn PublicKeyCredentialCreationOptions/RequestOptions JSON.
+        expires_at:
+          type: string
+          format: date-time
+    PasskeyVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, credential]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        credential:
+          type: object
+          additionalProperties: true
+          description: WebAuthn assertion JSON (id, rawId, response, type).
+    PasskeyRegisterVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, credential]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        credential:
+          type: object
+          additionalProperties: true
+          description: WebAuthn attestation JSON.
+        label:
+          type: string
+          maxLength: 64
+    Passkey:
+      type: object
+      required: [passkey_id, label, created_at]
+      properties:
+        passkey_id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+    PasskeyListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Passkey'
+    TelegramInitDataRequest:
+      type: object
+      additionalProperties: false
+      required: [init_data]
+      properties:
+        init_data:
+          type: string
+          minLength: 1
+          description: |
+            Сырая строка Telegram WebApp initData (query-string). Проверяется на сервере
+            HMAC-SHA256, auth_date ≤ 15 мин, user.id; query_id необязателен.
+            initDataUnsafe не принимается.
+          example: user=EXAMPLE&auth_date=EXAMPLE&query_id=EXAMPLE&hash=EXAMPLE
+    TelegramLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [init_data, code]
+      properties:
+        init_data:
+          type: string
+          minLength: 1
+        code:
+          type: string
+          minLength: 6
+          maxLength: 64
+          writeOnly: true
+    TelegramLinkCodeResponse:
+      type: object
+      required: [code, expires_at]
+      properties:
+        code:
+          type: string
+          description: Одноразовый код, показывается один раз.
+          example: EXAMPLE_LINK_CODE_NOT_A_SECRET
+        expires_at:
+          type: string
+          format: date-time
+    TelegramLinkResponse:
+      type: object
+      required: [user_id, linked, linked_at, session]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        linked:
+          type: boolean
+          enum: [true]
+        telegram_user_id:
+          type: string
+          example: '100000001'
+        telegram_username:
+          type: [string, 'null']
+          example: example_user_tg
+        linked_at:
+          type: string
+          format: date-time
+        session:
+          $ref: '#/components/schemas/SessionResponse'
+    PasswordForgotRequest:
+      type: object
+      additionalProperties: false
+      required: [login, channel]
+      properties:
+        login:
+          type: string
+        channel:
+          type: string
+          enum: [telegram_bot, admin]
+    PasswordForgotResponse:
+      type: object
+      required: [request_id, channel, message]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [telegram_bot, admin]
+        message:
+          type: string
+          example: If the account exists, a recovery code will be delivered
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [login, code, new_password]
+      properties:
+        login:
+          type: string
+        code:
+          type: string
+          minLength: 6
+          maxLength: 64
+          writeOnly: true
+        new_password:
+          type: string
+          minLength: 6
+          maxLength: 256
+          writeOnly: true
+          description: '6–256 символов, минимум одна буква и одна цифра.'
+    PasswordResetResponse:
+      type: object
+      required: [success, sessions_revoked]
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        sessions_revoked:
+          type: integer
+          minimum: 0
+          example: 2
+    RegistrationRequest:
+      type: object
+      required: [registration_id, user_id, login, status, submitted_at]
+      properties:
+        registration_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab3
+        user_id:
+          type: string
+          format: uuid
+        login:
+          type: string
+        note:
+          type: [string, 'null']
+        telegram_username:
+          type: [string, 'null']
+        telegram_user_id:
+          type: [string, 'null']
+          description: |
+            Неподтверждённый контакт из заявки (не привязанный Telegram ID); не даёт
+            TMA-входа/автопривязки до отдельного link-code.
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        reason:
+          type: [string, 'null']
+          description: Причина решения (обязательна для rejected).
+        decided_by:
+          type: [string, 'null']
+          format: uuid
+        submitted_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: [string, 'null']
+          format: date-time
+        bootstrap:
+          $ref: '#/components/schemas/BootstrapProvisioning'
+    BootstrapProvisioning:
+      type: object
+      required: [status, protocol, route]
+      description: |
+        Состояние автоматического bootstrap-профиля AWG Direct, создаваемого при
+        одобрении заявки. Mithlond исключён для обычного пользователя.
+        `not_started` — заявка pending / bootstrap ещё не запускался;
+        `awaiting_node` — заявка одобрена, но профиль/узел ещё не создан;
+        при `awaiting_node` автоматического фонового повтора нет: создание выполняется
+        вручную администратором (`POST /v1/admin/registrations/{registration_id}/bootstrap`)
+        или пользователем через `POST /v1/profiles`.
+      properties:
+        status:
+          type: string
+          enum: [not_started, awaiting_node, provisioning, ready, failed]
+          description: |
+            `not_started` для pending/ещё не запускавшегося bootstrap; `awaiting_node`
+            для approved без узла/профиля; `failed` также отображается для rejected.
+        protocol:
+          type: string
+          enum: [awg]
+        route:
+          type: string
+          enum: [direct]
+        profile_id:
+          type: [string, 'null']
+          format: uuid
+        node_id:
+          type: [string, 'null']
+          format: uuid
+        node_display_name:
+          type: [string, 'null']
+        country:
+          type: [string, 'null']
+        technical_name:
+          type: [string, 'null']
+          description: Техническое имя bootstrap-профиля (для имени скачиваемого файла).
+          example: ns-awg-d-pc01
+        operation_id:
+          type: [string, 'null']
+          format: uuid
+        reason:
+          type: [string, 'null']
+          description: Причина awaiting_node/failed (например, NO_ELIGIBLE_NODE/NODE_CAPACITY_EXCEEDED), без секретов.
+    MyRegistrationResponse:
+      type: object
+      required: [registration, bootstrap]
+      properties:
+        registration:
+          $ref: '#/components/schemas/RegistrationRequest'
+        bootstrap:
+          $ref: '#/components/schemas/BootstrapProvisioning'
+    VisitSurface:
+      type: string
+      enum: [cabinet, tma]
+    RecordVisitRequest:
+      type: object
+      additionalProperties: false
+      required: [surface]
+      properties:
+        surface:
+          $ref: '#/components/schemas/VisitSurface'
+    RecordVisitResponse:
+      type: object
+      required: [surface, first_visit]
+      properties:
+        surface:
+          $ref: '#/components/schemas/VisitSurface'
+        first_visit:
+          type: boolean
+          description: true только для первого зафиксированного входа на эту поверхность.
+    RegistrationListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegistrationRequest'
+        next_cursor:
+          type: [string, 'null']
+    ApproveRegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+          description: Явное подтверждение администратора.
+        note:
+          type: string
+          maxLength: 500
+    RejectRegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, reason]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    ApproveRegistrationResponse:
+      type: object
+      required: [registration, bootstrap]
+      properties:
+        registration:
+          $ref: '#/components/schemas/RegistrationRequest'
+        bootstrap:
+          $ref: '#/components/schemas/BootstrapProvisioning'
+        operation_id:
+          type: [string, 'null']
+          format: uuid
+          description: |
+            operation_id bootstrap-операции при status=provisioning; null при awaiting_node.
+    AdminConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        reason:
+          type: string
+          maxLength: 500
+    AdminUserUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, expected_revision]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        expected_revision:
+          type: integer
+          minimum: 1
+          example: 4
+        role:
+          type: string
+          enum: [user, admin]
+        billing_role:
+          type: string
+          enum: [standard, premium, exclusive]
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        quota_override:
+          $ref: '#/components/schemas/QuotaOverride'
+    UserListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+        next_cursor:
+          type: [string, 'null']
+    RecoveryCodeResponse:
+      type: object
+      required: [user_id, code, expires_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: |
+            Одноразовый код восстановления, показывается один раз; не кэшируется в
+            idempotency_keys и не сохраняется в БД CP в открытом виде (только хэш).
+          example: EXAMPLE_RECOVERY_CODE_NOT_A_SECRET
+        expires_at:
+          type: string
+          format: date-time
+    RevokeSessionsResponse:
+      type: object
+      required: [revoked_sessions]
+      properties:
+        revoked_sessions:
+          type: integer
+          minimum: 0
+          example: 3
+    AvailabilityReason:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            Код причины: `NO_HEALTHY_NODE`, `NO_CASCADE_ENTRY`, `NO_HEALTHY_EXIT`,
+            `SINGLE_EXIT_NO_RESERVE`, `GATE_UNREACHABLE`, `EGRESS_UNHEALTHY`,
+            `NODE_UNREACHABLE`, `ALL_DIRECT_UNAVAILABLE`.
+          example: SINGLE_EXIT_NO_RESERVE
+        message:
+          type: string
+          example: Only one healthy Exit is available; reserve is absent
+        node_id:
+          type: [string, 'null']
+          format: uuid
+    NodeDisplay:
+      type: object
+      required: [node_id, display_name, country, health]
+      properties:
+        node_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          example: Mirkwood
+        country:
+          type: string
+          example: DE
+        health:
+          type: string
+          enum: [healthy, unhealthy, unknown]
+        last_checked:
+          type: [string, 'null']
+          format: date-time
+    DirectAvailability:
+      type: object
+      required: [available, degraded, nodes]
+      properties:
+        available:
+          type: boolean
+        degraded:
+          type: boolean
+        reason:
+          anyOf:
+            - $ref: '#/components/schemas/AvailabilityReason'
+            - type: 'null'
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeDisplay'
+    ExitPoolState:
+      type: object
+      required: [healthy_count, degraded, exits, observed_at]
+      properties:
+        healthy_count:
+          type: integer
+          minimum: 0
+        degraded:
+          type: boolean
+          description: true при одном здоровом Exit (нет резерва) или недоступности пула.
+        warning:
+          anyOf:
+            - $ref: '#/components/schemas/AvailabilityReason'
+            - type: 'null'
+        exits:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExitState'
+        observed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Время последнего наблюдения Gate; null если Gate недоступен.
+    ExitState:
+      type: object
+      required: [node_id, display_name, country, node_health, egress_health, active]
+      properties:
+        node_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          example: Bree
+        country:
+          type: string
+          example: NL
+        node_health:
+          type: string
+          enum: [healthy, unhealthy, unknown]
+        egress_health:
+          type: string
+          enum: [healthy, unhealthy, unknown]
+        active:
+          type: boolean
+        last_checked:
+          type: [string, 'null']
+          format: date-time
+    ActiveExit:
+      type: object
+      required: [node_id, display_name, country, source, egress_health]
+      properties:
+        node_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          example: Bree
+        country:
+          type: string
+          example: NL
+        source:
+          type: string
+          enum: [gate_failover, manual]
+        egress_health:
+          type: string
+          enum: [healthy, unhealthy, unknown]
+        last_checked:
+          type: [string, 'null']
+          format: date-time
+    CascadeAvailability:
+      type: object
+      required: [available, degraded, gate_state, entry_nodes, exit_pool, split_enabled]
+      properties:
+        available:
+          type: boolean
+        degraded:
+          type: boolean
+        reason:
+          anyOf:
+            - $ref: '#/components/schemas/AvailabilityReason'
+            - type: 'null'
+        gate_state:
+          type: string
+          enum: [known, unknown]
+        entry_nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeDisplay'
+        exit_pool:
+          $ref: '#/components/schemas/ExitPoolState'
+        active_exit:
+          anyOf:
+            - $ref: '#/components/schemas/ActiveExit'
+            - type: 'null'
+        split_enabled:
+          type: boolean
+    ProtocolAvailability:
+      type: object
+      required: [protocol, direct, cascade]
+      properties:
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        direct:
+          $ref: '#/components/schemas/DirectAvailability'
+        cascade:
+          $ref: '#/components/schemas/CascadeAvailability'
+    AvailabilityResponse:
+      type: object
+      required: [generated_at, role, protocols]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        role:
+          type: string
+          enum: [user, admin]
+        protocols:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProtocolAvailability'
+    ProfileNode:
+      type: object
+      required: [node_id, display_name]
+      properties:
+        node_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab5
+        display_name:
+          type: string
+          example: Bree
+        slug:
+          type: string
+          example: bree
+    Profile:
+      type: object
+      required: [profile_id, label, technical_name, protocol, route, node, country, admin_only, status, revision, created_at, updated_at]
+      properties:
+        profile_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab1
+        credential_id:
+          type: string
+          format: uuid
+          description: Стабильный ID credential на Gate; не секрет и не зависит от display_name.
+        user_id:
+          type: string
+          format: uuid
+          description: Владелец профиля (присутствует в админ-наблюдении).
+        label:
+          type: [string, 'null']
+          example: Ноутбук
+        technical_name:
+          type: string
+          maxLength: 15
+          example: rv-awg-d-ph01
+          description: |
+            Короткое техническое имя профиля для имени файла/импорта в клиентах:
+            `{node}-{proto}-{route}-{dev}{nn}` (например, `rv-awg-d-ph01`).
+            Только ASCII `[a-z0-9-]`, не длиннее 15 символов — совместимо с
+            ограничением AmneziaWG/WireGuard Android (`[A-Za-z0-9_=+.-]{1,15}`).
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        route:
+          $ref: '#/components/schemas/Route'
+        node:
+          $ref: '#/components/schemas/ProfileNode'
+        country:
+          type: string
+          example: NL
+        admin_only:
+          type: boolean
+          example: false
+        status:
+          $ref: '#/components/schemas/ProfileStatus'
+        revision:
+          type: integer
+          minimum: 1
+          example: 3
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_observed_at:
+          type: [string, 'null']
+          format: date-time
+    CreateProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [protocol, route]
+      properties:
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        route:
+          $ref: '#/components/schemas/Route'
+        node_id:
+          type: string
+          format: uuid
+          description: Необязательный явный выбор узла из доступных; проверяется политикой и admin_only.
+        label:
+          type: string
+          maxLength: 64
+    CreateProfileResponse:
+      type: object
+      required: [profile, operation_id]
+      properties:
+        profile:
+          $ref: '#/components/schemas/Profile'
+        operation_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab2
+    ProfileMutationRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 1
+          example: 3
+        reason:
+          type: string
+          maxLength: 500
+    OperationAcceptedResponse:
+      type: object
+      required: [operation_id, status]
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab2
+        status:
+          $ref: '#/components/schemas/OperationStatus'
+    SecretResponse:
+      type: object
+      required: [format, content_type, payload]
+      properties:
+        format:
+          type: string
+          enum: [mieru_json, hysteria2_uri, hysteria2_yaml, awg_conf]
+        content_type:
+          type: string
+          example: text/plain; charset=utf-8
+        payload:
+          type: string
+          description: Готовый клиентский профиль; выдаётся только владельцу, не кэшируется и не логируется.
+          example: EXAMPLE_ONLY_NOT_A_REAL_SECRET
+    Operation:
+      type: object
+      required: [operation_id, type, status, attempts, created_at, updated_at]
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/OperationType'
+        status:
+          $ref: '#/components/schemas/OperationStatus'
+        user_id:
+          type: string
+          format: uuid
+          description: Инициатор операции (`actor_id`), не обязательно владелец профиля.
+        profile_id:
+          type: [string, 'null']
+          format: uuid
+        credential_id:
+          type: [string, 'null']
+          format: uuid
+        node_id:
+          type: [string, 'null']
+          format: uuid
+        protocol:
+          anyOf:
+            - $ref: '#/components/schemas/Protocol'
+            - type: 'null'
+        error:
+          anyOf:
+            - type: object
+              required: [code, message]
+              properties:
+                code:
+                  type: string
+                message:
+                  type: string
+            - type: 'null'
+          description: Ошибка последней попытки без секретов.
+        attempts:
+          type: integer
+          minimum: 0
+          example: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ProfileListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Profile'
+        next_cursor:
+          type: [string, 'null']
+    AdminProfileListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Profile'
+        next_cursor:
+          type: [string, 'null']
+    OperationListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Operation'
+        next_cursor:
+          type: [string, 'null']
+    NodeHealth:
+      type: object
+      required: [state, gate_reachable]
+      properties:
+        state:
+          type: string
+          enum: [healthy, unhealthy, unknown]
+          description: |
+            `unhealthy|unknown` означает недоступность узла; профиль на таком узле
+            отображается как `unavailable` (причина — `last_error_class`).
+        gate_reachable:
+          type: boolean
+        last_checked:
+          type: [string, 'null']
+          format: date-time
+        last_error_class:
+          type: [string, 'null']
+          description: Класс последней ошибки (например, timeout/circuit_open), без секретов.
+    NodeCapability:
+      type: object
+      required: [protocol, direct, cascade_entry, cascade_exit, split_enabled]
+      properties:
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        direct:
+          type: boolean
+        cascade_entry:
+          type: boolean
+        cascade_exit:
+          type: boolean
+        split_enabled:
+          type: boolean
+        max_credentials:
+          type: integer
+          minimum: 1
+          example: 100
+        current_credentials:
+          type: integer
+          minimum: 0
+          example: 12
+        capacity_warning_percent:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: |
+            Порог предупреждения в процентах (например, 80). Отдельное поле
+            `capacity_warning` не возвращается: warning вычисляется клиентом по
+            `current_credentials`/`max_credentials` и этому порогу.
+          example: 80
+    Node:
+      type: object
+      required: [node_id, slug, display_name, country, enabled, admin_only, health, capabilities, revision, updated_at]
+      properties:
+        node_id:
+          type: string
+          format: uuid
+          example: 0192f0a0-7b3c-7d4e-8f60-123456789ab5
+        slug:
+          type: string
+          example: bree
+        display_name:
+          type: string
+          example: Bree
+        country:
+          type: string
+          example: NL
+        gate_exit_id:
+          type: string
+          maxLength: 32
+          description: |
+            Mapping узла CP на `exit_id` в Gate cascade API (`api/openapi.yaml`).
+            Значение по умолчанию берётся из `nodes.yaml`/seed; пустая строка означает
+            fallback на `slug` узла.
+          example: bree
+        enabled:
+          type: boolean
+        admin_only:
+          type: boolean
+          description: true для Mithlond; запрещён не-админам и не fallback.
+        billing_exclusive:
+          type: boolean
+          description: Эксклюзивный сервер (например Entmoot) — бесплатный и только для роли exclusive.
+        monthly_cost_lmt:
+          type: integer
+          format: int64
+          description: Месячная стоимость сервера в Ł (LMT) для общих серверов.
+        health:
+          $ref: '#/components/schemas/NodeHealth'
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeCapability'
+        revision:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+    NodeListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node'
+        next_cursor:
+          type: [string, 'null']
+    NodeUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, expected_revision]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        expected_revision:
+          type: integer
+          minimum: 1
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        country:
+          type: string
+          minLength: 2
+          maxLength: 2
+        gate_exit_id:
+          type: string
+          maxLength: 32
+          pattern: '^([a-z0-9][a-z0-9_-]{0,31})?$'
+          description: |
+            Mapping на Gate `exit_id`. Если не передан — не меняется; непустое значение
+            должно соответствовать формату Gate exit id; пустая строка сбрасывает явный
+            mapping (действует fallback `slug`).
+          example: bree
+        enabled:
+          type: boolean
+        admin_only:
+          type: boolean
+        billing_exclusive:
+          type: boolean
+        monthly_cost_lmt:
+          type: integer
+          format: int64
+          minimum: 0
+    NodeCapabilityInput:
+      type: object
+      additionalProperties: false
+      required: [protocol, direct, cascade_entry, cascade_exit, split_enabled]
+      properties:
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        direct:
+          type: boolean
+        cascade_entry:
+          type: boolean
+        cascade_exit:
+          type: boolean
+        split_enabled:
+          type: boolean
+        max_credentials:
+          type: integer
+          minimum: 1
+    NodeCapabilitiesUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, expected_revision, capabilities]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        expected_revision:
+          type: integer
+          minimum: 1
+        capabilities:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/NodeCapabilityInput'
+    FailoverPolicyDisplay:
+      type: object
+      description: Read-only отображение политики failover, владельцем которой является Gate.
+      required: [owner, probe_interval_seconds, failure_threshold, success_threshold, cooldown_seconds, auto_failback]
+      properties:
+        owner:
+          type: string
+          enum: [gate]
+        probe_interval_seconds:
+          type: integer
+          example: 10
+        timeout_seconds:
+          type: integer
+          example: 3
+        failure_threshold:
+          type: integer
+          example: 3
+        success_threshold:
+          type: integer
+          example: 3
+        cooldown_seconds:
+          type: integer
+          example: 60
+        auto_failback:
+          type: boolean
+          enum: [false]
+    CascadeProtocolView:
+      type: object
+      required: [protocol, gate_state, revision, available, degraded, entry_nodes, exit_pool, active_exit, failover_policy]
+      properties:
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        gate_state:
+          type: string
+          enum: [known, unknown]
+        revision:
+          type: integer
+          minimum: 0
+          description: Ревизия состояния каскада на Gate для optimistic concurrency при switch.
+        available:
+          type: boolean
+        degraded:
+          type: boolean
+        reason:
+          anyOf:
+            - $ref: '#/components/schemas/AvailabilityReason'
+            - type: 'null'
+        entry_nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeDisplay'
+        exit_pool:
+          $ref: '#/components/schemas/ExitPoolState'
+        active_exit:
+          anyOf:
+            - $ref: '#/components/schemas/ActiveExit'
+            - type: 'null'
+        failover_policy:
+          $ref: '#/components/schemas/FailoverPolicyDisplay'
+        last_checked:
+          type: [string, 'null']
+          format: date-time
+    CascadeOverviewResponse:
+      type: object
+      required: [observed_at, protocols]
+      properties:
+        observed_at:
+          type: string
+          format: date-time
+        protocols:
+          type: array
+          items:
+            $ref: '#/components/schemas/CascadeProtocolView'
+    CascadeSwitchRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, expected_revision, target_exit_node_id]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        expected_revision:
+          type: integer
+          minimum: 0
+          description: Ожидаемая revision состояния каскада протокола.
+        target_exit_node_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          maxLength: 500
+    CascadeSwitchResponse:
+      type: object
+      description: |
+        Ответ `202` на ручной switch: `{operation_id, protocol, accepted_at}` без поля
+        `status`; клиент опрашивает `GET /v1/operations/{operation_id}`.
+      required: [operation_id, protocol, accepted_at]
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        accepted_at:
+          type: string
+          format: date-time
+    MCPToken:
+      type: object
+      required: [id, name, created_at, expires_at, revoked_at, last_used_at, active]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 64 }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        active: { type: boolean }
+    MCPTokenListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MCPToken'
+    MCPTokenCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Человекочитаемое имя токена (например, Claude Code)
+    MCPTokenCreatedResponse:
+      type: object
+      required: [id, name, token, created_at, expires_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        token:
+          type: string
+          description: Сырой bearer-токен (avm_...); показывается только в этом ответе
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    MCPActionStatus:
+      type: string
+      enum: [pending, accepted, failed, rejected, expired]
+    MCPAction:
+      type: object
+      required: [action_id, tool, status, summary, created_at, expires_at]
+      properties:
+        action_id: { type: string }
+        tool: { type: string }
+        status:
+          $ref: '#/components/schemas/MCPActionStatus'
+        summary: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time, nullable: true }
+        profile_id: { type: string }
+        operation_id: { type: string }
+        error:
+          type: object
+          nullable: true
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+        export:
+          $ref: '#/components/schemas/MCPExportMeta'
+    MCPExportMeta:
+      type: object
+      description: Безопасные метаданные одноразового экспортного артефакта (без конфигурации и QR)
+      required: [artifact_id, filename, content_type, size, sha256, qr_available, expires_at]
+      properties:
+        artifact_id: { type: string }
+        filename: { type: string }
+        content_type: { type: string }
+        size: { type: integer, minimum: 1 }
+        sha256: { type: string }
+        qr_available: { type: boolean }
+        expires_at: { type: string, format: date-time }
+    MCPActionListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MCPAction'
+    MCPAdminToken:
+      type: object
+      required:
+        [id, name, user_id, login, role, user_status, status, created_at, expires_at,
+         revoked_at, last_used_at, call_count, actions_total, actions_pending,
+         actions_accepted, actions_failed, actions_rejected, actions_expired]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        user_id: { type: string }
+        login: { type: string }
+        role: { type: string, enum: [user, admin] }
+        user_status: { type: string }
+        status: { type: string, enum: [active, revoked, expired] }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        call_count: { type: integer, minimum: 0 }
+        actions_total: { type: integer, minimum: 0 }
+        actions_pending: { type: integer, minimum: 0 }
+        actions_accepted: { type: integer, minimum: 0 }
+        actions_failed: { type: integer, minimum: 0 }
+        actions_rejected: { type: integer, minimum: 0 }
+        actions_expired: { type: integer, minimum: 0 }
+    MCPAdminStats:
+      type: object
+      required:
+        [total_tokens, active_tokens, revoked_tokens, expired_tokens, total_calls, calls_24h,
+         actions_total, actions_24h, actions_pending, actions_accepted, actions_failed,
+         actions_rejected, actions_expired]
+      properties:
+        total_tokens: { type: integer, minimum: 0 }
+        active_tokens: { type: integer, minimum: 0 }
+        revoked_tokens: { type: integer, minimum: 0 }
+        expired_tokens: { type: integer, minimum: 0 }
+        total_calls: { type: integer, minimum: 0 }
+        calls_24h: { type: integer, minimum: 0 }
+        actions_total: { type: integer, minimum: 0 }
+        actions_24h: { type: integer, minimum: 0 }
+        actions_pending: { type: integer, minimum: 0 }
+        actions_accepted: { type: integer, minimum: 0 }
+        actions_failed: { type: integer, minimum: 0 }
+        actions_rejected: { type: integer, minimum: 0 }
+        actions_expired: { type: integer, minimum: 0 }
+    MCPAdminToolUsage:
+      type: object
+      required: [tool, calls]
+      properties:
+        tool: { type: string }
+        calls: { type: integer, minimum: 0 }
+    MCPAdminOverview:
+      type: object
+      required: [generated_at, stats, tool_usage, items]
+      properties:
+        generated_at: { type: string, format: date-time }
+        stats:
+          $ref: '#/components/schemas/MCPAdminStats'
+        tool_usage:
+          type: array
+          items:
+            $ref: '#/components/schemas/MCPAdminToolUsage'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MCPAdminToken'
+    MCPAdminRevokeResponse:
+      type: object
+      required: [token_id, revoked]
+      properties:
+        token_id: { type: string }
+        revoked: { type: boolean }
+    AuditEvent:
+      type: object
+      required: [audit_id, at, actor, action, target, result, request_id]
+      properties:
+        audit_id:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        actor:
+          type: object
+          required: [user_id]
+          properties:
+            user_id:
+              type: string
+              format: uuid
+            login:
+              type: string
+            role:
+              type: string
+              enum: [user, admin]
+        action:
+          type: string
+          example: cascade.switch
+        target:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              example: cascade
+            id:
+              type: string
+              example: hy2
+        operation_id:
+          type: [string, 'null']
+          format: uuid
+        result:
+          type: string
+          enum: [success, failure, denied]
+        request_id:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Без секретов, токенов и payload.
+    AuditListResponse:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        next_cursor:
+          type: [string, 'null']

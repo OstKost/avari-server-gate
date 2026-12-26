@@ -1,5 +1,7 @@
 # Avari Server Gate — backlog самостоятельного runtime
 
+> **Статус: backlog и отчёты standalone Gate по конкретным задачам, не текущая спецификация.** Даты, версии и состояния относятся к указанным задачам; актуальная поддержка протоколов и ограничения — [`../PROTOCOLS.md`](../PROTOCOLS.md), эксплуатация — [`../OPERATIONS.md`](../OPERATIONS.md), навигация — [`../README.md`](../README.md).
+
 [План Avari Cluster](../../../avari-cluster/_docs/development/implementation-plan.md) · [Backlog Avari Cluster](../../../avari-cluster/_docs/development/release/README.md) · [OQ-10A и OQ-11B](../../../avari-cluster/_docs/development/runtime-options.md)
 
 Здесь находятся задачи с изменениями или проверками в `avari-server-gate`. `avari-node`, продуктовый `avari-runtime`, его Unix-сокет, Vault, managed mode и сквозной POC-011 ведутся в `avari-cluster`. Результаты проверок standalone Gate могут служить входом при выборе и переиспользовании протокольных адаптеров.

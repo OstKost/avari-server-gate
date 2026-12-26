@@ -1,0 +1,102 @@
+{
+  "mirkwood": {
+    "provider": "planethost",
+    "role": "entry",
+    "primary": true,
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "203.0.113.15",
+    "domain": "mirkwood.avari.dev",
+    "wan": "ens3",
+    "node_name": "Mirkwood",
+    "slug": "mirkwood"
+  },
+  "rivendell": {
+    "provider": "onedash",
+    "role": "entry",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "203.0.113.16",
+    "domain": "rivendell.avari.dev",
+    "wan": "ens3",
+    "node_name": "Rivendell",
+    "slug": "rivendell"
+  },
+  "bree": {
+    "provider": "play2go",
+    "role": "exit",
+    "cascade_exit": true,
+    "admin_only": false,
+    "ip": "203.0.113.12",
+    "domain": "bree.avari.dev",
+    "wan": "ens3",
+    "node_name": "Bree",
+    "slug": "bree"
+  },
+  "isengard": {
+    "provider": "freakhosting",
+    "role": "exit",
+    "cascade_exit": true,
+    "admin_only": false,
+    "ip": "203.0.113.17",
+    "domain": "isengard.avari.dev",
+    "wan": "eth0",
+    "node_name": "Isengard",
+    "slug": "isengard"
+  },
+  "narsil": {
+    "provider": "play2go",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "203.0.113.11",
+    "domain": "narsil.avari.dev",
+    "wan": "ens3",
+    "node_name": "Narsil",
+    "slug": "narsil"
+  },
+  "angmar": {
+    "provider": "onedash",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "203.0.113.21",
+    "domain": "angmar.avari.dev",
+    "wan": "eth0",
+    "node_name": "Angmar",
+    "slug": "angmar"
+  },
+  "mithlond": {
+    "provider": "vdsina",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": true,
+    "ip": "203.0.113.18",
+    "domain": "mithlond.avari.dev",
+    "wan": "ens3",
+    "node_name": "Mithlond",
+    "slug": "mithlond"
+  },
+  "entmoot": {
+    "provider": "vdsina",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "203.0.113.19",
+    "domain": "entmoot.avari.dev",
+    "wan": "ens3",
+    "node_name": "Entmoot",
+    "slug": "entmoot"
+  },
+  "dolguldur": {
+    "provider": "onedash",
+    "role": "exit",
+    "cascade_exit": false,
+    "admin_only": false,
+    "ip": "203.0.113.20",
+    "domain": "dolguldur.avari.dev",
+    "wan": "eth0",
+    "node_name": "Dolguldur",
+    "slug": "dolguldur"
+  }
+}
