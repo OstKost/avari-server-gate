@@ -268,6 +268,8 @@ export function AdminInfraPage() {
   const [editCountry, setEditCountry] = useState('');
   const [editEnabled, setEditEnabled] = useState(true);
   const [editAdminOnly, setEditAdminOnly] = useState(false);
+  const [editBillingExclusive, setEditBillingExclusive] = useState(false);
+  const [editMonthlyCost, setEditMonthlyCost] = useState('0');
   const [capTarget, setCapTarget] = useState<Node | null>(null);
   const [capForm, setCapForm] = useState<Record<Protocol, CapFormRow>>(() => ({
     mieru: capToForm(undefined),
@@ -304,6 +306,8 @@ export function AdminInfraPage() {
     setEditCountry(node.country);
     setEditEnabled(node.enabled);
     setEditAdminOnly(node.admin_only);
+    setEditBillingExclusive(!!node.billing_exclusive);
+    setEditMonthlyCost(String(node.monthly_cost_lmt ?? 0));
   };
 
   const handleSaveEdit = () => {
@@ -315,6 +319,7 @@ export function AdminInfraPage() {
       enabled: editEnabled,
       admin_only: editAdminOnly,
     };
+    const nextCost = Math.max(0, Math.floor(Number(editMonthlyCost) || 0));
     setEditTarget(null);
     setResultNotice(null);
     void action.run(async () => {
@@ -322,6 +327,8 @@ export function AdminInfraPage() {
         confirm: true,
         expected_revision: target.revision,
         ...next,
+        ...(editBillingExclusive !== !!target.billing_exclusive ? { billing_exclusive: editBillingExclusive } : {}),
+        ...(nextCost !== (target.monthly_cost_lmt ?? 0) ? { monthly_cost_lmt: nextCost } : {}),
       });
       setResultNotice(
         `Узел обновлён: ${next.display_name}. Отображаемое имя не меняет node_id/credential_id и не перевыпускает ключи.`,
@@ -506,6 +513,8 @@ export function AdminInfraPage() {
                           {hv.label}
                         </Badge>
                         {node.admin_only && <Badge tone="info">admin_only</Badge>}
+                        {node.billing_exclusive && <Badge tone="gold">эксклюзив</Badge>}
+                        {(node.monthly_cost_lmt ?? 0) > 0 && !node.billing_exclusive && <Badge tone="neutral">{node.monthly_cost_lmt} Ł/мес</Badge>}
                         {!node.enabled && <Badge tone="neutral">disabled</Badge>}
                       </div>
                     </div>
@@ -686,6 +695,28 @@ export function AdminInfraPage() {
           <label className="checkbox-row">
             <input type="checkbox" checked={editAdminOnly} onChange={(e) => setEditAdminOnly(e.target.checked)} />
             <span>admin_only (Mithlond: только администраторы, не fallback)</span>
+          </label>
+          <div className="field">
+            <label className="field__label" htmlFor="node-monthly-cost">
+              Стоимость сервера, Ł в месяц (для общих серверов биллинга)
+            </label>
+            <input
+              className="input"
+              id="node-monthly-cost"
+              type="number"
+              min={0}
+              step={1}
+              value={editMonthlyCost}
+              onChange={(e) => setEditMonthlyCost(e.target.value)}
+            />
+          </div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={editBillingExclusive}
+              onChange={(e) => setEditBillingExclusive(e.target.checked)}
+            />
+            <span>Эксклюзивный сервер (например Entmoot): бесплатный, только для тарифа Эксклюзив</span>
           </label>
           <p className="muted small">
             Отправляется PATCH с <code>confirm: true</code> и <code>expected_revision: {editTarget.revision}</code>.

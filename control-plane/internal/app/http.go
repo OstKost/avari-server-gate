@@ -63,6 +63,9 @@ func (a *App) routes() http.Handler {
 
 	mux.HandleFunc("GET /v1/me", a.handleGetMe)
 	mux.HandleFunc("GET /v1/me/registration", a.handleGetMyRegistration)
+	mux.HandleFunc("GET /v1/me/billing", a.handleGetMyBilling)
+	mux.HandleFunc("GET /v1/me/billing/explanation", a.handleGetMyBillingExplanation)
+	mux.HandleFunc("POST /v1/me/billing/payment-notices", a.handleCreateMyBillingPaymentNotice)
 	mux.HandleFunc("POST /v1/me/visits", a.handleMarkMyVisit)
 	mux.HandleFunc("GET /v1/me/passkeys", a.handleListMyPasskeys)
 	mux.HandleFunc("DELETE /v1/me/passkeys/{passkey_id}", a.handleDeleteMyPasskey)
@@ -121,6 +124,13 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /v1/admin/cascades/{protocol}/switch", a.handleAdminSwitchCascade)
 	mux.HandleFunc("GET /v1/admin/operations", a.handleAdminListOperations)
 	mux.HandleFunc("GET /v1/admin/audit", a.handleAdminListAudit)
+	mux.HandleFunc("GET /v1/admin/billing/overview", a.handleAdminBillingOverview)
+	mux.HandleFunc("GET /v1/admin/billing/users/{user_id}", a.handleAdminBillingUser)
+	mux.HandleFunc("PUT /v1/admin/billing/settings", a.handleAdminBillingSettings)
+	mux.HandleFunc("POST /v1/admin/billing/users/{user_id}/topup", a.handleAdminBillingTopup)
+	mux.HandleFunc("POST /v1/admin/billing/users/{user_id}/adjust", a.handleAdminBillingAdjust)
+	mux.HandleFunc("POST /v1/admin/billing/notices/{notice_id}/confirm", a.handleAdminBillingNoticeConfirm)
+	mux.HandleFunc("POST /v1/admin/billing/notices/{notice_id}/dismiss", a.handleAdminBillingNoticeDismiss)
 	mux.HandleFunc("GET /v1/admin/mcp/overview", a.handleAdminMCPOverview)
 	mux.HandleFunc("POST /v1/admin/mcp/tokens/{token_id}/revoke", a.handleAdminRevokeMCPToken)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

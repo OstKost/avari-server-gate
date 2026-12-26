@@ -12,23 +12,24 @@ import (
 )
 
 type Config struct {
-	ListenAddr               string       `yaml:"listen_addr"`
-	DBPath                   string       `yaml:"db_path"`
-	MasterKeyFile            string       `yaml:"master_key_file"`
-	JWTKeyFile               string       `yaml:"jwt_key_file"`
-	PublicBaseURL            string       `yaml:"public_base_url"`
-	AllowedOrigins           []string     `yaml:"allowed_origins"`
-	WebAuthnRPID             string       `yaml:"webauthn_rp_id"`
-	WebAuthnRPName           string       `yaml:"webauthn_rp_name"`
-	TelegramBotTokenFile     string       `yaml:"telegram_bot_token_file"`
-	TelegramBot              TelegramBot  `yaml:"telegram_bot"`
-	BootstrapAdminTelegramID string       `yaml:"bootstrap_admin_telegram_id"`
-	BootstrapAdminLogin      string       `yaml:"bootstrap_admin_login"`
-	Settings                 Settings     `yaml:"settings"`
-	Gate                     GateConfig   `yaml:"gate"`
-	Worker                   WorkerConfig `yaml:"worker"`
-	Argon2                   Argon2Config `yaml:"argon2"`
-	MCP                      MCPConfig    `yaml:"mcp"`
+	ListenAddr               string        `yaml:"listen_addr"`
+	DBPath                   string        `yaml:"db_path"`
+	MasterKeyFile            string        `yaml:"master_key_file"`
+	JWTKeyFile               string        `yaml:"jwt_key_file"`
+	PublicBaseURL            string        `yaml:"public_base_url"`
+	AllowedOrigins           []string      `yaml:"allowed_origins"`
+	WebAuthnRPID             string        `yaml:"webauthn_rp_id"`
+	WebAuthnRPName           string        `yaml:"webauthn_rp_name"`
+	TelegramBotTokenFile     string        `yaml:"telegram_bot_token_file"`
+	TelegramBot              TelegramBot   `yaml:"telegram_bot"`
+	BootstrapAdminTelegramID string        `yaml:"bootstrap_admin_telegram_id"`
+	BootstrapAdminLogin      string        `yaml:"bootstrap_admin_login"`
+	Settings                 Settings      `yaml:"settings"`
+	Gate                     GateConfig    `yaml:"gate"`
+	Worker                   WorkerConfig  `yaml:"worker"`
+	Argon2                   Argon2Config  `yaml:"argon2"`
+	MCP                      MCPConfig     `yaml:"mcp"`
+	Billing                  BillingConfig `yaml:"billing"`
 
 	// Не сериализуются в YAML; заполняются Load.
 	TelegramBotToken string `yaml:"-"`
@@ -101,6 +102,12 @@ type MCPConfig struct {
 	RatePerMinute    int  `yaml:"rate_per_minute"`
 }
 
+type BillingConfig struct {
+	Enabled                    bool `yaml:"enabled"`
+	UsagePollIntervalSeconds   int  `yaml:"usage_poll_interval_seconds"`
+	BillingPollIntervalSeconds int  `yaml:"billing_poll_interval_seconds"`
+}
+
 type Argon2Config struct {
 	MemoryKiB   uint32 `yaml:"memory_kib"`
 	Iterations  uint32 `yaml:"iterations"`
@@ -162,6 +169,11 @@ func Default() *Config {
 			BatchSize:      10,
 		},
 		Argon2: Argon2Config{MemoryKiB: 64 * 1024, Iterations: 1, Parallelism: 4},
+		Billing: BillingConfig{
+			Enabled:                    false,
+			UsagePollIntervalSeconds:   60,
+			BillingPollIntervalSeconds: 60,
+		},
 		MCP: MCPConfig{
 			Enabled:          false,
 			TokenTTLDays:     90,

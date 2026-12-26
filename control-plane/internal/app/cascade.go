@@ -448,6 +448,15 @@ func (a *App) handleAvailability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowAdminOnly := ac.User.Role == "admin"
+	allowExclusive := allowAdminOnly || ac.User.BillingRole == "exclusive"
+	visibleNodes := make([]store.NodeWithCapabilities, 0, len(nodes))
+	for _, nw := range nodes {
+		if nw.Node.BillingExclusive && !allowExclusive {
+			continue
+		}
+		visibleNodes = append(visibleNodes, nw)
+	}
+	nodes = visibleNodes
 	protocols := []map[string]any{}
 	for _, proto := range []string{"mieru", "hy2", "awg"} {
 		state, _ := a.Store.GetCascadeState(ctx, proto)
@@ -475,6 +484,14 @@ func (a *App) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
+	publicNodes := make([]store.NodeWithCapabilities, 0, len(nodes))
+	for _, nw := range nodes {
+		if nw.Node.BillingExclusive {
+			continue
+		}
+		publicNodes = append(publicNodes, nw)
+	}
+	nodes = publicNodes
 	protocols := []map[string]any{}
 	for _, proto := range []string{"mieru", "hy2", "awg"} {
 		state, _ := a.Store.GetCascadeState(ctx, proto)

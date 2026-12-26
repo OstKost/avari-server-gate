@@ -9,15 +9,15 @@ import (
 	"avari-control-plane/internal/store"
 )
 
-const nodeCols = `id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at`
+const nodeCols = `id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at`
 
 func scanNode(sc interface{ Scan(...any) error }) (*store.Node, error) {
 	var n store.Node
-	var enabled, adminOnly, gateReach int
+	var enabled, adminOnly, billingExclusive, gateReach int
 	var domain, ip, wan, gateURL, sshHost, sshUser, keyRef, hostPin, exitID, lastErr, lastChecked sql.NullString
 	var token []byte
 	var created, updated string
-	err := sc.Scan(&n.ID, &n.Slug, &n.DisplayName, &n.Country, &domain, &ip, &wan, &enabled, &adminOnly, &gateURL,
+	err := sc.Scan(&n.ID, &n.Slug, &n.DisplayName, &n.Country, &domain, &ip, &wan, &enabled, &adminOnly, &billingExclusive, &n.MonthlyCostLMT, &gateURL,
 		&sshHost, &n.SSHPort, &sshUser, &keyRef, &hostPin, &exitID, &token, &n.TokenVersion, &n.Revision, &n.Health, &gateReach,
 		&lastChecked, &lastErr, &created, &updated)
 	if err != nil {
@@ -25,7 +25,7 @@ func scanNode(sc interface{ Scan(...any) error }) (*store.Node, error) {
 	}
 	n.Domain, n.IP, n.WANIface, n.GateURL = domain.String, ip.String, wan.String, gateURL.String
 	n.SSHHost, n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID = sshHost.String, sshUser.String, keyRef.String, hostPin.String, exitID.String
-	n.Enabled, n.AdminOnly, n.GateReachable = enabled == 1, adminOnly == 1, gateReach == 1
+	n.Enabled, n.AdminOnly, n.BillingExclusive, n.GateReachable = enabled == 1, adminOnly == 1, billingExclusive == 1, gateReach == 1
 	n.GateTokenCiphertext = token
 	n.LastErrorClass = lastErr.String
 	n.LastCheckedAt = nTime(lastChecked)
@@ -34,15 +34,15 @@ func scanNode(sc interface{ Scan(...any) error }) (*store.Node, error) {
 	return &n, nil
 }
 
-const nodeSelect = `SELECT id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at FROM nodes`
+const nodeSelect = `SELECT id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at FROM nodes`
 
 func (s *DB) InsertNode(ctx context.Context, n *store.Node, caps []store.NodeCapability) error {
 	return s.WithTx(ctx, func(tx store.Store) error {
 		db := tx.(*DB)
 		_, err := db.q().ExecContext(ctx, `INSERT INTO nodes
-			(id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			n.ID, n.Slug, n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), n.GateURL,
+			(id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			n.ID, n.Slug, n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), boolInt(n.BillingExclusive), n.MonthlyCostLMT, n.GateURL,
 			n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, n.GateTokenCiphertext, maxRev(int64(n.TokenVersion)), maxRev(n.Revision),
 			defaultStr(n.Health, "unknown"), boolInt(n.GateReachable), optTime(n.LastCheckedAt), n.LastErrorClass, fmtTime(n.CreatedAt), fmtTime(n.UpdatedAt))
 		if err != nil {
@@ -176,8 +176,8 @@ func (s *DB) ListNodesWithCapabilities(ctx context.Context) ([]store.NodeWithCap
 }
 
 func (s *DB) UpdateNode(ctx context.Context, n *store.Node, expectedRevision int64) error {
-	res, err := s.q().ExecContext(ctx, `UPDATE nodes SET display_name=?, country=?, domain=?, ip=?, wan_iface=?, enabled=?, admin_only=?, gate_url=?, ssh_host=?, ssh_port=?, ssh_user=?, ssh_key_ref=?, host_key_pin=?, gate_exit_id=?, revision=?, updated_at=? WHERE id=? AND revision=?`,
-		n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), n.GateURL, n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, n.Revision, fmtTime(n.UpdatedAt), n.ID, expectedRevision)
+	res, err := s.q().ExecContext(ctx, `UPDATE nodes SET display_name=?, country=?, domain=?, ip=?, wan_iface=?, enabled=?, admin_only=?, billing_exclusive=?, monthly_cost_lmt=?, gate_url=?, ssh_host=?, ssh_port=?, ssh_user=?, ssh_key_ref=?, host_key_pin=?, gate_exit_id=?, revision=?, updated_at=? WHERE id=? AND revision=?`,
+		n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), boolInt(n.BillingExclusive), n.MonthlyCostLMT, n.GateURL, n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, n.Revision, fmtTime(n.UpdatedAt), n.ID, expectedRevision)
 	if err != nil {
 		return err
 	}

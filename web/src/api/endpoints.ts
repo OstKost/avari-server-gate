@@ -2,8 +2,16 @@ import type { HttpClient, HttpResponse } from './http';
 import type {
   AdminConfirmRequest,
   AdminProfileListResponse,
+  AdminBillingOverview,
   AdminUser,
   AdminUserUpdateRequest,
+  BillingAdjustRequest,
+  BillingNoticeResponse,
+  BillingPaymentNoticeRequest,
+  BillingSettings,
+  BillingSettingsUpdateRequest,
+  BillingTopupRequest,
+  MyBillingResponse,
   ApproveRegistrationRequest,
   ApproveRegistrationResponse,
   AuditListResponse,
@@ -410,6 +418,67 @@ export class Api {
   adminRevokeUserSessions(userId: string, body: AdminConfirmRequest): Promise<RevokeSessionsResponse> {
     return this.http
       .request<RevokeSessionsResponse>(`/v1/admin/users/${encodeURIComponent(userId)}/revoke-sessions`, {
+        method: 'POST',
+        body,
+        idempotency: true,
+      })
+      .then((r) => r.data);
+  }
+
+  // ---- Billing «Лимит» (Ł / LMT) ----
+  getMyBilling(): Promise<MyBillingResponse> {
+    return this.http.request<MyBillingResponse>('/v1/me/billing').then((r) => r.data);
+  }
+
+  createMyBillingPaymentNotice(body: BillingPaymentNoticeRequest): Promise<BillingNoticeResponse> {
+    return this.http
+      .request<BillingNoticeResponse>('/v1/me/billing/payment-notices', { method: 'POST', body, idempotency: true })
+      .then((r) => r.data);
+  }
+
+  adminBillingOverview(): Promise<AdminBillingOverview> {
+    return this.http.request<AdminBillingOverview>('/v1/admin/billing/overview').then((r) => r.data);
+  }
+
+  adminUpdateBillingSettings(body: BillingSettingsUpdateRequest): Promise<BillingSettings> {
+    return this.http
+      .request<BillingSettings>('/v1/admin/billing/settings', { method: 'PUT', body, idempotency: true })
+      .then((r) => r.data);
+  }
+
+  adminBillingTopup(userId: string, body: BillingTopupRequest): Promise<Record<string, unknown>> {
+    return this.http
+      .request<Record<string, unknown>>(`/v1/admin/billing/users/${encodeURIComponent(userId)}/topup`, {
+        method: 'POST',
+        body,
+        idempotency: true,
+      })
+      .then((r) => r.data);
+  }
+
+  adminBillingAdjust(userId: string, body: BillingAdjustRequest): Promise<Record<string, unknown>> {
+    return this.http
+      .request<Record<string, unknown>>(`/v1/admin/billing/users/${encodeURIComponent(userId)}/adjust`, {
+        method: 'POST',
+        body,
+        idempotency: true,
+      })
+      .then((r) => r.data);
+  }
+
+  adminBillingNoticeConfirm(noticeId: string, body: AdminConfirmRequest): Promise<Record<string, unknown>> {
+    return this.http
+      .request<Record<string, unknown>>(`/v1/admin/billing/notices/${encodeURIComponent(noticeId)}/confirm`, {
+        method: 'POST',
+        body,
+        idempotency: true,
+      })
+      .then((r) => r.data);
+  }
+
+  adminBillingNoticeDismiss(noticeId: string, body: AdminConfirmRequest): Promise<Record<string, unknown>> {
+    return this.http
+      .request<Record<string, unknown>>(`/v1/admin/billing/notices/${encodeURIComponent(noticeId)}/dismiss`, {
         method: 'POST',
         body,
         idempotency: true,

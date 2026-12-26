@@ -500,6 +500,7 @@ func runServe(args []string) {
 	tokenPath := fs.String("token-file", "/etc/avari-server-gate/token", "Path to token file")
 	configPath := fs.String("config-file", "/etc/mita/server_config.json", "Path to server config file")
 	credentialsPath := fs.String("credentials-file", service.DefaultCredentialPath, "Path to Gate credential state file")
+	usagePath := fs.String("usage-file", service.DefaultUsageStatePath, "Path to durable traffic usage state file")
 	nodeDomain := fs.String("node-domain", os.Getenv("AVARI_NODE_DOMAIN"), "Public node domain or IPv4 address used in client profiles")
 	hysteriaAuthListen := fs.String("hysteria-auth-listen", "127.0.0.1:8081", "Loopback address for Hysteria 2 HTTP auth endpoint")
 	breakglassFile := fs.String("breakglass-file", "/etc/avari-server-gate/breakglass.json", "Optional bootstrap breakglass seed file")
@@ -534,10 +535,12 @@ func runServe(args []string) {
 		log.Fatalf("Token error: %v", err)
 	}
 
+	usageCtl := service.NewUsageCollector(*usagePath, credSvc, nil, nodeCfg)
 	srv := apihttp.NewServer(apihttp.ServerConfig{
 		Addr:          *listenAddr,
 		TokenPath:     *tokenPath,
 		CredentialSvc: credSvc,
+		UsageCtl:      usageCtl,
 	}, adminSvc)
 	hysteriaAuth := apihttp.NewHysteriaAuthServer(*hysteriaAuthListen, credSvc)
 

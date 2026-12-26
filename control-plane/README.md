@@ -16,7 +16,7 @@
 control-plane/
   cmd/avari-control-plane/   CLI: serve, migrate, admin add, node seed/set-token, keys reencrypt, init
   migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`):
-                             0001_init … 0006_mcp_agent
+                             0001_init … 0010_step_up, 0011_billing
   internal/config/           YAML-конфиг + env overlays (без секретов в конфиге)
   internal/cpsec/            AES-256-GCM токенов Gate (key_id, AAD node_id+token_version), Argon2id, коды/хэши
   internal/auth/             JWT HS256, проверка Telegram initData HMAC-SHA256, WebAuthn verify (ES256/EdDSA)
@@ -26,7 +26,9 @@ control-plane/
   internal/store/            доменные типы и интерфейс Store (абстракция для PostgreSQL/SQLite)
   internal/store/sqlite/     SQLite WAL-реализация репозитория, включая MCP-токены и заявки
   internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, outbox-воркер,
-                             reconcile, health-loop, passkey, админ-API, Bot API, MCP API, аудит
+                             reconcile, health-loop, passkey, админ-API, Bot API, MCP API, аудит,
+                             billing (баланс Ł/LMT, дневные списания, пополнения, реквизиты) и usage poller
+  internal/billing/          чистая формула «Лимит» (basis points, целые Ł, без float)
   internal/testutil/         тестовые векторы WebAuthn (только для тестов)
   ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
   docs/openapi-discrepancies.md  исторические решения волны 1/2 по OpenAPI (статус: история;
@@ -43,7 +45,9 @@ SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные мигр
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
 (`telegram_bot_login_requests`, `telegram_recovery_outbox`, `telegram_admin_notifications`,
-`mcp_tokens`, `mcp_actions`).
+`mcp_tokens`, `mcp_actions`, а также биллинг/трафик (`billing_settings`, `billing_accounts`,
+`billing_transactions`, `billing_plans`, `billing_estimates`, `billing_payment_notices`,
+`usage_counter_state`, `usage_daily`, `usage_node_status`).
 
 - Профиль: `provisioning → active|failed`; `active → unavailable|rotation_pending|revocation_pending`;
   `unavailable → active|rotation_pending|revocation_pending`; `rotation_pending → active|failed`;
@@ -169,6 +173,35 @@ login/passkey login verify/telegram initdata/refresh и очищается на 
 approve/reject/bootstrap/reset-code/revoke-sessions/update user/node/capabilities/switch;
 публичные auth, step-up, passkey register options/verify, telegram link-code и профиль-secret
 исключены, `DELETE /v1/me/telegram` принимает ключ опционально.
+
+## Биллинг «Лимит» (Ł / LMT)
+
+- Валюта: целые `Ł`, тикер API `LMT`, 1 Ł = 1 ₽. Баланс пользователя и история
+  проводок (`topup`, `charge`, `adjustment`) в `cp.db`; фонд не ведётся,
+  отрицательный баланс разрешён.
+- 1-го числа формируется месячный план по трафику/профилям прошлого месяца и
+  списывается равными целыми частями каждый день; 20-го сохраняется
+  ориентировочная оценка; при остатке на ≤7 дней отправляется Telegram-напоминание.
+- Формула настраивается админом: доли `profile_share_bps`/`server_share_bps`/
+  `traffic_share_bps` (сумма 10000) и `markup_bps` на стоимость общих серверов;
+  `nodes.billing_exclusive` — бесплатный эксклюзивный сервер (например Entmoot),
+  `nodes.monthly_cost_lmt` — месячная стоимость. Роли: `users.billing_role`
+  (`standard|premium|exclusive`).
+- Реквизиты — одно текстовое поле `requisites_text`; пользователь отправляет
+  сообщение «Я пополнил» одной суммой, админ подтверждает/отклоняет или
+  пополняет вручную.
+- Маршруты: `GET /v1/me/billing`, `GET /v1/me/billing/explanation`,
+  `POST /v1/me/billing/payment-notices`; админ —
+  `GET /v1/admin/billing/overview`, `GET /v1/admin/billing/users/{user_id}`,
+  `PUT /v1/admin/billing/settings`,
+  `POST /v1/admin/billing/users/{user_id}/topup|adjust`,
+  `POST /v1/admin/billing/notices/{notice_id}/confirm|dismiss`.
+- Трафик: Gate `GET /v1/usage` (capability `usage_counters`) с durable
+  `usage.json`; CP опрашивает здоровые узлы, хранит посуточные дельты и
+  статус опроса. Сейчас источник счётчиков — AmneziaWG; Hysteria 2/Mieru
+  ожидают адаптеры и пока дают нулевые счётчики.
+- Фоновые задачи включаются `billing.enabled: true` (по умолчанию `false`);
+  интервалы — `usage_poll_interval_seconds`/`billing_poll_interval_seconds`.
 
 ## Gate-клиент и устойчивость
 

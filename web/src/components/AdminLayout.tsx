@@ -55,6 +55,13 @@ const CONTOUR_NAV: NavItem[] = [
     matches: (p) => p === '/admin/users',
   },
   {
+    key: 'billing',
+    to: '/admin/billing',
+    label: 'Биллинг',
+    icon: 'card',
+    matches: (p) => p === '/admin/billing',
+  },
+  {
     key: 'mcp',
     to: '/admin/mcp',
     label: 'MCP-агенты',

@@ -70,15 +70,16 @@ func (a *App) userJSON(ctx context.Context, u *store.User) map[string]any {
 		"linked_at":         fmtTSP(u.TelegramLinkedAt),
 	}
 	return map[string]any{
-		"user_id":    u.ID,
-		"login":      u.Login,
-		"role":       u.Role,
-		"status":     u.Status,
-		"telegram":   tg,
-		"quotas":     a.quotaFor(ctx, u),
-		"revision":   u.Revision,
-		"created_at": fmtTS(u.CreatedAt),
-		"updated_at": fmtTS(u.UpdatedAt),
+		"user_id":      u.ID,
+		"login":        u.Login,
+		"role":         u.Role,
+		"billing_role": billingRoleOrDefault(u.BillingRole),
+		"status":       u.Status,
+		"telegram":     tg,
+		"quotas":       a.quotaFor(ctx, u),
+		"revision":     u.Revision,
+		"created_at":   fmtTS(u.CreatedAt),
+		"updated_at":   fmtTS(u.UpdatedAt),
 	}
 }
 
@@ -107,6 +108,11 @@ func (a *App) adminUserJSON(ctx context.Context, u *store.User) map[string]any {
 		_ = json.Unmarshal([]byte(u.QuotaOverrideJSON), &qo)
 	}
 	m["quota_override"] = qo
+	if acc, err := a.Store.GetBillingAccount(ctx, u.ID); err == nil {
+		m["balance_lmt"] = acc.BalanceLMT
+	} else {
+		m["balance_lmt"] = 0
+	}
 	return m
 }
 
@@ -272,13 +278,15 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 		caps = append(caps, item)
 	}
 	return map[string]any{
-		"node_id":      nw.Node.ID,
-		"slug":         nw.Node.Slug,
-		"display_name": nw.Node.DisplayName,
-		"country":      nw.Node.Country,
-		"gate_exit_id": nw.Node.GateExitID,
-		"enabled":      nw.Node.Enabled,
-		"admin_only":   nw.Node.AdminOnly,
+		"node_id":           nw.Node.ID,
+		"slug":              nw.Node.Slug,
+		"display_name":      nw.Node.DisplayName,
+		"country":           nw.Node.Country,
+		"gate_exit_id":      nw.Node.GateExitID,
+		"enabled":           nw.Node.Enabled,
+		"admin_only":        nw.Node.AdminOnly,
+		"billing_exclusive": nw.Node.BillingExclusive,
+		"monthly_cost_lmt":  nw.Node.MonthlyCostLMT,
 		"health": map[string]any{
 			"state":            nw.Node.Health,
 			"gate_reachable":   nw.Node.GateReachable,
@@ -330,4 +338,11 @@ func passkeyJSON(p *store.Passkey) map[string]any {
 		"created_at":   fmtTS(p.CreatedAt),
 		"last_used_at": fmtTSP(p.LastUsedAt),
 	}
+}
+
+func billingRoleOrDefault(role string) string {
+	if role == "" {
+		return "standard"
+	}
+	return role
 }

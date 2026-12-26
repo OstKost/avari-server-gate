@@ -23,6 +23,8 @@ export interface MockCapability {
 
 export interface MockNode {
   node_id: string;
+  billing_exclusive?: boolean;
+  monthly_cost_lmt?: number;
   slug: string;
   display_name: string;
   country: string;
@@ -43,6 +45,7 @@ export interface MockUser {
   login: string;
   password: string;
   role: 'user' | 'admin';
+  billing_role?: 'standard' | 'premium' | 'exclusive';
   status: UserStatus;
   telegram_user_id: string | null;
   telegram_username: string | null;
@@ -152,8 +155,36 @@ export interface MockCascadeState {
 
 export interface MockAuditRecord extends AuditEvent {}
 
+export interface MockBillingNotice {
+  id: string;
+  user_id: string;
+  amount_lmt: number;
+  status: 'new' | 'done' | 'dismissed';
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string;
+  transaction_id: string;
+}
+
+export interface MockBillingState {
+  requisites_text: string;
+  profile_share_bps: number;
+  server_share_bps: number;
+  traffic_share_bps: number;
+  markup_bps: number;
+  balances: Record<string, number>;
+  notices: MockBillingNotice[];
+  transactions: Record<string, { id: string; kind: 'topup' | 'charge' | 'adjustment'; amount_lmt: number; period: string; charge_date: string; comment: string; created_at: string }[]>;
+}
+
+export interface MockNodeBilling {
+  billing_exclusive?: boolean;
+  monthly_cost_lmt?: number;
+}
+
 export interface MockState {
   users: MockUser[];
+  billing?: MockBillingState;
   registrations: MockRegistration[];
   profiles: MockProfile[];
   operations: MockOperation[];
@@ -684,6 +715,29 @@ export function createInitialState(nowIso: string): MockState {
       awg: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
     },
     audit,
+    billing: {
+      requisites_text: 'СБП по номеру: +7 (900) 000-00-00\nПолучатель: EXAMPLE_ACCOUNT\nКомментарий: логин в приложении',
+      profile_share_bps: 3750,
+      server_share_bps: 3750,
+      traffic_share_bps: 2500,
+      markup_bps: 5000,
+      balances: { [IDS.admin]: 0, [IDS.demo]: 320, [IDS.demo2]: 0, [IDS.waiting]: 0, [IDS.rejected]: 0 },
+      notices: [],
+      transactions: {
+        [IDS.demo]: [
+          {
+            id: '0192f0a0-7b3c-7d4e-8f60-000000090001',
+            kind: 'topup', amount_lmt: 500, period: '', charge_date: '',
+            comment: 'Перевод СБП', created_at: nowIso,
+          },
+          {
+            id: '0192f0a0-7b3c-7d4e-8f60-000000090002',
+            kind: 'charge', amount_lmt: -12, period: nowIso.slice(0, 7), charge_date: nowIso.slice(0, 10),
+            comment: 'Ежедневное списание', created_at: nowIso,
+          },
+        ],
+      },
+    },
     gate_reachable: true,
     sequence: 1000,
   };

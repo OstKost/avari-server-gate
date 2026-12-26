@@ -25,6 +25,7 @@ type ServerConfig struct {
 	TokenPath     string
 	TokenValue    string // Optional in-memory override for tests
 	CredentialSvc *service.CredentialService
+	UsageCtl      *service.UsageCollector
 }
 
 type Server struct {
@@ -115,6 +116,7 @@ func (s *Server) registerRoutes() {
 	// API v1 handlers
 	s.mux.HandleFunc("GET /v1/status", s.handleGetStatus)
 	s.mux.HandleFunc("GET /v1/capabilities", s.handleCapabilities)
+	s.mux.HandleFunc("GET /v1/usage", s.handleGetUsage)
 
 	// Per-user credential API (CP-2)
 	s.mux.HandleFunc("GET /v1/credentials", s.handleListCredentials)

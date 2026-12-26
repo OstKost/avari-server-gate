@@ -173,3 +173,14 @@ func parseTelegramID(value string) (int64, error) {
 	}
 	return id, nil
 }
+
+func (n *TelegramBotNotifier) SendBillingMessage(ctx context.Context, tgID int64, text string) error {
+	if n == nil || n.Token == "" {
+		return errors.New("telegram notifier is not configured")
+	}
+	text = sanitizeTelegramText(text, 500)
+	if text == "" {
+		return errors.New("empty billing message")
+	}
+	return n.call(ctx, "sendMessage", map[string]any{"chat_id": tgID, "text": text, "disable_web_page_preview": true}, nil)
+}

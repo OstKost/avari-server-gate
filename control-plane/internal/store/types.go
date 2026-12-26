@@ -21,6 +21,7 @@ type User struct {
 	Login              string
 	PasswordHash       string
 	Role               string // user|admin
+	BillingRole        string // standard|premium|exclusive
 	Status             string // pending_approval|active|rejected|suspended
 	TelegramUserID     *string
 	TelegramUsername   *string
@@ -132,6 +133,8 @@ type Node struct {
 	WANIface            string
 	Enabled             bool
 	AdminOnly           bool
+	BillingExclusive    bool
+	MonthlyCostLMT      int64
 	GateURL             string
 	SSHHost             string
 	SSHPort             int
@@ -454,4 +457,120 @@ type MCPAction struct {
 type MCPToolUsage struct {
 	Tool  string
 	Calls int
+}
+
+// --- Billing «Лимит» (Ł / LMT) ---
+
+type BillingSettings struct {
+	RequisitesText  string
+	ProfileShareBPS int
+	ServerShareBPS  int
+	TrafficShareBPS int
+	MarkupBPS       int
+	UpdatedAt       time.Time
+	UpdatedBy       string
+}
+
+type BillingAccount struct {
+	UserID                 string
+	BalanceLMT             int64
+	LastLowBalanceNoticeAt *time.Time
+	UpdatedAt              time.Time
+}
+
+type BillingTransaction struct {
+	ID         string
+	UserID     string
+	Kind       string // topup|charge|adjustment
+	AmountLMT  int64  // signed: topup > 0, charge < 0, adjustment any non-zero
+	Period     string // YYYY-MM for charges
+	ChargeDate string // YYYY-MM-DD for daily charge uniqueness
+	Comment    string
+	ActorID    string
+	CreatedAt  time.Time
+}
+
+type BillingPeriod struct {
+	Period              string
+	PlanGeneratedAt     *time.Time
+	EstimateGeneratedAt *time.Time
+}
+
+type BillingPlan struct {
+	UserID              string
+	Period              string
+	MonthlyAmountLMT    int64
+	DaysInMonth         int
+	ProfilesWithTraffic int
+	TrafficBytes        int64
+	FormulaJSON         string
+	CreatedAt           time.Time
+}
+
+type BillingEstimate struct {
+	UserID              string
+	Period              string
+	EstimatedMonthlyLMT int64
+	ProfilesWithTraffic int
+	TrafficBytes        int64
+	CreatedAt           time.Time
+}
+
+type BillingPaymentNotice struct {
+	ID            string
+	UserID        string
+	Login         string
+	AmountLMT     int64
+	Status        string // new|done|dismissed
+	CreatedAt     time.Time
+	ResolvedAt    *time.Time
+	ResolvedBy    string
+	TransactionID string
+}
+
+type BillingUserAccount struct {
+	UserID               string
+	Login                string
+	Role                 string
+	Status               string
+	BillingRole          string
+	BalanceLMT           int64
+	MonthlyAmountLMT     int64 // plan for current period, 0 if no plan
+	PlanProfiles         int
+	PlanTrafficBytes     int64
+	EstimateMonthlyLMT   int64 // 20th estimate for current period, 0 if none
+	EstimateProfiles     int
+	EstimateTrafficBytes int64
+}
+
+type UsageProfileTotal struct {
+	UserID    string
+	ProfileID string
+	Bytes     int64
+}
+
+type UsageCounterState struct {
+	NodeID       string
+	CredentialID string
+	RxBytes      int64
+	TxBytes      int64
+	Generation   string
+	CapturedAt   time.Time
+	UpdatedAt    time.Time
+}
+
+type UsageNodeStatus struct {
+	NodeID        string
+	LastSuccessAt *time.Time
+	LastError     string
+	UpdatedAt     time.Time
+}
+
+type BillingNodeCost struct {
+	NodeID           string
+	Slug             string
+	DisplayName      string
+	Enabled          bool
+	BillingExclusive bool
+	MonthlyCostLMT   int64
 }

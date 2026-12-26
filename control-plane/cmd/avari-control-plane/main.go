@@ -141,6 +141,8 @@ func cmdServe(args []string) error {
 	go a.RunHealthLoop(ctx)
 	go a.RunReconcileLoop(ctx)
 	go a.RunStepUpLoop(ctx)
+	go a.RunUsageLoop(ctx)
+	go a.RunBillingLoop(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

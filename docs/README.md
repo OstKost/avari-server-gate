@@ -57,7 +57,7 @@
 ## Решения и планы
 
 - [`adr/`](adr/) — архитектурные решения. Статус указан в самом ADR.
-- [`plans/billing.md`](plans/billing.md) — план биллинга в ₮ и учёта трафика по пользователям/профилям: модель из `avari-cluster`, Gate usage-контракт, CP ledger и этапы.
+- [`plans/billing.md`](plans/billing.md) — биллинг «Лимит» (Ł / LMT): дневные списания, настраиваемая формула/наценка/реквизиты, учёт трафика, API и UI.
 - [`plans/qeli-trusttunnel.md`](plans/qeli-trusttunnel.md) — план добавления Qeli и TrustTunnel: только Direct; Cascade с фильтрацией не входит в первый этап.
 - [`plans/awg-installer-resilience.md`](plans/awg-installer-resilience.md) — исторический план; реализация описана в [`awg-installer-resilience.md`](awg-installer-resilience.md).
 

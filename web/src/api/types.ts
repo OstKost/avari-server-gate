@@ -91,6 +91,54 @@ export type CascadeSwitchRequest = Schemas['CascadeSwitchRequest'];
 export type CascadeSwitchResponse = Schemas['CascadeSwitchResponse'];
 export type AuditEvent = Schemas['AuditEvent'];
 export type AuditListResponse = Schemas['AuditListResponse'];
+export type MyBillingResponse = Schemas['MyBillingResponse'];
+export type BillingTransaction = Schemas['BillingTransaction'];
+export type BillingPlan = Schemas['BillingPlan'];
+export type BillingEstimate = Schemas['BillingEstimate'];
+export type BillingNotice = Schemas['BillingNotice'];
+export type BillingNoticeResponse = Schemas['BillingNoticeResponse'];
+export type BillingPaymentNoticeRequest = Schemas['BillingPaymentNoticeRequest'];
+export type BillingSettings = Schemas['BillingSettings'];
+export type BillingSettingsUpdateRequest = Schemas['BillingSettingsUpdateRequest'];
+export type BillingTopupRequest = Schemas['BillingTopupRequest'];
+export type BillingAdjustRequest = Schemas['BillingAdjustRequest'];
+
+export interface BillingAdminUser {
+  user_id: string;
+  login: string;
+  role: string;
+  status: string;
+  billing_role: 'standard' | 'premium' | 'exclusive';
+  balance_lmt: number;
+  monthly_amount_lmt: number;
+  plan_profiles: number;
+  plan_traffic_bytes: number;
+  estimate_monthly_lmt: number;
+  estimate_profiles: number;
+  estimate_traffic_bytes: number;
+}
+
+export interface BillingAdminNode {
+  node_id: string;
+  slug: string;
+  display_name: string;
+  enabled: boolean;
+  billing_exclusive: boolean;
+  monthly_cost_lmt: number;
+}
+
+export interface AdminBillingOverview {
+  currency: string;
+  symbol: string;
+  period: string;
+  settings: BillingSettings;
+  monthly_cost_lmt: number;
+  nodes: BillingAdminNode[];
+  users: BillingAdminUser[];
+  notices: BillingNotice[];
+  usage_nodes: { node_id: string; last_success_at: string | null; last_error: string; updated_at: string }[];
+  preview: { total_lmt: number; charges: { user_id: string; monthly_amount_lmt: number; profiles_with_traffic: number; traffic_bytes: number }[] };
+}
 
 export const PROTOCOLS: Protocol[] = ['mieru', 'hy2', 'awg'];
 export const ROUTES: Route[] = ['direct', 'cascade'];

@@ -103,6 +103,7 @@ type Capabilities struct {
 	AWGDirectClients int      `json:"awg_direct_clients"`
 	VLESS            int      `json:"vless_clients"`
 	VLESSEmpty       int      `json:"vless_empty_clients"`
+	UsageCounters    int      `json:"usage_counters"`
 	GateVersion      string   `json:"gate_version"`
 	SupportedFormats []string `json:"supported_formats"`
 }
@@ -230,4 +231,20 @@ func ErrorCode(err error) string {
 		return "TRANSPORT_" + te.Class
 	}
 	return "TRANSPORT_ERROR"
+}
+
+type UsageEntry struct {
+	CredentialID string `json:"credential_id"`
+	Protocol     string `json:"protocol"`
+	Route        string `json:"route"`
+	RxBytes      int64  `json:"rx_bytes"`
+	TxBytes      int64  `json:"tx_bytes"`
+	UpdatedAt    string `json:"updated_at"`
+}
+
+type UsageSnapshot struct {
+	ContractVersion int          `json:"contract_version"`
+	Generation      string       `json:"generation"`
+	CapturedAt      string       `json:"captured_at"`
+	Entries         []UsageEntry `json:"entries"`
 }

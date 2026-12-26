@@ -32,6 +32,7 @@ export function AdminUsersPage() {
   const [search, setSearch] = useState('');
   const [editTarget, setEditTarget] = useState<AdminUser | null>(null);
   const [editRole, setEditRole] = useState<'user' | 'admin'>('user');
+  const [editBillingRole, setEditBillingRole] = useState<'standard' | 'premium' | 'exclusive'>('standard');
   const [editStatus, setEditStatus] = useState('active');
   const [editMaxActive, setEditMaxActive] = useState('');
   const [editMaxPerProtocol, setEditMaxPerProtocol] = useState('');
@@ -79,6 +80,7 @@ export function AdminUsersPage() {
   const openEdit = (user: AdminUser) => {
     setEditTarget(user);
     setEditRole(user.role);
+    setEditBillingRole(user.billing_role ?? 'standard');
     setEditStatus(user.status);
     setEditMaxActive(user.quota_override?.max_active_profiles?.toString() ?? '');
     setEditMaxPerProtocol(user.quota_override?.max_per_protocol?.toString() ?? '');
@@ -96,6 +98,7 @@ export function AdminUsersPage() {
         confirm: true,
         expected_revision: target.revision,
         role: editRole,
+        billing_role: editBillingRole,
         status: editStatus as AdminUser['status'],
         ...(maxActive !== null || maxPer !== null
           ? { quota_override: { max_active_profiles: maxActive, max_per_protocol: maxPer } }
@@ -344,6 +347,23 @@ export function AdminUsersPage() {
                 >
                   <option value="user">user</option>
                   <option value="admin">admin</option>
+                </select>
+              </div>
+            </div>
+            <div className="field">
+              <label className="field__label" htmlFor="edit-billing-role">
+                Тариф биллинга
+              </label>
+              <div className="select-wrap">
+                <select
+                  className="select"
+                  id="edit-billing-role"
+                  value={editBillingRole}
+                  onChange={(e) => setEditBillingRole(e.target.value as typeof editBillingRole)}
+                >
+                  <option value="standard">Стандарт</option>
+                  <option value="premium">Премиум</option>
+                  <option value="exclusive">Эксклюзив</option>
                 </select>
               </div>
             </div>

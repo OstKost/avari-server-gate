@@ -60,6 +60,15 @@ type Cascade struct {
 	LastSwitch map[string]any      `json:"last_switch,omitempty"`
 }
 
+type UsageEntry struct {
+	CredentialID string `json:"credential_id"`
+	Protocol     string `json:"protocol"`
+	Route        string `json:"route"`
+	RxBytes      int64  `json:"rx_bytes"`
+	TxBytes      int64  `json:"tx_bytes"`
+	UpdatedAt    string `json:"updated_at"`
+}
+
 type Server struct {
 	mu          sync.Mutex
 	Credentials map[string]*Credential
@@ -73,9 +82,12 @@ type Server struct {
 	DropReplyNext       bool
 	DropNextOps         map[string]bool // operation type to drop next reply
 
-	SecretCalls int
-	RevokeCalls int
-	CapCalls    int
+	SecretCalls     int
+	RevokeCalls     int
+	CapCalls        int
+	UsageGeneration string
+	UsageCapturedAt string
+	UsageEntries    []UsageEntry
 }
 
 func New() *Server {
@@ -136,11 +148,29 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		writeJSON(w, 200, map[string]any{
 			"credential_api": 1, "hysteria_http_auth": 1, "mieru_cascade": 1, "awg_pools": 1,
-			"cascade": 1, "awg_direct_clients": 1, "vless_clients": 1, "vless_empty_clients": 1,
+			"cascade": 1, "awg_direct_clients": 1, "vless_clients": 1, "vless_empty_clients": 1, "usage_counters": 1,
 			"gate_version": "fake-1.1.0", "supported_formats": []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf"},
 		})
 	case r.Method == http.MethodGet && path == "/v1/status":
 		writeJSON(w, 200, map[string]any{"ok": true})
+	case r.Method == http.MethodGet && path == "/v1/usage":
+		s.mu.Lock()
+		gen := s.UsageGeneration
+		if gen == "" {
+			gen = "fake-usage-gen"
+		}
+		entries := append([]UsageEntry(nil), s.UsageEntries...)
+		captured := s.UsageCapturedAt
+		s.mu.Unlock()
+		if captured == "" {
+			captured = nowS()
+		}
+		writeJSON(w, 200, map[string]any{
+			"contract_version": 1,
+			"generation":       gen,
+			"captured_at":      captured,
+			"entries":          entries,
+		})
 	case r.Method == http.MethodGet && path == "/v1/cascades":
 		s.mu.Lock()
 		list := make([]*Cascade, 0, len(s.Cascades))

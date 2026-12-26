@@ -55,7 +55,9 @@ Gate API слушает только loopback и требует Bearer-токе�
 |---|---|
 | `control-plane/cmd/avari-control-plane/` | CLI: serve, migrate, admin, node, keys, init |
 | `control-plane/internal/app/` | HTTP API, auth, профили, availability, outbox, reconcile, админка, Bot/MCP API |
-| `control-plane/internal/gate/` | SSH/HTTP-транспорт до Gate, circuit breaker, идемпотентные операции |
+| `control-plane/internal/gate/` | SSH/HTTP-транспорт до Gate, circuit breaker, идемпотентные операции, `GetUsage` |
+| `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
+| `control-plane/internal/app/billing*.go` | Баланс, дневные списания, пополнения, реквизиты, usage poller, биллинг-API |
 | `control-plane/internal/store/` | Доменные типы и интерфейс Store; SQLite WAL в `store/sqlite` |
 | `control-plane/migrations/` | Встроенные миграции `0001_init` … `0006_mcp_agent` |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов |
@@ -68,6 +70,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 - **Общий Credential API:** CP создаёт/ротирует/отзывает credential через Gate; Gate хранит метаданные и секреты локально, обновляет конфиг нужного протокола и отдаёт секрет только по отдельному запросу с `no-store`.
 - **Cascade:** CP/оператор задаёт версионируемое состояние через `/v1/cascades*`; Gate хранит намерение в durable state, применяет Exit через actuator и подтверждает только наблюдением. Split-политика валидируется/вычисляется, но реальная per-adapter split-маршрутизация остаётся ограничением.
 - **Control Plane:** Web/TMA/бот/MCP → CP API → профиль и операция в outbox → идемпотентный вызов Gate по SSH → наблюдение и аудит. Секреты профилей в CP не хранятся.
+- **Биллинг и трафик:** CP опрашивает `GET /v1/usage` узлов → `usage_counter_state`/`usage_daily`; 1-го числа фиксирует план по прошлому месяцу и ежедневно списывает Ł, 20-го сохраняет оценку; реквизиты/формула/наценка/стоимость серверов настраиваются в админке. Пользователь видит только баланс и примерные факторы расчёта без формулы.
 
 ## Безопасность и пути
 

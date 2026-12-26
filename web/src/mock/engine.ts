@@ -30,6 +30,7 @@ import { guessDevice, nextProfileName } from '../components/portal/names';
 import {
   createInitialState,
   EXAMPLE_PASSWORDS,
+  IDS,
   type MockAccessToken,
   type MockNode,
   type MockOperation,
@@ -381,6 +382,9 @@ export class MockControlPlane {
       if (method === 'POST' && path === '/v1/me/mcp/tokens') return this.handleCreateMcpToken(req, ctx);
       let mm = path.match(/^\/v1\/me\/mcp\/tokens\/([^/]+)$/);
       if (method === 'DELETE' && mm) return this.handleRevokeMcpToken(req, ctx, decodeURIComponent(mm[1]!));
+      if (method === 'GET' && path === '/v1/me/billing') return this.handleGetMyBilling(req, ctx);
+      if (method === 'GET' && path === '/v1/me/billing/explanation') return this.handleGetMyBillingExplanation(req, ctx);
+      if (method === 'POST' && path === '/v1/me/billing/payment-notices') return this.handleCreateMyBillingNotice(req, ctx);
       if (method === 'GET' && path === '/v1/me/mcp/actions') return this.handleListMcpActions(req, ctx);
       mm = path.match(/^\/v1\/me\/mcp\/actions\/([^/]+)\/approve$/);
       if (method === 'POST' && mm) return this.handleApproveMcpAction(req, ctx, decodeURIComponent(mm[1]!));
@@ -435,6 +439,18 @@ export class MockControlPlane {
       if (method === 'POST' && m) return this.handleAdminSwitchCascadeExit(req, ctx, decodeURIComponent(m[1]!));
       if (method === 'GET' && path === '/v1/admin/operations') return this.handleAdminListOperations(req, ctx);
       if (method === 'GET' && path === '/v1/admin/audit') return this.handleAdminListAudit(req, ctx);
+      if (method === 'GET' && path === '/v1/admin/billing/overview') return this.handleAdminBillingOverview(req, ctx);
+      m = path.match(/^\/v1\/admin\/billing\/users\/([^/]+)$/);
+      if (method === 'GET' && m) return this.handleAdminBillingUser(req, ctx, decodeURIComponent(m[1]!));
+      if (method === 'PUT' && path === '/v1/admin/billing/settings') return this.handleAdminBillingSettings(req, ctx);
+      m = path.match(/^\/v1\/admin\/billing\/users\/([^/]+)\/topup$/);
+      if (method === 'POST' && m) return this.handleAdminBillingTopup(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/billing\/users\/([^/]+)\/adjust$/);
+      if (method === 'POST' && m) return this.handleAdminBillingAdjust(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/billing\/notices\/([^/]+)\/confirm$/);
+      if (method === 'POST' && m) return this.handleAdminBillingNoticeConfirm(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/billing\/notices\/([^/]+)\/dismiss$/);
+      if (method === 'POST' && m) return this.handleAdminBillingNoticeDismiss(req, ctx, decodeURIComponent(m[1]!));
       if (method === 'GET' && path === '/v1/admin/mcp/overview') return this.handleAdminMcpOverview(req, ctx);
       let mc = path.match(/^\/v1\/admin\/mcp\/tokens\/([^/]+)\/revoke$/);
       if (method === 'POST' && mc) return this.handleAdminRevokeMcpToken(req, ctx, decodeURIComponent(mc[1]!));
@@ -448,6 +464,272 @@ export class MockControlPlane {
   // ---------------------------------------------------------------------------
   // Low-level helpers
   // ---------------------------------------------------------------------------
+
+  private billingState() {
+    if (!this.state.billing) {
+      this.state.billing = {
+        requisites_text: 'СБП по номеру: +7 (900) 000-00-00',
+        profile_share_bps: 3750,
+        server_share_bps: 3750,
+        traffic_share_bps: 2500,
+        markup_bps: 5000,
+        balances: {},
+        notices: [],
+        transactions: {},
+      };
+    }
+    return this.state.billing;
+  }
+
+  private billingNoticePublic(n: { id: string; user_id: string; amount_lmt: number; status: string; created_at: string; resolved_at: string | null; resolved_by: string; transaction_id: string }) {
+    const user = this.userById(n.user_id);
+    return { ...n, login: user?.login ?? '' };
+  }
+
+  private billingSettingsPublic() {
+    const b = this.billingState();
+    return {
+      currency: 'LMT',
+      symbol: 'Ł',
+      requisites_text: b.requisites_text,
+      profile_share_bps: b.profile_share_bps,
+      server_share_bps: b.server_share_bps,
+      traffic_share_bps: b.traffic_share_bps,
+      markup_bps: b.markup_bps,
+      markup_percent: b.markup_bps / 100,
+      updated_at: this.iso(),
+      updated_by: IDS.admin,
+    };
+  }
+
+  private billingTransactionsFor(userId: string) {
+    return (this.billingState().transactions[userId] ?? []).map((t) => ({ ...t, id: t.id }));
+  }
+
+  private handleGetMyBilling(req: MockRequest, ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    if (auth.user.status !== 'active') return this.error(403, 'APPROVAL_REQUIRED', 'Account approval is required', { requestId: ctx.requestId });
+    const b = this.billingState();
+    const balance = b.balances[auth.user.user_id] ?? 0;
+    const role = auth.user.billing_role ?? 'standard';
+    const notices = b.notices.filter((n) => n.user_id === auth.user.user_id).slice().reverse().map((n) => this.billingNoticePublic(n));
+    const transactions = this.billingTransactionsFor(auth.user.user_id);
+    const profiles = this.state.profiles.filter((p) => p.user_id === auth.user.user_id && p.base_status !== 'revoked' && p.base_status !== 'failed').length;
+    const activePlan = role === 'standard' || role === 'premium';
+    const monthly = activePlan ? 300 : 0;
+    const daily = activePlan ? 10 : 0;
+    const estimate = activePlan ? { period: this.iso().slice(0, 7), estimated_monthly_lmt: 280, estimated_daily_lmt: 9, profiles_with_traffic: profiles, traffic_bytes: 2375000000, created_at: this.iso() } : null;
+    return this.json(200, {
+      currency: 'LMT',
+      symbol: 'Ł',
+      balance_lmt: balance,
+      billing_role: role,
+      requisites_text: b.requisites_text,
+      current_period: this.iso().slice(0, 7),
+      plan: activePlan ? { period: this.iso().slice(0, 7), monthly_amount_lmt: monthly, daily_amount_lmt: daily, profiles_with_traffic: profiles, traffic_bytes: 1073741824, created_at: this.iso() } : null,
+      estimate,
+      days_left: daily > 0 ? (balance <= 0 ? 0 : Math.floor(balance / daily)) : null,
+      low_balance: activePlan && (balance <= 0 || (daily > 0 && Math.floor(balance / daily) <= 7)),
+      explanation: {
+        profiles_with_traffic: profiles,
+        traffic_bytes: 1073741824,
+        server_share_note: 'Стоимость общих серверов распределяется между пользователями',
+        note: 'Точная сумма появится после закрытия периода; расчёт учитывает ваши профили, трафик и общую долю серверов',
+      },
+      transactions,
+      notices,
+    });
+  }
+
+  private handleGetMyBillingExplanation(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const resp = this.handleGetMyBilling(req, _ctx);
+    if (resp.status !== 200 || !isRecord(resp.body)) return resp;
+    return this.json(200, {
+      currency: resp.body.currency,
+      symbol: resp.body.symbol,
+      current_period: resp.body.current_period,
+      explanation: resp.body.explanation,
+      estimate: resp.body.estimate,
+    });
+  }
+
+  private handleCreateMyBillingNotice(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    if (auth.user.status !== 'active') return this.error(403, 'APPROVAL_REQUIRED', 'Account approval is required', { requestId: ctx.requestId });
+    return this.withIdempotency(auth, { method: ctx.method, path: ctx.path, body: ctx.body, requestId: ctx.requestId }, req, () => {
+      const body = ctx.body;
+      const amount = isRecord(body) && typeof body.amount_lmt === 'number' ? body.amount_lmt : NaN;
+      if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) {
+        return this.error(400, 'VALIDATION_ERROR', 'amount_lmt must be positive integer', { requestId: ctx.requestId });
+      }
+      const b = this.billingState();
+      if (b.notices.some((n) => n.user_id === auth.user.user_id && n.status === 'new')) {
+        return this.error(409, 'PAYMENT_NOTICE_PENDING', 'Уже есть отправленное сообщение о пополнении', { requestId: ctx.requestId });
+      }
+      const notice = {
+        id: this.nextUuid(), user_id: auth.user.user_id, amount_lmt: amount, status: 'new' as const,
+        created_at: this.iso(), resolved_at: null, resolved_by: '', transaction_id: '',
+      };
+      b.notices.push(notice);
+      return this.json(201, { notice: this.billingNoticePublic(notice) });
+    });
+  }
+
+  private handleAdminBillingOverview(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const b = this.billingState();
+    const users = this.state.users.filter((u) => u.role === 'user').map((u) => {
+      const balance = b.balances[u.user_id] ?? 0;
+      const role = u.billing_role ?? 'standard';
+      const activePlan = role === 'standard' || role === 'premium';
+      return {
+        user_id: u.user_id, login: u.login, role: u.role, status: u.status, billing_role: role,
+        balance_lmt: balance, monthly_amount_lmt: activePlan ? 300 : 0, plan_profiles: 2,
+        plan_traffic_bytes: 1073741824, estimate_monthly_lmt: activePlan ? 280 : 0,
+        estimate_profiles: 2, estimate_traffic_bytes: 2375000000,
+      };
+    });
+    const nodes = this.state.nodes.map((n) => ({
+      node_id: n.node_id, slug: n.slug, display_name: n.display_name, enabled: n.enabled,
+      billing_exclusive: !!n.billing_exclusive, monthly_cost_lmt: n.monthly_cost_lmt ?? (n.admin_only ? 0 : 500),
+    }));
+    const cost = nodes.filter((n) => !n.billing_exclusive).reduce((sum, n) => sum + n.monthly_cost_lmt, 0);
+    const total = users.reduce((sum, u) => sum + u.monthly_amount_lmt, 0);
+    return this.json(200, {
+      currency: 'LMT', symbol: 'Ł', period: this.iso().slice(0, 7), settings: this.billingSettingsPublic(),
+      monthly_cost_lmt: cost, nodes, users,
+      notices: b.notices.slice().reverse().map((n) => this.billingNoticePublic(n)),
+      usage_nodes: [],
+      preview: { total_lmt: total, charges: users.map((u) => ({ user_id: u.user_id, monthly_amount_lmt: u.monthly_amount_lmt, profiles_with_traffic: u.plan_profiles, traffic_bytes: u.plan_traffic_bytes })) },
+    });
+  }
+
+  private handleAdminBillingUser(req: MockRequest, ctx: { requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const user = this.userById(userId);
+    if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+    const b = this.billingState();
+    return this.json(200, {
+      user_id: user.user_id, login: user.login, role: user.role, status: user.status,
+      billing_role: user.billing_role ?? 'standard', balance_lmt: b.balances[user.user_id] ?? 0,
+      transactions: this.billingTransactionsFor(user.user_id),
+      notices: b.notices.filter((n) => n.user_id === user.user_id).map((n) => this.billingNoticePublic(n)),
+    });
+  }
+
+  private handleAdminBillingSettings(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = ctx.body;
+      if (!isRecord(body)) return this.error(400, 'VALIDATION_ERROR', 'Invalid body', { requestId: ctx.requestId });
+      const b = this.billingState();
+      const p = typeof body.profile_share_bps === 'number' ? body.profile_share_bps : b.profile_share_bps;
+      const s = typeof body.server_share_bps === 'number' ? body.server_share_bps : b.server_share_bps;
+      const t = typeof body.traffic_share_bps === 'number' ? body.traffic_share_bps : b.traffic_share_bps;
+      const m = typeof body.markup_bps === 'number' ? body.markup_bps : b.markup_bps;
+      if (p < 0 || s < 0 || t < 0 || p + s + t !== 10000 || m < 0) {
+        return this.error(400, 'INVALID_FORMULA', 'Некорректные доли или наценка', { requestId: ctx.requestId });
+      }
+      if (body.requisites_text !== undefined) {
+        if (typeof body.requisites_text !== 'string' || body.requisites_text.length > 4000) {
+          return this.error(400, 'VALIDATION_ERROR', 'requisites_text is too long', { requestId: ctx.requestId });
+        }
+        b.requisites_text = body.requisites_text;
+      }
+      b.profile_share_bps = p; b.server_share_bps = s; b.traffic_share_bps = t; b.markup_bps = m;
+      return this.json(200, this.billingSettingsPublic());
+    });
+  }
+
+  private handleAdminBillingTopup(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = isRecord(ctx.body) ? ctx.body : {};
+      const amount = typeof body.amount_lmt === 'number' ? body.amount_lmt : NaN;
+      if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) return this.error(400, 'VALIDATION_ERROR', 'Invalid amount', { requestId: ctx.requestId });
+      const user = this.userById(userId);
+      if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+      const b = this.billingState();
+      b.balances[userId] = (b.balances[userId] ?? 0) + amount;
+      const tx = { id: this.nextUuid(), kind: 'topup' as const, amount_lmt: amount, period: '', charge_date: '', comment: typeof body.comment === 'string' ? body.comment : '', created_at: this.iso() };
+      (b.transactions[userId] ??= []).unshift(tx);
+      return this.json(200, { user_id: userId, login: user.login, balance_lmt: b.balances[userId], transaction: tx });
+    });
+  }
+
+  private handleAdminBillingAdjust(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const body = ctx.body;
+      const amount = isRecord(body) && typeof body.amount_lmt === 'number' ? body.amount_lmt : NaN;
+      const comment = isRecord(body) && typeof body.comment === 'string' ? body.comment.trim() : '';
+      if (!Number.isInteger(amount) || amount === 0) return this.error(400, 'VALIDATION_ERROR', 'Invalid amount', { requestId: ctx.requestId });
+      if (!comment) return this.error(400, 'VALIDATION_ERROR', 'comment is required', { requestId: ctx.requestId });
+      const user = this.userById(userId);
+      if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found', { requestId: ctx.requestId });
+      const b = this.billingState();
+      b.balances[userId] = (b.balances[userId] ?? 0) + amount;
+      const tx = { id: this.nextUuid(), kind: 'adjustment' as const, amount_lmt: amount, period: '', charge_date: '', comment, created_at: this.iso() };
+      (b.transactions[userId] ??= []).unshift(tx);
+      return this.json(200, { user_id: userId, login: user.login, balance_lmt: b.balances[userId], transaction: tx });
+    });
+  }
+
+  private handleAdminBillingNoticeConfirm(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, noticeId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const b = this.billingState();
+      const notice = b.notices.find((n) => n.id === noticeId);
+      if (!notice) return this.error(404, 'NOTICE_NOT_FOUND', 'Notice not found', { requestId: ctx.requestId });
+      if (notice.status !== 'new') return this.error(409, 'NOTICE_ALREADY_RESOLVED', 'Сообщение уже обработано', { requestId: ctx.requestId });
+      b.balances[notice.user_id] = (b.balances[notice.user_id] ?? 0) + notice.amount_lmt;
+      const tx = { id: this.nextUuid(), kind: 'topup' as const, amount_lmt: notice.amount_lmt, period: '', charge_date: '', comment: 'Пополнение по сообщению пользователя', created_at: this.iso() };
+      (b.transactions[notice.user_id] ??= []).unshift(tx);
+      notice.status = 'done'; notice.resolved_at = this.iso(); notice.resolved_by = guard.auth.user.user_id; notice.transaction_id = tx.id;
+      return this.json(200, { notice: this.billingNoticePublic(notice), balance_lmt: b.balances[notice.user_id], transaction: tx });
+    });
+  }
+
+  private handleAdminBillingNoticeDismiss(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, noticeId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const confirm = this.requireConfirm(ctx.body);
+    if (confirm) return confirm;
+    return this.withIdempotency(guard.auth, ctx, req, () => {
+      const b = this.billingState();
+      const notice = b.notices.find((n) => n.id === noticeId);
+      if (!notice) return this.error(404, 'NOTICE_NOT_FOUND', 'Notice not found', { requestId: ctx.requestId });
+      if (notice.status !== 'new') return this.error(409, 'NOTICE_ALREADY_RESOLVED', 'Сообщение уже обработано', { requestId: ctx.requestId });
+      notice.status = 'dismissed'; notice.resolved_at = this.iso(); notice.resolved_by = guard.auth.user.user_id;
+      return this.json(200, { notice: this.billingNoticePublic(notice) });
+    });
+  }
 
   private ms(): number {
     return this.now();
@@ -753,6 +1035,7 @@ export class MockControlPlane {
       user_id: user.user_id,
       login: user.login,
       role: user.role,
+      billing_role: user.billing_role ?? 'standard',
       status: user.status,
       telegram: {
         linked: user.telegram_user_id !== null,
@@ -778,6 +1061,7 @@ export class MockControlPlane {
       active_profiles: activeProfiles,
       session_count: sessionCount,
       last_login_at: user.last_login_at,
+      balance_lmt: this.billingState().balances[user.user_id] ?? 0,
       ...(user.quota_override ? { quota_override: user.quota_override } : {}),
     };
   }
@@ -885,6 +1169,8 @@ export class MockControlPlane {
       country: node.country,
       enabled: node.enabled,
       admin_only: node.admin_only,
+      billing_exclusive: !!node.billing_exclusive,
+      monthly_cost_lmt: node.monthly_cost_lmt ?? 0,
       health: {
         state: node.health_state,
         gate_reachable: node.gate_reachable,
@@ -3013,6 +3299,12 @@ export class MockControlPlane {
         return this.error(409, 'VALIDATION_ERROR', 'Admin cannot demote own account in mock', { requestId: ctx.requestId });
       }
       if (body.role !== undefined) user.role = body.role as 'user' | 'admin';
+      if (body.billing_role !== undefined) {
+        if (!['standard', 'premium', 'exclusive'].includes(String(body.billing_role))) {
+          return this.error(400, 'VALIDATION_ERROR', 'Invalid billing_role', { requestId: ctx.requestId });
+        }
+        user.billing_role = body.billing_role as MockUser['billing_role'];
+      }
       if (body.status !== undefined) user.status = body.status as MockUser['status'];
       if (body.quota_override !== undefined) {
         if (body.quota_override === null) user.quota_override = null;
@@ -3164,6 +3456,16 @@ export class MockControlPlane {
       if (body.enabled !== undefined) {
         if (typeof body.enabled !== 'boolean') return this.error(400, 'VALIDATION_ERROR', 'enabled must be boolean', { requestId: ctx.requestId });
         node.enabled = body.enabled;
+      }
+      if (body.billing_exclusive !== undefined) {
+        if (typeof body.billing_exclusive !== 'boolean') return this.error(400, 'VALIDATION_ERROR', 'billing_exclusive must be boolean', { requestId: ctx.requestId });
+        node.billing_exclusive = body.billing_exclusive;
+      }
+      if (body.monthly_cost_lmt !== undefined) {
+        if (typeof body.monthly_cost_lmt !== 'number' || body.monthly_cost_lmt < 0) {
+          return this.error(400, 'VALIDATION_ERROR', 'monthly_cost_lmt must be non-negative', { requestId: ctx.requestId });
+        }
+        node.monthly_cost_lmt = Math.floor(body.monthly_cost_lmt);
       }
       if (body.admin_only !== undefined) {
         if (typeof body.admin_only !== 'boolean') return this.error(400, 'VALIDATION_ERROR', 'admin_only must be boolean', { requestId: ctx.requestId });

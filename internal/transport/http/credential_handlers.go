@@ -83,7 +83,7 @@ func writeCredentialServiceError(w http.ResponseWriter, r *http.Request, err err
 }
 
 func (s *Server) handleCapabilitiesWithCredentials(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]int{
+	caps := map[string]int{
 		"credential_api":      service.CredentialAPIv1,
 		"hysteria_http_auth":  service.HysteriaHTTPAuthv1,
 		"mieru_cascade":       service.MieruCascadeAPIV1,
@@ -92,7 +92,11 @@ func (s *Server) handleCapabilitiesWithCredentials(w http.ResponseWriter, r *htt
 		"awg_direct_clients":  1,
 		"vless_clients":       1,
 		"vless_empty_clients": 1,
-	})
+	}
+	if s.cfg.UsageCtl != nil {
+		caps["usage_counters"] = service.UsageCountersV1
+	}
+	writeJSON(w, http.StatusOK, caps)
 }
 
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {

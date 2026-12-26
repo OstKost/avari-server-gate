@@ -57,6 +57,7 @@
 | `awg_direct_clients` | Standalone lifecycle клиентов AWG Direct |
 | `vless_clients` | Per-client lifecycle VLESS |
 | `vless_empty_clients` | Контракт пустого/неименованного VLESS-контура |
+| `usage_counters` | Версия кумулятивных счётчиков трафика по credential (`GET /v1/usage`) |
 
 Capability не является доказательством здоровья конкретного узла или установленного бинарника: readiness протокола проверяется отдельно (сервис, конфиг, фактическое подключение или экспорт).
 

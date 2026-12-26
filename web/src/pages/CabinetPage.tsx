@@ -7,7 +7,7 @@ import { ArchitectureView } from '../components/lk/ArchitectureView';
 import { BillingView } from '../components/lk/BillingView';
 import { KeysView } from '../components/lk/KeysView';
 import { LkShell, type LkView } from '../components/lk/LkShell';
-import { DetailsSheet, PaySheet, ProfileSheet } from '../components/lk/LkSheets';
+import { DetailsSheet, ProfileSheet } from '../components/lk/LkSheets';
 import { CreateKeySheet } from '../components/portal/CreateKeySheet';
 import { SecretSheet } from '../components/portal/SecretSheet';
 import { usePortal, useProfileSecret } from '../components/portal/usePortal';
@@ -32,7 +32,6 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
   const [createOpen, setCreateOpen] = useState(false);
   const [createTitle, setCreateTitle] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
-  const [payOpen, setPayOpen] = useState(false);
   const [detailsId, setDetailsId] = useState<string | null>(initialDetailProfileId ?? null);
   const [externalProfile, setExternalProfile] = useState<Profile | null>(null);
   const [externalError, setExternalError] = useState<unknown>(null);
@@ -192,7 +191,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
       />,
     );
   } else if (view === 'billing') {
-    feed.push(<BillingView key="billing" user={user} onPay={() => setPayOpen(true)} />);
+    feed.push(<BillingView key="billing" user={user} />);
   }
 
   return (
@@ -266,7 +265,6 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
       )}
 
       <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} user={user} onLogout={handleLogout} />
-      <PaySheet open={payOpen} onClose={() => setPayOpen(false)} user={user} />
 
       {confirmAction && (
         <ConfirmDialog

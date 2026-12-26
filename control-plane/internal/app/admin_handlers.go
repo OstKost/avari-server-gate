@@ -441,6 +441,7 @@ func (a *App) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		Confirm          bool    `json:"confirm"`
 		ExpectedRevision int64   `json:"expected_revision"`
 		Role             *string `json:"role"`
+		BillingRole      *string `json:"billing_role"`
 		Status           *string `json:"status"`
 		QuotaOverride    *struct {
 			MaxActiveProfiles *int `json:"max_active_profiles"`
@@ -462,6 +463,10 @@ func (a *App) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Status != nil && !validUserStatus(*req.Status) {
 		a.writeError(w, r, badRequest("invalid status"))
+		return
+	}
+	if req.BillingRole != nil && !validBillingRole(*req.BillingRole) {
+		a.writeError(w, r, badRequest("invalid billing_role"))
 		return
 	}
 	if req.QuotaOverride != nil {
@@ -495,6 +500,9 @@ func (a *App) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			oldRev := u.Revision
 			if req.Role != nil {
 				u.Role = *req.Role
+			}
+			if req.BillingRole != nil {
+				u.BillingRole = *req.BillingRole
 			}
 			if req.Status != nil {
 				u.Status = *req.Status
@@ -535,7 +543,7 @@ func (a *App) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		u, _ := a.Store.GetUserByID(ctx, userID)
 		a.audit(ctx, r, ac, "admin.user.updated", "user", userID, "", "success", auditMeta{
-			"role": u.Role, "status": u.Status,
+			"role": u.Role, "billing_role": u.BillingRole, "status": u.Status,
 		})
 		return http.StatusOK, a.adminUserJSON(ctx, u), "", nil
 	})
@@ -689,6 +697,8 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 		GateExitID       *string `json:"gate_exit_id"`
 		Enabled          *bool   `json:"enabled"`
 		AdminOnly        *bool   `json:"admin_only"`
+		BillingExclusive *bool   `json:"billing_exclusive"`
+		MonthlyCostLMT   *int64  `json:"monthly_cost_lmt"`
 	}
 	body, e := decodeJSONBody(r, &req, false)
 	if e != nil {
@@ -715,6 +725,10 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		gateExitID = &v
+	}
+	if req.MonthlyCostLMT != nil && (*req.MonthlyCostLMT < 0 || *req.MonthlyCostLMT > 1_000_000_000) {
+		a.writeError(w, r, badRequest("monthly_cost_lmt must be between 0 and 1000000000"))
+		return
 	}
 	if !a.requireStepUp(w, r, ac, req.Confirm) {
 		return
@@ -750,6 +764,12 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 			if req.AdminOnly != nil {
 				n.AdminOnly = *req.AdminOnly
 			}
+			if req.BillingExclusive != nil {
+				n.BillingExclusive = *req.BillingExclusive
+			}
+			if req.MonthlyCostLMT != nil {
+				n.MonthlyCostLMT = *req.MonthlyCostLMT
+			}
 			n.Revision++
 			n.UpdatedAt = now
 			if err := tx.UpdateNode(ctx, n, oldRev); err != nil {
@@ -772,6 +792,7 @@ func (a *App) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) {
 			"display_name": nw.Node.DisplayName, "country": nw.Node.Country,
 			"gate_exit_id": nw.Node.GateExitID,
 			"enabled":      nw.Node.Enabled, "admin_only": nw.Node.AdminOnly,
+			"billing_exclusive": nw.Node.BillingExclusive, "monthly_cost_lmt": nw.Node.MonthlyCostLMT,
 		})
 		return http.StatusOK, a.nodeJSON(ctx, *nw), "", nil
 	})

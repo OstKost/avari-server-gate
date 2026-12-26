@@ -1304,6 +1304,176 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Баланс «Лимит» (Ł / LMT), примерный расчёт и история */
+        get: operations["getMyBilling"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/billing/explanation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Примерное объяснение расчёта без формулы */
+        get: operations["getMyBillingExplanation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/billing/payment-notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сообщить администратору о пополнении (одна сумма и кнопка) */
+        post: operations["createMyBillingPaymentNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Обзор биллинга для администратора */
+        get: operations["adminBillingOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Баланс и история пользователя */
+        get: operations["adminBillingUser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Настроить реквизиты, доли формулы и наценку */
+        put: operations["adminUpdateBillingSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/users/{user_id}/topup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Пополнить баланс пользователя */
+        post: operations["adminBillingTopup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/users/{user_id}/adjust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ручная корректировка баланса */
+        post: operations["adminBillingAdjust"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/notices/{notice_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подтвердить сообщение о пополнении */
+        post: operations["adminBillingNoticeConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/notices/{notice_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отклонить сообщение о пополнении */
+        post: operations["adminBillingNoticeDismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1332,7 +1502,7 @@ export interface components {
          * @description Машиночитаемый код ошибки.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "MCP_TOKEN_NOT_FOUND" | "MCP_ACTION_NOT_FOUND" | "MCP_ACTION_EXPIRED" | "MCP_ACTION_CONFLICT" | "MCP_PENDING_LIMIT" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "TELEGRAM_DELIVERY_FAILED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "MCP_TOKEN_NOT_FOUND" | "MCP_ACTION_NOT_FOUND" | "MCP_ACTION_EXPIRED" | "MCP_ACTION_CONFLICT" | "MCP_PENDING_LIMIT" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "TELEGRAM_DELIVERY_FAILED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "PAYMENT_NOTICE_PENDING" | "NOTICE_NOT_FOUND" | "NOTICE_ALREADY_RESOLVED" | "INVALID_FORMULA" | "INTERNAL_ERROR";
         ErrorResponse: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -1396,6 +1566,129 @@ export interface components {
             login: string;
             password: string;
         };
+        BillingTransaction: {
+            id: string;
+            /** @enum {string} */
+            kind: "topup" | "charge" | "adjustment";
+            /** Format: int64 */
+            amount_lmt: number;
+            period?: string;
+            charge_date?: string;
+            comment?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        BillingPlan: {
+            period: string;
+            /** Format: int64 */
+            monthly_amount_lmt: number;
+            /** Format: int64 */
+            daily_amount_lmt: number;
+            profiles_with_traffic?: number;
+            /** Format: int64 */
+            traffic_bytes?: number;
+            /** Format: date-time */
+            created_at?: string;
+        };
+        BillingEstimate: {
+            period: string;
+            /** Format: int64 */
+            estimated_monthly_lmt: number;
+            /** Format: int64 */
+            estimated_daily_lmt: number;
+            profiles_with_traffic?: number;
+            /** Format: int64 */
+            traffic_bytes?: number;
+            /** Format: date-time */
+            created_at?: string;
+        };
+        BillingNotice: {
+            id: string;
+            user_id: string;
+            login?: string;
+            /** Format: int64 */
+            amount_lmt: number;
+            /** @enum {string} */
+            status: "new" | "done" | "dismissed";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at?: string | null;
+            resolved_by?: string;
+            transaction_id?: string;
+        };
+        BillingNoticeResponse: {
+            notice: components["schemas"]["BillingNotice"];
+        };
+        MyBillingResponse: {
+            /** @example LMT */
+            currency: string;
+            /** @example Ł */
+            symbol: string;
+            /** Format: int64 */
+            balance_lmt: number;
+            /** @enum {string} */
+            billing_role: "standard" | "premium" | "exclusive";
+            requisites_text: string;
+            current_period: string;
+            plan?: components["schemas"]["BillingPlan"] | null;
+            estimate?: components["schemas"]["BillingEstimate"] | null;
+            days_left?: number | null;
+            low_balance: boolean;
+            explanation: {
+                profiles_with_traffic: number;
+                /** Format: int64 */
+                traffic_bytes: number;
+                server_share_note: string;
+                note: string;
+            };
+            transactions: components["schemas"]["BillingTransaction"][];
+            notices: components["schemas"]["BillingNotice"][];
+        };
+        BillingSettings: {
+            currency: string;
+            symbol: string;
+            requisites_text: string;
+            profile_share_bps: number;
+            server_share_bps: number;
+            traffic_share_bps: number;
+            markup_bps: number;
+            markup_percent: number;
+            /** Format: date-time */
+            updated_at?: string;
+            updated_by?: string;
+        };
+        BillingPaymentNoticeRequest: {
+            /** Format: int64 */
+            amount_lmt: number;
+        };
+        BillingSettingsUpdateRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+            requisites_text?: string;
+            profile_share_bps?: number;
+            server_share_bps?: number;
+            traffic_share_bps?: number;
+            markup_bps?: number;
+        };
+        BillingConfirmRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+        };
+        BillingTopupRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+            /** Format: int64 */
+            amount_lmt: number;
+            comment?: string;
+        };
+        BillingAdjustRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+            /** Format: int64 */
+            amount_lmt: number;
+            comment: string;
+        };
         User: {
             /**
              * Format: uuid
@@ -1406,6 +1699,8 @@ export interface components {
             login: string;
             /** @enum {string} */
             role: "user" | "admin";
+            /** @enum {string} */
+            billing_role?: "standard" | "premium" | "exclusive";
             status: components["schemas"]["UserStatus"];
             telegram?: components["schemas"]["TelegramBinding"];
             quotas?: components["schemas"]["QuotaSummary"];
@@ -1426,6 +1721,8 @@ export interface components {
             /** Format: date-time */
             last_login_at?: string | null;
             quota_override?: components["schemas"]["QuotaOverride"];
+            /** @example 500 */
+            balance_lmt?: number;
         };
         TelegramBinding: {
             /** @example false */
@@ -1772,6 +2069,8 @@ export interface components {
             expected_revision: number;
             /** @enum {string} */
             role?: "user" | "admin";
+            /** @enum {string} */
+            billing_role?: "standard" | "premium" | "exclusive";
             status?: components["schemas"]["UserStatus"];
             quota_override?: components["schemas"]["QuotaOverride"];
         };
@@ -2080,6 +2379,13 @@ export interface components {
             enabled: boolean;
             /** @description true для Mithlond; запрещён не-админам и не fallback. */
             admin_only: boolean;
+            /** @description Эксклюзивный сервер (например Entmoot) — бесплатный и только для роли exclusive. */
+            billing_exclusive?: boolean;
+            /**
+             * Format: int64
+             * @description Месячная стоимость сервера в Ł (LMT) для общих серверов.
+             */
+            monthly_cost_lmt?: number;
             health: components["schemas"]["NodeHealth"];
             capabilities: components["schemas"]["NodeCapability"][];
             revision: number;
@@ -2105,6 +2411,9 @@ export interface components {
             gate_exit_id?: string;
             enabled?: boolean;
             admin_only?: boolean;
+            billing_exclusive?: boolean;
+            /** Format: int64 */
+            monthly_cost_lmt?: number;
         };
         NodeCapabilityInput: {
             protocol: components["schemas"]["Protocol"];
@@ -4876,6 +5185,290 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getMyBilling: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Данные биллинга пользователя без формулы и чужих данных */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyBillingResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getMyBillingExplanation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Факторы расчёта и ориентировочная оценка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createMyBillingPaymentNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingPaymentNoticeRequest"];
+            };
+        };
+        responses: {
+            /** @description Сообщение создано */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingNoticeResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    adminBillingOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Настройки, серверы, пользователи, заявки и предпросмотр */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminBillingUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Данные пользователя */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminUpdateBillingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Настройки сохранены */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminBillingTopup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingTopupRequest"];
+            };
+        };
+        responses: {
+            /** @description Баланс пополнен */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminBillingAdjust: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingAdjustRequest"];
+            };
+        };
+        responses: {
+            /** @description Корректировка применена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminBillingNoticeConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Сообщение подтверждено, баланс пополнен */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminBillingNoticeDismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Сообщение отклонено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
 }

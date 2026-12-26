@@ -107,6 +107,7 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 		return nil, nil, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
 	}
 	allowAdminOnly := user.Role == "admin"
+	allowExclusive := allowAdminOnly || user.BillingRole == "exclusive"
 	var chosen *store.NodeWithCapabilities
 	var chosenCap store.NodeCapability
 
@@ -131,6 +132,9 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 		}
 		if explicit.Node.AdminOnly && !allowAdminOnly {
 			return nil, nil, errf(http.StatusForbidden, "ADMIN_ONLY", "Node is available to administrators only")
+		}
+		if explicit.Node.BillingExclusive && !allowExclusive {
+			return nil, nil, errf(http.StatusForbidden, "FORBIDDEN", "Node is available to exclusive users only")
 		}
 		if !explicit.Node.Enabled {
 			return nil, nil, errf(http.StatusConflict, "NO_ELIGIBLE_NODE", "Node is disabled")
@@ -161,7 +165,7 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 			return nil, nil, errf(http.StatusUnprocessableEntity, "NODE_CAPACITY_EXCEEDED", "Node capacity exceeded")
 		}
 		if req.Route == "cascade" {
-			if !a.hasHealthyExit(nodes, req.Protocol, allowAdminOnly) {
+			if !a.hasHealthyExit(nodes, req.Protocol, allowAdminOnly, allowExclusive) {
 				return nil, nil, errf(http.StatusConflict, "CASCADE_UNAVAILABLE", "No healthy cascade exit available")
 			}
 		}
@@ -239,7 +243,7 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 				}
 			}
 		}
-		if !entryConfigured || len(entries) == 0 || !a.hasHealthyExit(nodes, req.Protocol, allowAdminOnly) {
+		if !entryConfigured || len(entries) == 0 || !a.hasHealthyExit(nodes, req.Protocol, allowAdminOnly, allowExclusive) {
 			return nil, nil, errf(http.StatusConflict, "CASCADE_UNAVAILABLE", "Cascade is unavailable: no healthy entry or exit")
 		}
 		best := -1
@@ -346,9 +350,9 @@ func (a *App) quotaForStore(ctx context.Context, st store.Store, u *store.User) 
 	return quotaInfo{Total: total, ByProtocol: byProto, MaxActive: maxActive, MaxPerProtocol: maxPerProto}
 }
 
-func (a *App) hasHealthyExit(nodes []store.NodeWithCapabilities, protocol string, allowAdminOnly bool) bool {
+func (a *App) hasHealthyExit(nodes []store.NodeWithCapabilities, protocol string, allowAdminOnly, allowExclusive bool) bool {
 	for _, nw := range nodes {
-		if !nw.Node.Enabled || nw.Node.Health != "healthy" || (nw.Node.AdminOnly && !allowAdminOnly) {
+		if !nw.Node.Enabled || nw.Node.Health != "healthy" || (nw.Node.AdminOnly && !allowAdminOnly) || (nw.Node.BillingExclusive && !allowExclusive) {
 			continue
 		}
 		for _, c := range nw.Capabilities {

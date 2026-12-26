@@ -71,6 +71,13 @@ gate:
   breaker_success_threshold: 2
   poll_jitter_percent: 20
 
+billing:
+  # Фоновые задачи: опрос трафика с Gate и ежедневное списание/оценка.
+  # По умолчанию false; включите после проверки настроек биллинга.
+  enabled: false
+  usage_poll_interval_seconds: 60
+  billing_poll_interval_seconds: 60
+
 worker:
   poll_interval_ms: 500
   lease_seconds: 30

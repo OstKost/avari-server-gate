@@ -2479,6 +2479,292 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /v1/me/billing:
+    get:
+      tags: [Billing]
+      summary: Баланс «Лимит» (Ł / LMT), примерный расчёт и история
+      operationId: getMyBilling
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Данные биллинга пользователя без формулы и чужих данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyBillingResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/billing/explanation:
+    get:
+      tags: [Billing]
+      summary: Примерное объяснение расчёта без формулы
+      operationId: getMyBillingExplanation
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Факторы расчёта и ориентировочная оценка
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/me/billing/payment-notices:
+    post:
+      tags: [Billing]
+      summary: Сообщить администратору о пополнении (одна сумма и кнопка)
+      operationId: createMyBillingPaymentNotice
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPaymentNoticeRequest'
+      responses:
+        '201':
+          description: Сообщение создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingNoticeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/admin/billing/overview:
+    get:
+      tags: [AdminBilling]
+      summary: Обзор биллинга для администратора
+      operationId: adminBillingOverview
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Настройки, серверы, пользователи, заявки и предпросмотр
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/billing/users/{user_id}:
+    get:
+      tags: [AdminBilling]
+      summary: Баланс и история пользователя
+      operationId: adminBillingUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Данные пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/billing/settings:
+    put:
+      tags: [AdminBilling]
+      summary: Настроить реквизиты, доли формулы и наценку
+      operationId: adminUpdateBillingSettings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingSettingsUpdateRequest'
+      responses:
+        '200':
+          description: Настройки сохранены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/users/{user_id}/topup:
+    post:
+      tags: [AdminBilling]
+      summary: Пополнить баланс пользователя
+      operationId: adminBillingTopup
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingTopupRequest'
+      responses:
+        '200':
+          description: Баланс пополнен
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/users/{user_id}/adjust:
+    post:
+      tags: [AdminBilling]
+      summary: Ручная корректировка баланса
+      operationId: adminBillingAdjust
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingAdjustRequest'
+      responses:
+        '200':
+          description: Корректировка применена
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/notices/{notice_id}/confirm:
+    post:
+      tags: [AdminBilling]
+      summary: Подтвердить сообщение о пополнении
+      operationId: adminBillingNoticeConfirm
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notice_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingConfirmRequest'
+      responses:
+        '200':
+          description: Сообщение подтверждено, баланс пополнен
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/admin/billing/notices/{notice_id}/dismiss:
+    post:
+      tags: [AdminBilling]
+      summary: Отклонить сообщение о пополнении
+      operationId: adminBillingNoticeDismiss
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notice_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingConfirmRequest'
+      responses:
+        '200':
+          description: Сообщение отклонено
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2814,6 +3100,10 @@ components:
         - IDEMPOTENCY_CONFLICT
         - REGISTRATION_ALREADY_DECIDED
         - REGISTRATION_NOT_APPROVED
+        - PAYMENT_NOTICE_PENDING
+        - NOTICE_NOT_FOUND
+        - NOTICE_ALREADY_RESOLVED
+        - INVALID_FORMULA
         - INTERNAL_ERROR
     ErrorResponse:
       type: object
@@ -2909,6 +3199,253 @@ components:
         password:
           type: string
           writeOnly: true
+    BillingTransaction:
+      type: object
+      required: [id, kind, amount_lmt, created_at]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [topup, charge, adjustment]
+        amount_lmt:
+          type: integer
+          format: int64
+        period:
+          type: string
+        charge_date:
+          type: string
+        comment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    BillingPlan:
+      type: object
+      required: [period, monthly_amount_lmt, daily_amount_lmt]
+      properties:
+        period:
+          type: string
+        monthly_amount_lmt:
+          type: integer
+          format: int64
+        daily_amount_lmt:
+          type: integer
+          format: int64
+        profiles_with_traffic:
+          type: integer
+        traffic_bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    BillingEstimate:
+      type: object
+      required: [period, estimated_monthly_lmt, estimated_daily_lmt]
+      properties:
+        period:
+          type: string
+        estimated_monthly_lmt:
+          type: integer
+          format: int64
+        estimated_daily_lmt:
+          type: integer
+          format: int64
+        profiles_with_traffic:
+          type: integer
+        traffic_bytes:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+    BillingNotice:
+      type: object
+      required: [id, user_id, amount_lmt, status, created_at]
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        login:
+          type: string
+        amount_lmt:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [new, done, dismissed]
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: [string, 'null']
+          format: date-time
+        resolved_by:
+          type: string
+        transaction_id:
+          type: string
+    BillingNoticeResponse:
+      type: object
+      required: [notice]
+      properties:
+        notice:
+          $ref: '#/components/schemas/BillingNotice'
+    MyBillingResponse:
+      type: object
+      required: [currency, symbol, balance_lmt, billing_role, requisites_text, current_period, low_balance, explanation, transactions, notices]
+      properties:
+        currency:
+          type: string
+          example: LMT
+        symbol:
+          type: string
+          example: Ł
+        balance_lmt:
+          type: integer
+          format: int64
+        billing_role:
+          type: string
+          enum: [standard, premium, exclusive]
+        requisites_text:
+          type: string
+        current_period:
+          type: string
+        plan:
+          oneOf:
+            - $ref: '#/components/schemas/BillingPlan'
+            - type: 'null'
+        estimate:
+          oneOf:
+            - $ref: '#/components/schemas/BillingEstimate'
+            - type: 'null'
+        days_left:
+          type: [integer, 'null']
+        low_balance:
+          type: boolean
+        explanation:
+          type: object
+          required: [profiles_with_traffic, traffic_bytes, server_share_note, note]
+          properties:
+            profiles_with_traffic:
+              type: integer
+            traffic_bytes:
+              type: integer
+              format: int64
+            server_share_note:
+              type: string
+            note:
+              type: string
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingTransaction'
+        notices:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingNotice'
+    BillingSettings:
+      type: object
+      required: [currency, symbol, requisites_text, profile_share_bps, server_share_bps, traffic_share_bps, markup_bps, markup_percent]
+      properties:
+        currency:
+          type: string
+        symbol:
+          type: string
+        requisites_text:
+          type: string
+        profile_share_bps:
+          type: integer
+        server_share_bps:
+          type: integer
+        traffic_share_bps:
+          type: integer
+        markup_bps:
+          type: integer
+        markup_percent:
+          type: number
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+    BillingPaymentNoticeRequest:
+      type: object
+      additionalProperties: false
+      required: [amount_lmt]
+      properties:
+        amount_lmt:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10000000
+    BillingSettingsUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        requisites_text:
+          type: string
+          maxLength: 4000
+        profile_share_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        server_share_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        traffic_share_bps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        markup_bps:
+          type: integer
+          minimum: 0
+          maximum: 100000
+    BillingConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+    BillingTopupRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, amount_lmt]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        amount_lmt:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10000000
+        comment:
+          type: string
+          maxLength: 500
+    BillingAdjustRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, amount_lmt, comment]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        amount_lmt:
+          type: integer
+          format: int64
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 500
     User:
       type: object
       required: [user_id, login, role, status, revision, created_at, updated_at]
@@ -2923,6 +3460,9 @@ components:
         role:
           type: string
           enum: [user, admin]
+        billing_role:
+          type: string
+          enum: [standard, premium, exclusive]
         status:
           $ref: '#/components/schemas/UserStatus'
         telegram:
@@ -2962,6 +3502,9 @@ components:
               format: date-time
             quota_override:
               $ref: '#/components/schemas/QuotaOverride'
+            balance_lmt:
+              type: integer
+              example: 500
     TelegramBinding:
       type: object
       required: [linked]
@@ -3536,6 +4079,9 @@ components:
         role:
           type: string
           enum: [user, admin]
+        billing_role:
+          type: string
+          enum: [standard, premium, exclusive]
         status:
           $ref: '#/components/schemas/UserStatus'
         quota_override:
@@ -4034,6 +4580,13 @@ components:
         admin_only:
           type: boolean
           description: true для Mithlond; запрещён не-админам и не fallback.
+        billing_exclusive:
+          type: boolean
+          description: Эксклюзивный сервер (например Entmoot) — бесплатный и только для роли exclusive.
+        monthly_cost_lmt:
+          type: integer
+          format: int64
+          description: Месячная стоимость сервера в Ł (LMT) для общих серверов.
         health:
           $ref: '#/components/schemas/NodeHealth'
         capabilities:
@@ -4088,6 +4641,12 @@ components:
           type: boolean
         admin_only:
           type: boolean
+        billing_exclusive:
+          type: boolean
+        monthly_cost_lmt:
+          type: integer
+          format: int64
+          minimum: 0
     NodeCapabilityInput:
       type: object
       additionalProperties: false

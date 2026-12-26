@@ -187,6 +187,14 @@ func (c *Client) Capabilities(ctx context.Context, node NodeEndpoint) (*Capabili
 }
 
 // Status проверяет доступность legacy /v1/status (health-poll).
+func (c *Client) GetUsage(ctx context.Context, node NodeEndpoint) (*UsageSnapshot, error) {
+	var out UsageSnapshot
+	if err := c.do(ctx, node, http.MethodGet, "/v1/usage", nil, c.opt.RequestTimeout, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Client) Status(ctx context.Context, node NodeEndpoint) (map[string]any, error) {
 	var out map[string]any
 	if err := c.do(ctx, node, http.MethodGet, "/v1/status", nil, c.opt.RequestTimeout, &out); err != nil {

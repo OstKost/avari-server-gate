@@ -161,6 +161,39 @@ type Store interface {
 	ListCascadeStates(ctx context.Context) ([]CascadeState, error)
 	UpsertCascadeState(ctx context.Context, s *CascadeState) error
 
+	// Billing «Лимит» (Ł / LMT)
+	GetBillingSettings(ctx context.Context) (*BillingSettings, error)
+	UpdateBillingSettings(ctx context.Context, s *BillingSettings, updatedAt time.Time) error
+	EnsureBillingAccount(ctx context.Context, userID string, now time.Time) error
+	GetBillingAccount(ctx context.Context, userID string) (*BillingAccount, error)
+	ApplyBillingTransaction(ctx context.Context, tx *BillingTransaction, now time.Time) (applied bool, balance int64, err error)
+	ListBillingTransactions(ctx context.Context, userID string, limit int) ([]BillingTransaction, error)
+	UpdateBillingLowBalanceNotice(ctx context.Context, userID string, at time.Time) error
+	GetBillingPeriod(ctx context.Context, period string) (*BillingPeriod, error)
+	MarkBillingPeriodPlan(ctx context.Context, period string, now time.Time) error
+	MarkBillingPeriodEstimate(ctx context.Context, period string, now time.Time) error
+	InsertBillingPlans(ctx context.Context, plans []BillingPlan) error
+	GetBillingPlan(ctx context.Context, userID, period string) (*BillingPlan, error)
+	ListBillingPlans(ctx context.Context, period string) ([]BillingPlan, error)
+	ReplaceBillingEstimates(ctx context.Context, period string, items []BillingEstimate, now time.Time) error
+	ListBillingEstimates(ctx context.Context, period string) ([]BillingEstimate, error)
+	GetBillingEstimate(ctx context.Context, userID, period string) (*BillingEstimate, error)
+	ListBillingUserAccounts(ctx context.Context, period string) ([]BillingUserAccount, error)
+	ListBillingNodes(ctx context.Context) ([]BillingNodeCost, error)
+	CreateBillingPaymentNotice(ctx context.Context, n *BillingPaymentNotice) error
+	GetBillingPaymentNotice(ctx context.Context, id string) (*BillingPaymentNotice, error)
+	ListBillingPaymentNotices(ctx context.Context, status string, limit int) ([]BillingPaymentNotice, error)
+	ListBillingPaymentNoticesByUser(ctx context.Context, userID string, limit int) ([]BillingPaymentNotice, error)
+	ResolveBillingPaymentNotice(ctx context.Context, id, status, resolvedBy, transactionID string, now time.Time) (bool, error)
+
+	// Traffic usage accounting
+	GetUsageCounterState(ctx context.Context, nodeID, credentialID string) (*UsageCounterState, error)
+	UpsertUsageCounterState(ctx context.Context, st *UsageCounterState) error
+	AddUsageDaily(ctx context.Context, day, profileID, userID, nodeID, protocol, route string, rxBytes, txBytes int64, now time.Time) error
+	UsageProfileTotals(ctx context.Context, fromDay, toDay string) ([]UsageProfileTotal, error)
+	UpdateUsageNodeStatus(ctx context.Context, nodeID string, success bool, errText string, now time.Time) error
+	ListUsageNodeStatuses(ctx context.Context) ([]UsageNodeStatus, error)
+
 	// Settings
 	GetSetting(ctx context.Context, key string) (string, bool, error)
 	SetSetting(ctx context.Context, key, value string, now time.Time) error

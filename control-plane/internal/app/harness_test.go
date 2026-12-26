@@ -31,6 +31,7 @@ type fakeNotifier struct {
 	deletedMessages  []string
 	failedMessages   []string
 	confirmedEdits   []string
+	billingMessages  []string
 }
 
 func (f *fakeNotifier) SendRecoveryCode(ctx context.Context, tgID int64, code string, ttl time.Duration) error {
@@ -60,6 +61,11 @@ func (f *fakeNotifier) EditMessageFailure(ctx context.Context, chatID, messageID
 
 func (f *fakeNotifier) EditMessageConfirmed(ctx context.Context, chatID, messageID int64) error {
 	f.confirmedEdits = append(f.confirmedEdits, fmt.Sprintf("%d:%d", chatID, messageID))
+	return nil
+}
+
+func (f *fakeNotifier) SendBillingMessage(ctx context.Context, tgID int64, text string) error {
+	f.billingMessages = append(f.billingMessages, fmt.Sprintf("%d:%s", tgID, text))
 	return nil
 }
 

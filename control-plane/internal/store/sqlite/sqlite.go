@@ -191,7 +191,7 @@ func mapErr(err error) error {
 
 // --- users ---
 
-const userCols = `id, login, password_hash, role, status, telegram_user_id, telegram_username, telegram_linked_at, quota_override_json, revision, last_login_at, created_at, updated_at, cabinet_first_seen_at, tma_first_seen_at`
+const userCols = `id, login, password_hash, role, billing_role, status, telegram_user_id, telegram_username, telegram_linked_at, quota_override_json, revision, last_login_at, created_at, updated_at, cabinet_first_seen_at, tma_first_seen_at`
 
 func scanUser(sc interface{ Scan(...any) error }) (*store.User, error) {
 	var u store.User
@@ -199,9 +199,12 @@ func scanUser(sc interface{ Scan(...any) error }) (*store.User, error) {
 	var quota sql.NullString
 	var rev int64
 	var created, updated string
-	err := sc.Scan(&u.ID, &u.Login, &u.PasswordHash, &u.Role, &u.Status, &tgID, &tgName, &tgAt, &quota, &rev, &lastLogin, &created, &updated, &cabinetSeen, &tmaSeen)
+	err := sc.Scan(&u.ID, &u.Login, &u.PasswordHash, &u.Role, &u.BillingRole, &u.Status, &tgID, &tgName, &tgAt, &quota, &rev, &lastLogin, &created, &updated, &cabinetSeen, &tmaSeen)
 	if err != nil {
 		return nil, err
+	}
+	if u.BillingRole == "" {
+		u.BillingRole = "standard"
 	}
 	u.TelegramUserID = ns(tgID)
 	u.TelegramUsername = ns(tgName)
@@ -231,10 +234,13 @@ func (s *DB) RegisterUser(ctx context.Context, u *store.User, reg *store.Registr
 }
 
 func (s *DB) CreateUser(ctx context.Context, u *store.User) error {
+	if u.BillingRole == "" {
+		u.BillingRole = "standard"
+	}
 	_, err := s.q().ExecContext(ctx, `INSERT INTO users
-		(id, login, password_hash, role, status, telegram_user_id, telegram_username, telegram_linked_at, quota_override_json, revision, last_login_at, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		u.ID, u.Login, u.PasswordHash, u.Role, u.Status, optStr(u.TelegramUserID), optStr(u.TelegramUsername),
+		(id, login, password_hash, role, billing_role, status, telegram_user_id, telegram_username, telegram_linked_at, quota_override_json, revision, last_login_at, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		u.ID, u.Login, u.PasswordHash, u.Role, u.BillingRole, u.Status, optStr(u.TelegramUserID), optStr(u.TelegramUsername),
 		optTime(u.TelegramLinkedAt), u.QuotaOverrideJSON, maxRev(u.Revision), optTime(u.LastLoginAt), fmtTime(u.CreatedAt), fmtTime(u.UpdatedAt))
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "unique") {
 		return store.ErrConflict
@@ -265,8 +271,11 @@ func (s *DB) GetUserByTelegramID(ctx context.Context, tgID string) (*store.User,
 }
 
 func (s *DB) UpdateUser(ctx context.Context, u *store.User, expectedRevision int64) error {
-	res, err := s.q().ExecContext(ctx, `UPDATE users SET login=?, password_hash=?, role=?, status=?, telegram_user_id=?, telegram_username=?, telegram_linked_at=?, quota_override_json=?, revision=?, updated_at=? WHERE id=? AND revision=?`,
-		u.Login, u.PasswordHash, u.Role, u.Status, optStr(u.TelegramUserID), optStr(u.TelegramUsername), optTime(u.TelegramLinkedAt), u.QuotaOverrideJSON, u.Revision, fmtTime(u.UpdatedAt), u.ID, expectedRevision)
+	if u.BillingRole == "" {
+		u.BillingRole = "standard"
+	}
+	res, err := s.q().ExecContext(ctx, `UPDATE users SET login=?, password_hash=?, role=?, billing_role=?, status=?, telegram_user_id=?, telegram_username=?, telegram_linked_at=?, quota_override_json=?, revision=?, updated_at=? WHERE id=? AND revision=?`,
+		u.Login, u.PasswordHash, u.Role, u.BillingRole, u.Status, optStr(u.TelegramUserID), optStr(u.TelegramUsername), optTime(u.TelegramLinkedAt), u.QuotaOverrideJSON, u.Revision, fmtTime(u.UpdatedAt), u.ID, expectedRevision)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return store.ErrConflict

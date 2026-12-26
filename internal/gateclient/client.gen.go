@@ -172,6 +172,19 @@ const (
 	ServiceControlRequestActionStop    ServiceControlRequestAction = "stop"
 )
 
+// Defines values for UsageEntryProtocol.
+const (
+	Awg   UsageEntryProtocol = "awg"
+	Hy2   UsageEntryProtocol = "hy2"
+	Mieru UsageEntryProtocol = "mieru"
+)
+
+// Defines values for UsageEntryRoute.
+const (
+	UsageEntryRouteCascade UsageEntryRoute = "cascade"
+	UsageEntryRouteDirect  UsageEntryRoute = "direct"
+)
+
 // Defines values for VlessMigrationPlanCommitAvailable.
 const (
 	False VlessMigrationPlanCommitAvailable = false
@@ -813,6 +826,30 @@ type StatusResponse struct {
 	Vless VlessStatus `json:"vless"`
 }
 
+// UsageEntry defines model for UsageEntry.
+type UsageEntry struct {
+	CredentialId openapi_types.UUID `json:"credential_id"`
+	Protocol     UsageEntryProtocol `json:"protocol"`
+	Route        UsageEntryRoute    `json:"route"`
+	RxBytes      int64              `json:"rx_bytes"`
+	TxBytes      int64              `json:"tx_bytes"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+}
+
+// UsageEntryProtocol defines model for UsageEntry.Protocol.
+type UsageEntryProtocol string
+
+// UsageEntryRoute defines model for UsageEntry.Route.
+type UsageEntryRoute string
+
+// UsageSnapshot defines model for UsageSnapshot.
+type UsageSnapshot struct {
+	CapturedAt      time.Time    `json:"captured_at"`
+	ContractVersion int          `json:"contract_version"`
+	Entries         []UsageEntry `json:"entries"`
+	Generation      string       `json:"generation"`
+}
+
 // UserListResponse defines model for UserListResponse.
 type UserListResponse struct {
 	Users []SanitizedUser `json:"users"`
@@ -1348,6 +1385,9 @@ type ClientInterface interface {
 
 	// GetStatus request
 	GetStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetUsage request
+	GetUsage(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUsers request
 	ListUsers(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2062,6 +2102,18 @@ func (c *Client) ControlService(ctx context.Context, body ControlServiceJSONRequ
 
 func (c *Client) GetStatus(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetStatusRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetUsage(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetUsageRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -3761,6 +3813,33 @@ func NewGetStatusRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetUsageRequest generates requests for GetUsage
+func NewGetUsageRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/usage")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListUsersRequest generates requests for ListUsers
 func NewListUsersRequest(server string) (*http.Request, error) {
 	var err error
@@ -4538,6 +4617,9 @@ type ClientWithResponsesInterface interface {
 	// GetStatusWithResponse request
 	GetStatusWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetStatusResponse, error)
 
+	// GetUsageWithResponse request
+	GetUsageWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetUsageResponse, error)
+
 	// ListUsersWithResponse request
 	ListUsersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListUsersResponse, error)
 
@@ -4707,7 +4789,6 @@ type PostAmneziawgInstallResponse struct {
 	HTTPResponse *http.Response
 	JSON200      *AWGInstallResult
 	JSON202      *AWGInstallResult
-	JSON400      *BadRequest
 	JSON401      *Unauthorized
 	JSON409      *Conflict
 	JSON500      *ServerError
@@ -4802,10 +4883,13 @@ type GetCapabilitiesResponse struct {
 		HysteriaHttpAuth int `json:"hysteria_http_auth"`
 
 		// MieruCascade Version of the separate Gate-managed Mieru cascade instance.
-		MieruCascade      int              `json:"mieru_cascade"`
-		SupportedFormats  *[]ProfileFormat `json:"supported_formats,omitempty"`
-		VlessClients      int              `json:"vless_clients"`
-		VlessEmptyClients int              `json:"vless_empty_clients"`
+		MieruCascade     int              `json:"mieru_cascade"`
+		SupportedFormats *[]ProfileFormat `json:"supported_formats,omitempty"`
+
+		// UsageCounters Version of cumulative per-credential traffic counters API.
+		UsageCounters     *int `json:"usage_counters,omitempty"`
+		VlessClients      int  `json:"vless_clients"`
+		VlessEmptyClients int  `json:"vless_empty_clients"`
 	}
 	JSON401 *Unauthorized
 	JSON500 *ServerError
@@ -5519,6 +5603,31 @@ func (r GetStatusResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetStatusResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetUsageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *UsageSnapshot
+	JSON401      *Unauthorized
+	JSON500      *ServerError
+	JSON503      *ServerError
+}
+
+// Status returns HTTPResponse.Status
+func (r GetUsageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetUsageResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -6400,6 +6509,15 @@ func (c *ClientWithResponses) GetStatusWithResponse(ctx context.Context, reqEdit
 	return ParseGetStatusResponse(rsp)
 }
 
+// GetUsageWithResponse request returning *GetUsageResponse
+func (c *ClientWithResponses) GetUsageWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetUsageResponse, error) {
+	rsp, err := c.GetUsage(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetUsageResponse(rsp)
+}
+
 // ListUsersWithResponse request returning *ListUsersResponse
 func (c *ClientWithResponses) ListUsersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListUsersResponse, error) {
 	rsp, err := c.ListUsers(ctx, reqEditors...)
@@ -6823,13 +6941,6 @@ func ParsePostAmneziawgInstallResponse(rsp *http.Response) (*PostAmneziawgInstal
 		}
 		response.JSON202 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -6985,10 +7096,13 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 			HysteriaHttpAuth int `json:"hysteria_http_auth"`
 
 			// MieruCascade Version of the separate Gate-managed Mieru cascade instance.
-			MieruCascade      int              `json:"mieru_cascade"`
-			SupportedFormats  *[]ProfileFormat `json:"supported_formats,omitempty"`
-			VlessClients      int              `json:"vless_clients"`
-			VlessEmptyClients int              `json:"vless_empty_clients"`
+			MieruCascade     int              `json:"mieru_cascade"`
+			SupportedFormats *[]ProfileFormat `json:"supported_formats,omitempty"`
+
+			// UsageCounters Version of cumulative per-credential traffic counters API.
+			UsageCounters     *int `json:"usage_counters,omitempty"`
+			VlessClients      int  `json:"vless_clients"`
+			VlessEmptyClients int  `json:"vless_empty_clients"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -8438,6 +8552,53 @@ func ParseGetStatusResponse(rsp *http.Response) (*GetStatusResponse, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetUsageResponse parses an HTTP response from a GetUsageWithResponse call
+func ParseGetUsageResponse(rsp *http.Response) (*GetUsageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetUsageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UsageSnapshot
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServerError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

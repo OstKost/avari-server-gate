@@ -34,6 +34,7 @@ type Notifier interface {
 	DeleteMessage(ctx context.Context, chatID, messageID int64) error
 	EditMessageFailure(ctx context.Context, chatID, messageID int64) error
 	EditMessageConfirmed(ctx context.Context, chatID, messageID int64) error
+	SendBillingMessage(ctx context.Context, tgID int64, text string) error
 }
 
 type NoopNotifier struct{}
@@ -45,6 +46,7 @@ func (NoopNotifier) SendStepUpCode(context.Context, int64, string, time.Duration
 func (NoopNotifier) DeleteMessage(context.Context, int64, int64) error        { return nil }
 func (NoopNotifier) EditMessageFailure(context.Context, int64, int64) error   { return nil }
 func (NoopNotifier) EditMessageConfirmed(context.Context, int64, int64) error { return nil }
+func (NoopNotifier) SendBillingMessage(context.Context, int64, string) error  { return nil }
 
 type App struct {
 	Cfg      *config.Config

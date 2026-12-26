@@ -66,6 +66,10 @@ paths:
                     type: integer
                   vless_empty_clients:
                     type: integer
+                  usage_counters:
+                    type: integer
+                    minimum: 1
+                    description: Version of cumulative per-credential traffic counters API.
                   gate_version:
                     type: string
                     description: Gate build version (secret-free).
@@ -79,6 +83,31 @@ paths:
           $ref: '#/components/responses/ServerError'
       x-error-codes:
         '401': [UNAUTHORIZED]
+        '500': [INTERNAL_ERROR]
+  /usage:
+    get:
+      summary: Cumulative traffic counters per credential
+      operationId: getUsage
+      description: >
+        Returns secret-free cumulative rx/tx byte counters per managed credential.
+        CP polls this endpoint and applies deltas idempotently; counters survive
+        Gate restarts through the durable usage state file.
+      responses:
+        '200':
+          description: Usage snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageSnapshot'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '500':
+          $ref: '#/components/responses/ServerError'
+      x-error-codes:
+        '401': [UNAUTHORIZED]
+        '503': [USAGE_UNAVAILABLE]
         '500': [INTERNAL_ERROR]
   /cascades:
     get:
@@ -2688,6 +2717,44 @@ components:
               nullable: true
               additionalProperties: true
               description: Необязательные структурированные детали (без секретов).
+    UsageEntry:
+      type: object
+      required: [credential_id, protocol, route, rx_bytes, tx_bytes, updated_at]
+      properties:
+        credential_id:
+          type: string
+          format: uuid
+        protocol:
+          type: string
+          enum: [mieru, hy2, awg]
+        route:
+          type: string
+          enum: [direct, cascade]
+        rx_bytes:
+          type: integer
+          format: int64
+        tx_bytes:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+    UsageSnapshot:
+      type: object
+      required: [contract_version, generation, captured_at, entries]
+      properties:
+        contract_version:
+          type: integer
+          example: 1
+        generation:
+          type: string
+        captured_at:
+          type: string
+          format: date-time
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageEntry'
     CapabilitiesResponse:
       type: object
       required:
@@ -2739,6 +2806,11 @@ components:
           type: integer
           minimum: 1
           description: Существующая версия контракта пустого VLESS client set.
+          example: 1
+        usage_counters:
+          type: integer
+          minimum: 1
+          description: Version of cumulative per-credential traffic counters API.
           example: 1
         gate_version:
           type: string
