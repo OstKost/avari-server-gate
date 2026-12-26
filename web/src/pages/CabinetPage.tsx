@@ -47,19 +47,27 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
   );
   const secret = useProfileSecret(api);
 
-  const setView = useCallback((next: LkView) => {
-    setViewState(next);
-    try {
-      window.scrollTo(0, 0);
-    } catch {
-      // ignore
-    }
-    try {
-      window.history.replaceState({}, '', `${window.location.pathname}#${next}`);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const setView = useCallback(
+    (next: LkView) => {
+      // AI-агенты — отдельная страница со своим маршрутом и меню.
+      if (next === 'agents') {
+        navigate('/app/agents');
+        return;
+      }
+      setViewState(next);
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        // ignore
+      }
+      try {
+        window.history.replaceState({}, '', `${window.location.pathname}#${next}`);
+      } catch {
+        // ignore
+      }
+    },
+    [navigate],
+  );
 
   useEffect(() => {
     if (!initialDetailProfileId || portal.loading) return;
@@ -184,7 +192,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         }}
       />,
     );
-  } else {
+  } else if (view === 'billing') {
     feed.push(<BillingView key="billing" user={user} onPay={() => setPayOpen(true)} />);
   }
 

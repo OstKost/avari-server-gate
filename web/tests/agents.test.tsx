@@ -80,3 +80,28 @@ describe('web AI agents (MCP) page', () => {
     expect(screen.getAllByText('0 ждут решения').length).toBeGreaterThan(0);
   });
 });
+
+describe('AI agents navigation from the main cabinet', () => {
+  it('opens the separate /app/agents page instead of rendering billing', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app');
+    await screen.findByRole('heading', { name: 'Привет, demo' });
+    await screen.findByText('Ноутбук');
+
+    const navButtons = screen.getAllByRole('button', { name: 'AI-агенты' });
+    await user.click(navButtons[0]!);
+
+    await screen.findByRole('heading', { name: 'Подключение AI-агентов' });
+    expect(window.location.pathname).toBe('/app/agents');
+    expect(screen.queryByRole('heading', { name: /Оплата/ })).not.toBeInTheDocument();
+    const active = screen.getAllByRole('button', { name: 'AI-агенты' }).filter((el) => el.getAttribute('aria-current') === 'page');
+    expect(active.length).toBeGreaterThan(0);
+
+    // Возврат в «Мои ключи» из меню снова открывает кабинет ключей.
+    await user.click(screen.getAllByRole('button', { name: /Мои ключи/ })[0]!);
+    await screen.findByRole('heading', { name: 'Привет, demo' });
+    expect(window.location.pathname).toBe('/app');
+  });
+});
