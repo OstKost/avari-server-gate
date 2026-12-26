@@ -6,6 +6,9 @@
 .ad-body { background: var(--color-bg-canvas); }
 
 .ad-app {
+  --ad-content-max: 1920px;
+  --ad-gutter: clamp(20px, 2vw, 44px);
+
   display: grid;
   grid-template-columns: var(--admin-sidebar-width) minmax(0, 1fr);
   min-height: 100dvh;
@@ -150,10 +153,10 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  max-width: 1480px;
+  max-width: calc(var(--ad-content-max) + var(--ad-gutter) * 2);
   min-height: var(--admin-topbar-height);
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 var(--ad-gutter);
 }
 .ad-topbar__menu { display: none; }
 .ad-breadcrumb {
@@ -243,8 +246,8 @@
 .ad-admin-btn .avatar { width: 30px; height: 30px; font-size: 12px; }
 
 /* ---------- Content ---------- */
-.ad-content { padding: 22px 24px 64px; overflow-x: clip; }
-.ad-view { width: 100%; max-width: 1432px; margin: 0 auto; }
+.ad-content { padding: 22px var(--ad-gutter) 64px; overflow-x: clip; }
+.ad-view { width: 100%; max-width: var(--ad-content-max); margin: 0 auto; }
 .ad-page-head {
   display: flex;
   align-items: flex-end;
