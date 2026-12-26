@@ -196,7 +196,6 @@ export function KeysView({
   onOpenCreate,
   onOpenProfile,
   onGoArchitecture,
-  onGoBilling,
   secretError,
   availabilityError,
   progress,
@@ -211,7 +210,6 @@ export function KeysView({
   onOpenCreate: (title?: string) => void;
   onOpenProfile: () => void;
   onGoArchitecture: () => void;
-  onGoBilling: () => void;
   secretError?: unknown;
   availabilityError?: unknown;
   progress?: import('react').ReactNode;
@@ -742,25 +740,6 @@ export function KeysView({
             </Btn>
           </section>
 
-          <section className="card">
-            <h2 className="rail-title">
-              Ближайший платёж{' '}
-              <Badge tone="warning" dot>
-                К оплате
-              </Badge>
-            </h2>
-            <div className="lk-due">
-              <div className="lk-due__row">
-                <span className="lk-due__amount">
-                  444444 <span className="cur">₮</span>
-                </span>
-              </div>
-              <span className="lk-due__meta">lorem ipsum · тариф «{user.role === 'admin' ? 'Администратор' : 'Стандарт'}»</span>
-            </div>
-            <Btn variant="secondary" size="sm" block className="lk-rail__cta" onClick={onGoBilling}>
-              Перейти к оплате
-            </Btn>
-          </section>
         </aside>
       </div>
       {quota && (

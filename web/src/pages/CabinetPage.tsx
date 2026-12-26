@@ -157,7 +157,6 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         }}
         onOpenProfile={() => setProfileOpen(true)}
         onGoArchitecture={() => setView('architecture')}
-        onGoBilling={() => setView('billing')}
         secretError={secret.error}
         availabilityError={portal.availabilityError}
         progress={
