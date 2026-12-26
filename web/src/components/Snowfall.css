@@ -1,0 +1,109 @@
+/* Новогодний снегопад поверх интерфейса: декоративный слой, не мешает кликам. */
+.snowfall {
+  --snow-color: #f5f9ff;
+
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  overflow: clip;
+  scrollbar-width: none;
+  pointer-events: none;
+  user-select: none;
+  contain: layout style paint;
+}
+
+/* Внутренний слой обрезает падающие снежинки: их transform-анимации не должны
+   увеличивать scrollable overflow страницы и порождать лишние скроллбары. */
+.snowfall__viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overflow: clip;
+  scrollbar-width: none;
+  contain: strict;
+}
+
+.snowfall__viewport::-webkit-scrollbar {
+  display: none;
+}
+
+[data-theme='light'] .snowfall {
+  --snow-color: color-mix(in srgb, var(--av-teal-600, #588fa8) 58%, #ffffff);
+}
+
+[data-theme='tide'] .snowfall {
+  --snow-color: #e4f4ff;
+}
+
+.snowfall__flake {
+  position: absolute;
+  top: 0;
+  left: var(--snow-left);
+  width: var(--snow-size);
+  height: var(--snow-size);
+  opacity: 0;
+  animation: snowfall-fall var(--snow-duration) linear var(--snow-delay) infinite;
+  will-change: transform, opacity;
+}
+
+.snowfall__glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--snow-color);
+  /* Без filter: drop-shadow — он перерисовывал 28 анимированных слоёв каждый кадр
+     и вызывал дёрганье sticky-колонки при скролле. */
+  animation: snowfall-sway var(--snow-sway-duration) ease-in-out var(--snow-sway-delay) infinite alternate;
+  will-change: transform;
+}
+
+.snowfall__glyph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes snowfall-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: var(--snow-opacity);
+  }
+  88% {
+    opacity: var(--snow-opacity);
+  }
+  100% {
+    transform: translate3d(var(--snow-drift), 112vh, 0) rotate(var(--snow-spin));
+    opacity: 0;
+  }
+}
+
+@keyframes snowfall-sway {
+  from {
+    transform: translate3d(calc(var(--snow-sway) * -0.5), 0, 0);
+  }
+  to {
+    transform: translate3d(calc(var(--snow-sway) * 0.5), 0, 0);
+  }
+}
+
+@media (max-width: 640px) {
+  .snowfall__flake:nth-child(n + 19) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowfall {
+    display: none;
+  }
+}
+
+@media print {
+  .snowfall {
+    display: none;
+  }
+}
