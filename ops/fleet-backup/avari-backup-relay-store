@@ -1,0 +1,27 @@
+#!/bin/bash
+# Forced SSH command on Mithlond for Moria relay. Accepts stdin with an already
+# encrypted age archive and stores it into /var/backups/avari-local (where the
+# Bree collector reads it). Command: store avari-moria-<timestamp>.tar.gz.age
+set -euo pipefail
+umask 077
+DIR=/var/backups/avari-local
+cmd="${SSH_ORIGINAL_COMMAND:-}"
+[[ "$cmd" == store\ * ]] || exit 2
+name="${cmd#store }"
+if ! [[ "$name" =~ ^avari-moria-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.age$ ]]; then
+  exit 2
+fi
+mkdir -p "$DIR"
+chmod 700 "$DIR"
+tmp="$(mktemp "$DIR/.relay.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+[ -s "$tmp" ] || exit 3
+[[ "$(head -c 21 "$tmp")" == "age-encryption.org/v1" ]] || exit 4
+chmod 600 "$tmp"
+mv "$tmp" "$DIR/$name"
+trap - EXIT
+hash="$(sha256sum "$DIR/$name" | awk '{print $1}')"
+printf '%s\n' "$hash" > "$DIR/$name.sha256"
+chmod 600 "$DIR/$name.sha256"
+find "$DIR" -maxdepth 1 -type f -name 'avari-moria-*.tar.gz.age*' -mtime +7 -delete

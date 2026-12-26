@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Runs on Bree. Copies the latest encrypted local backups from each gate node
+# (and the Moria relay from Mithlond) over a restricted backup SSH key into
+# /var/backups/avari/<hostname>/. Never decrypts anything.
+set -euo pipefail
+umask 077
+
+CONFIG="${AVARI_BACKUP_COLLECT_CONFIG:-/etc/avari-backup/collect.conf}"
+# shellcheck disable=SC1090
+[ -r "$CONFIG" ] && . "$CONFIG"
+
+HOSTS="${HOSTS:-}"
+PULL_KEY="${PULL_KEY:-/etc/avari-backup/pull_ed25519}"
+DEST_DIR="${DEST_DIR:-/var/backups/avari}"
+RETENTION_DAYS="${RETENTION_DAYS:-30}"
+LOCAL_DIR="${LOCAL_DIR:-/var/backups/avari-local}"
+SELF_SLUG="${SELF_SLUG:-bree}"
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+die() { printf 'avari-backup-collect error: %s\n' "$*" >&2; exit 1; }
+
+[ -r "$PULL_KEY" ] || die "pull key not readable: $PULL_KEY"
+mkdir -p "$DEST_DIR"
+chmod 700 "$DEST_DIR"
+
+copy_local() {
+  local slug="$1" src_dir="$2"
+  [ -d "$src_dir" ] || return 0
+  mkdir -p "$DEST_DIR/$slug"
+  chmod 700 "$DEST_DIR/$slug"
+  local f base tmp hash
+  while IFS= read -r -d '' f; do
+    base="$(basename "$f")"
+    [[ "$base" =~ ^avari-${slug}-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.age$ ]] || continue
+    if [ -f "$DEST_DIR/$slug/$base" ]; then
+      continue
+    fi
+    tmp="$(mktemp "$DEST_DIR/$slug/.pull.XXXXXX")"
+    if cp -p "$f" "$tmp" && [ -s "$tmp" ] && [[ "$(head -c 21 "$tmp")" == "age-encryption.org/v1" ]]; then
+      mv "$tmp" "$DEST_DIR/$slug/$base"
+      chmod 600 "$DEST_DIR/$slug/$base"
+      hash="$(sha256sum "$DEST_DIR/$slug/$base" | awk '{print $1}')"
+      printf '%s\n' "$hash" > "$DEST_DIR/$slug/$base.sha256"
+      chmod 600 "$DEST_DIR/$slug/$base.sha256"
+      log "collected $slug/$base"
+    else
+      rm -f "$tmp"
+      log "local copy failed for $slug/$base"
+    fi
+  done < <(find "$src_dir" -maxdepth 1 -type f -name 'avari-*.tar.gz.age' -print0)
+}
+
+copy_local "$SELF_SLUG" "$LOCAL_DIR"
+
+ssh_opts=(-i "$PULL_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10
+          -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=accept-new)
+
+for entry in $HOSTS; do
+  host="${entry%%:*}"
+  ip="${entry#*:}"
+  [ "$host" != "$ip" ] || die "bad host entry: $entry"
+  if ! names="$(ssh "${ssh_opts[@]}" "root@$ip" list 2>/dev/null)"; then
+    log "WARN cannot list backups on $host ($ip)"
+    continue
+  fi
+  for name in $names; do
+    if ! [[ "$name" =~ ^avari-([a-z0-9-]+)-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.age$ ]]; then
+      continue
+    fi
+    slug="${BASH_REMATCH[1]}"
+    case "$slug" in
+      "$host"|moria) ;;
+      *) log "WARN unexpected backup name from $host: $name"; continue ;;
+    esac
+    mkdir -p "$DEST_DIR/$slug"
+    chmod 700 "$DEST_DIR/$slug"
+    [ -f "$DEST_DIR/$slug/$name" ] && continue
+    tmp="$(mktemp "$DEST_DIR/$slug/.pull.XXXXXX")"
+    if ssh "${ssh_opts[@]}" "root@$ip" "cat $name" > "$tmp" && [ -s "$tmp" ] && [[ "$(head -c 21 "$tmp")" == "age-encryption.org/v1" ]]; then
+      mv "$tmp" "$DEST_DIR/$slug/$name"
+      chmod 600 "$DEST_DIR/$slug/$name"
+      hash="$(sha256sum "$DEST_DIR/$slug/$name" | awk '{print $1}')"
+      printf '%s\n' "$hash" > "$DEST_DIR/$slug/$name.sha256"
+      chmod 600 "$DEST_DIR/$slug/$name.sha256"
+      log "collected $slug/$name from $host"
+    else
+      rm -f "$tmp"
+      log "WARN failed to pull $name from $host"
+    fi
+  done
+done
+
+find "$DEST_DIR" -mindepth 2 -maxdepth 2 -type f -name 'avari-*.tar.gz.age*' -mtime +"$RETENTION_DAYS" -delete
+log "collect finished"

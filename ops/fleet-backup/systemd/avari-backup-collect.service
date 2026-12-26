@@ -1,0 +1,10 @@
+[Unit]
+Description=Avari backup collector (Bree pulls encrypted backups from nodes)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/avari-backup-collect
+TimeoutStartSec=600
+Nice=10

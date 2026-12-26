@@ -1,0 +1,12 @@
+[Unit]
+Description=Avari encrypted full server backup
+Documentation=file:/usr/local/lib/avari-backup/RESTORE.txt
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/avari-backup.sh
+TimeoutStartSec=600
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
