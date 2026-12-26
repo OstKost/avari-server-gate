@@ -155,6 +155,9 @@ func (b *Bot) handleCallbackQuery(ctx context.Context, cq *callbackQuery) {
 		b.editMessageText(ctx, chatID, messageID, "✅ Вход подтверждён.\nАккаунт: "+login+" ("+roleLabel(result.Account.Role)+").\n\nВернитесь в браузер — вход выполнится автоматически.")
 		b.logger.Printf("telegram login confirmed user_id=%d", userID)
 	default:
+		if b.handleMCPCallback(ctx, cq) {
+			return
+		}
 		if b.handleAdminNotificationCallback(ctx, cq) {
 			return
 		}

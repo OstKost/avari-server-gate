@@ -392,4 +392,11 @@ type MCPAction struct {
 	ResultOperationID string
 	ErrorCode         string
 	ErrorMessage      string
+	NotifiedAt        *time.Time
+}
+
+// MCPToolUsage — агрегированное число вызовов agent API по инструменту/методу.
+type MCPToolUsage struct {
+	Tool  string
+	Calls int
 }

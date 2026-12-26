@@ -172,6 +172,31 @@ export function AdminMcpPage() {
         </div>
       </div>
 
+      <div className="card stack" data-testid="admin-mcp-tool-usage">
+        <div className="row row--between row--wrap">
+          <div>
+            <h3 style={{ margin: 0 }}>Использование инструментов</h3>
+            <p className="muted small" style={{ margin: 0 }}>
+              Вызовы agent API по методам (накопительно, по журналу аудита <code>mcp_agent.call</code>).
+            </p>
+          </div>
+          <Badge tone="info">{overview?.tool_usage?.reduce((sum, u) => sum + u.calls, 0) ?? 0} вызовов</Badge>
+        </div>
+        {!overview?.tool_usage?.length ? (
+          <p className="muted small" style={{ margin: 0 }}>
+            Вызовов агентов пока нет.
+          </p>
+        ) : (
+          <div className="row row--wrap">
+            {overview.tool_usage.map((u) => (
+              <Badge key={u.tool} tone="neutral">
+                <code>{u.tool}</code> · {u.calls}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
+
       {resultNotice && <NoticeBox tone="success">{resultNotice}</NoticeBox>}
       {action.error !== null && <ErrorBanner error={action.error} title="Действие не выполнено:" />}
       {loadError !== null && <ErrorBanner error={loadError} title="Не удалось загрузить MCP-сводку:" />}

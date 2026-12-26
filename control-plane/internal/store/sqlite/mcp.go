@@ -11,7 +11,7 @@ import (
 )
 
 const mcpTokenCols = `id, user_id, name, token_hash, created_at, expires_at, revoked_at, last_used_at, call_count`
-const mcpActionCols = `id, user_id, token_id, tool, client_request_id, params_json, params_digest, summary, status, created_at, expires_at, decided_at, decided_by, result_profile_id, result_operation_id, error_code, error_message`
+const mcpActionCols = `id, user_id, token_id, tool, client_request_id, params_json, params_digest, summary, status, created_at, expires_at, decided_at, decided_by, result_profile_id, result_operation_id, error_code, error_message, notified_at`
 
 func scanMCPToken(sc interface{ Scan(...any) error }) (*store.MCPToken, error) {
 	var t store.MCPToken
@@ -30,8 +30,8 @@ func scanMCPToken(sc interface{ Scan(...any) error }) (*store.MCPToken, error) {
 func scanMCPAction(sc interface{ Scan(...any) error }) (*store.MCPAction, error) {
 	var a store.MCPAction
 	var created, expires string
-	var decidedAt, decidedBy, profileID, opID, errCode, errMsg sql.NullString
-	if err := sc.Scan(&a.ID, &a.UserID, &a.TokenID, &a.Tool, &a.ClientRequestID, &a.ParamsJSON, &a.ParamsDigest, &a.Summary, &a.Status, &created, &expires, &decidedAt, &decidedBy, &profileID, &opID, &errCode, &errMsg); err != nil {
+	var decidedAt, decidedBy, profileID, opID, errCode, errMsg, notifiedAt sql.NullString
+	if err := sc.Scan(&a.ID, &a.UserID, &a.TokenID, &a.Tool, &a.ClientRequestID, &a.ParamsJSON, &a.ParamsDigest, &a.Summary, &a.Status, &created, &expires, &decidedAt, &decidedBy, &profileID, &opID, &errCode, &errMsg, &notifiedAt); err != nil {
 		return nil, err
 	}
 	a.CreatedAt = parseTime(created)
@@ -42,6 +42,7 @@ func scanMCPAction(sc interface{ Scan(...any) error }) (*store.MCPAction, error)
 	a.ResultOperationID = opID.String
 	a.ErrorCode = errCode.String
 	a.ErrorMessage = errMsg.String
+	a.NotifiedAt = nTime(notifiedAt)
 	return &a, nil
 }
 
@@ -135,7 +136,7 @@ func (s *DB) ExpireMCPActionsForToken(ctx context.Context, tokenID string, now t
 }
 
 func (s *DB) CreateMCPAction(ctx context.Context, a *store.MCPAction) error {
-	_, err := s.q().ExecContext(ctx, `INSERT INTO mcp_actions(`+mcpActionCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := s.q().ExecContext(ctx, `INSERT INTO mcp_actions(id, user_id, token_id, tool, client_request_id, params_json, params_digest, summary, status, created_at, expires_at, decided_at, decided_by, result_profile_id, result_operation_id, error_code, error_message) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.UserID, a.TokenID, a.Tool, a.ClientRequestID, a.ParamsJSON, a.ParamsDigest, a.Summary, a.Status,
 		fmtTime(a.CreatedAt), fmtTime(a.ExpiresAt), optTime(a.DecidedAt), a.DecidedBy, a.ResultProfileID, a.ResultOperationID, a.ErrorCode, a.ErrorMessage)
 	if err != nil {
@@ -253,4 +254,73 @@ func (s *DB) CountMCPUsageSince(ctx context.Context, since time.Time) (calls int
 		return 0, 0, err
 	}
 	return calls, actions, nil
+}
+
+func (s *DB) MCPToolUsage(ctx context.Context) ([]store.MCPToolUsage, error) {
+	rows, err := s.q().QueryContext(ctx, `SELECT target_id, COUNT(1) FROM audit_events WHERE action='mcp_agent.call' GROUP BY target_id ORDER BY COUNT(1) DESC, target_id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.MCPToolUsage{}
+	for rows.Next() {
+		var u store.MCPToolUsage
+		if err := rows.Scan(&u.Tool, &u.Calls); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// ClaimMCPConfirmation выдаёт одну pending-заявку привязанному к Telegram
+// пользователю и атомарно помечает её как отправленную в чат.
+func (s *DB) ClaimMCPConfirmation(ctx context.Context, now time.Time) (*store.MCPAction, string, error) {
+	db := s
+	var tx *sql.Tx
+	if s.tx == nil {
+		started, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, "", err
+		}
+		tx = started
+		db = &DB{db: s.db, tx: tx}
+		defer func() {
+			if tx != nil {
+				_ = tx.Rollback()
+			}
+		}()
+	}
+	nowTS := fmtTime(now)
+	row := db.q().QueryRowContext(ctx, `
+SELECT a.id, u.telegram_user_id
+FROM mcp_actions a JOIN users u ON u.id=a.user_id
+WHERE a.status='pending' AND a.expires_at>? AND a.notified_at IS NULL
+  AND u.status='active' AND u.telegram_user_id IS NOT NULL AND u.telegram_user_id != ''
+ORDER BY a.created_at ASC, a.id ASC LIMIT 1`, nowTS)
+	var id, tgID string
+	if err := row.Scan(&id, &tgID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, "", store.ErrNotFound
+		}
+		return nil, "", err
+	}
+	res, err := db.q().ExecContext(ctx, `UPDATE mcp_actions SET notified_at=? WHERE id=? AND notified_at IS NULL`, nowTS, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, "", store.ErrConflict
+	}
+	action, err := scanMCPAction(db.q().QueryRowContext(ctx, `SELECT `+mcpActionCols+` FROM mcp_actions WHERE id=?`, id))
+	if err != nil {
+		return nil, "", err
+	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return nil, "", err
+		}
+		tx = nil
+	}
+	return action, tgID, nil
 }

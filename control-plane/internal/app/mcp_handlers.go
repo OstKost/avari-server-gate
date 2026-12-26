@@ -88,28 +88,6 @@ func mcpTokenJSON(t *store.MCPToken, now time.Time) map[string]any {
 	}
 }
 
-func mcpActionJSON(x *store.MCPAction) map[string]any {
-	m := map[string]any{
-		"action_id":  x.ID,
-		"tool":       x.Tool,
-		"status":     x.Status,
-		"summary":    x.Summary,
-		"created_at": fmtTS(x.CreatedAt),
-		"expires_at": fmtTS(x.ExpiresAt),
-		"decided_at": fmtTSP(x.DecidedAt),
-	}
-	if x.ResultProfileID != "" {
-		m["profile_id"] = x.ResultProfileID
-	}
-	if x.ResultOperationID != "" {
-		m["operation_id"] = x.ResultOperationID
-	}
-	if x.ErrorCode != "" {
-		m["error"] = map[string]any{"code": x.ErrorCode, "message": x.ErrorMessage}
-	}
-	return m
-}
-
 // --- Web cabinet: MCP tokens ---
 
 func (a *App) handleListMCPTokens(w http.ResponseWriter, r *http.Request) {
@@ -243,29 +221,10 @@ func (a *App) handleListMCPActions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(items))
 	for i := range items {
-		out = append(out, mcpActionJSON(&items[i]))
+		out = append(out, a.mcpActionJSON(&items[i]))
 	}
 	setNoStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
-}
-
-func (a *App) loadOwnMCPAction(w http.ResponseWriter, r *http.Request, ac *authContext, id string) (*store.MCPAction, bool) {
-	act, err := a.Store.GetMCPAction(r.Context(), id)
-	if err != nil || act.UserID != ac.User.ID {
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
-			return nil, false
-		}
-		a.writeError(w, r, errNotFound("MCP_ACTION_NOT_FOUND"))
-		return nil, false
-	}
-	if act.Status == "pending" && !act.ExpiresAt.After(a.now()) {
-		_, _ = a.Store.ResolveMCPAction(r.Context(), act.ID, "pending", "expired", "system", a.now(), "", "", "", "")
-		act.Status = "expired"
-		act.DecidedAt = ptr(a.now())
-		act.DecidedBy = "system"
-	}
-	return act, true
 }
 
 func (a *App) handleApproveMCPAction(w http.ResponseWriter, r *http.Request) {
@@ -279,105 +238,13 @@ func (a *App) handleApproveMCPAction(w http.ResponseWriter, r *http.Request) {
 	if !a.requireActive(w, r, ac) {
 		return
 	}
-	ctx := r.Context()
-	act, ok := a.loadOwnMCPAction(w, r, ac, r.PathValue("action_id"))
-	if !ok {
-		return
-	}
-	switch act.Status {
-	case "accepted":
-		setNoStore(w)
-		writeJSON(w, http.StatusOK, mcpActionJSON(act))
-		return
-	case "expired":
-		a.writeError(w, r, errf(http.StatusGone, "MCP_ACTION_EXPIRED", "Action expired"))
-		return
-	case "rejected", "failed":
-		a.writeError(w, r, errf(http.StatusConflict, "MCP_ACTION_CONFLICT", "Action is already closed"))
-		return
-	case "pending":
-	default:
-		a.writeError(w, r, errf(http.StatusConflict, "MCP_ACTION_CONFLICT", "Action state conflict"))
-		return
-	}
-	// Токен должен быть всё ещё активен: отзыв после prepare отменяет заявку.
-	tok, err := a.Store.GetMCPTokenByID(ctx, ac.User.ID, act.TokenID)
-	if err != nil || tok.RevokedAt != nil || !tok.ExpiresAt.After(a.now()) {
-		_, _ = a.Store.ResolveMCPAction(ctx, act.ID, "pending", "expired", "system", a.now(), "", "", "", "")
-		a.writeError(w, r, errf(http.StatusGone, "MCP_ACTION_EXPIRED", "MCP token is no longer active"))
-		return
-	}
-	var params mcpCreateProfileParams
-	if err := json.Unmarshal([]byte(act.ParamsJSON), &params); err != nil {
-		_, _ = a.Store.ResolveMCPAction(ctx, act.ID, "pending", "failed", ac.User.ID, a.now(), "", "", "INTERNAL_ERROR", "Invalid stored action parameters")
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Invalid stored action parameters"))
-		return
-	}
-	input := createProfileInput{Protocol: params.Protocol, Route: params.Route, NodeID: params.NodeID, Label: params.Label}
-	now := a.now()
-	var profile *store.Profile
-	var op *store.Operation
-	var domainErr *apiError
-	err = a.Store.WithTx(ctx, func(tx store.Store) error {
-		cur, e := tx.GetMCPAction(ctx, act.ID)
-		if e != nil {
-			return e
-		}
-		if cur.Status != "pending" {
-			return errf(http.StatusConflict, "MCP_ACTION_CONFLICT", "Action state changed")
-		}
-		txTok, e := tx.GetMCPTokenByID(ctx, ac.User.ID, cur.TokenID)
-		if e != nil || txTok.RevokedAt != nil || !txTok.ExpiresAt.After(now) {
-			return errf(http.StatusGone, "MCP_ACTION_EXPIRED", "MCP token is no longer active")
-		}
-		p, o, ae := a.createProfileTx(ctx, tx, ac.User, input, "mcp-action:"+cur.ID, now)
-		if ae != nil {
-			domainErr = ae
-			return ae
-		}
-		ok, e := tx.ResolveMCPAction(ctx, cur.ID, "pending", "accepted", ac.User.ID, now, p.ID, o.ID, "", "")
-		if e != nil {
-			return e
-		}
-		if !ok {
-			return errf(http.StatusConflict, "MCP_ACTION_CONFLICT", "Action state changed")
-		}
-		profile, op = p, o
-		return nil
-	})
-	if err != nil {
-		var ae *apiError
-		if errors.As(err, &ae) {
-			if domainErr != nil {
-				_, _ = a.Store.ResolveMCPAction(ctx, act.ID, "pending", "failed", ac.User.ID, now, "", "", ae.Code, ae.Message)
-				a.audit(ctx, r, ac, "mcp_action.approve", "mcp_action", act.ID, "", "failure", auditMeta{"error_code": ae.Code})
-			} else if ae.Code == "MCP_ACTION_EXPIRED" {
-				_, _ = a.Store.ResolveMCPAction(ctx, act.ID, "pending", "expired", "system", now, "", "", "", "")
-			}
-			a.writeError(w, r, ae)
-			return
-		}
-		if errors.Is(err, store.ErrConflict) {
-			a.writeError(w, r, errf(http.StatusConflict, "MCP_ACTION_CONFLICT", "Action state conflict"))
-			return
-		}
-		a.Log.Error("mcp action approve failed", "error", err.Error(), "request_id", requestIDFrom(ctx))
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
-		return
-	}
-	a.audit(ctx, r, ac, "mcp_action.approve", "mcp_action", act.ID, op.ID, "success", auditMeta{
-		"profile_id": profile.ID, "protocol": profile.Protocol, "route": profile.Route,
-	})
-	a.audit(ctx, r, ac, "profile.create", "profile", profile.ID, op.ID, "success", auditMeta{
-		"protocol": profile.Protocol, "route": profile.Route, "node_id": profile.NodeID, "source": "mcp",
-	})
-	updated, err := a.Store.GetMCPAction(ctx, act.ID)
-	if err != nil {
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+	res, ae := a.approveMCPActionForUser(r.Context(), r, ac.User, r.PathValue("action_id"), ac.User.ID, a.now())
+	if ae != nil {
+		a.writeError(w, r, ae)
 		return
 	}
 	setNoStore(w)
-	writeJSON(w, http.StatusOK, mcpActionJSON(updated))
+	writeJSON(w, http.StatusOK, a.mcpActionJSON(res.Action))
 }
 
 func (a *App) handleRejectMCPAction(w http.ResponseWriter, r *http.Request) {
@@ -391,48 +258,13 @@ func (a *App) handleRejectMCPAction(w http.ResponseWriter, r *http.Request) {
 	if !a.requireActive(w, r, ac) {
 		return
 	}
-	ctx := r.Context()
-	act, ok := a.loadOwnMCPAction(w, r, ac, r.PathValue("action_id"))
-	if !ok {
-		return
-	}
-	if act.Status == "rejected" {
-		setNoStore(w)
-		writeJSON(w, http.StatusOK, mcpActionJSON(act))
-		return
-	}
-	if act.Status == "expired" {
-		a.writeError(w, r, errf(http.StatusGone, "MCP_ACTION_EXPIRED", "Action expired"))
-		return
-	}
-	if act.Status != "pending" {
-		a.writeError(w, r, errf(http.StatusConflict, "MCP_ACTION_CONFLICT", "Action is already closed"))
-		return
-	}
-	now := a.now()
-	okUpdate, err := a.Store.ResolveMCPAction(ctx, act.ID, "pending", "rejected", ac.User.ID, now, "", "", "", "")
-	if err != nil {
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
-		return
-	}
-	if !okUpdate {
-		cur, e := a.Store.GetMCPAction(ctx, act.ID)
-		if e == nil && cur.Status == "rejected" {
-			setNoStore(w)
-			writeJSON(w, http.StatusOK, mcpActionJSON(cur))
-			return
-		}
-		a.writeError(w, r, errf(http.StatusConflict, "MCP_ACTION_CONFLICT", "Action state changed"))
-		return
-	}
-	a.audit(ctx, r, ac, "mcp_action.reject", "mcp_action", act.ID, "", "success", auditMeta{})
-	updated, err := a.Store.GetMCPAction(ctx, act.ID)
-	if err != nil {
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+	updated, ae := a.rejectMCPActionForUser(r.Context(), r, ac.User, r.PathValue("action_id"), ac.User.ID, a.now())
+	if ae != nil {
+		a.writeError(w, r, ae)
 		return
 	}
 	setNoStore(w)
-	writeJSON(w, http.StatusOK, mcpActionJSON(updated))
+	writeJSON(w, http.StatusOK, a.mcpActionJSON(updated))
 }
 
 // --- Agent API (/agent/v1, loopback only, bearer avm_...) ---
@@ -656,7 +488,7 @@ func (a *App) handleAgentCreateProfileAction(w http.ResponseWriter, r *http.Requ
 			a.auditAgent(r, ag, "mcp_agent.call", "agent_api", "action.create_profile", existing.ID, "success", auditMeta{"idempotent": true})
 			a.auditAgent(r, ag, "mcp_action.prepare", "mcp_action", existing.ID, "", "success", auditMeta{"idempotent": true})
 			setNoStore(w)
-			writeJSON(w, http.StatusOK, mcpActionJSON(existing))
+			writeJSON(w, http.StatusOK, a.mcpActionJSON(existing))
 			return
 		} else if !errors.Is(err, store.ErrNotFound) {
 			a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
@@ -713,7 +545,7 @@ func (a *App) handleAgentCreateProfileAction(w http.ResponseWriter, r *http.Requ
 		"protocol": req.Protocol, "route": req.Route, "summary": summary,
 	})
 	setNoStore(w)
-	writeJSON(w, http.StatusCreated, mcpActionJSON(action))
+	writeJSON(w, http.StatusCreated, a.mcpActionJSON(action))
 }
 
 func (a *App) handleAgentGetAction(w http.ResponseWriter, r *http.Request) {
@@ -741,5 +573,5 @@ func (a *App) handleAgentGetAction(w http.ResponseWriter, r *http.Request) {
 	}
 	a.auditAgent(r, ag, "mcp_agent.call", "agent_api", "action.get", act.ID, "success", nil)
 	setNoStore(w)
-	writeJSON(w, http.StatusOK, mcpActionJSON(act))
+	writeJSON(w, http.StatusOK, a.mcpActionJSON(act))
 }

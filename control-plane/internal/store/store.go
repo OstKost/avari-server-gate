@@ -161,4 +161,6 @@ type Store interface {
 	ResolveMCPAction(ctx context.Context, id, fromStatus, toStatus, decidedBy string, now time.Time, profileID, operationID, errorCode, errorMessage string) (bool, error)
 	ListAdminMCPTokens(ctx context.Context, now time.Time) ([]MCPAdminToken, error)
 	CountMCPUsageSince(ctx context.Context, since time.Time) (calls int, actions int, err error)
+	MCPToolUsage(ctx context.Context) ([]MCPToolUsage, error)
+	ClaimMCPConfirmation(ctx context.Context, now time.Time) (*MCPAction, string, error)
 }

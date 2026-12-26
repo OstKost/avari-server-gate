@@ -120,6 +120,8 @@ func (f *fakeTelegram) handler(w http.ResponseWriter, r *http.Request) {
 	case "setMyCommands", "setChatMenuButton", "sendChatAction", "deleteMessage", "answerCallbackQuery", "editMessageText",
 		"setMyName", "setMyShortDescription", "setMyDescription", "setMySettings", "setMyProfilePhoto":
 		writeOK(true)
+	case "sendDocument", "sendPhoto":
+		writeOK(map[string]any{"message_id": 2})
 	case "sendSticker":
 		f.mu.Lock()
 		fail := f.failSticker

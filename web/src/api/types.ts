@@ -140,3 +140,6 @@ export type MCPAdminToken = Schemas['MCPAdminToken'];
 export type MCPAdminStats = Schemas['MCPAdminStats'];
 export type MCPAdminOverview = Schemas['MCPAdminOverview'];
 export type MCPAdminRevokeResponse = Schemas['MCPAdminRevokeResponse'];
+
+export type MCPExportMeta = Schemas['MCPExportMeta'];
+export type MCPAdminToolUsage = Schemas['MCPAdminToolUsage'];

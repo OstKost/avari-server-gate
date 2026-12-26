@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -37,30 +38,21 @@ func mcpAdminTokenJSON(t *store.MCPAdminToken, now time.Time) map[string]any {
 	}
 }
 
-func (a *App) handleAdminMCPOverview(w http.ResponseWriter, r *http.Request) {
-	if !a.requireMCPEnabled(w, r) {
-		return
-	}
-	ac, ok := a.requireAuth(w, r)
-	if !ok {
-		return
-	}
-	if !a.requireAdmin(w, r, ac) {
-		return
-	}
-	ctx := r.Context()
-	now := a.now()
+func (a *App) buildMCPAdminOverview(ctx context.Context, now time.Time) (map[string]any, *apiError) {
 	tokens, err := a.Store.ListAdminMCPTokens(ctx, now)
 	if err != nil {
 		a.Log.Error("admin mcp overview tokens failed", "error", err.Error(), "request_id", requestIDFrom(ctx))
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
-		return
+		return nil, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
 	}
 	calls24, actions24, err := a.Store.CountMCPUsageSince(ctx, now.Add(-24*time.Hour))
 	if err != nil {
 		a.Log.Error("admin mcp overview usage failed", "error", err.Error(), "request_id", requestIDFrom(ctx))
-		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
-		return
+		return nil, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
+	}
+	usage, err := a.Store.MCPToolUsage(ctx)
+	if err != nil {
+		a.Log.Error("admin mcp overview tool usage failed", "error", err.Error(), "request_id", requestIDFrom(ctx))
+		return nil, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
 	}
 	stats := map[string]any{
 		"total_tokens":     len(tokens),
@@ -97,13 +89,38 @@ func (a *App) handleAdminMCPOverview(w http.ResponseWriter, r *http.Request) {
 			stats["active_tokens"] = stats["active_tokens"].(int) + 1
 		}
 	}
-	a.audit(ctx, r, ac, "admin.mcp.overview", "mcp", "", "", "success", auditMeta{"tokens": len(tokens)})
-	setNoStore(w)
-	writeJSON(w, http.StatusOK, map[string]any{
+	toolUsage := make([]map[string]any, 0, len(usage))
+	for _, u := range usage {
+		toolUsage = append(toolUsage, map[string]any{"tool": u.Tool, "calls": u.Calls})
+	}
+	return map[string]any{
 		"generated_at": fmtTS(now),
 		"stats":        stats,
+		"tool_usage":   toolUsage,
 		"items":        items,
-	})
+	}, nil
+}
+
+func (a *App) handleAdminMCPOverview(w http.ResponseWriter, r *http.Request) {
+	if !a.requireMCPEnabled(w, r) {
+		return
+	}
+	ac, ok := a.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireAdmin(w, r, ac) {
+		return
+	}
+	ctx := r.Context()
+	out, ae := a.buildMCPAdminOverview(ctx, a.now())
+	if ae != nil {
+		a.writeError(w, r, ae)
+		return
+	}
+	a.audit(ctx, r, ac, "admin.mcp.overview", "mcp", "", "", "success", auditMeta{"tokens": len(out["items"].([]map[string]any))})
+	setNoStore(w)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) handleAdminRevokeMCPToken(w http.ResponseWriter, r *http.Request) {

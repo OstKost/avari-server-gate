@@ -52,6 +52,8 @@ type App struct {
 	rateMu sync.Mutex
 	rates  map[string]*rateWindow
 
+	MCPExports *MCPExportStore
+
 	handler http.Handler
 }
 
@@ -94,8 +96,9 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 			SaltLength:  16,
 			KeyLength:   32,
 		},
-		workerID: "worker-" + uuid.NewString(),
-		rates:    map[string]*rateWindow{},
+		workerID:   "worker-" + uuid.NewString(),
+		rates:      map[string]*rateWindow{},
+		MCPExports: NewMCPExportStore(mcpExportTTL, mcpExportMaxEntries),
 	}
 	a.handler = a.routes()
 	return a

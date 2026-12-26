@@ -2128,6 +2128,18 @@ export interface components {
                 code: string;
                 message: string;
             } | null;
+            export?: components["schemas"]["MCPExportMeta"];
+        };
+        /** @description Безопасные метаданные одноразового экспортного артефакта (без конфигурации и QR) */
+        MCPExportMeta: {
+            artifact_id: string;
+            filename: string;
+            content_type: string;
+            size: number;
+            sha256: string;
+            qr_available: boolean;
+            /** Format: date-time */
+            expires_at: string;
         };
         MCPActionListResponse: {
             items: components["schemas"]["MCPAction"][];
@@ -2173,10 +2185,15 @@ export interface components {
             actions_rejected: number;
             actions_expired: number;
         };
+        MCPAdminToolUsage: {
+            tool: string;
+            calls: number;
+        };
         MCPAdminOverview: {
             /** Format: date-time */
             generated_at: string;
             stats: components["schemas"]["MCPAdminStats"];
+            tool_usage: components["schemas"]["MCPAdminToolUsage"][];
             items: components["schemas"]["MCPAdminToken"][];
         };
         MCPAdminRevokeResponse: {

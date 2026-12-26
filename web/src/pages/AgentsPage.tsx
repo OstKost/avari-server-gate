@@ -363,7 +363,8 @@ export function AgentsPage() {
                     Заявки от агентов
                   </p>
                   <p className="muted small" style={{ margin: 0 }}>
-                    Агент не может создать ключ сам: он готовит заявку, а вы подтверждаете или отклоняете её здесь.
+                    Агент не может изменить ключи сам: он готовит заявку, а вы подтверждаете или отклоняете её здесь
+                    (или кнопкой в Telegram, если аккаунт привязан).
                   </p>
                 </div>
                 <Badge tone={pendingCount > 0 ? 'warning' : 'neutral'}>{pendingCount} ждут решения</Badge>
@@ -394,6 +395,14 @@ export function AgentsPage() {
                             <span>
                               Профиль <code>{a.profile_id}</code> · операция <code>{a.operation_id}</code> — статус в
                               разделе <a href="/app">«Мои ключи»</a>.
+                            </span>
+                          )}
+                          {a.status === 'accepted' && a.export && (
+                            <span data-testid={`mcp-export-${a.action_id}`}>
+                              Экспорт <code>{a.export.filename}</code> · {a.export.size} Б ·{' '}
+                              {a.export.qr_available ? 'с QR' : 'без QR'} · действует до{' '}
+                              {formatDateTime(a.export.expires_at)}. Агент получает файл одноразово через MCP
+                              resources; вы также можете скачать ключ в разделе <a href="/app">«Мои ключи»</a>.
                             </span>
                           )}
                           {a.status === 'failed' && a.error && (

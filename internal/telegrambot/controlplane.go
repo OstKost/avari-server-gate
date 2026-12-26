@@ -275,6 +275,14 @@ func cpErrorMessage(err error) string {
 			return "Учётная запись не активна: действие недоступно до одобрения заявки."
 		case "ACCOUNT_NOT_LINKED":
 			return "Этот Telegram-аккаунт не привязан к учётной записи. Привяжите Telegram в разделе «Профиль» Web ЛК."
+		case "MCP_ACTION_EXPIRED":
+			return "Срок действия заявки истёк или MCP-токен отозван."
+		case "MCP_ACTION_CONFLICT":
+			return "Заявка уже обработана или её состояние изменилось."
+		case "MCP_ACTION_NOT_FOUND":
+			return "Заявка не найдена."
+		case "MCP_PENDING_LIMIT":
+			return "Слишком много заявок агента в ожидании подтверждения."
 		case "LOGIN_REQUEST_INVALID":
 			return "Ссылка входа недействительна. Начните вход снова."
 		case "LOGIN_REQUEST_EXPIRED":

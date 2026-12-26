@@ -50,6 +50,7 @@ func (b *Bot) runRecoveryLoop(ctx context.Context) {
 	}
 	b.deliverPendingRecovery(ctx)
 	b.deliverPendingAdminNotifications(ctx)
+	b.deliverPendingMCPConfirmations(ctx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -59,6 +60,7 @@ func (b *Bot) runRecoveryLoop(ctx context.Context) {
 		case <-ticker.C:
 			b.deliverPendingRecovery(ctx)
 			b.deliverPendingAdminNotifications(ctx)
+			b.deliverPendingMCPConfirmations(ctx)
 		}
 	}
 }

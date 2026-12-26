@@ -9,7 +9,7 @@ import (
 )
 
 func TestManifestMatchesFile(t *testing.T) {
-	path := filepath.Join("..", "..", "api", "tools-v1.json")
+	path := filepath.Join("..", "..", "api", "tools-v2.json")
 	want := BuildManifest()
 	got := Manifest{}
 	if os.Getenv("UPDATE_MANIFEST") == "1" {
@@ -32,7 +32,7 @@ func TestManifestMatchesFile(t *testing.T) {
 	wantJSON, _ := json.Marshal(want)
 	gotJSON, _ := json.Marshal(got)
 	if !bytes.Equal(gotJSON, wantJSON) {
-		t.Fatalf("api/tools-v1.json is out of sync with tools.Definitions(); run UPDATE_MANIFEST=1 go test ./internal/tools")
+		t.Fatalf("api/tools-v2.json is out of sync with tools.Definitions(); run UPDATE_MANIFEST=1 go test ./internal/tools")
 	}
 }
 

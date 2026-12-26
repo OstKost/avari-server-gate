@@ -3253,7 +3253,17 @@ export class MockControlPlane {
       actions_rejected: items.reduce((sum, i) => sum + i.actions_rejected, 0),
       actions_expired: items.reduce((sum, i) => sum + i.actions_expired, 0),
     };
-    return this.json(200, { generated_at: this.iso(), stats, items }, { 'Cache-Control': 'no-store' });
+    const usageMap = new Map<string, number>();
+    for (const ev of this.state.audit ?? []) {
+      const rec = ev as unknown as { action?: string; target?: { id?: string } };
+      if (rec.action === 'mcp_agent.call' && rec.target?.id) {
+        usageMap.set(rec.target.id, (usageMap.get(rec.target.id) ?? 0) + 1);
+      }
+    }
+    const tool_usage = Array.from(usageMap.entries())
+      .map(([tool, calls]) => ({ tool, calls }))
+      .sort((a, b) => b.calls - a.calls);
+    return this.json(200, { generated_at: this.iso(), stats, tool_usage, items }, { 'Cache-Control': 'no-store' });
   }
 
   private handleAdminRevokeMcpToken(

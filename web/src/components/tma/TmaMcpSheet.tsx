@@ -91,8 +91,16 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
       const updated =
         decision === 'approve' ? await api.approveMcpAction(action.action_id) : await api.rejectMcpAction(action.action_id);
       if (!mountedRef.current) return;
-      if (updated.status === 'accepted') showToast('Ключ создаётся — статус в разделе «Ключи»', 'check');
-      else if (updated.status === 'failed') showToast(updated.error?.message ?? 'Не удалось создать ключ', 'alert');
+      if (updated.status === 'accepted') {
+        showToast(
+          updated.export
+            ? 'Экспорт одобрен: файл и QR доступны агенту через MCP resources; скачать ключ можно в разделе «Ключи»'
+            : updated.tool === 'prepare_export_profile'
+              ? 'Экспорт одобрен'
+              : 'Операция по ключу запущена — статус в разделе «Ключи»',
+          'check',
+        );
+      } else if (updated.status === 'failed') showToast(updated.error?.message ?? 'Не удалось выполнить действие', 'alert');
       else showToast('Заявка отклонена', 'check');
       await load();
     } catch (err) {
@@ -114,7 +122,7 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
       onClose={onClose}
       title="AI-агенты"
       eyebrow="MCP"
-      subtitle="Токены, заявки на создание ключей и инструкция для агента — без отдельной вкладки в меню."
+      subtitle="Токены, заявки на ключи, экспорт и инструкция для агента — без отдельной вкладки в меню."
       variant="bottom"
       footer={
         <Btn variant="primary" block onClick={onClose}>
@@ -283,8 +291,9 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
         </section>
 
         <NoticeBox tone="info" title="Как получить ключ" icon="key">
-          Агент подготовит заявку → вы подтверждаете её здесь или в веб-кабинете → агент дождётся создания. Секрет и QR
-          скачиваются только в разделе «Ключи»: MCP их не возвращает.
+          Агент готовит заявку (создать, ротировать, отозвать или выдать экспорт) → вы подтверждаете её здесь, в
+          веб-кабинете или кнопкой в Telegram → агент получает результат. Для экспорта файл и QR приходят ботом, а также
+          одноразово доступны агенту через MCP resources; в любой момент ключ можно скачать в разделе «Ключи».
         </NoticeBox>
       </div>
     </Sheet>

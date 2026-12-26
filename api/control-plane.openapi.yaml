@@ -4105,6 +4105,20 @@ components:
           properties:
             code: { type: string }
             message: { type: string }
+        export:
+          $ref: '#/components/schemas/MCPExportMeta'
+    MCPExportMeta:
+      type: object
+      description: Безопасные метаданные одноразового экспортного артефакта (без конфигурации и QR)
+      required: [artifact_id, filename, content_type, size, sha256, qr_available, expires_at]
+      properties:
+        artifact_id: { type: string }
+        filename: { type: string }
+        content_type: { type: string }
+        size: { type: integer, minimum: 1 }
+        sha256: { type: string }
+        qr_available: { type: boolean }
+        expires_at: { type: string, format: date-time }
     MCPActionListResponse:
       type: object
       required: [items]
@@ -4158,13 +4172,23 @@ components:
         actions_failed: { type: integer, minimum: 0 }
         actions_rejected: { type: integer, minimum: 0 }
         actions_expired: { type: integer, minimum: 0 }
+    MCPAdminToolUsage:
+      type: object
+      required: [tool, calls]
+      properties:
+        tool: { type: string }
+        calls: { type: integer, minimum: 0 }
     MCPAdminOverview:
       type: object
-      required: [generated_at, stats, items]
+      required: [generated_at, stats, tool_usage, items]
       properties:
         generated_at: { type: string, format: date-time }
         stats:
           $ref: '#/components/schemas/MCPAdminStats'
+        tool_usage:
+          type: array
+          items:
+            $ref: '#/components/schemas/MCPAdminToolUsage'
         items:
           type: array
           items:
