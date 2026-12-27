@@ -1,5 +1,6 @@
 import type {
   AuditEvent,
+  AWGSplitStatus,
   BootstrapProvisioning,
   NodeDiagnostic,
   Operation,
@@ -196,6 +197,7 @@ export interface MockState {
   codes: MockCode[];
   nodes: MockNode[];
   cascades: Record<Protocol, MockCascadeState>;
+  split_statuses?: Record<string, AWGSplitStatus>;
   audit: MockAuditRecord[];
   gate_reachable: boolean;
   sequence: number;

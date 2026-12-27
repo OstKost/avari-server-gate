@@ -2681,6 +2681,38 @@ export interface components {
             /** @enum {boolean} */
             auto_failback: false;
         };
+        AWGSplitStatus: {
+            /** @enum {string} */
+            state: "unknown" | "missing" | "stale" | "degraded" | "ok";
+            /** @enum {string} */
+            sets_state: "unknown" | "missing" | "ok";
+            /** Format: date-time */
+            checked_at?: string;
+            /** Format: date-time */
+            last_attempt_at?: string;
+            /** Format: date-time */
+            last_applied_at?: string;
+            /**
+             * Format: date-time
+             * @description Время получения применённого списка, если известно.
+             */
+            data_at?: string;
+            /** @enum {string} */
+            source?: "ipdeny" | "bundled" | "cache";
+            /** @description Число загруженных префиксов до объединения интервалов в nftables. */
+            loaded_prefixes?: number;
+            /** @enum {string} */
+            last_error?: "list_unavailable" | "nft_table_unavailable" | "nft_apply_failed" | "io_failed";
+            /** @enum {string} */
+            route_state: "unknown" | "ok" | "drift";
+            /** Format: date-time */
+            route_checked_at?: string;
+        };
+        AWGEntrySplitView: {
+            node_id: string;
+            split_enabled: boolean;
+            split_status: components["schemas"]["AWGSplitStatus"];
+        };
         CascadeProtocolView: {
             protocol: components["schemas"]["Protocol"];
             /** @enum {string} */
@@ -2694,6 +2726,8 @@ export interface components {
             exit_pool: components["schemas"]["ExitPoolState"];
             active_exit: components["schemas"]["ActiveExit"] | null;
             failover_policy: components["schemas"]["FailoverPolicyDisplay"];
+            /** @description Настройка split и последнее доступное наблюдение по каждому AWG Entry. */
+            split_entries?: components["schemas"]["AWGEntrySplitView"][];
             /** Format: date-time */
             last_checked?: string | null;
         };

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // NodeEndpoint — параметры подключения CP к Gate узла. Token передаётся в
@@ -143,6 +144,7 @@ type Cascade struct {
 	HealthPolicy *CascadeHealthPolicy `json:"health_policy,omitempty"`
 	ExitHealth   []CascadeExitHealth  `json:"exit_health,omitempty"`
 	UpdatedAt    string               `json:"updated_at,omitempty"`
+	SplitStatus  *AWGSplitStatus      `json:"split_status,omitempty"`
 	LastSwitch   *struct {
 		From   string `json:"from"`
 		To     string `json:"to"`
@@ -151,6 +153,20 @@ type Cascade struct {
 		Forced bool   `json:"forced"`
 		At     string `json:"at"`
 	} `json:"last_switch,omitempty"`
+}
+
+type AWGSplitStatus struct {
+	State          string     `json:"state"`
+	SetsState      string     `json:"sets_state"`
+	CheckedAt      *time.Time `json:"checked_at,omitempty"`
+	LastAttemptAt  *time.Time `json:"last_attempt_at,omitempty"`
+	LastAppliedAt  *time.Time `json:"last_applied_at,omitempty"`
+	DataAt         *time.Time `json:"data_at,omitempty"`
+	Source         string     `json:"source,omitempty"`
+	LoadedPrefixes int        `json:"loaded_prefixes,omitempty"`
+	LastError      string     `json:"last_error,omitempty"`
+	RouteState     string     `json:"route_state"`
+	RouteCheckedAt *time.Time `json:"route_checked_at,omitempty"`
 }
 
 type CascadeList struct {

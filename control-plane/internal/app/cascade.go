@@ -539,7 +539,7 @@ func (a *App) cascadeProtocolViews(ctx context.Context, now time.Time) []map[str
 		if comp.lastChecked != nil {
 			lastChecked = fmtTS(*comp.lastChecked)
 		}
-		out = append(out, map[string]any{
+		view := map[string]any{
 			"protocol":    proto,
 			"gate_state":  comp.gateState,
 			"revision":    comp.revision,
@@ -559,7 +559,11 @@ func (a *App) cascadeProtocolViews(ctx context.Context, now time.Time) []map[str
 				"auto_failback":          false,
 			},
 			"last_checked": lastChecked,
-		})
+		}
+		if proto == "awg" {
+			view["split_entries"] = a.entrySplitViews(nodes, now)
+		}
+		out = append(out, view)
 	}
 	return out
 }

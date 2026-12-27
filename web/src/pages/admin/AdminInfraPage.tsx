@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isApiError } from '../../api/errors';
 import type {
+  AWGSplitStatus,
   CascadeOverviewResponse,
   CascadeProtocolView,
   DiagnosticsStatusResponse,
@@ -62,6 +63,88 @@ function nodeHealthView(node: Node): { label: string; tone: 'success' | 'danger'
   if (effective === 'unhealthy' || !node.health.gate_reachable) return { label: 'Недоступен', tone: 'danger' };
   if (effective === 'healthy') return { label: 'Здоров', tone: 'success' };
   return { label: 'Проверка', tone: 'warning' };
+}
+
+function splitStateTone(state: AWGSplitStatus['state']): 'success' | 'warning' | 'danger' | 'neutral' {
+  switch (state) {
+    case 'ok':
+      return 'success';
+    case 'degraded':
+    case 'stale':
+      return 'warning';
+    case 'missing':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
+
+function splitAgeLabel(dataAt: string | undefined): string {
+  if (!dataAt) return 'неизвестен';
+  const ms = Date.now() - new Date(dataAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return 'неизвестен';
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 1) return 'меньше минуты';
+  if (minutes < 60) return `${minutes} мин`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} ч`;
+  return `${Math.floor(hours / 24)} дн`;
+}
+
+function SplitStatusPanel({ view }: { view: CascadeProtocolView }) {
+  if (view.protocol !== 'awg' || !view.split_entries) return null;
+  const names = new Map(view.entry_nodes.map((node) => [node.node_id, node.display_name]));
+  return (
+    <div className="stack stack--sm" data-testid="awg-split-status">
+      <div className="row row--between">
+        <strong className="small">RU split (Entry)</strong>
+        <span className="mono xs muted">split_status</span>
+      </div>
+      {view.split_entries.length === 0 ? (
+        <span className="small muted">AWG Entry не настроены.</span>
+      ) : (
+        view.split_entries.map((entry) => {
+          const split = entry.split_status;
+          return (
+            <div key={entry.node_id} data-testid={`awg-split-entry-${entry.node_id}`} className="stack stack--sm">
+              <div className="row row--between">
+                <strong className="small">{names.get(entry.node_id) ?? entry.node_id}</strong>
+                <Badge tone={splitStateTone(split.state)} dot>
+                  {split.state}
+                </Badge>
+              </div>
+              <span className="small muted">
+                настройка split: {entry.split_enabled ? 'включён' : 'выключен'}
+              </span>
+              <span className="small muted">
+                наборы: <code>{split.sets_state}</code> · маршрут: <code>{split.route_state}</code>
+              </span>
+              <span className="small muted">
+                источник: <code>{split.source ?? '—'}</code> · возраст списка: {splitAgeLabel(split.data_at)}
+                {split.data_at ? ` (${formatDateTime(split.data_at, '—')})` : ''}
+              </span>
+              <span className="small muted">
+                префиксов: {split.loaded_prefixes ?? 0}
+                {split.last_applied_at ? ` · применено: ${formatDateTime(split.last_applied_at, '—')}` : ''}
+              </span>
+              <span className="small muted">
+                проверено: {formatDateTime(split.checked_at, 'нет данных')}
+                {split.route_checked_at ? ` · маршрут проверен: ${formatDateTime(split.route_checked_at, '—')}` : ''}
+              </span>
+              {split.last_attempt_at && (
+                <span className="small muted">попытка загрузки: {formatDateTime(split.last_attempt_at, '—')}</span>
+              )}
+              {split.last_error && (
+                <span className="small" style={{ color: 'var(--color-status-danger)' }}>
+                  последняя ошибка: <code>{split.last_error}</code>
+                </span>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
 }
 
 function ProtocolCascadeCard({
@@ -267,6 +350,7 @@ function ProtocolCascadeCard({
           </div>
         </>
       )}
+      <SplitStatusPanel view={view} />
     </article>
   );
 }

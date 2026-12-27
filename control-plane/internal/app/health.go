@@ -32,6 +32,17 @@ func (a *App) HealthCheckOnce(ctx context.Context) (int, error) {
 
 func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities, now time.Time) {
 	node := nw.Node
+	entryProtocols := map[string]bool{}
+	for _, c := range nw.Capabilities {
+		if c.CascadeEntry {
+			entryProtocols[c.Protocol] = true
+		}
+	}
+	var split *gate.AWGSplitStatus
+	if entryProtocols["awg"] {
+		started := a.now()
+		defer func() { a.recordEntrySplit(node.ID, started, a.now(), split) }()
+	}
 	ep, err := a.Endpoint(ctx, &node)
 	if err != nil {
 		_ = a.Store.UpdateNodeHealth(ctx, node.ID, "unhealthy", false, now, "token_unavailable")
@@ -75,14 +86,6 @@ func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities
 		a.auditSystem(ctx, "node.healthy", "node", node.ID, "", "success", auditMeta{"slug": node.Slug})
 	}
 	// Синхронизация каскадов для узлов Entry.
-	entryProtocols := map[string]bool{}
-	for _, c := range nw.Capabilities {
-		if c.CascadeEntry || c.CascadeExit {
-			if c.CascadeEntry {
-				entryProtocols[c.Protocol] = true
-			}
-		}
-	}
 	if len(entryProtocols) > 0 {
 		list, cerr := a.Gate.GetCascades(ctx, ep)
 		if cerr != nil {
@@ -97,6 +100,9 @@ func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities
 				continue
 			}
 			seen[c.Protocol] = true
+			if c.Protocol == "awg" {
+				split = c.SplitStatus
+			}
 			if err := a.syncCascadeFromGate(ctx, c.Protocol, c, now); err != nil {
 				a.Log.Error("sync cascade failed", "error", err.Error(), "protocol", c.Protocol)
 			}
@@ -117,18 +123,21 @@ func (a *App) markEntryCascadesUnknown(ctx context.Context, nw store.NodeWithCap
 	}
 }
 
-// RunHealthLoop — периодический health-poll с jitter.
-func (a *App) RunHealthLoop(ctx context.Context) {
+func (a *App) healthPollDelay() time.Duration {
 	interval := time.Duration(a.Cfg.Gate.HealthIntervalSeconds) * time.Second
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
+	return jitterDuration(interval, a.Cfg.Gate.PollJitterPercent, "health")
+}
+
+// RunHealthLoop — периодический health-poll с jitter.
+func (a *App) RunHealthLoop(ctx context.Context) {
 	for {
-		delay := jitterDuration(interval, a.Cfg.Gate.PollJitterPercent, "health")
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(delay):
+		case <-time.After(a.healthPollDelay()):
 		}
 		if _, err := a.HealthCheckOnce(ctx); err != nil {
 			a.Log.Error("health loop failed", "error", err.Error())

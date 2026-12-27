@@ -49,15 +49,30 @@ type CascadeExitHealth struct {
 	CheckedAt            string `json:"checked_at,omitempty"`
 }
 
+type AWGSplitStatus struct {
+	State          string `json:"state"`
+	SetsState      string `json:"sets_state"`
+	CheckedAt      string `json:"checked_at,omitempty"`
+	LastAttemptAt  string `json:"last_attempt_at,omitempty"`
+	LastAppliedAt  string `json:"last_applied_at,omitempty"`
+	DataAt         string `json:"data_at,omitempty"`
+	Source         string `json:"source,omitempty"`
+	LoadedPrefixes int    `json:"loaded_prefixes,omitempty"`
+	LastError      string `json:"last_error,omitempty"`
+	RouteState     string `json:"route_state"`
+	RouteCheckedAt string `json:"route_checked_at,omitempty"`
+}
+
 type Cascade struct {
-	Protocol   string              `json:"protocol"`
-	Version    int64               `json:"version"`
-	Exits      []map[string]any    `json:"exits"`
-	Phase      string              `json:"phase"`
-	ActiveExit string              `json:"active_exit,omitempty"`
-	ExitHealth []CascadeExitHealth `json:"exit_health,omitempty"`
-	UpdatedAt  string              `json:"updated_at"`
-	LastSwitch map[string]any      `json:"last_switch,omitempty"`
+	Protocol    string              `json:"protocol"`
+	Version     int64               `json:"version"`
+	Exits       []map[string]any    `json:"exits"`
+	Phase       string              `json:"phase"`
+	ActiveExit  string              `json:"active_exit,omitempty"`
+	ExitHealth  []CascadeExitHealth `json:"exit_health,omitempty"`
+	UpdatedAt   string              `json:"updated_at"`
+	LastSwitch  map[string]any      `json:"last_switch,omitempty"`
+	SplitStatus *AWGSplitStatus     `json:"split_status,omitempty"`
 }
 
 type UsageEntry struct {
@@ -506,6 +521,14 @@ func (s *Server) SetCascade(protocol, activeExit string, exits []string, version
 		c.ExitHealth = append(c.ExitHealth, CascadeExitHealth{ExitID: e, State: st, CheckedAt: nowS()})
 	}
 	s.Cascades[protocol] = c
+}
+
+func (s *Server) SetCascadeSplitStatus(protocol string, status *AWGSplitStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.Cascades[protocol]; c != nil {
+		c.SplitStatus = status
+	}
 }
 
 func (s *Server) SetFail(fail bool, status int) {

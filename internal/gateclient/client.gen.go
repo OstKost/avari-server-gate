@@ -32,6 +32,44 @@ const (
 	AWGInstallResultPhaseVerifying            AWGInstallResultPhase = "verifying"
 )
 
+// Defines values for AWGSplitStatusLastError.
+const (
+	IoFailed            AWGSplitStatusLastError = "io_failed"
+	ListUnavailable     AWGSplitStatusLastError = "list_unavailable"
+	NftApplyFailed      AWGSplitStatusLastError = "nft_apply_failed"
+	NftTableUnavailable AWGSplitStatusLastError = "nft_table_unavailable"
+)
+
+// Defines values for AWGSplitStatusRouteState.
+const (
+	AWGSplitStatusRouteStateDrift   AWGSplitStatusRouteState = "drift"
+	AWGSplitStatusRouteStateOk      AWGSplitStatusRouteState = "ok"
+	AWGSplitStatusRouteStateUnknown AWGSplitStatusRouteState = "unknown"
+)
+
+// Defines values for AWGSplitStatusSetsState.
+const (
+	AWGSplitStatusSetsStateMissing AWGSplitStatusSetsState = "missing"
+	AWGSplitStatusSetsStateOk      AWGSplitStatusSetsState = "ok"
+	AWGSplitStatusSetsStateUnknown AWGSplitStatusSetsState = "unknown"
+)
+
+// Defines values for AWGSplitStatusSource.
+const (
+	Bundled AWGSplitStatusSource = "bundled"
+	Cache   AWGSplitStatusSource = "cache"
+	Ipdeny  AWGSplitStatusSource = "ipdeny"
+)
+
+// Defines values for AWGSplitStatusState.
+const (
+	AWGSplitStatusStateDegraded AWGSplitStatusState = "degraded"
+	AWGSplitStatusStateMissing  AWGSplitStatusState = "missing"
+	AWGSplitStatusStateOk       AWGSplitStatusState = "ok"
+	AWGSplitStatusStateStale    AWGSplitStatusState = "stale"
+	AWGSplitStatusStateUnknown  AWGSplitStatusState = "unknown"
+)
+
 // Defines values for AWGStatusInstallPhase.
 const (
 	AWGStatusInstallPhaseFailed               AWGStatusInstallPhase = "failed"
@@ -60,9 +98,9 @@ const (
 
 // Defines values for CascadeExitHealthState.
 const (
-	CascadeExitHealthStateHealthy   CascadeExitHealthState = "healthy"
-	CascadeExitHealthStateUnhealthy CascadeExitHealthState = "unhealthy"
-	CascadeExitHealthStateUnknown   CascadeExitHealthState = "unknown"
+	Healthy   CascadeExitHealthState = "healthy"
+	Unhealthy CascadeExitHealthState = "unhealthy"
+	Unknown   CascadeExitHealthState = "unknown"
 )
 
 // Defines values for CascadeSplitPolicyDefaultAction.
@@ -237,6 +275,40 @@ type AWGInstallResult struct {
 // AWGInstallResultPhase defines model for AWGInstallResult.Phase.
 type AWGInstallResultPhase string
 
+// AWGSplitStatus defines model for AWGSplitStatus.
+type AWGSplitStatus struct {
+	CheckedAt time.Time `json:"checked_at"`
+
+	// DataAt Acquisition time of the currently applied list, when known.
+	DataAt        *time.Time               `json:"data_at,omitempty"`
+	LastAppliedAt *time.Time               `json:"last_applied_at,omitempty"`
+	LastAttemptAt *time.Time               `json:"last_attempt_at,omitempty"`
+	LastError     *AWGSplitStatusLastError `json:"last_error,omitempty"`
+
+	// LoadedPrefixes Prefix count of the last successful load before nftables interval merging.
+	LoadedPrefixes *int                     `json:"loaded_prefixes,omitempty"`
+	RouteCheckedAt *time.Time               `json:"route_checked_at,omitempty"`
+	RouteState     AWGSplitStatusRouteState `json:"route_state"`
+	SetsState      AWGSplitStatusSetsState  `json:"sets_state"`
+	Source         *AWGSplitStatusSource    `json:"source,omitempty"`
+	State          AWGSplitStatusState      `json:"state"`
+}
+
+// AWGSplitStatusLastError defines model for AWGSplitStatus.LastError.
+type AWGSplitStatusLastError string
+
+// AWGSplitStatusRouteState defines model for AWGSplitStatus.RouteState.
+type AWGSplitStatusRouteState string
+
+// AWGSplitStatusSetsState defines model for AWGSplitStatus.SetsState.
+type AWGSplitStatusSetsState string
+
+// AWGSplitStatusSource defines model for AWGSplitStatus.Source.
+type AWGSplitStatusSource string
+
+// AWGSplitStatusState defines model for AWGSplitStatus.State.
+type AWGSplitStatusState string
+
 // AWGStatus defines model for AWGStatus.
 type AWGStatus struct {
 	Clients      *[]string `json:"clients,omitempty"`
@@ -321,6 +393,7 @@ type Cascade struct {
 	Phase          CascadePhase         `json:"phase"`
 	Protocol       CascadeProtocol      `json:"protocol"`
 	SplitPolicy    CascadeSplitPolicy   `json:"split_policy"`
+	SplitStatus    *AWGSplitStatus      `json:"split_status,omitempty"`
 	UpdatedAt      time.Time            `json:"updated_at"`
 	Version        int                  `json:"version"`
 }

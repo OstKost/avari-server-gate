@@ -68,6 +68,9 @@ type App struct {
 	rateMu sync.Mutex
 	rates  map[string]*rateWindow
 
+	splitMu           sync.RWMutex
+	splitObservations map[string]entrySplitObservation
+
 	MCPExports *MCPExportStore
 
 	handler http.Handler

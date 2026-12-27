@@ -10,8 +10,13 @@ import (
 )
 
 type cascadeListResponse struct {
-	Generation uint64            `json:"generation"`
-	Cascades   []service.Cascade `json:"cascades"`
+	Generation uint64             `json:"generation"`
+	Cascades   []cascadeListEntry `json:"cascades"`
+}
+
+type cascadeListEntry struct {
+	service.Cascade
+	SplitStatus *service.AWGSplitStatus `json:"split_status,omitempty"`
 }
 
 func decodeCascadeRequest(r *http.Request, out any) error {
@@ -79,7 +84,16 @@ func (s *Server) handleListCascades(w http.ResponseWriter, r *http.Request) {
 		writeCascadeOperationError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, cascadeListResponse{Generation: state.Generation, Cascades: state.Cascades})
+	entries := make([]cascadeListEntry, 0, len(state.Cascades))
+	for _, cascade := range state.Cascades {
+		entry := cascadeListEntry{Cascade: cascade}
+		if cascade.Protocol == service.CascadeProtocolAmneziaWG {
+			status := s.split.Observe(r.Context(), ctrl)
+			entry.SplitStatus = &status
+		}
+		entries = append(entries, entry)
+	}
+	writeJSON(w, http.StatusOK, cascadeListResponse{Generation: state.Generation, Cascades: entries})
 }
 
 func (s *Server) handleGetCascade(w http.ResponseWriter, r *http.Request) {

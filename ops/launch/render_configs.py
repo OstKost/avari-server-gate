@@ -285,11 +285,14 @@ WantedBy=multi-user.target
 def render_split_loader(node):
     loader = r'''#!/usr/bin/env python3
 """Atomically load RU-direct split sets on the entry node."""
-import fcntl, ipaddress, os, re, subprocess, sys, tempfile
+import fcntl, hashlib, ipaddress, json, os, re, subprocess, sys, tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 DIR = Path("/var/lib/avari")
 ZONE = DIR / "ru.zone"
+CACHE_META = DIR / "ru.zone.metadata.json"
+STATUS = DIR / "ru-split-status.json"
 FALLBACK = Path("/usr/share/avari-gate/ru.zone")
 ENV = Path("/etc/avari-cascade/split.env")
 URL = "https://www.ipdeny.com/ipblocks/data/aggregated/ru-aggregated.zone"
@@ -320,27 +323,69 @@ def fetch_zone():
     fd, tmpname = tempfile.mkstemp(dir=DIR, prefix="ru.zone.tmp.")
     os.close(fd)
     try:
-        r = subprocess.run(["curl", "-fsS", "--retry", "2", "--retry-max-time", "45",
-                            "--connect-timeout", "10", "--max-time", "30", "-o", tmpname, URL],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if r.returncode == 0:
+        if run(["curl", "-fsS", "--retry", "2", "--retry-max-time", "45",
+                "--connect-timeout", "10", "--max-time", "30", "-o", tmpname, URL], 72):
             nets = valid_zone(Path(tmpname))
             if nets:
+                data_at = timestamp()
                 os.replace(tmpname, ZONE)
-                return nets
+                write_json(CACHE_META, {"sha256": zone_digest(nets), "data_at": data_at})
+                return nets, "ipdeny", data_at
     finally:
         if os.path.exists(tmpname):
             os.unlink(tmpname)
     fb = valid_zone(FALLBACK)
     if fb:
-        ZONE.write_text("\n".join(fb) + "\n")
         print("ru-list: using bundled fallback snapshot", file=sys.stderr)
-        return fb
+        # The bundled asset has no dated provenance. Deployment time is not its age.
+        return fb, "bundled", None
     old = valid_zone(ZONE)
     if old:
         print("ru-list: keeping previous local list", file=sys.stderr)
-        return old
-    raise SystemExit("ru-list: no valid RU list available")
+        metadata = read_json(CACHE_META)
+        data_at = metadata.get("data_at") if metadata.get("sha256") == zone_digest(old) else None
+        return old, "cache", data_at
+    raise LoadError("list_unavailable")
+
+
+class LoadError(Exception):
+    pass
+
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def zone_digest(nets):
+    return hashlib.sha256("\n".join(nets).encode()).hexdigest()
+
+
+def run(command, timeout):
+    try:
+        result = subprocess.run(command, timeout=timeout, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def read_json(path):
+    try:
+        value = json.loads(path.read_text())
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path, value):
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    try:
+        with os.fdopen(fd, "w") as out:
+            json.dump(value, out)
+            out.write("\n")
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
 def parse_env(path):
@@ -368,7 +413,7 @@ def parse_nets(value):
         try:
             nets.append(str(ipaddress.ip_network(token, strict=False)))
         except ValueError:
-            print(f"ru-list: ignoring invalid network {token!r}", file=sys.stderr)
+            print("ru-list: ignoring invalid network", file=sys.stderr)
     return nets
 
 
@@ -377,15 +422,10 @@ def chunks(items, n=500):
         yield items[i:i+n]
 
 
-def main():
-    DIR.mkdir(parents=True, exist_ok=True)
-    lock = open(DIR / "ru-list.lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    r = subprocess.run(["nft", "list", "table", "inet", "avari_cascade"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if r.returncode != 0:
-        raise SystemExit("ru-list: nft table inet avari_cascade is missing")
-    nets = fetch_zone()
+def load():
+    if not run([NFT, "list", "table", "inet", "avari_cascade"], 5):
+        raise LoadError("nft_table_unavailable")
+    nets, source, data_at = fetch_zone()
     env = parse_env(ENV)
     extra_ru = parse_nets(env["EXTRA_RU_NETS"])
     extra_foreign = parse_nets(env["EXTRA_FOREIGN_NETS"])
@@ -401,14 +441,33 @@ def main():
     for chunk in chunks(extra_foreign):
         lines.append("add element inet avari_cascade extra_foreign_nets { " + ", ".join(chunk) + " }")
     fd, tmp = tempfile.mkstemp(dir=DIR, prefix="split.", suffix=".nft")
-    os.chmod(tmp, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write("\n".join(lines) + "\n")
     try:
-        subprocess.run([NFT, "-f", tmp], check=True)
+        with os.fdopen(fd, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        if not run([NFT, "-f", tmp], 8):
+            raise LoadError("nft_apply_failed")
     finally:
         os.unlink(tmp)
     print(f"ru-list: loaded {len(nets)} RU networks, {len(extra_ru)} extra RU, {len(extra_foreign)} extra foreign")
+    return {"last_applied_at": timestamp(), "data_at": data_at,
+            "source": source, "loaded_prefixes": len(nets)}
+
+
+def main():
+    DIR.mkdir(parents=True, exist_ok=True)
+    with (DIR / "ru-list.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        status = read_json(STATUS)
+        status.update(last_attempt_at=timestamp(), result="error")
+        try:
+            status.update(load(), result="ok", last_error=None)
+        except LoadError as exc:
+            status["last_error"] = str(exc)
+        except (OSError, UnicodeError):
+            status["last_error"] = "io_failed"
+        write_json(STATUS, status)
+        if status["result"] == "error":
+            raise SystemExit("ru-list: " + status["last_error"])
 
 
 if __name__ == "__main__":
@@ -656,6 +715,7 @@ WantedBy=multi-user.target
                 "nft_table": t, "nft_map": hu_map},
         "awg": {"peer_cidr": AWG_CASCADE_NETWORK if not legacy_mode() else tawg["client_ip"] + "/32",
                 "table": tawg["table"],
+                "ru_mark": int(AWG_RU_MARK, 0),
                 "exit_interfaces": {ex: n["awg_upstream"][ex]["interface"] for ex in CASCADE_EXITS},
                 "exit_tables": {ex: n["awg_upstream"][ex]["table"] for ex in CASCADE_EXITS}},
         "probe_targets": ["1.1.1.1:443", "8.8.8.8:443"],
