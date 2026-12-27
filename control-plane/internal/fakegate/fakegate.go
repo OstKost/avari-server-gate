@@ -112,6 +112,7 @@ type Server struct {
 	SecretCalls     int
 	RevokeCalls     int
 	CapCalls        int
+	AWGCascadeModes int
 	UsageGeneration string
 	UsageCapturedAt string
 	UsageEntries    []UsageEntry
@@ -173,11 +174,17 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.CapCalls++
 		s.mu.Unlock()
-		writeJSON(w, 200, map[string]any{
+		caps := map[string]any{
 			"credential_api": 1, "hysteria_http_auth": 1, "mieru_cascade": 1, "awg_pools": 1,
 			"cascade": 1, "awg_direct_clients": 1, "vless_clients": 1, "vless_empty_clients": 1, "usage_counters": 1,
 			"gate_version": "fake-1.1.0", "supported_formats": []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf"},
-		})
+		}
+		s.mu.Lock()
+		if s.AWGCascadeModes > 0 {
+			caps["awg_cascade_modes"] = 1
+		}
+		s.mu.Unlock()
+		writeJSON(w, 200, caps)
 	case r.Method == http.MethodGet && path == "/v1/status":
 		resp := map[string]any{"ok": true}
 		s.mu.Lock()
@@ -372,6 +379,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 					OperationID      string `json:"operation_id"`
 					ExpectedRevision int64  `json:"expected_revision"`
 					Reason           string `json:"reason"`
+					CascadeMode      string `json:"cascade_mode"`
 				}
 				_ = json.NewDecoder(r.Body).Decode(&req)
 				s.mu.Lock()
@@ -405,6 +413,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 						s.mu.Unlock()
 						writeErr(w, 409, "CREDENTIAL_CONFLICT", "credential not active")
 						return
+					}
+					if req.CascadeMode != "" {
+						c.Spec = setFakeCascadeMode(c.Spec, req.CascadeMode)
 					}
 					c.Revision++
 					c.SecretVersion++
@@ -529,6 +540,30 @@ func (s *Server) SetCascadeSplitStatus(protocol string, status *AWGSplitStatus) 
 	if c := s.Cascades[protocol]; c != nil {
 		c.SplitStatus = status
 	}
+}
+
+func (s *Server) SetAWGCascadeModes(ready bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ready {
+		s.AWGCascadeModes = 1
+	} else {
+		s.AWGCascadeModes = 0
+	}
+}
+
+func setFakeCascadeMode(spec json.RawMessage, mode string) json.RawMessage {
+	m := map[string]any{}
+	_ = json.Unmarshal(spec, &m)
+	if m == nil {
+		m = map[string]any{}
+	}
+	m["cascade_mode"] = mode
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return spec
+	}
+	return raw
 }
 
 func (s *Server) SetFail(fail bool, status int) {

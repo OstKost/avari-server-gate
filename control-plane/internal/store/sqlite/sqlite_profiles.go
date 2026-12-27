@@ -272,8 +272,11 @@ func (s *DB) UpsertCredential(ctx context.Context, c *store.Credential) error {
 }
 
 func (s *DB) UpdateCredential(ctx context.Context, c *store.Credential) error {
-	_, err := s.q().ExecContext(ctx, `UPDATE credentials SET gate_revision=?, state=?, orphan_since=?, last_seen_at=?, updated_at=? WHERE credential_id=?`,
-		c.GateRevision, c.State, optTime(c.OrphanSince), optTime(c.LastSeenAt), fmtTime(c.UpdatedAt), c.CredentialID)
+	if c.SpecJSON == "" {
+		c.SpecJSON = "{}"
+	}
+	_, err := s.q().ExecContext(ctx, `UPDATE credentials SET spec_json=?, gate_revision=?, state=?, orphan_since=?, last_seen_at=?, updated_at=? WHERE credential_id=?`,
+		c.SpecJSON, c.GateRevision, c.State, optTime(c.OrphanSince), optTime(c.LastSeenAt), fmtTime(c.UpdatedAt), c.CredentialID)
 	return err
 }
 

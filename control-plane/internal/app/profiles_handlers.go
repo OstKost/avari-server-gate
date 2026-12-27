@@ -29,10 +29,11 @@ func maxCredentialsFor(protocol string, cap store.NodeCapability) int {
 }
 
 type createProfileInput struct {
-	Protocol string `json:"protocol"`
-	Route    string `json:"route"`
-	NodeID   string `json:"node_id"`
-	Label    string `json:"label"`
+	Protocol    string `json:"protocol"`
+	Route       string `json:"route"`
+	NodeID      string `json:"node_id"`
+	Label       string `json:"label"`
+	CascadeMode string `json:"cascade_mode"`
 }
 
 func (a *App) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +56,10 @@ func (a *App) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Label) > 64 {
 		a.writeError(w, r, badRequest("label too long"))
+		return
+	}
+	if _, ae := normalizeCreateCascadeMode(req.Protocol, req.Route, req.CascadeMode); ae != nil {
+		a.writeError(w, r, ae)
 		return
 	}
 	a.runIdempotent(w, r, ac, body, true, func() (int, any, string, *apiError) {
@@ -94,6 +99,10 @@ func (a *App) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 // createProfileTx проверяет квоты/лимиты, выбирает узел и атомарно создаёт
 // профиль, credential-ссылку и операцию outbox.
 func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.User, req createProfileInput, idemKey string, now time.Time) (*store.Profile, *store.Operation, *apiError) {
+	cascadeMode, modeErr := normalizeCreateCascadeMode(req.Protocol, req.Route, req.CascadeMode)
+	if modeErr != nil {
+		return nil, nil, modeErr
+	}
 	// 1) Квоты пользователя (pending-создание резервирует слот).
 	quota := a.quotaForStore(ctx, tx, user)
 	if quota.Total >= quota.MaxActive {
@@ -169,6 +178,9 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 			if !a.hasHealthyExit(nodes, req.Protocol, allowAdminOnly, allowExclusive) {
 				return nil, nil, errf(http.StatusConflict, "CASCADE_UNAVAILABLE", "No healthy cascade exit available")
 			}
+			if req.Protocol == "awg" && cascadeMode == cascadeModeFull && !a.nodeSupportsAWGCascadeModes(chosen.Node.ID, now) {
+				return nil, nil, errf(http.StatusConflict, "CASCADE_UNAVAILABLE", "AWG cascade full mode is not available on selected node")
+			}
 		}
 	} else if req.Route == "direct" {
 		var configured []store.NodeWithCapabilities
@@ -238,6 +250,9 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 				if c.Protocol == req.Protocol && c.CascadeEntry {
 					entryConfigured = true
 					if nodeHealthUsable(nw.Node.Health) {
+						if req.Protocol == "awg" && cascadeMode == cascadeModeFull && !a.nodeSupportsAWGCascadeModes(nw.Node.ID, now) {
+							break
+						}
 						entries = append(entries, pair{nw, c})
 					}
 					break
@@ -295,12 +310,16 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 	}
 	cred := &store.Credential{
 		CredentialID: credID, NodeID: chosen.Node.ID, ProfileID: &profileID, Protocol: req.Protocol,
-		Route: req.Route, SpecJSON: "{}", GateRevision: 0, State: "pending", CreatedAt: now, UpdatedAt: now,
+		Route: req.Route, SpecJSON: createCredentialSpecJSON(req.Protocol, req.Route, cascadeMode), GateRevision: 0, State: "pending", CreatedAt: now, UpdatedAt: now,
 	}
-	payload, _ := json.Marshal(map[string]any{
+	payloadMap := map[string]any{
 		"protocol": req.Protocol, "route": req.Route, "label": req.Label,
 		"node_id": chosen.Node.ID, "node_slug": chosen.Node.Slug,
-	})
+	}
+	if cascadeMode != "" {
+		payloadMap["cascade_mode"] = cascadeMode
+	}
+	payload, _ := json.Marshal(payloadMap)
 	actor := user.ID
 	op := &store.Operation{
 		ID: opID, IdempotencyKey: idemKey, ActorID: &actor, Type: "create_profile",
@@ -474,6 +493,7 @@ func (a *App) profileMutation(w http.ResponseWriter, r *http.Request, opType, pe
 	var req struct {
 		ExpectedRevision int64  `json:"expected_revision"`
 		Reason           string `json:"reason"`
+		CascadeMode      string `json:"cascade_mode"`
 	}
 	body, e := decodeJSONBody(r, &req, false)
 	if e != nil {
@@ -488,70 +508,28 @@ func (a *App) profileMutation(w http.ResponseWriter, r *http.Request, opType, pe
 		a.writeError(w, r, badRequest("reason too long"))
 		return
 	}
+	if req.CascadeMode != "" {
+		if opType != "rotate_profile" {
+			a.writeError(w, r, badRequest("cascade_mode is only supported for profile rotation"))
+			return
+		}
+		if !validCascadeMode(req.CascadeMode) {
+			a.writeError(w, r, badRequest("cascade_mode must be split|full"))
+			return
+		}
+	}
 	profileID := r.PathValue("profile_id")
 	a.runIdempotent(w, r, ac, body, true, func() (int, any, string, *apiError) {
 		ctx := r.Context()
 		now := a.now()
 		var op *store.Operation
 		err := a.Store.WithTx(ctx, func(tx store.Store) error {
-			p, err := tx.GetProfile(ctx, profileID)
-			if err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					return errNotFound("PROFILE_NOT_FOUND")
-				}
-				return err
+			_, o, ae := a.profileMutationTx(ctx, tx, ac.User, profileID, opType, pendingStatus, req.Reason, r.Header.Get("Idempotency-Key"), req.CascadeMode, req.ExpectedRevision, now)
+			if ae != nil {
+				return ae
 			}
-			if p.UserID != ac.User.ID {
-				return errf(http.StatusForbidden, "FORBIDDEN", "Profile belongs to another user")
-			}
-			if p.Revision != req.ExpectedRevision {
-				return errf(http.StatusConflict, "REVISION_CONFLICT", "Profile revision conflict")
-			}
-			switch p.Status {
-			case "revoked":
-				return errf(http.StatusConflict, "CREDENTIAL_CONFLICT", "Profile is revoked")
-			case "provisioning", "rotation_pending", "revocation_pending":
-				return errf(http.StatusConflict, "OPERATION_PENDING", "Another operation is in progress")
-			case "failed":
-				return errf(http.StatusConflict, "CREDENTIAL_CONFLICT", "Profile is failed")
-			}
-			pending, err := tx.HasPendingOperation(ctx, p.ID)
-			if err != nil {
-				return err
-			}
-			if pending {
-				return errf(http.StatusConflict, "OPERATION_PENDING", "Another operation is in progress")
-			}
-			cred, err := tx.GetCredentialByProfileID(ctx, p.ID)
-			if err != nil {
-				return errf(http.StatusConflict, "CREDENTIAL_CONFLICT", "Credential reference is missing")
-			}
-			opID := newID()
-			payload, _ := json.Marshal(map[string]any{
-				"expected_revision": req.ExpectedRevision,
-				"reason":            req.Reason,
-				"protocol":          p.Protocol,
-				"route":             p.Route,
-				"node_id":           p.NodeID,
-				"gate_revision":     cred.GateRevision,
-			})
-			actor := ac.User.ID
-			op = &store.Operation{
-				ID: opID, IdempotencyKey: r.Header.Get("Idempotency-Key"), ActorID: &actor, Type: opType,
-				ProfileID: &p.ID, CredentialID: &p.CredentialID, NodeID: &p.NodeID, Protocol: &p.Protocol,
-				PayloadJSON: string(payload), State: "pending", CreatedAt: now, UpdatedAt: now,
-			}
-			oldRev := p.Revision
-			p.Status = pendingStatus
-			p.Revision++
-			p.UpdatedAt = now
-			if err := tx.UpdateProfile(ctx, p, oldRev); err != nil {
-				if errors.Is(err, store.ErrRevisionConflict) {
-					return errf(http.StatusConflict, "REVISION_CONFLICT", "Profile revision conflict")
-				}
-				return err
-			}
-			return tx.CreateOperation(ctx, op)
+			op = o
+			return nil
 		})
 		if err != nil {
 			var ae *apiError
@@ -561,7 +539,11 @@ func (a *App) profileMutation(w http.ResponseWriter, r *http.Request, opType, pe
 			a.Log.Error("profile mutation failed", "error", err.Error(), "request_id", requestIDFrom(ctx))
 			return 0, nil, "", errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
 		}
-		a.audit(ctx, r, ac, "profile."+strings.TrimSuffix(opType, "_profile"), "profile", profileID, op.ID, "success", auditMeta{"reason": req.Reason})
+		meta := auditMeta{"reason": req.Reason}
+		if req.CascadeMode != "" {
+			meta["cascade_mode"] = req.CascadeMode
+		}
+		a.audit(ctx, r, ac, "profile."+strings.TrimSuffix(opType, "_profile"), "profile", profileID, op.ID, "success", meta)
 		return http.StatusAccepted, map[string]any{"operation_id": op.ID, "status": "pending"}, op.ID, nil
 	})
 }

@@ -174,23 +174,24 @@ func egressEnum(h string) string {
 }
 
 type cascadeComputation struct {
-	protocol       string
-	gateState      string
-	revision       int64
-	phase          string
-	entryNodes     []map[string]any
-	healthyEntries int
-	exitStates     []map[string]any
-	healthyExits   int
-	activeExit     map[string]any
-	activeNodeID   string
-	splitEnabled   bool
-	poolWarning    map[string]any
-	available      bool
-	degraded       bool
-	reason         map[string]any
-	observedAt     *time.Time
-	lastChecked    *time.Time
+	protocol        string
+	gateState       string
+	revision        int64
+	phase           string
+	entryNodes      []map[string]any
+	healthyEntries  int
+	exitStates      []map[string]any
+	healthyExits    int
+	activeExit      map[string]any
+	activeNodeID    string
+	splitEnabled    bool
+	awgCascadeModes bool
+	poolWarning     map[string]any
+	available       bool
+	degraded        bool
+	reason          map[string]any
+	observedAt      *time.Time
+	lastChecked     *time.Time
 }
 
 func reasonObj(code, msg, nodeID string) map[string]any {
@@ -246,6 +247,9 @@ func (a *App) computeCascade(ctx context.Context, protocol string, nodes []store
 			res.entryNodes = append(res.entryNodes, nodeDisplay(n))
 			if nodeHealthUsable(n.Health) {
 				res.healthyEntries++
+				if protocol == "awg" && a.nodeSupportsAWGCascadeModes(n.ID, now) {
+					res.awgCascadeModes = true
+				}
 			}
 		}
 		if isExit {
@@ -387,7 +391,7 @@ func (c cascadeComputation) availabilityJSON() map[string]any {
 	if c.activeExit != nil {
 		active = c.activeExit
 	}
-	return map[string]any{
+	out := map[string]any{
 		"available":     c.available,
 		"degraded":      c.degraded,
 		"reason":        reason,
@@ -397,6 +401,10 @@ func (c cascadeComputation) availabilityJSON() map[string]any {
 		"active_exit":   active,
 		"split_enabled": c.splitEnabled,
 	}
+	if c.protocol == "awg" {
+		out["awg_cascade_modes"] = c.awgCascadeModes
+	}
+	return out
 }
 
 func (a *App) directAvailability(protocol string, nodes []store.NodeWithCapabilities, allowAdminOnly bool) map[string]any {

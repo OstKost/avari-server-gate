@@ -72,7 +72,7 @@ func (a *App) mcpActionJSON(x *store.MCPAction) map[string]any {
 
 // profileMutationTx — общая транзакционная часть ротации/отзыва профиля для
 // обычного API и подтверждения MCP-заявки.
-func (a *App) profileMutationTx(ctx context.Context, tx store.Store, user *store.User, profileID, opType, pendingStatus, reason, idemKey string, now time.Time) (*store.Profile, *store.Operation, *apiError) {
+func (a *App) profileMutationTx(ctx context.Context, tx store.Store, user *store.User, profileID, opType, pendingStatus, reason, idemKey, cascadeMode string, expectedRevision int64, now time.Time) (*store.Profile, *store.Operation, *apiError) {
 	p, err := tx.GetProfile(ctx, profileID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -82,6 +82,20 @@ func (a *App) profileMutationTx(ctx context.Context, tx store.Store, user *store
 	}
 	if p.UserID != user.ID {
 		return nil, nil, errf(http.StatusForbidden, "FORBIDDEN", "Profile belongs to another user")
+	}
+	if expectedRevision > 0 && p.Revision != expectedRevision {
+		return nil, nil, errf(http.StatusConflict, "REVISION_CONFLICT", "Profile revision conflict")
+	}
+	if cascadeMode != "" {
+		if opType != "rotate_profile" {
+			return nil, nil, badRequest("cascade_mode is only supported for profile rotation")
+		}
+		if ae := validateRotateCascadeMode(p.Protocol, p.Route, cascadeMode); ae != nil {
+			return nil, nil, ae
+		}
+		if cascadeMode == cascadeModeFull && !a.nodeSupportsAWGCascadeModes(p.NodeID, now) {
+			return nil, nil, errf(http.StatusConflict, "CASCADE_UNAVAILABLE", "AWG cascade full mode is not available on selected node")
+		}
 	}
 	switch p.Status {
 	case "revoked":
@@ -103,14 +117,18 @@ func (a *App) profileMutationTx(ctx context.Context, tx store.Store, user *store
 		return nil, nil, errf(http.StatusConflict, "CREDENTIAL_CONFLICT", "Credential reference is missing")
 	}
 	opID := newID()
-	payload, _ := json.Marshal(map[string]any{
+	payloadMap := map[string]any{
 		"expected_revision": p.Revision,
 		"reason":            reason,
 		"protocol":          p.Protocol,
 		"route":             p.Route,
 		"node_id":           p.NodeID,
 		"gate_revision":     cred.GateRevision,
-	})
+	}
+	if cascadeMode != "" {
+		payloadMap["cascade_mode"] = cascadeMode
+	}
+	payload, _ := json.Marshal(payloadMap)
 	actor := user.ID
 	op := &store.Operation{
 		ID: opID, IdempotencyKey: idemKey, ActorID: &actor, Type: opType,
@@ -390,7 +408,7 @@ func (a *App) approveMCPActionForUser(ctx context.Context, r *http.Request, user
 			if cur.Tool == "prepare_revoke_profile" {
 				opType, pendingStatus = "revoke_profile", "revocation_pending"
 			}
-			p, o, ae := a.profileMutationTx(ctx, tx, user, params.ProfileID, opType, pendingStatus, params.Reason, "mcp-action:"+cur.ID, now)
+			p, o, ae := a.profileMutationTx(ctx, tx, user, params.ProfileID, opType, pendingStatus, params.Reason, "mcp-action:"+cur.ID, "", 0, now)
 			if ae != nil {
 				domainErr = ae
 				return ae

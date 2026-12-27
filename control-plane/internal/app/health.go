@@ -45,11 +45,12 @@ func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities
 	}
 	ep, err := a.Endpoint(ctx, &node)
 	if err != nil {
+		a.clearGateCapabilities(node.ID)
 		_ = a.Store.UpdateNodeHealth(ctx, node.ID, "unhealthy", false, now, "token_unavailable")
 		a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
 		return
 	}
-	_, capErr := a.Gate.Capabilities(ctx, ep)
+	caps, capErr := a.Gate.Capabilities(ctx, ep)
 	var statusErr error
 	if capErr == nil {
 		_, statusErr = a.Gate.Status(ctx, ep)
@@ -59,6 +60,7 @@ func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities
 		gerr = statusErr
 	}
 	if gerr != nil {
+		a.clearGateCapabilities(node.ID)
 		if gate.IsCircuitOpen(gerr) {
 			// breaker открыт: не спамим аудит, но фиксируем последнюю проверку
 			_ = a.Store.UpdateNodeHealth(ctx, node.ID, node.Health, false, now, "circuit_open")
@@ -78,6 +80,7 @@ func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities
 		a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
 		return
 	}
+	a.recordGateCapabilities(node.ID, now, caps)
 	prevState := node.Health
 	if err := a.Store.UpdateNodeHealth(ctx, node.ID, "healthy", true, now, ""); err != nil {
 		a.Log.Error("update node health failed", "error", err.Error(), "node_id", node.ID)

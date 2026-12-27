@@ -226,20 +226,57 @@ func (a *App) processOperation(ctx context.Context, op store.Operation) {
 	}
 }
 
+// A successful operation alone cannot confirm the effective routing mode after
+// a lost response. Read back that exact credential revision before publishing it.
+func (a *App) confirmAWGMode(ctx context.Context, ep gate.NodeEndpoint, op *store.Operation, cred *store.Credential, revision int64, requested string, observed *gate.Credential) bool {
+	if cred.Protocol != "awg" || cred.Route != "cascade" {
+		return true
+	}
+	if observed == nil {
+		var err error
+		observed, err = a.Gate.GetCredential(ctx, ep, cred.CredentialID)
+		if err != nil {
+			a.retryOperation(ctx, op, err, true)
+			return false
+		}
+	}
+	if requested == "" {
+		requested = effectiveCascadeMode(cred.Protocol, cred.Route, cred.SpecJSON)
+	}
+	if observed == nil || observed.CredentialID != cred.CredentialID || observed.Revision != revision ||
+		observed.State != "active" || effectiveCascadeMode(observed.Protocol, observed.Route, string(observed.Spec)) != requested {
+		a.retryOperation(ctx, op, &gate.APIError{StatusCode: 503, Code: "APPLY_FAILED", Message: "AWG mode not confirmed"}, true)
+		return false
+	}
+	return true
+}
+
 func (a *App) applyCreate(ctx context.Context, op *store.Operation, node *store.Node, ep gate.NodeEndpoint) {
 	cred, err := a.Store.GetCredential(ctx, *op.CredentialID)
 	if err != nil {
 		a.failOperation(ctx, op, &gate.APIError{StatusCode: 409, Code: "CREDENTIAL_CONFLICT", Message: "credential reference missing"}, "failed")
 		return
 	}
-	label := ""
 	var payload struct {
-		Label string `json:"label"`
+		Label       string `json:"label"`
+		CascadeMode string `json:"cascade_mode"`
 	}
 	_ = json.Unmarshal([]byte(op.PayloadJSON), &payload)
-	label = payload.Label
+	spec := gateSpecFromCredential(cred)
+	if cred.Protocol == "awg" && cred.Route == "cascade" {
+		mode := effectiveCascadeMode(cred.Protocol, cred.Route, cred.SpecJSON)
+		if cascadeModeFromSpecJSON(cred.SpecJSON) == "" && validCascadeMode(payload.CascadeMode) {
+			mode = payload.CascadeMode
+		}
+		spec.CascadeMode = mode
+		if mode == cascadeModeSplit && !a.nodeSupportsAWGCascadeModes(node.ID, a.now()) {
+			spec.CascadeMode = "" // pre-P2 Gate accepts only the legacy spec
+		}
+		cred.SpecJSON = specJSONWithCascadeMode(cred.SpecJSON, mode)
+	}
 	req := gate.CreateCredentialRequest{
-		CredentialID: cred.CredentialID, OperationID: op.ID, Protocol: cred.Protocol, Route: cred.Route, Label: label,
+		CredentialID: cred.CredentialID, OperationID: op.ID, Protocol: cred.Protocol, Route: cred.Route, Label: payload.Label,
+		Spec: spec,
 	}
 	res, gerr := a.Gate.CreateCredential(ctx, ep, req)
 	if gerr != nil {
@@ -250,6 +287,9 @@ func (a *App) applyCreate(ctx context.Context, op *store.Operation, node *store.
 				rev := cred.GateRevision
 				if gop.RevisionAfter != nil {
 					rev = *gop.RevisionAfter
+				}
+				if !a.confirmAWGMode(ctx, ep, op, cred, rev, "", nil) {
+					return
 				}
 				a.completeCreate(ctx, op, cred, rev, "active")
 				return
@@ -290,6 +330,9 @@ func (a *App) applyCreate(ctx context.Context, op *store.Operation, node *store.
 	state := "active"
 	if res.Credential.State != "" {
 		state = res.Credential.State
+	}
+	if !a.confirmAWGMode(ctx, ep, op, cred, rev, "", &res.Credential) {
+		return
 	}
 	a.completeCreate(ctx, op, cred, rev, state)
 }
@@ -349,10 +392,17 @@ func (a *App) applyRotate(ctx context.Context, op *store.Operation, node *store.
 		return
 	}
 	var payload struct {
-		Reason string `json:"reason"`
+		Reason      string `json:"reason"`
+		CascadeMode string `json:"cascade_mode"`
 	}
 	_ = json.Unmarshal([]byte(op.PayloadJSON), &payload)
-	req := gate.RotateCredentialRequest{OperationID: op.ID, ExpectedRevision: cred.GateRevision, Reason: payload.Reason}
+	if payload.CascadeMode != "" && !validCascadeMode(payload.CascadeMode) {
+		a.failOperation(ctx, op, &gate.APIError{StatusCode: 400, Code: "VALIDATION_ERROR", Message: "invalid cascade_mode"}, "active")
+		return
+	}
+	req := gate.RotateCredentialRequest{
+		OperationID: op.ID, ExpectedRevision: cred.GateRevision, Reason: payload.Reason, CascadeMode: payload.CascadeMode,
+	}
 	res, gerr := a.Gate.RotateCredential(ctx, ep, cred.CredentialID, req)
 	if gerr != nil {
 		a.handleGateFailure(ctx, node, gerr, "credential.rotate")
@@ -362,7 +412,10 @@ func (a *App) applyRotate(ctx context.Context, op *store.Operation, node *store.
 				if gop.RevisionAfter != nil {
 					rev = *gop.RevisionAfter
 				}
-				a.completeRotate(ctx, op, cred, rev)
+				if !a.confirmAWGMode(ctx, ep, op, cred, rev, payload.CascadeMode, nil) {
+					return
+				}
+				a.completeRotate(ctx, op, cred, rev, payload.CascadeMode, "")
 				return
 			}
 			if gop.State == "failed" {
@@ -400,12 +453,26 @@ func (a *App) applyRotate(ctx context.Context, op *store.Operation, node *store.
 		a.failOperation(ctx, op, &gate.APIError{StatusCode: 503, Code: "APPLY_FAILED", Message: "gate apply failed"}, "active")
 		return
 	}
-	a.completeRotate(ctx, op, cred, res.Credential.Revision)
+	if !a.confirmAWGMode(ctx, ep, op, cred, res.Credential.Revision, payload.CascadeMode, &res.Credential) {
+		return
+	}
+	a.completeRotate(ctx, op, cred, res.Credential.Revision, payload.CascadeMode, string(res.Credential.Spec))
 }
 
-func (a *App) completeRotate(ctx context.Context, op *store.Operation, cred *store.Credential, gateRev int64) {
+func (a *App) completeRotate(ctx context.Context, op *store.Operation, cred *store.Credential, gateRev int64, requestedMode, gateSpecJSON string) {
 	now := a.now()
 	err := a.Store.WithTx(ctx, func(tx store.Store) error {
+		if cred.Protocol == "awg" && cred.Route == "cascade" {
+			mode := ""
+			if gateMode := cascadeModeFromSpecJSON(gateSpecJSON); gateMode != "" {
+				mode = gateMode
+			} else if validCascadeMode(requestedMode) {
+				mode = requestedMode
+			} else {
+				mode = effectiveCascadeMode(cred.Protocol, cred.Route, cred.SpecJSON)
+			}
+			cred.SpecJSON = specJSONWithCascadeMode(cred.SpecJSON, mode)
+		}
 		cred.GateRevision = gateRev
 		cred.State = "active"
 		cred.LastSeenAt = &now

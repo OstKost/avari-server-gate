@@ -1131,7 +1131,10 @@ paths:
         `operation_id`, профиль переходит в `rotation_pending` до подтверждения.
         Ответ всегда `202`, даже если Gate применил операцию синхронно (операция
         может быть уже `applied`). Требует свежий step-up (`auth_time` ≤ 10 минут) и
-        `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
+        `expected_revision`; расхождение — `409 REVISION_CONFLICT`. Для AWG
+        cascade можно передать `cascade_mode` (`split|full`); без него режим
+        credential сохраняется, а `full` требует capability
+        `awg_cascade_modes=1` (иначе `409 CASCADE_UNAVAILABLE`).
       operationId: rotateProfile
       security:
         - bearerAuth: []
@@ -1163,9 +1166,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Расхождение ревизии, профиль отозван, операция уже идёт или конфликт
-            идемпотентности (`REVISION_CONFLICT`, `CREDENTIAL_CONFLICT`,
-            `OPERATION_PENDING`, `IDEMPOTENCY_CONFLICT`).
+            Расхождение ревизии, профиль отозван, операция уже идёт, режим
+            недоступен или конфликт идемпотентности (`REVISION_CONFLICT`,
+            `CREDENTIAL_CONFLICT`, `OPERATION_PENDING`, `CASCADE_UNAVAILABLE`,
+            `IDEMPOTENCY_CONFLICT`).
           content:
             application/json:
               schema:
@@ -3123,6 +3127,13 @@ components:
     Route:
       type: string
       enum: [direct, cascade]
+    CascadeMode:
+      type: string
+      enum: [split, full]
+      description: |
+        Режим AWG cascade: `split` (split-routing, значение по умолчанию для
+        legacy/отсутствующего поля) или `full`. Допустим только для профилей
+        `protocol=awg`, `route=cascade`.
     ProfileStatus:
       type: string
       enum: [provisioning, active, unavailable, rotation_pending, revocation_pending, revoked, failed]
@@ -4617,6 +4628,12 @@ components:
             - type: 'null'
         split_enabled:
           type: boolean
+        awg_cascade_modes:
+          type: boolean
+          description: |
+            Только для протокола `awg`: Gate-entry advertises capability
+            `awg_cascade_modes: 1` (готов к выбору `split|full`). Для остальных
+            протоколов поле отсутствует.
     ProtocolAvailability:
       type: object
       required: [protocol, direct, cascade]
@@ -4710,6 +4727,11 @@ components:
         last_observed_at:
           type: [string, 'null']
           format: date-time
+        cascade_mode:
+          $ref: '#/components/schemas/CascadeMode'
+          description: |
+            Присутствует только для AWG cascade профилей. Legacy-профили без
+            сохранённого режима отображаются как `split`.
     CreateProfileRequest:
       type: object
       additionalProperties: false
@@ -4726,6 +4748,13 @@ components:
         label:
           type: string
           maxLength: 64
+        cascade_mode:
+          $ref: '#/components/schemas/CascadeMode'
+          description: |
+            Необязательный режим AWG cascade. Отсутствие означает `split` для
+            обратной совместимости. Для других протоколов и `route=direct`
+            явное значение отклоняется (`400 VALIDATION_ERROR`). `full` требует
+            у Gate-entry capability `awg_cascade_modes=1`.
     CreateProfileResponse:
       type: object
       required: [profile, operation_id]
@@ -4748,6 +4777,14 @@ components:
         reason:
           type: string
           maxLength: 500
+        cascade_mode:
+          $ref: '#/components/schemas/CascadeMode'
+          description: |
+            Только для `POST /v1/profiles/{profile_id}/rotate` AWG cascade
+            профиля. Отсутствие сохраняет текущий режим credential; явное
+            значение передаётся Gate как top-level `cascade_mode`. `full`
+            требует у Gate-entry capability `awg_cascade_modes=1`. Для других
+            протоколов/`route=direct` и для revoke отклоняется (`400`).
     OperationAcceptedResponse:
       type: object
       required: [operation_id, status]

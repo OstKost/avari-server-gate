@@ -23,9 +23,10 @@ type NodeEndpoint struct {
 }
 
 type CredentialSpec struct {
-	Username string `json:"username,omitempty"`
-	Listener string `json:"listener,omitempty"`
-	ClientIP string `json:"client_ip,omitempty"`
+	Username    string `json:"username,omitempty"`
+	Listener    string `json:"listener,omitempty"`
+	ClientIP    string `json:"client_ip,omitempty"`
+	CascadeMode string `json:"cascade_mode,omitempty"`
 }
 
 type Credential struct {
@@ -87,6 +88,7 @@ type RotateCredentialRequest struct {
 	OperationID      string `json:"operation_id"`
 	ExpectedRevision int64  `json:"expected_revision"`
 	Reason           string `json:"reason,omitempty"`
+	CascadeMode      string `json:"cascade_mode,omitempty"`
 }
 
 type RevokeCredentialRequest struct {
@@ -100,6 +102,7 @@ type Capabilities struct {
 	HysteriaHTTPAuth int      `json:"hysteria_http_auth"`
 	MieruCascade     int      `json:"mieru_cascade"`
 	AWGPools         int      `json:"awg_pools"`
+	AWGCascadeModes  int      `json:"awg_cascade_modes"`
 	Cascade          int      `json:"cascade"`
 	AWGDirectClients int      `json:"awg_direct_clients"`
 	VLESS            int      `json:"vless_clients"`

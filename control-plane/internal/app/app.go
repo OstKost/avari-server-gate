@@ -71,6 +71,9 @@ type App struct {
 	splitMu           sync.RWMutex
 	splitObservations map[string]entrySplitObservation
 
+	gateCapsMu sync.RWMutex
+	gateCaps   map[string]gateCapabilityObservation
+
 	MCPExports *MCPExportStore
 
 	handler http.Handler

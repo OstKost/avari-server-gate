@@ -106,6 +106,10 @@ func (a *App) reconcileNode(ctx context.Context, node *store.Node, grace time.Du
 		}
 		// существующая запись CP (orphan или profile)
 		if cp.State == "orphan" || cp.ProfileID == nil {
+			specChanged := syncCredentialCascadeModeFromGate(cp, string(gc.Spec))
+			if specChanged {
+				events++
+			}
 			if gc.State == "revoked" {
 				if cp.State != "revoked" {
 					cp.State = "revoked"
@@ -113,6 +117,9 @@ func (a *App) reconcileNode(ctx context.Context, node *store.Node, grace time.Du
 					cp.UpdatedAt = now
 					_ = a.Store.UpdateCredential(ctx, cp)
 					events++
+				} else if specChanged {
+					cp.UpdatedAt = now
+					_ = a.Store.UpdateCredential(ctx, cp)
 				}
 				continue
 			}
@@ -141,6 +148,9 @@ func (a *App) reconcileNode(ctx context.Context, node *store.Node, grace time.Du
 		}
 		// профиль CP с credential на Gate: синхронизируем ревизию/состояние
 		changed := false
+		if syncCredentialCascadeModeFromGate(cp, string(gc.Spec)) {
+			changed = true
+		}
 		if cp.GateRevision != gc.Revision {
 			cp.GateRevision = gc.Revision
 			changed = true

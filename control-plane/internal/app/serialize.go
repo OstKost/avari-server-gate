@@ -211,7 +211,7 @@ func (a *App) profileJSON(ctx context.Context, p *store.Profile) map[string]any 
 	if techName == "" {
 		techName = fallbackTechnicalName(nodeName, p.Protocol, p.Route, p.Label)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"profile_id":     p.ID,
 		"credential_id":  p.CredentialID,
 		"user_id":        p.UserID,
@@ -232,6 +232,14 @@ func (a *App) profileJSON(ctx context.Context, p *store.Profile) map[string]any 
 		"updated_at":       fmtTS(p.UpdatedAt),
 		"last_observed_at": fmtTSP(p.LastObservedAt),
 	}
+	if p.Protocol == "awg" && p.Route == "cascade" {
+		specJSON := ""
+		if cred, err := a.Store.GetCredentialByProfileID(ctx, p.ID); err == nil {
+			specJSON = cred.SpecJSON
+		}
+		out["cascade_mode"] = effectiveCascadeMode(p.Protocol, p.Route, specJSON)
+	}
+	return out
 }
 
 func operationJSON(op *store.Operation) map[string]any {
