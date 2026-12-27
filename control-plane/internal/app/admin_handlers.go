@@ -475,7 +475,7 @@ func (a *App) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			a.writeError(w, r, badRequest("invalid quota_override.max_active_profiles"))
 			return
 		}
-		if req.QuotaOverride.MaxPerProtocol != nil && (*req.QuotaOverride.MaxPerProtocol < 1 || *req.QuotaOverride.MaxPerProtocol > 50) {
+		if req.QuotaOverride.MaxPerProtocol != nil && (*req.QuotaOverride.MaxPerProtocol < 1 || *req.QuotaOverride.MaxPerProtocol > 100) {
 			a.writeError(w, r, badRequest("invalid quota_override.max_per_protocol"))
 			return
 		}

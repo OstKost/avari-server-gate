@@ -20,3 +20,13 @@ func TestDefaultPublicOrigins(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultProfileQuotas(t *testing.T) {
+	cfg := Default()
+	if cfg.Settings.MaxActiveProfiles != 99 || cfg.Settings.MaxPerProtocol != 99 {
+		t.Fatalf("user quotas = %d/%d, want 99/99", cfg.Settings.MaxActiveProfiles, cfg.Settings.MaxPerProtocol)
+	}
+	if cfg.Settings.AdminMaxActiveProfiles != 99 || cfg.Settings.AdminMaxPerProtocol != 99 {
+		t.Fatalf("admin quotas = %d/%d, want 99/99", cfg.Settings.AdminMaxActiveProfiles, cfg.Settings.AdminMaxPerProtocol)
+	}
+}

@@ -39,10 +39,10 @@ bootstrap_admin_telegram_id: ""
 bootstrap_admin_login: ""
 
 settings:
-  max_active_profiles: 15
-  max_per_protocol: 5
-  admin_max_active_profiles: 15
-  admin_max_per_protocol: 5
+  max_active_profiles: 99
+  max_per_protocol: 99
+  admin_max_active_profiles: 99
+  admin_max_per_protocol: 99
   pending_registration_limit: 100
   registration_per_ip_per_hour: 10
   auth_attempts_per_ip_per_minute: 30

@@ -570,9 +570,16 @@ describe('mock CP: profile lifecycle, secret, availability, Mithlond', () => {
     expect(gateSecret.body.error.code).toBe('SECRET_UNAVAILABLE');
     engine.setGateUnreachable(false);
 
-    // Квота: у demo уже 2 активных профиля hy2 (router, tablet; oldpc revoked не считается) → создаём до лимита 5
+    // Дефолтная квота — 99/99; для быстрой проверки ограничений ставим demo явный override 40/15.
+    const meQuota = await call('/v1/me', { headers: authHeaders(token) });
+    expect(meQuota.body.quotas.max_active_profiles).toBe(99);
+    expect(meQuota.body.quotas.max_per_protocol).toBe(99);
+    const demoUser = engine.state.users.find((u) => u.user_id === IDS.demo)!;
+    demoUser.quota_override = { max_active_profiles: 40, max_per_protocol: 15 };
+
+    // Квота: у demo уже 2 активных профиля hy2 (router, tablet; oldpc revoked не считается) → создаём до лимита 15
     engine.setNodeHealthy('bree');
-    for (const n of [3, 4, 5]) {
+    for (let n = 3; n <= 15; n++) {
       const createdHy2 = await call('/v1/profiles', {
         method: 'POST',
         headers: authHeaders(token, { 'Idempotency-Key': `quota-hy2-${n}` }),
@@ -581,13 +588,13 @@ describe('mock CP: profile lifecycle, secret, availability, Mithlond', () => {
       expect(createdHy2.res.status).toBe(202);
       await wait(10);
     }
-    const sixthHy2 = await call('/v1/profiles', {
+    const sixteenthHy2 = await call('/v1/profiles', {
       method: 'POST',
-      headers: authHeaders(token, { 'Idempotency-Key': 'quota-hy2-6' }),
+      headers: authHeaders(token, { 'Idempotency-Key': 'quota-hy2-16' }),
       body: JSON.stringify({ protocol: 'hy2', route: 'direct' }),
     });
-    expect(sixthHy2.res.status).toBe(409);
-    expect(sixthHy2.body.error.code).toBe('PROFILE_QUOTA_EXCEEDED');
+    expect(sixteenthHy2.res.status).toBe(409);
+    expect(sixteenthHy2.body.error.code).toBe('PROFILE_QUOTA_EXCEEDED');
   });
 });
 

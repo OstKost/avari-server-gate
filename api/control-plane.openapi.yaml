@@ -1028,7 +1028,7 @@ paths:
       tags: [Profiles]
       summary: Создать профиль (per-user credential через Gate)
       description: |
-        Проверяет квоты (15 активных профилей всего, до 5 на протокол; pending-создание
+        Проверяет квоты (99 активных профилей всего, до 99 на протокол; pending-создание
         резервирует слот, ошибка слот освобождает), выбирает подходящий здоровый узел
         по возможностям (direct — любой здоровый узел с протоколом, Mithlond запрещён
         для `role=user`; cascade — здоровый `cascade_entry` и непустой здоровый пул Exit;
@@ -3662,7 +3662,7 @@ components:
         max_per_protocol:
           type: [integer, 'null']
           minimum: 1
-          maximum: 50
+          maximum: 100
     SessionResponse:
       type: object
       required: [access_token, token_type, expires_in, csrf_token, user]
