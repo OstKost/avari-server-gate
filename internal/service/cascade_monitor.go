@@ -70,8 +70,13 @@ func (m *CascadeMonitor) Step(ctx context.Context) ([]CascadeMonitorResult, erro
 		if !due {
 			continue
 		}
-		_, probeErr := m.ctrl.ProbeAndFailover(ctx, cascade.Protocol)
-		results = append(results, CascadeMonitorResult{Protocol: cascade.Protocol, Checked: true, Err: probeErr})
+		var checkErr error
+		if cascade.Protocol == CascadeProtocolAmneziaWG {
+			checkErr = m.ctrl.monitorAWGCycle(ctx)
+		} else {
+			_, checkErr = m.ctrl.ProbeAndFailover(ctx, cascade.Protocol)
+		}
+		results = append(results, CascadeMonitorResult{Protocol: cascade.Protocol, Checked: true, Err: checkErr})
 	}
 	return results, nil
 }

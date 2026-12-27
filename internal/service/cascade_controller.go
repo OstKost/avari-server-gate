@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,11 +34,12 @@ type CascadeActuator interface {
 // choose exits, probe health or implement failover policy: those decisions
 // remain blocked by the open Data Plane ADR and OQ-12.
 type CascadeController struct {
-	store    *CascadeStore
-	actuator CascadeActuator
-	probe    CascadeProbe
-	mu       sync.Mutex
-	now      func() time.Time
+	store          *CascadeStore
+	actuator       CascadeActuator
+	probe          CascadeProbe
+	mu             sync.Mutex
+	now            func() time.Time
+	awgRouteStatus atomic.Pointer[awgRouteStatus]
 }
 
 func NewCascadeController(store *CascadeStore, actuator CascadeActuator) *CascadeController {
