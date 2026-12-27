@@ -18,7 +18,7 @@ import (
 var amneziaWGInstaller []byte
 
 const (
-	amneziaWGInstallerSHA256 = "2ed8fc00ef8a8e484006e1dc2b7a3c50591498f26155e9e15a5dbfb6361e1ef8"
+	amneziaWGInstallerSHA256 = "db7acdd514688bd3b3946d9e09d21a7e8d1e1c625e77e9405177799786e1e04c"
 	DefaultAWGDir            = "/root/awg"
 	DefaultAWGManageScript   = "/root/awg/manage_amneziawg.sh"
 	DefaultAWGServerConfig   = "/etc/amnezia/amneziawg/awg0.conf"

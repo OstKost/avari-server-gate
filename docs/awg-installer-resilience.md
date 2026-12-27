@@ -4,8 +4,8 @@
 
 ## Что делает Gate
 
-- Встраивает проверенный установщик `bivlked/amneziawg-installer` v6.3.3 (SHA-256 проверяется перед запуском).
-- Запускает его с `--yes --no-tweaks --skip-system-upgrade --route-all` и переменными `AVARI_SKIP_SYSTEM_UPGRADE=1`, `AVARI_NO_AUTO_REBOOT=1`.
+- Встраивает проверенный установщик `bivlked/amneziawg-installer` v6.8.0 (SHA-256 проверяется перед запуском). Upstream закреплён по `v6.8.0`: tag object `84b0746f583aa1379e40afb0138a91839dd89ca1`, peeled commit `d73d6a10bb64f46307493e1b7be45328822f8a3c`, SHA-256 upstream-файла `0f417938346894ac7fa586babc4afa2cc857af2c3a4f8d4cbcb9b74f80202972`, SHA-256 файла Avari `db7acdd514688bd3b3946d9e09d21a7e8d1e1c625e77e9405177799786e1e04c`.
+- Запускает его с `--yes --no-tweaks --skip-system-upgrade --route-all` и переменными `AVARI_SKIP_SYSTEM_UPGRADE=1`, `AVARI_NO_AUTO_REBOOT=1`. В v6.8.0 есть собственный `--no-reboot`; Avari-обёртка по-прежнему поддерживает `--skip-system-upgrade` и `AVARI_NO_AUTO_REBOOT=1` для совместимости с Gate и ручными сценариями.
 - В режиме `--skip-system-upgrade` установщик не выполняет `apt-get upgrade/full-upgrade`, не обновляет ядро и не устанавливает мета-пакеты `linux-headers-*`, тянущие новое ядро; ставятся только зависимости, заголовки текущего ядра и модуль AmneziaWG. Шаги 1–2 не требуют перезагрузки и выполняются подряд.
 - Gate никогда не инициирует `reboot`. Если установщик всё же завершился с кодом `75` (требуется перезагрузка), Gate сохраняет фазу `paused_reboot_required` и возвращает HTTP `202` с `success: false`, `reboot_required: true`, `resume_available: true` и безопасным `next_action`.
 - После завершения установки Gate проверяет фактическое состояние: `systemctl is-active awg-quick@awg0` = `active`, интерфейс `awg0` существует, `/v1/amneziawg/status` видит установку и активную службу, порт и протокол совпадают с запрошенными. Только после этого сохраняется `installed`. При любой ошибке или таймауте состояние остаётся `failed`, а ответ не выглядит успешным.
@@ -61,7 +61,7 @@ sudo systemctl restart avari-server-gate
 
 ## Ручной standalone-скрипт
 
-`packaging/scripts/install_amneziawg.sh` и встроенная копия `internal/service/scripts/install_amneziawg.sh` побайтно идентичны. Без явных флагов поведение ручного запуска не меняется: `--yes` по-прежнему может обновить систему и автоматически перезагрузить сервер.
+`packaging/scripts/install_amneziawg.sh` и встроенная копия `internal/service/scripts/install_amneziawg.sh` побайтно идентичны. Без явных флагов поведение ручного запуска не меняется: `--yes` по-прежнему может обновить систему и автоматически перезагрузить сервер (в v6.8.0 также доступен upstream-флаг `--no-reboot`).
 
 Явный режим без обновления ядра:
 
@@ -71,7 +71,27 @@ sudo bash packaging/scripts/install_amneziawg.sh --yes --no-tweaks --skip-system
 sudo AVARI_SKIP_SYSTEM_UPGRADE=1 bash packaging/scripts/install_amneziawg.sh ...
 ```
 
-`AVARI_NO_AUTO_REBOOT=1` запрещает автоматический `reboot` и завершает скрипт кодом `75`, если перезагрузка всё же требуется.
+`AVARI_NO_AUTO_REBOOT=1` (и upstream `--no-reboot`) запрещает автоматический `reboot` и завершает скрипт кодом `75`, если перезагрузка всё же требуется.
+
+## Обновление вендоренного установщика
+
+Патч Avari и воспроизводимая процедура обновления лежат в
+[`scripts/awg-installer/`](../scripts/awg-installer/README.md):
+`avari.patch`, `manifest.env` (SHA-256 upstream, патча и результата) и
+`update.sh`. Проверка без сети и без запуска установщика:
+
+```bash
+bash scripts/awg-installer/update.sh --check
+bash scripts/awg-installer/test_reproducible.sh
+```
+
+Обновление из закреплённого raw URL commit `d73d6a10bb64f46307493e1b7be45328822f8a3c`
+(или из локального файла через `--upstream-file`) обновляет обе копии
+установщика и константу `amneziaWGInstallerSHA256` в
+`internal/service/amneziawg.go`; сам установщик не выполняется. Патч сохраняет
+`--skip-system-upgrade`, `AVARI_SKIP_SYSTEM_UPGRADE=1` и
+`AVARI_NO_AUTO_REBOOT=1`; исходники upstream v6.8.0 содержат проверенный
+`--no-reboot` и обновлённые SHA-256 вспомогательных скриптов.
 
 ## Проверка на одноразовой VM (Ubuntu 26.04)
 

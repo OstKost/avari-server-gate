@@ -8,8 +8,8 @@ fi
 # ==============================================================================
 # Скрипт для установки и настройки AmneziaWG 3.x (3.1 по умолчанию; 2.0 по флагу, а также на ядрах старее 6.7 и на 32-битном ARM) на Ubuntu/Debian серверах
 # Автор: @bivlked
-# Версия: 6.3.3
-# Дата: 2026-11-18
+# Версия: 6.8.0
+# Дата: 2026-12-08
 # Репозиторий: https://github.com/bivlked/amneziawg-installer
 # ==============================================================================
 
@@ -39,7 +39,7 @@ _awg_ensure_sbin_path() {
 }
 _awg_ensure_sbin_path
 
-SCRIPT_VERSION="6.3.3"
+SCRIPT_VERSION="6.8.0"
 AWG_DIR="/root/awg"
 CONFIG_FILE="$AWG_DIR/awgsetup_cfg.init"
 STATE_FILE="$AWG_DIR/setup_state"
@@ -64,27 +64,36 @@ COMMON_SCRIPT_URL="https://raw.githubusercontent.com/bivlked/amneziawg-installer
 COMMON_SCRIPT_PATH="$AWG_DIR/awg_common.sh"
 MANAGE_SCRIPT_URL="https://raw.githubusercontent.com/bivlked/amneziawg-installer/${AWG_BRANCH}/manage_amneziawg.sh"
 MANAGE_SCRIPT_PATH="$AWG_DIR/manage_amneziawg.sh"
+# Рабочая папка по умолчанию, указатель нестандартной (--conf-dir) и общая
+# блокировка установщика (#268). _AWG_FS_ROOT пуст; тесты подставляют песочницу.
+_AWG_DEFAULT_DIR="$AWG_DIR"
+AWG_DIR_POINTER="${AWG_DIR_POINTER:-/etc/amneziawg-installer.dir}"
+AWG_GLOBAL_LOCK="/run/amneziawg-installer.lock"
+_AWG_FS_ROOT=""
+_AWG_DIR_CUSTOM=0
+CLI_CONF_DIR=""; CLI_CONF_DIR_SET=0
 
 # SHA256 checksums скачиваемых скриптов. Обновляются при каждом релизе.
 # Проверяются в step5_download_scripts() после curl.
 # Если AWG_BRANCH переопределён (не v$SCRIPT_VERSION), проверка пропускается.
 # Формат: sha256sum output (hex, 64 chars).
-COMMON_SCRIPT_SHA256="25c82f7dc21134b52d7e4cab078f121e53f57a9debe3665160abfbf40eda1b3f"
-MANAGE_SCRIPT_SHA256="2f00928e73ed7d7f08f21ae65984d1fe54182ad3a1525aadaf2d9466ee5bd5c3"
+COMMON_SCRIPT_SHA256="92cbacdec0fe78dc960be4c47236566886de2fc102a8748e9687c967ec81fcbe"
+MANAGE_SCRIPT_SHA256="ad0d49455d83e5a98fea1e13a1c99ee4ed145caf744f235641bebc66ab902fc1"
 
-# AmneziaWG 2.0 пин (H0, 31 jul 2026). Upstream влил AmneziaWG 3.0 в default-ветку
-# amneziawg-linux-kernel-module, и PPA переключился на 3.0. Тогда на ядрах старее
-# 6.7 (Debian 12 = 6.1) DKMS-сборка из PPA падала на nla_put_uint. 31 jul вечером
-# upstream это исправил (v3.0.20260731-04; проверено нами на Debian 12 / 6.1.0-51
-# 1 aug), поэтому пин из ВЫНУЖДЕННОГО стал СОЗНАТЕЛЬНЫМ: на старых ядрах держим
-# проверенный 2.0-модуль, пока 3.0 не валидирован отдельно. AWG2_PIN_COMMIT
-# сверяется после clone (integrity: надёжнее хрупкого tarball-SHA - тег
-# теоретически можно переместить, immutable-коммит нельзя).
-AWG2_PIN_TAG="v1.0.20260725"
-AWG2_PIN_COMMIT="ae0924ca700520ca34c5bdbcfd05b2f683ea9353"
+# Пин модуля для ядер старее 6.7 без готового пакета (H0, 31 jul 2026). Модуль
+# из PPA там не используется (см. _kernel_supports_awg3): модуль собирается из
+# этого тега вендора, а профиль на таком сервере 2.0. До 19 nov 2026 пином был
+# тег 2.0 v1.0.20260725 (коммит ae0924c), в котором нет исправления
+# amneziawg-linux-kernel-module#233; вендор исправил его только в 3.1, поэтому
+# пин переехал на v3.1.20261113-02, тот же тег, что у готовых пакетов для ARM.
+# Модуль 3.x работает с конфигом 2.0, и этот тег собирается на Debian 12 (6.1).
+# AWG2_PIN_COMMIT сверяется после clone (integrity: надёжнее хрупкого
+# tarball-SHA - тег можно переместить, immutable-коммит нельзя).
+AWG2_PIN_TAG="v3.1.20261113-02"
+AWG2_PIN_COMMIT="63ed35de3d3f135b17e8eae0b84949e7700303be"
 
 # Флаги CLI
-UNINSTALL=0; HELP=0; HELP_EXIT_RC=0; DIAGNOSTIC=0; VERBOSE=0; NO_COLOR=0; AUTO_YES=0; NO_TWEAKS=0; NO_CPS=0; NO_PSK=0; NO_PREBUILT=0; CLIENT_IPV6_DIRECT=0; KEEP_PACKAGES=""
+UNINSTALL=0; HELP=0; HELP_EXIT_RC=0; NO_REBOOT=0; DIAGNOSTIC=0; VERBOSE=0; NO_COLOR=0; AUTO_YES=0; NO_TWEAKS=0; NO_CPS=0; NO_PSK=0; NO_PREBUILT=0; CLIENT_IPV6_DIRECT=0; KEEP_PACKAGES=""; CLIENTS_SUBDIR=0
 FORCE_REINSTALL=0
 # Пропуск массового обновления системы (apt upgrade/full-upgrade) при установке
 # через Gate: ставим только зависимости, заголовки текущего ядра и модуль.
@@ -96,7 +105,7 @@ _AWG_KMOD_T1=0
 AWG_ENSURE_HELPER=/usr/local/sbin/amneziawg-ensure-module
 _APT_UPDATED=0
 CLI_PORT=""; CLI_SUBNET=""; CLI_DISABLE_IPV6="default"; CLI_SSH_PORT=""; CLI_SSH_PORT_SET=0
-CLI_ROUTING_MODE="default"; CLI_CUSTOM_ROUTES=""; CLI_ENDPOINT=""; CLI_NO_TWEAKS=0; CLI_NO_CPS=0; CLI_NO_PSK=0; CLI_EXIT_IP=""; CLI_EXIT_IP_SET=0; CLI_NO_PREBUILT=0; CLI_CLIENT_IPV6_DIRECT=0; CLI_KEEP_PACKAGES=0
+CLI_ROUTING_MODE="default"; CLI_CUSTOM_ROUTES=""; CLI_ENDPOINT=""; CLI_NO_TWEAKS=0; CLI_NO_CPS=0; CLI_NO_PSK=0; CLI_EXIT_IP=""; CLI_EXIT_IP_SET=0; CLI_NO_PREBUILT=0; CLI_CLIENT_IPV6_DIRECT=0; CLI_KEEP_PACKAGES=0; CLI_CLIENTS_SUBDIR=0
 CLI_ALLOW_IPV6_TUNNEL=0
 CLI_I1=""; CLI_I1_SET=0
 # Закреплённый I1 приходит только из init, не из окружения вызвавшей оболочки.
@@ -335,11 +344,14 @@ while [[ $# -gt 0 ]]; do
                              CLI_PROTOCOL="$2"; shift
                          fi ;;
         --yes|-y)        AUTO_YES=1 ;;
+        --no-reboot)     NO_REBOOT=1 ;;
         --no-tweaks)     NO_TWEAKS=1; CLI_NO_TWEAKS=1 ;;
         --no-cps)        NO_CPS=1; CLI_NO_CPS=1 ;;
         --no-psk)        NO_PSK=1; CLI_NO_PSK=1 ;;
         --no-prebuilt)   NO_PREBUILT=1; CLI_NO_PREBUILT=1 ;;
         --client-ipv6-direct) CLI_CLIENT_IPV6_DIRECT=1 ;;
+        --clients-subdir) CLI_CLIENTS_SUBDIR=1 ;;
+        --conf-dir=*)    CLI_CONF_DIR="${1#*=}"; CLI_CONF_DIR_SET=1 ;;
         --keep-packages) KEEP_PACKAGES=1; CLI_KEEP_PACKAGES=1 ;;
         --skip-system-upgrade) SKIP_SYSTEM_UPGRADE=1 ;;
         --force|-f)      FORCE_REINSTALL=1 ;;
@@ -361,8 +373,8 @@ done
 if [[ "$REPAIR_MODULE" -eq 1 ]]; then
     for _a in "${_AWG_ARGV[@]}"; do
         case "$_a" in
-            --repair-module|--verbose|-v|--no-color) ;;
-            *) printf '%s\n' "--repair-module не сочетается с $_a: запустите его отдельно (допустимы только --verbose и --no-color)." >&2
+            --repair-module|--verbose|-v|--no-color|--conf-dir=*) ;;
+            *) printf '%s\n' "--repair-module не сочетается с $_a: запустите его отдельно (допустимы только --verbose, --no-color и --conf-dir)." >&2
                exit 2 ;;
         esac
     done
@@ -372,12 +384,245 @@ fi
 if [[ "$IPOPTS_GUARD" -eq 1 ]]; then
     for _a in "${_AWG_ARGV[@]}"; do
         case "$_a" in
-            --ipopts-guard|--verbose|-v|--no-color) ;;
-            *) printf '%s\n' "--ipopts-guard не сочетается с $_a: запустите его отдельно (допустимы только --verbose и --no-color)." >&2
+            --ipopts-guard|--verbose|-v|--no-color|--conf-dir=*) ;;
+            *) printf '%s\n' "--ipopts-guard не сочетается с $_a: запустите его отдельно (допустимы только --verbose, --no-color и --conf-dir)." >&2
                exit 2 ;;
         esac
     done
     unset _a
+fi
+
+# --- Рабочая папка: --conf-dir и указатель (issue #268) ---
+# Папка по умолчанию /root/awg. Другую задаёт --conf-dir; её путь установщик
+# записывает в указатель AWG_DIR_POINTER, и повторный запуск после
+# перезагрузки, --uninstall, manage и awg_common.sh находят папку без флага.
+
+# Путь годится в строку cron, в sed s|...| и в юнит systemd: абсолютный,
+# только латиница, цифры и . _ - /, без // и без компонентов . и ..; конечный /
+# снимает вызывающий. Функция одна и та же во всех шести скриптах.
+_awg_dir_syntax_ok() {
+    local p="${1-}"
+    [[ "$p" =~ ^/[A-Za-z0-9._/-]+$ ]] || return 1
+    [[ "$p" != *//* && "$p" != */ ]] || return 1
+    [[ "/$p/" != */./* && "/$p/" != */../* ]] || return 1
+    return 0
+}
+
+# Указатель рабочей папки нестандартной установки: обычный файл владельца
+# процесса, без записи группы и других, ровно одна строка с путём к
+# существующей папке (не символической ссылке). Значение не исполняется.
+# Нет файла - пустой stdout и код 0; испорчен - код 1 и причина в stdout.
+# Функция одна и та же во всех шести скриптах.
+_awg_dir_read_pointer() {
+    local f="${AWG_DIR_POINTER:-/etc/amneziawg-installer.dir}" own="" mode="" line=""
+    local -a lines=()
+    [[ -e "$f" || -L "$f" ]] || return 0
+    if [[ -L "$f" || ! -f "$f" ]]; then printf 'not a regular file'; return 1; fi
+    read -r own mode < <(stat -c '%u %a' -- "$f" 2>/dev/null) || true
+    if [[ "$own" != "$EUID" ]]; then printf 'owner is not uid %s' "$EUID"; return 1; fi
+    if [[ ! "$mode" =~ ^[0-7]+$ ]] || (( 8#$mode & 8#022 )); then printf 'writable by group or others'; return 1; fi
+    if ! mapfile -t lines < "$f"; then printf 'unreadable'; return 1; fi
+    if (( ${#lines[@]} != 1 )); then printf 'not exactly one line'; return 1; fi
+    line="${lines[0]}"
+    [[ "$line" == / ]] || line="${line%/}"
+    if ! _awg_dir_syntax_ok "$line"; then printf 'bad path'; return 1; fi
+    if [[ -L "$line" || ! -d "$line" ]]; then printf 'no directory %s' "$line"; return 1; fi
+    printf '%s\n' "$line"
+}
+
+# Установка в папке есть (настройки или шаг установки).
+_awg_dir_has_install() {
+    [[ -e "$1/awgsetup_cfg.init" || -e "$1/setup_state" ]]
+}
+
+# Папку начинал этот установщик: в ней установка или его метка.
+_awg_dir_owned() {
+    _awg_dir_has_install "$1" || [[ -e "$1/.awg-installer" ]]
+}
+
+# Годится ли новая папка для --conf-dir. 0 - да; 1 - нет, причина в stdout.
+# Файловая система смотрится через префикс _AWG_FS_ROOT (пуст; тесты
+# подставляют песочницу), владелец сверяется с EUID (на сервере это root).
+_awg_dir_check_new() {
+    local p="$1" q="" c real own mode last="" opts=""
+    local -a parts=()
+    if ! _awg_dir_syntax_ok "$p"; then
+        printf 'нужен абсолютный путь из латинских букв, цифр и знаков . _ - /'
+        return 1
+    fi
+    if [[ "${p#/}" != */* ]]; then
+        printf 'папка верхнего уровня %s не годится, нужна вложенная, например /opt/awg' "$p"
+        return 1
+    fi
+    case "$p/" in
+        /proc/*|/sys/*|/dev/*|/run/*|/tmp/*|/var/tmp/*|/boot/*|/etc/amnezia/*)
+            printf '%s - системная или временная папка' "$p"
+            return 1 ;;
+    esac
+    IFS=/ read -ra parts <<< "${p#/}"
+    for c in "${parts[@]}"; do
+        q+="/$c"
+        real="${_AWG_FS_ROOT}$q"
+        if [[ -L "$real" ]]; then
+            printf '%s - символическая ссылка, укажите настоящий путь' "$q"
+            return 1
+        fi
+        [[ -e "$real" ]] || break
+        if [[ ! -d "$real" ]]; then
+            printf '%s - не папка' "$q"
+            return 1
+        fi
+        last="$real"
+        own=""; mode=""
+        read -r own mode < <(stat -c '%u %a' -- "$real" 2>/dev/null) || true
+        if [[ "$own" != "$EUID" ]]; then
+            printf 'владелец %s не root' "$q"
+            return 1
+        fi
+        if [[ ! "$mode" =~ ^[0-7]+$ ]] || (( 8#$mode & 8#022 )); then
+            printf 'в %s могут писать группа или другие пользователи, и папку с ключами внутри можно подменить' "$q"
+            return 1
+        fi
+    done
+    if [[ -d "${_AWG_FS_ROOT}$p" && -n "$(ls -A "${_AWG_FS_ROOT}$p" 2>/dev/null)" ]] \
+        && ! _awg_dir_owned "${_AWG_FS_ROOT}$p"; then
+        printf 'в %s уже лежат чужие файлы, нужна пустая или новая папка' "$p"
+        return 1
+    fi
+    if ! opts=$(findmnt -n -o OPTIONS -T "${last:-${_AWG_FS_ROOT}/}" 2>/dev/null); then
+        printf 'не удалось узнать параметры раздела %s (findmnt), noexec не проверен' "$p"
+        return 1
+    fi
+    if [[ ",$opts," == *,noexec,* ]]; then
+        printf '%s на разделе с noexec, а systemd запускает оттуда помощник block-ru' "$p"
+        return 1
+    fi
+    return 0
+}
+
+# Выбирает рабочую папку: --conf-dir, иначе указатель, иначе /root/awg.
+# Ставит AWG_DIR и _AWG_DIR_CUSTOM (1 - не папка по умолчанию). Ошибка - код 1
+# и сообщение в stderr; лог ещё не открыт, его папка пока не выбрана.
+_awg_dir_resolve() {
+    local ptr="" d why f="${AWG_DIR_POINTER:-/etc/amneziawg-installer.dir}"
+    _AWG_DIR_CUSTOM=0
+    if ! ptr=$(_awg_dir_read_pointer); then
+        printf 'Файл %s, где записана рабочая папка установки, испорчен (%s). Исправьте его (одна строка с путём к папке) или удалите, если установки там нет.\n' "$f" "$ptr" >&2
+        return 1
+    fi
+    if [[ "${CLI_CONF_DIR_SET:-0}" -eq 1 ]]; then
+        d="${CLI_CONF_DIR-}"
+        [[ "$d" == / ]] || d="${d%/}"
+        if ! _awg_dir_syntax_ok "$d"; then
+            printf -- '--conf-dir=%s: нужен абсолютный путь из латинских букв, цифр и знаков . _ - /, например --conf-dir=/opt/awg\n' "${CLI_CONF_DIR-}" >&2
+            return 1
+        fi
+        if [[ -n "$ptr" && "$d" != "$ptr" ]]; then
+            printf 'Установка на этом сервере уже в %s (записано в %s). Запускайте без --conf-dir.\n' "$ptr" "$f" >&2
+            return 1
+        fi
+        if [[ -z "$ptr" && "$d" != "$_AWG_DEFAULT_DIR" ]]; then
+            if _awg_dir_has_install "$_AWG_DEFAULT_DIR"; then
+                printf 'На сервере уже есть установка в %s. В другую папку можно ставить только после её удаления (sudo bash %s --uninstall).\n' "$_AWG_DEFAULT_DIR" "$0" >&2
+                return 1
+            fi
+            if [[ "${UNINSTALL:-0}" -eq 1 ]]; then
+                if ! _awg_dir_owned "$d"; then
+                    printf 'В %s нет установки AmneziaWG, удалять нечего.\n' "$d" >&2
+                    return 1
+                fi
+            elif ! why=$(_awg_dir_check_new "$d"); then
+                printf -- '--conf-dir=%s не подходит: %s.\n' "$d" "$why" >&2
+                return 1
+            fi
+        fi
+        AWG_DIR="$d"
+    else
+        AWG_DIR="${ptr:-$_AWG_DEFAULT_DIR}"
+    fi
+    [[ "$AWG_DIR" == "$_AWG_DEFAULT_DIR" ]] || _AWG_DIR_CUSTOM=1
+    return 0
+}
+
+# Пути внутри рабочей папки (тот же список, что в присваиваниях наверху).
+_awg_dir_paths() {
+    CONFIG_FILE="$AWG_DIR/awgsetup_cfg.init"
+    STATE_FILE="$AWG_DIR/setup_state"
+    BOOT_CRITICAL_SNAPSHOT_FILE="$AWG_DIR/boot-critical.pkgs"
+    LOG_FILE="$AWG_DIR/install_amneziawg.log"
+    KEYS_DIR="$AWG_DIR/keys"
+    COMMON_SCRIPT_PATH="$AWG_DIR/awg_common.sh"
+    MANAGE_SCRIPT_PATH="$AWG_DIR/manage_amneziawg.sh"
+}
+
+# Общая блокировка на весь запуск, для любой папки: две установки на одном
+# сервере (в /root/awg и в нестандартную папку) не идут одновременно. Под ней
+# повторная проверка указателя; для нестандартной папки ещё метка в папке,
+# проверка /root/awg и запись указателя.
+_awg_dir_claim() {
+    local f="${AWG_DIR_POINTER:-/etc/amneziawg-installer.dir}" ptr="" tmp=""
+    exec 8>"$AWG_GLOBAL_LOCK" || die "Не могу открыть $AWG_GLOBAL_LOCK"
+    flock -n 8 || die "Другой экземпляр установщика уже работает (блокировка $AWG_GLOBAL_LOCK). Дождитесь его завершения."
+    ptr=$(_awg_dir_read_pointer) || die "Файл $f испорчен ($ptr)."
+    if [[ "${_AWG_DIR_CUSTOM:-0}" -ne 1 ]]; then
+        [[ -z "$ptr" ]] || die "Установка на этом сервере уже в $ptr (записано в $f), вторая в $AWG_DIR не ставится."
+        return 0
+    fi
+    : >> "$AWG_DIR/.awg-installer" || die "Не удалось записать метку $AWG_DIR/.awg-installer"
+    if [[ -n "$ptr" ]]; then
+        [[ "$ptr" == "$AWG_DIR" ]] || die "Установка на этом сервере уже в $ptr (записано в $f), вторая в $AWG_DIR не ставится."
+        return 0
+    fi
+    if _awg_dir_has_install "$_AWG_DEFAULT_DIR"; then
+        die "На сервере уже есть установка в $_AWG_DEFAULT_DIR, вторая в $AWG_DIR не ставится."
+    fi
+    tmp=$(mktemp "${f}.XXXXXX") || die "Не удалось создать временный файл рядом с $f"
+    if ! { printf '%s\n' "$AWG_DIR" > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$f"; }; then
+        rm -f "$tmp"
+        die "Не удалось записать $f: без него повторный запуск после перезагрузки и manage не найдут $AWG_DIR."
+    fi
+    log "Рабочая папка $AWG_DIR записана в $f."
+}
+
+# Удаление рабочей папки при --uninstall. Если внутри что-то смонтировано или
+# список монтирований не получен, не удаляем ничего (rm -rf стёр бы
+# смонтированное). Если сама папка - точка монтирования, очищаем её
+# содержимое. Указатель снимаем, только когда папки нет или она пуста.
+# После удаления log не зовём: log_msg создал бы папку лога заново.
+_awg_dir_remove() {
+    local f="${AWG_DIR_POINTER:-/etc/amneziawg-installer.dir}" inner="" gone=0 mt=""
+    if ! mt=$(findmnt -rn -o TARGET 2>/dev/null); then
+        log_error "Не удалось получить список точек монтирования (findmnt). Папку $AWG_DIR не удаляю: внутри может быть смонтированное. Проверьте findmnt и повторите: sudo bash $0 --uninstall"
+        return 1
+    fi
+    inner=$(awk -v d="$AWG_DIR/" 'index($0, d) == 1' <<< "$mt")
+    if [[ -n "$inner" ]]; then
+        log_error "Внутри $AWG_DIR смонтировано: ${inner//$'\n'/, }. Папку не удаляю, чтобы не стереть смонтированное. Отмонтируйте и повторите: sudo bash $0 --uninstall"
+        return 1
+    fi
+    if mountpoint -q "$AWG_DIR" 2>/dev/null; then
+        find "$AWG_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system {} + 2>/dev/null
+        [[ -z "$(ls -A "$AWG_DIR" 2>/dev/null)" ]] && gone=1
+    else
+        rm -rf --one-file-system "$AWG_DIR" 2>/dev/null
+        [[ -e "$AWG_DIR" || -L "$AWG_DIR" ]] || gone=1
+    fi
+    if (( ! gone )); then
+        log_error "Папка $AWG_DIR удалена не полностью. Устраните причину и повторите: sudo bash $0 --uninstall (или удалите остаток сами: rm -rf $AWG_DIR)"
+        return 1
+    fi
+    if [[ "${_AWG_DIR_CUSTOM:-0}" -eq 1 ]] && ! rm -f "$f"; then
+        printf '%s\n' "Не удалось удалить $f: удалите его сами (rm -f $f)." >&2
+        return 1
+    fi
+    return 0
+}
+
+# Рабочая папка (#268): --conf-dir, иначе указатель нестандартной установки,
+# иначе /root/awg. До любой диспетчеризации: лог, состояние и настройки лежат в ней.
+if [[ "$HELP" -ne 1 ]]; then
+    _awg_dir_resolve || exit 1
+    _awg_dir_paths
 fi
 
 # _awg_i1_cli_check <значение> : годится ли значение --i1 (issue #196).
@@ -496,10 +741,35 @@ log_msg() {
 }
 
 log()       { log_msg "INFO" "$1"; }
-log_warn()  { log_msg "WARN" "$1"; }
+log_warn()  { log_msg "WARN" "$1"; if [[ "${_AWG_TODO:-0}" == 1 ]]; then _awg_todo_add "$1"; fi; }
 log_error() { log_msg "ERROR" "$1"; }
 log_debug() { if [[ "$VERBOSE" -eq 1 ]]; then log_msg "DEBUG" "$1"; fi; }
 die()       { log_error "КРИТИЧЕСКАЯ ОШИБКА: $1"; log_error "Установка прервана. Лог: $LOG_FILE"; exit 1; }
+# Действие, которое осталось сделать руками (D#224): такое предупреждение
+# вызывается как `_AWG_TODO=1 log_warn "..."` и, кроме вывода, попадает в блок
+# «Осталось сделать вручную» в конце установки. Список лежит в файле, потому
+# что установка идёт в трёх процессах через две перезагрузки. Файл задаёт только
+# основной ход установки (initialize_setup); --uninstall, --repair-module и
+# --ipopts-guard его не трогают, а manage свою метку просто не читает.
+# Для перевыпуска метка - `_AWG_TODO=${_AWG_HAS_CLIENTS:-0}`: он нужен, только если
+# клиенты уже выданы, а при продолжении новой установки после перезагрузки файл
+# настроек уже есть, клиентов же ещё нет.
+_awg_todo_add() {
+    [[ -n "${AWG_TODO_FILE:-}" ]] || return 0
+    printf '%s\n' "$1" >> "$AWG_TODO_FILE" 2>/dev/null || true
+}
+# Печатает накопленный список одним блоком, без повторов (шаг 0 идёт в каждом
+# процессе установки и повторяет свои предупреждения).
+_awg_todo_report() {
+    [[ -n "${AWG_TODO_FILE:-}" && -s "$AWG_TODO_FILE" ]] || return 0
+    local n=0 line
+    log_warn "ОСТАЛОСЬ СДЕЛАТЬ ВРУЧНУЮ (подробности - в предупреждениях выше и в $LOG_FILE):"
+    while IFS= read -r line; do
+        n=$((n + 1))
+        log_warn "  $n. $line"
+    done < <(awk 'NF && !seen[$0]++' "$AWG_TODO_FILE")
+    log " "
+}
 
 # CVE-2026-109518 (apt, 4 nov 2026): атакующий на HTTP-пути между apt и
 # зеркалом может поставить неподписанный пакет с правами root, но только когда
@@ -740,11 +1010,11 @@ show_help() {
   --diagnostic          Создать диагностический отчет и выйти
   --repair-module       Починить модуль ядра на уже установленном сервере (ядро
                         7.0.0-38 и новее, недонастроенные пакеты после apt);
-                        сочетается только с --verbose и --no-color
+                        сочетается только с --verbose, --no-color и --conf-dir
   --ipopts-guard        Защита от CVE-2026-98432 на уже установленном сервере:
                         правило, отбрасывающее TCP-пакеты с IP-опциями, и юнит,
                         который ставит его при загрузке. VPN не трогает;
-                        сочетается только с --verbose и --no-color
+                        сочетается только с --verbose, --no-color и --conf-dir
   -v, --verbose         Расширенный вывод для отладки (включая DEBUG)
   --no-color            Отключить цветной вывод в терминале
   --port=НОМЕР          Установить UDP порт (1-65535) неинтерактивно
@@ -753,7 +1023,7 @@ show_help() {
                         SSH на нестандартном порту и автодетект недоступен
   --subnet=ПОДСЕТЬ      Подсеть туннеля, CIDR /16-/30 (напр. 10.9.0.0/16) неинтерактивно
   --allow-ipv6          Оставить IPv6 включенным неинтерактивно
-  --disallow-ipv6       Принудительно отключить IPv6 неинтерактивно
+  --disallow-ipv6       Отключить IPv6 неинтерактивно (кроме Debian с IPv6 в ifupdown)
   --allow-ipv6-tunnel   Включить dual-stack IPv6 внутри туннеля (ULA, opt-in)
   --route-all           Режим 'Весь трафик' (0.0.0.0/0) - выбирается по умолчанию
   --route-amnezia       Режим 'Amnezia' - публичный IPv4 в туннель, частные сети мимо
@@ -768,6 +1038,12 @@ show_help() {
                         адрес должен быть на интерфейсе, off снимает
   --server-name=ИМЯ     Имя сервера в приложении Amnezia при импорте vpn://
                         (по умолчанию 'AWG Server'; без кавычек и управляющих символов)
+  --clients-subdir      Файлы клиентов (.conf, .png, .vpnuri) в /root/awg/clients,
+                        а не прямо в /root/awg. Только для новой установки
+  --conf-dir=ПУТЬ       Рабочая папка вместо /root/awg (например /opt/awg): настройки,
+                        ключи, клиенты, скрипты и логи. Только для новой установки.
+                        Путь запоминается в /etc/amneziawg-installer.dir, поэтому
+                        повторный запуск, --uninstall и manage находят папку сами
   --mobile              Мобильный сетап одним флагом: --preset=mobile + порт 443/udp
                         (мобильные операторы часто глушат нестандартные UDP-порты).
                         Явный --port=N выигрывает над портом 443
@@ -789,6 +1065,10 @@ show_help() {
                         перевыпуском всех клиентских профилей.
                         Принимается и форма с пробелом: --protocol 2.0
   -y, --yes             Автоматическое подтверждение (перезагрузки, UFW и т.д.)
+  --no-reboot           Не перезагружать сервер самому: сохранить шаг и выйти
+                        с кодом 75 (обычно вместе с --yes). Перезагрузку делает
+                        Ansible или Puppet, затем запускает установщик снова
+                        с теми же параметрами
   -f, --force           Принудительная переустановка поверх уже работающего AmneziaWG
                         (по умолчанию запуск на сконфигурированном сервере прерывается;
                         ENV: AWG_FORCE_REINSTALL=1 эквивалентен флагу)
@@ -864,8 +1144,11 @@ request_reboot() {
     # и DKMS соберёт модуль под старое ядро (которое после следующего
     # reboot будет уже обновлённым на шаге 1 и не подхватит модуль).
     if [[ "$next_step" == "2" ]] && [[ -r /proc/sys/kernel/random/boot_id ]]; then
-        if cat /proc/sys/kernel/random/boot_id > "$AWG_DIR/.boot_id_before_step2" 2>/dev/null; then
+        if cat /proc/sys/kernel/random/boot_id 2>/dev/null > "$AWG_DIR/.boot_id_before_step2"; then
             log_debug "boot_id captured before reboot"
+        else
+            rm -f "$AWG_DIR/.boot_id_before_step2" 2>/dev/null
+            log_warn "Не удалось сохранить boot_id в $AWG_DIR/.boot_id_before_step2: на шаге 2 установщик не сможет проверить, что сервер перезагружен."
         fi
     fi
 
@@ -878,6 +1161,13 @@ request_reboot() {
     echo "" >> "$LOG_FILE"
     if [[ "${AVARI_NO_AUTO_REBOOT:-0}" == "1" ]]; then
         log_warn "Перезагрузка отложена: перезагрузите сервер и повторите установку."
+        exit 75
+    fi
+    # --no-reboot (#427): перезагружает система автоматизации. Код 75 (EX_TEMPFAIL)
+    # отличает «перезагрузите и запустите снова» от конца установки (0) и от ошибки
+    # (любой другой код: 1, или 2 при неверных параметрах).
+    if [[ "${NO_REBOOT:-0}" -eq 1 ]]; then
+        log "Перезагрузка пропущена (--no-reboot). Перезагрузите сервер и запустите скрипт снова с теми же параметрами, установка продолжится с шага ${next_step}. Код выхода 75."
         exit 75
     fi
     local confirm="y"
@@ -997,18 +1287,20 @@ check_kernel_version() {
 # shellcheck disable=SC2120  # зовётся и с аргументом (из awg31_environment_blocker), и без него (берёт uname -r); bats передаёт версии
 _kernel_supports_awg3() {
     # Возвращает 0, если версия ядра >= 6.7 - там модуль берём из PPA как есть.
-    # Возвращает 1, если ядро старее 6.7 - там идём пиновым 2.0-путём.
+    # Возвращает 1, если ядро старее 6.7 - там профиль 2.0, а модуль собирается из
+    # пинового тега (_install_pinned_awg2_module).
     # ⚠️ Имя историческое, читать его буквально НЕЛЬЗЯ. Порог 6.7 появился 30-31 jul
     # 2026: 3.0-код звал nla_put_uint, которой до mainline v6.7 не было, и на 6.1
     # (Debian 12) сборка падала с 'implicit declaration of nla_put_uint'. 31 jul
-    # upstream это починил (v3.0.20260731-04), и на 6.1 3.0-модуль СОБИРАЕТСЯ -
-    # проверено на стенде 1 aug. Порог оставлен сознательно: линия 3.0 за сутки
-    # успела сломать и починить сборку именно на старых ядрах, то есть там она
-    # обкатана меньше всего, а пиновый 2.0 сверяется по immutable-коммиту. Снимать
-    # порог после отдельной валидации 3.0, а не потому, что сборка снова проходит.
+    # upstream это починил (v3.0.20260731-04), и модуль третьей линии на 6.1 теперь
+    # СОБИРАЕТСЯ. Порог оставлен сознательно: профиль 3.x на старых ядрах обкатан
+    # меньше всего, а модуль из PPA там менялся бы с каждой сборкой вендора, тогда
+    # как пиновый тег (с v6.3.5 - тег 3.1 с исправлением #233, раньше - тег 2.0)
+    # сверяется по immutable-коммиту. Снимать порог после проверки профиля 3.1 на
+    # старых ядрах, а не потому, что сборка снова проходит.
     # Arg $1: kernel release (default uname -r). Неразбираемую версию считаем
-    # "НЕ поддерживает" -> пиновый 2.0 (он собирается на ЛЮБОМ нашем ядре, так что
-    # консервативный выбор не ломает связь, лишь не даёт 3.0-фич, которых в H0 нет).
+    # "НЕ поддерживает" -> пиновый путь с профилем 2.0 (консервативный выбор не
+    # ломает связь, лишь не даёт фич 3.1).
     # Чистая функция без внешних зависимостей (bats: извлекается sed-range + source).
     local kver="${1:-$(uname -r)}" kmaj kmin
     local min_maj=6 min_min=7
@@ -1618,8 +1910,8 @@ awg31_environment_blocker() {
     # такая машина получила бы 3.1-профиль на платформе, которую никто не мерил.
     #
     # 64-битный ARM (arm64, aarch64) с v6.2.0 в белом списке: шаг 2 при
-    # поколении 3.1 ставит на нём модуль из PPA через DKMS, а не закреплённый
-    # пребилт 2.0. Проба модуля на
+    # поколении 3.1 ставит на нём модуль из PPA через DKMS, а не
+    # ARM-пребилт. Проба модуля на
     # шаге 3 остаётся страховкой: если загрузится модуль второй линии, стадия
     # post это увидит. Код arm теперь означает весь ОСТАЛЬНОЙ ARM: 32-битный
     # (armhf, armel, armv7l) мерить не на чем, а aarch64_be (big-endian) PPA
@@ -1682,7 +1974,7 @@ _awg31_blocker_message() {
     local code="${1-}"
     case "$code" in
         kernel)
-            printf '%s' "Профиль AmneziaWG 3.1 на этом сервере не поднять: ядро $(uname -r) старее 6.7. На таких ядрах установщик сознательно собирает проверенный модуль второй линии, и третья линия здесь работать не будет. Выход: поставьте с --protocol=2.0, это рабочий и поддерживаемый путь. Если третья линия нужна именно на этой машине, потребуется система с ядром 6.7 или новее."
+            printf '%s' "Профиль AmneziaWG 3.1 на этом сервере не поднять: ядро $(uname -r) старее 6.7. На таких ядрах установщик сознательно не выдаёт профиль третьей линии: там он проверен меньше всего. Выход: поставьте с --protocol=2.0, это рабочий и поддерживаемый путь. Если третья линия нужна именно на этой машине, потребуется система с ядром 6.7 или новее."
             ;;
         arm)
             # 🔴 Текст НЕ утверждает, какой модуль тут ставится, и это правка по
@@ -1884,7 +2176,8 @@ _awg_install_state() {
     esac
     for f in "$SERVER_CONF_FILE" "$SERVER_CONF_FILE".bak-* \
              "$AWG_DIR/server_private.key" "$AWG_DIR/server_public.key" "$AWG_DIR/server_hpk.key" \
-             "$AWG_DIR"/*.conf "$AWG_DIR"/*.png "$AWG_DIR"/*.vpnuri; do
+             "$AWG_DIR"/*.conf "$AWG_DIR"/*.png "$AWG_DIR"/*.vpnuri \
+             "$AWG_DIR"/clients/*.conf "$AWG_DIR"/clients/*.png "$AWG_DIR"/clients/*.vpnuri; do
         if [[ -e "$f" || -L "$f" ]]; then trace=1; break; fi
     done
     # Пустой $KEYS_DIR следом не является: шаг 6 создаёт его раньше ключей.
@@ -2241,7 +2534,7 @@ install_packages() {
     else
         _aout=/dev/null
     fi
-    DEBIAN_FRONTEND=noninteractive apt -o Apt::Cmd::Disable-Script-Warning=true install -y "${to_install[@]}" 2>&1 | tee "$_aout"
+    DEBIAN_FRONTEND=noninteractive apt -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o Apt::Cmd::Disable-Script-Warning=true install -y "${to_install[@]}" 2>&1 | tee "$_aout"
     _arc=${PIPESTATUS[0]}
     if [[ "$_arc" -ne 0 ]]; then
         if [[ "$_aout" != /dev/null ]]; then
@@ -2346,6 +2639,95 @@ configure_ipv6() {
     fi
     export DISABLE_IPV6
     log "Отключение IPv6: $(if [ "$DISABLE_IPV6" -eq 1 ]; then echo 'Да'; else echo 'Нет'; fi)"
+}
+
+# Debian с ifupdown: если в /etc/network/interfaces, interfaces.d или в файлах,
+# подключённых через source и source-directory, есть секция `iface ... inet6`
+# (её пишет cloud-init, когда хостер выдаёт IPv6, например Hetzner), то
+# disable_ipv6=1 ломает сеть при загрузке: ifup падает на «IPv6 is disabled on
+# this device», networking.service уходит в failed и останавливает dhcpcd, и
+# когда истечёт аренда DHCP, сервер пропадает из сети (замер Hetzner Debian 13).
+# Поэтому здесь IPv6 на хосте оставляю включённым даже при --disallow-ipv6.
+# Netplan и systemd-networkd сюда не относятся, их файлов функция не читает.
+# Аргументы (для тестов): каталог настроек сети, каталог sysctl.d и файл sysctl.conf.
+guard_ifupdown_ipv6() {
+    local netdir="${1:-/etc/network}" sysdir="${2:-/etc/sysctl.d}" sysconf="${3:-/etc/sysctl.conf}"
+    local f hit="" kw arg rest sf cleaned="" i=0 n=0 rc joined
+    local -a files=() words=()
+    local -A seen=()
+    [[ "${DISABLE_IPV6:-1}" -eq 1 ]] || return 0
+    files=("$netdir/interfaces" "$netdir"/interfaces.d/*)
+    # Обход файлов с подключёнными через source и source-directory, в том
+    # числе вложенными. Относительный путь пробую от каталога настроек сети и от
+    # каталога подключающего файла: лишний файл безопасен, пропущенный нет.
+    # Повторы пропускаю; предел 256 файлов защищает от разрастания очереди.
+    while (( i < ${#files[@]} && n < 256 )); do
+        f="${files[i]}"
+        i=$((i + 1))
+        [[ -f "$f" ]] || continue
+        [[ -z "${seen[$f]:-}" ]] || continue
+        seen[$f]=1
+        n=$((n + 1))
+        rc=0
+        # interfaces(5): строка, которая кончается обратной косой чертой,
+        # продолжается следующей. Склеиваю такие строки до разбора, иначе IPv6
+        # во второй физической строке (source, iface, address) остался бы незамеченным.
+        # Как в ifupdown (проверено ifquery на Debian 13): комментарий не
+        # продолжается, склейка идёт без пробела. $!N и ta вместо N и ba: на
+        # последней строке склеивать нечего, а с POSIXLY_CORRECT голый N в конце
+        # файла выбросил бы саму строку.
+        joined=$(sed ':a;/^[[:space:]]*#/b;/\\$/{$!N;s/\\\n//;ta}' "$f" 2>/dev/null) || rc=2
+        [[ "$rc" -ne 0 ]] || grep -qE '^[[:space:]]*(iface[[:space:]]+[^[:space:]]+[[:space:]]+inet6([[:space:]]|$)|(address|gateway)[[:space:]]+[0-9A-Fa-f]*:[0-9A-Fa-f:.]*(/[0-9]+)?([[:space:]]|$)|(pre-up|up|post-up)[[:space:]](.*[^[:alnum:]_.-])?ip[[:space:]]+([^[:space:]]+[[:space:]]+)*(-6|-f[a-z]*[[:space:]]+inet6|--family[[:space:]]+inet6)([[:space:]]|$)|(pre-up|up|post-up)[[:space:]].*(::|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}))' <<< "$joined" || rc=$?
+        if [[ "$rc" -eq 0 ]]; then
+            hit="$f"
+            break
+        elif [[ "$rc" -gt 1 ]]; then
+            # Не смог прочитать - считаю, что IPv6 там есть: ошибка в эту сторону безопасна.
+            hit="$f"
+            log_warn "Не удалось прочитать $f при поиске настроек IPv6, считаю, что IPv6 там настроен."
+            break
+        fi
+        while read -r kw rest; do
+            read -r -a words <<< "$rest"
+            set --
+            for arg in "${words[@]}"; do
+                if [[ "$arg" == /* ]]; then
+                    set -- "$@" "$arg"
+                else
+                    set -- "$@" "$netdir/$arg" "${f%/*}/$arg"
+                fi
+            done
+            for arg in "$@"; do
+                case "$kw" in
+                    source) for sf in $arg; do files+=("$sf"); done ;;
+                    source-directory) for sf in $arg; do files+=("$sf"/*); done ;;
+                esac
+            done
+        done < <(grep -E '^[[:space:]]*(source|source-directory)[[:space:]]' <<< "$joined")
+    done
+    # Упёрся в предел и не дочитал - считаю, что IPv6 настроен: ошибка в эту
+    # сторону безопасна, в обратную сервер теряет сеть.
+    if [[ -z "$hit" && "$n" -ge 256 && "$i" -lt "${#files[@]}" ]]; then
+        hit="$netdir"
+        log_warn "Настроек сети слишком много (больше 256 файлов), не все просмотрены при поиске IPv6, считаю, что IPv6 настроен."
+    fi
+    [[ -n "$hit" ]] || { log_debug "ifupdown: настроек IPv6 не нашёл, просмотрено файлов: $n"; return 0; }
+    DISABLE_IPV6=0
+    export DISABLE_IPV6
+    log_warn "В $hit настроен IPv6 (секция iface ... inet6, IPv6-адрес или команда ip -6). С выключенным IPv6 networking.service при загрузке падает, и сервер теряет сеть: сразу или когда кончится аренда адреса DHCP. Поэтому IPv6 остаётся включённым, как с --allow-ipv6. Входящие по IPv6, кроме SSH и порта VPN, закрывает UFW установщика, с --no-tweaks это задача вашего файрвола. Чтобы выключить IPv6 совсем, уберите из настроек сети IPv6 (секции inet6, IPv6-адреса, команды ip -6) и запустите установщик с --force --disallow-ipv6."
+    # Шаг 1 прошлого запуска мог уже записать выключение IPv6 (старые версии
+    # писали его и в /etc/sysctl.conf). При продолжении установки шаг 1 не
+    # повторится, поэтому строки убираю здесь.
+    for sf in "$sysdir/99-amneziawg-security.conf" "$sysdir/99-amneziawg-forwarding.conf" "$sysconf"; do
+        [[ -f "$sf" ]] || continue
+        grep -qE '^net\.ipv6\.conf\.(all|default|lo)\.disable_ipv6[[:space:]]*=[[:space:]]*1[[:space:]]*$' "$sf" || continue
+        if sed -i --follow-symlinks -E '/^net\.ipv6\.conf\.(all|default|lo)\.disable_ipv6[[:space:]]*=[[:space:]]*1[[:space:]]*$/d' "$sf"; then
+            cleaned+="${cleaned:+, }$sf"
+        else
+            die "Не удалось убрать выключение IPv6 из $sf: с ним сервер после перезагрузки потеряет сеть. Удалите из файла строки net.ipv6.conf.*.disable_ipv6 = 1 и запустите установщик снова."
+        fi
+    done
+    [[ -z "$cleaned" ]] || log_warn "Убрал выключение IPv6, оставшееся от прошлого запуска, из: $cleaned. Перезагрузите сервер после установки: до перезагрузки сеть работает в урезанном виде, DHCP-клиент мог быть остановлен."
 }
 
 # Определение наличия native IPv6 на VPS.
@@ -2467,7 +2849,7 @@ safe_load_config() {
                 DISABLE_IPV6|ALLOWED_IPS_MODE|ALLOWED_IPS|AWG_ENDPOINT|AWG_MTU|\
                 AWG_Jc|AWG_Jmin|AWG_Jmax|AWG_S1|AWG_S2|AWG_S3|AWG_S4|\
                 AWG_H1|AWG_H2|AWG_H3|AWG_H4|AWG_I1|AWG_I1_PIN|AWG_I2|AWG_I3|AWG_I4|AWG_I5|AWG_PRESET|NO_TWEAKS|NO_CPS|NO_PSK|AWG_EXIT_IP|NO_PREBUILT|KEEP_PACKAGES|\
-                AWG_APPLY_MODE|ALLOW_IPV6_TUNNEL|IPV6_SUBNET|SERVER_HAS_NATIVE_IPV6|PREV_AWG_PORT|CLIENT_ISOLATION|CLIENT_ISOLATION_NET|AWG_PROTOCOL|AWG_CPA|AWG_SERVER_NAME|CLIENT_DNS|CLIENT_IPV6_DIRECT|\
+                AWG_APPLY_MODE|ALLOW_IPV6_TUNNEL|IPV6_SUBNET|SERVER_HAS_NATIVE_IPV6|PREV_AWG_PORT|CLIENT_ISOLATION|CLIENT_ISOLATION_NET|AWG_PROTOCOL|AWG_CPA|AWG_SERVER_NAME|CLIENT_DNS|CLIENT_IPV6_DIRECT|CLIENTS_SUBDIR|\
                 AWG_PROTOCOL_SOURCE|AWG_PROTOCOL_FALLBACK)
                     export "$key=$value"
                     ;;
@@ -2969,6 +3351,9 @@ _check_loaded_library() {
         awg_client_dns >/dev/null || die "CLIENT_DNS в $CONFIG_FILE невалиден ('${CLIENT_DNS:-}'). Исправьте значение (IP через запятую) или удалите строку и запустите установщик снова."
     elif [[ -n "${CLIENT_DNS:-}" ]]; then
         die "CLIENT_DNS задан в $CONFIG_FILE, но загруженная $COMMON_SCRIPT_PATH (версия ${AWG_COMMON_VERSION:-неизвестна}) его не поддерживает. Удалите строку CLIENT_DNS и запустите установщик снова; DNS клиента потом можно сменить командой manage_amneziawg.sh modify <имя> DNS ..."
+    fi
+    if [[ "${CLIENTS_SUBDIR:-0}" == 1 ]] && ! declare -F awg_client_dir >/dev/null; then
+        die "Установка с --clients-subdir, а загруженная $COMMON_SCRIPT_PATH (версия ${AWG_COMMON_VERSION:-неизвестна}) папку клиентов не поддерживает. Запустите установщик последней версии заново."
     fi
 }
 
@@ -3759,6 +4144,60 @@ _awg_pkg_held() {
     grep -qxF -- "$pkg" <<< "$holds"
 }
 
+# _awg_apt_hold_honoured : 0, только если apt соблюдает hold: настройка
+# APT::Ignore-Hold прочитана и не включена ни для всех программ apt, ни
+# отдельно для apt или apt-get. Программа, для которой она включена, не
+# смотрит ни на один hold, и защита шага 2 от второго модуля (hold на amneziawg-dkms) ничего не держит,
+# хотя проверка hold проходит. Не прочитанная настройка - тоже отказ, а не
+# «выключено»: apt-get может работать и без apt-config, и тогда включённая
+# настройка прошла бы молча. Причину функция пишет сама.
+_awg_apt_hold_honoured() {
+    local out err line key
+    # Настройка спрашивается трижды: общая и в разделах Binary::apt и
+    # Binary::apt-get. Раздел действует только на свою программу, и apt-config
+    # (сам он программа apt-config) общей настройке его не подставляет, а
+    # пакеты ставятся и через apt, и через apt-get.
+    # Граница: раздел Binary::apt-config apt-config применяет к себе сам и из
+    # ответа убирает. Общая "true" вместе с Binary::apt-config::APT::Ignore-Hold
+    # "false" читается как выключенная, и увидеть это через apt-config нельзя.
+    # Такую настройку надо собрать нарочно; разбирать файлы apt.conf руками
+    # ради неё я не стал.
+    local -a ask=(a APT::Ignore-Hold/b b Binary::apt::APT::Ignore-Hold/b c Binary::apt-get::APT::Ignore-Hold/b)
+    # Разбирается только stdout: в stderr apt-config и при коде 0 пишет
+    # уведомления (например, «N: Ignoring file ...» про лишний файл в
+    # apt.conf.d), и они не должны превращать ответ в непонятный. stderr
+    # читается вторым запуском и нужен только для текста отказа.
+    if ! out=$(apt-config shell "${ask[@]}" 2>/dev/null); then
+        err=$(apt-config shell "${ask[@]}" 2>&1 >/dev/null || true)
+        log_error "Не удалось прочитать настройки apt (apt-config shell): не проверить, соблюдает ли apt hold (APT::Ignore-Hold). Ответ: $(printf '%s' "$err" | tr '\n' ' ' | tail -c 300)"
+        return 1
+    fi
+    # По строке на каждую заданную настройку: a='false' - задана и выключена.
+    # Пустой ответ - не задана ни одна. Всё прочее, включая 'true' и
+    # непонятный ответ, - отказ.
+    while IFS= read -r line; do
+        case "$line" in
+            ""|"a='false'"|"b='false'"|"c='false'") continue ;;
+            "a='true'") key="APT::Ignore-Hold" ;;
+            "b='true'") key="Binary::apt::APT::Ignore-Hold" ;;
+            "c='true'") key="Binary::apt-get::APT::Ignore-Hold" ;;
+            *)
+                log_error "Непонятный ответ apt-config про APT::Ignore-Hold: $(printf '%s' "$out" | tr '\n' ' ' | tail -c 300)"
+                return 1
+                ;;
+        esac
+        log_error "В настройках apt включено $key: apt не соблюдает hold (проверка: apt-config dump | grep -i ignore-hold)."
+        return 1
+    done <<< "$out" || {
+        # Цикл не выполнился вовсе (не открылся here-string: кончились
+        # дескрипторы, а длинный ответ идёт через временный файл, и места под
+        # него нет). Это «не проверил», а не «выключено».
+        log_error "Не удалось разобрать ответ apt-config про APT::Ignore-Hold: не проверить, соблюдает ли apt hold."
+        return 1
+    }
+    return 0
+}
+
 # _awg_hold_refusal_log <вывод apt-mark hold> : перед отказом показать, что
 # ответили apt-mark и dpkg. Без этого причина (блокировка, пакет без кандидата,
 # испорченная база dpkg) оставалась в /dev/null, а совет в тексте отказа мог
@@ -3795,6 +4234,23 @@ _pkgs_installed_ok() {
     local p
     for p in "$@"; do _pkg_installed_ok "$p" || return 1; done
     return 0
+}
+
+# _awg_pkg_state <пакет> : третье поле Status пакета (installed, unpacked,
+# half-configured, config-files...), без учёта выбора hold; для пакета, которого
+# dpkg не знает, - not-installed. Код 2, если dpkg спросить не удалось: «не смог»
+# не должно читаться как «пакета нет».
+_awg_pkg_state() {
+    local q e
+    [[ -n "${1:-}" ]] || return 2
+    if ! q=$(LC_ALL=C dpkg-query -W -f='${Status}' "$1" 2>/dev/null); then
+        e=$(LC_ALL=C dpkg-query -W -f='${Status}' "$1" 2>&1 >/dev/null || true)
+        [[ "$e" == *"no packages found matching"* ]] || return 2
+        q="unknown ok not-installed"
+    fi
+    q="${q##* }"
+    [[ -n "$q" ]] || return 2
+    printf '%s' "$q"
 }
 
 # _awg_kmod_prebuilt_present : 0, если стоит предсобранный пакет модуля ARM;
@@ -3914,7 +4370,7 @@ _verify_boot_critical() {
     # поставить группу" будет отвергнуто целиком.
     # Поэтому ступень 2 сохранена, а окончательный вердикт выносит сверка всего
     # набора. Флаг всё равно нужен: восстанавливать одно, теряя другое, нельзя.
-    restore_out="$(DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove $critical_lost 2>&1)"
+    restore_out="$(DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y --no-remove $critical_lost 2>&1)"
     restore_rc=$?
     # Формулировка осторожная намеренно: нулевой код у apt означает "делать было
     # нечего" ровно так же, как "сделано". Что пакеты на месте, решает не эта
@@ -3936,7 +4392,7 @@ _verify_boot_critical() {
     # нет и он валит всю транзакцию.
     for pkg in $critical_lost; do
         _pkg_installed_ok "$pkg" && continue
-        restore_out="$(DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "$pkg" 2>&1)"
+        restore_out="$(DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y --no-remove "$pkg" 2>&1)"
         restore_rc=$?
         if [[ "$restore_rc" -eq 0 ]] && _pkg_installed_ok "$pkg"; then
             log "Восстановлен: $pkg"
@@ -4178,8 +4634,29 @@ configure_client_ipv6_direct() {
     esac
     log_warn "CLIENT_IPV6_DIRECT=1: IPv6 устройств клиентов пойдёт мимо VPN, напрямую через провайдера. Сайты, открытые по IPv6, увидят настоящий адрес устройства, а ресурс, заблокированный у провайдера и доступный по IPv6, останется заблокированным."
     if [[ "${config_exists:-0}" -eq 1 ]]; then
-        log_warn "Выданным клиентам IPv6-маршрут снимет обычный перевыпуск: sudo bash $MANAGE_SCRIPT_PATH regen, затем профили нужно импортировать заново."
+        _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "Выданным клиентам IPv6-маршрут снимет обычный перевыпуск: sudo bash $MANAGE_SCRIPT_PATH regen, затем профили нужно импортировать заново."
     fi
+}
+
+# configure_clients_subdir : ключ CLIENTS_SUBDIR (флаг --clients-subdir, D#436) -
+# файлы клиентов в $AWG_DIR/clients вместо самого $AWG_DIR. Флаг включает,
+# сохранённое значение держится между запусками. Значение из файла проверяется
+# ДО флага, как у CLIENT_IPV6_DIRECT. Только для новой установки: на сервере, где
+# клиенты уже есть, папку получили бы только новые, а переноса нет намеренно -
+# такой сервер переводится переустановкой (backup, установка с флагом, restore).
+configure_clients_subdir() {
+    case "${CLIENTS_SUBDIR:-0}" in
+        0|1) ;;
+        *) die "CLIENTS_SUBDIR='$CLIENTS_SUBDIR' в $CONFIG_FILE не валиден (допустимо 0 или 1)." ;;
+    esac
+    if [[ "${CLI_CLIENTS_SUBDIR:-0}" -eq 1 && "${CLIENTS_SUBDIR:-0}" -ne 1 ]]; then
+        if compgen -G "$AWG_DIR/*.conf" > /dev/null; then
+            die "--clients-subdir работает только на новой установке: в $AWG_DIR уже есть файлы клиентов (*.conf), а переносить их установщик не умеет. Чтобы перевести этот сервер на папку: sudo bash $MANAGE_SCRIPT_PATH backup, копия архива из $AWG_DIR/backups за пределы $AWG_DIR (удаление стирает эту папку), удаление (--uninstall), установка с --clients-subdir, затем restore этого архива."
+        fi
+        CLIENTS_SUBDIR=1
+    fi
+    [[ "${CLIENTS_SUBDIR:-0}" -eq 1 ]] || CLIENTS_SUBDIR=0
+    return 0
 }
 
 # Согласие на удаление системных пакетов (issue #213). Спрашиваем на ШАГЕ 0, где и так
@@ -4303,17 +4780,17 @@ cleanup_system() {
     # (netplan.io на 24.04, netplan-generator на 25.10/26.04), а также
     # systemd-resolved и netcfg/ifupdown legacy. Пакета systemd-networkd
     # отдельно не существует - бинарь живёт внутри systemd, hold-ить нечего.
-    # Перед hold снимаем снимок текущих hold-ов пользователя, чтобы при unhold
-    # не затереть его pre-existing holds (например на linux-image-*).
+    # Перед hold проверяем, не держит ли пакет сам пользователь, чтобы при
+    # unhold не снять его собственный hold.
     local _hold_pkgs="netplan.io netplan-generator systemd-resolved netcfg ifupdown"
-    local _preexisting_holds=""
-    _preexisting_holds="$(apt-mark showhold 2>/dev/null || true)"
     local _held_actual=()
     local _hpkg
     for _hpkg in $_hold_pkgs; do
         if dpkg-query -W -f='${Status}' "$_hpkg" 2>/dev/null | grep -q "ok installed"; then
             # Пропускаем уже залоченные пользователем - их hold не наш и снимать его нельзя.
-            if grep -qxF "$_hpkg" <<<"$_preexisting_holds"; then
+            # Спрашиваем выбор dpkg, а не только showhold: упавший showhold не
+            # должен выдать чужой hold за наш, который в конце снимается.
+            if _awg_pkg_held "$_hpkg"; then
                 continue
             fi
             apt-mark hold "$_hpkg" >/dev/null 2>&1 && _held_actual+=("$_hpkg")
@@ -4335,7 +4812,7 @@ cleanup_system() {
 
     if [ ${#packages_to_remove[@]} -gt 0 ]; then
         log "Удаление: ${packages_to_remove[*]}"
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y "${packages_to_remove[@]}" || log_warn "Ошибка удаления некоторых пакетов"
+        DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold purge -y "${packages_to_remove[@]}" || log_warn "Ошибка удаления некоторых пакетов"
     fi
 
     # Очистка snap артефактов (только Ubuntu)
@@ -4349,8 +4826,20 @@ cleanup_system() {
     if dpkg-query -W -f='${Status}' cloud-init 2>/dev/null | grep -q "ok installed"; then
         if _cloud_init_removable; then
             log "Удаление cloud-init (сеть не зависит от него)..."
-            DEBIAN_FRONTEND=noninteractive apt-get purge -y cloud-init 2>/dev/null || log_warn "Ошибка удаления cloud-init"
-            rm -rf /etc/cloud /var/lib/cloud 2>/dev/null
+            # Каталоги - только когда пакета точно нет: apt ответил успехом И
+            # dpkg его больше не знает. Иначе недоудалённый cloud-init
+            # оставался без своих файлов, и следующее обновление спрашивало
+            # про cloud.cfg (Issue #409). Код apt один ничего не доказывает:
+            # например, с APT::Get::Simulate он равен 0, а не удалено при этом
+            # ничего.
+            local _ci_out _ci_rc=0 _ci_st
+            _ci_out=$(DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold purge -y cloud-init 2>&1) || _ci_rc=$?
+            _ci_st=$(LC_ALL=C dpkg-query -W -f='${Status}' cloud-init 2>&1) || true
+            if [[ "$_ci_rc" -eq 0 && ( "$_ci_st" == *not-installed || "$_ci_st" == *"no packages found"* ) ]]; then
+                rm -rf /etc/cloud /var/lib/cloud 2>/dev/null
+            else
+                log_warn "cloud-init не удалён (код apt $_ci_rc, статус в dpkg: ${_ci_st:-пусто}): он остаётся и отработает при следующей загрузке, /etc/cloud и /var/lib/cloud оставлены на месте. Ответ apt: $(printf '%s' "$_ci_out" | tail -n 3 | tr '\n' ' ')"
+            fi
         else
             log_warn "cloud-init управляет сетью — пропускаем удаление."
         fi
@@ -4376,10 +4865,10 @@ cleanup_system() {
     post_default_route="$(ip -4 route show default 2>/dev/null | head -1 || true)"
     if [[ -n "$pre_default_route" && -z "$post_default_route" ]]; then
         log_error "Маршрут по умолчанию потерян после очистки. Попытка восстановления..."
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y --no-install-recommends \
             netplan.io 2>/dev/null || true
         if apt-cache show netplan-generator &>/dev/null; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y --no-install-recommends \
                 netplan-generator 2>/dev/null || true
         fi
         systemctl restart systemd-networkd 2>/dev/null || true
@@ -4748,13 +5237,13 @@ remove_image_reject_above_ufw() {
             done <<< "$rules"
             [[ "$reject_pos" -gt 0 && "$reject_pos" -lt "$ufw_pos" ]] || break
             if ! grep -qE "^-A $chain -j REJECT --reject-with icmp-host-prohibited[[:space:]]*\$" "$saved" 2>/dev/null; then
-                log_warn "REJECT выше UFW в $chain блокирует трафик VPN. Его нет в $saved, это может быть ваше собственное правило, и установщик его не трогает. Если вы его не ставили, удалите: iptables -D $chain -j REJECT --reject-with icmp-host-prohibited"
+                _AWG_TODO=1 log_warn "REJECT выше UFW в $chain блокирует трафик VPN. Его нет в $saved, это может быть ваше собственное правило, и установщик его не трогает. Если вы его не ставили, удалите: iptables -D $chain -j REJECT --reject-with icmp-host-prohibited"
                 break
             fi
             if iptables -w 5 -D "$chain" -j REJECT --reject-with icmp-host-prohibited 2>/dev/null; then
                 log "Удалено правило образа выше UFW: -A $chain -j REJECT --reject-with icmp-host-prohibited (его ставят образы Oracle Cloud; оно блокировало бы трафик VPN до следующей перезагрузки)."
             else
-                log_warn "Не удалось удалить правило образа выше UFW в $chain. Трафик VPN может блокироваться до перезагрузки. Удалите вручную: iptables -D $chain -j REJECT --reject-with icmp-host-prohibited"
+                _AWG_TODO=1 log_warn "Не удалось удалить правило образа выше UFW в $chain. Трафик VPN может блокироваться до перезагрузки. Удалите вручную: iptables -D $chain -j REJECT --reject-with icmp-host-prohibited"
                 break
             fi
         done
@@ -4834,7 +5323,7 @@ setup_improved_firewall() {
         fi
         if ! [[ "$confirm_ufw" =~ ^[[:space:]]*[Yy]([Ee][Ss])?[[:space:]]*$ ]]; then
             log_warn "UFW настроен, но не активирован по вашему выбору."
-            log_warn "Сервер работает БЕЗ фаервола. Включить позже: sudo ufw enable"
+            _AWG_TODO=1 log_warn "Сервер работает БЕЗ фаервола. Включить позже: sudo ufw enable"
             return 0
         fi
         if ! ufw --force enable; then die "Ошибка включения UFW."; fi
@@ -4870,14 +5359,28 @@ setup_improved_firewall() {
 
 secure_files() {
     log "Установка безопасных прав доступа..."
-    chmod 700 "$AWG_DIR" 2>/dev/null
+    # _sf_mode <700|600> <путь>: без ACL - chmod на режим; с ACL (знак + в ls -l)
+    # только снять права остальных и оставить группу: у такого файла она и есть
+    # маска ACL, chmod 700/600 обнулил бы её, и права, выданные через ACL
+    # (например, боту), перестали бы действовать (issue #437).
+    _sf_mode() {
+        if [[ "$(ls -ld -- "$2" 2>/dev/null)" =~ ^.{10}\+ ]]; then
+            if [[ "$1" == 700 ]]; then chmod u+rwx,o= -- "$2" 2>/dev/null; else chmod u+rw,o= -- "$2" 2>/dev/null; fi
+        else
+            chmod "$1" -- "$2" 2>/dev/null
+        fi
+        return 0
+    }
+    _sf_mode 700 "$AWG_DIR"
+    [[ -d "$AWG_DIR/clients" && ! -L "$AWG_DIR/clients" ]] && _sf_mode 700 "$AWG_DIR/clients"
     chmod 700 /etc/amnezia 2>/dev/null
     chmod 700 /etc/amnezia/amneziawg 2>/dev/null
     chmod 600 /etc/amnezia/amneziawg/*.conf 2>/dev/null
-    find "$AWG_DIR" -name "*.conf" -type f -exec chmod 600 {} \; 2>/dev/null
+    local _sf
+    while IFS= read -r -d '' _sf; do
+        _sf_mode 600 "$_sf"
+    done < <(find "$AWG_DIR" -type f \( -name "*.conf" -o -name "*.png" -o -name "*.vpnuri" \) -print0 2>/dev/null)
     find "$AWG_DIR" -name "*.key" -type f -exec chmod 600 {} \; 2>/dev/null
-    find "$AWG_DIR" -name "*.png" -type f -exec chmod 600 {} \; 2>/dev/null
-    find "$AWG_DIR" -name "*.vpnuri" -type f -exec chmod 600 {} \; 2>/dev/null
     if [[ -d "$KEYS_DIR" ]]; then
         chmod 700 "$KEYS_DIR" 2>/dev/null
         chmod 600 "$KEYS_DIR"/* 2>/dev/null
@@ -4911,7 +5414,7 @@ setup_fail2ban() {
     # пользователь отказался включать UFW, баны добавляются в неактивный
     # набор правил и фактически не работают (fail2ban при этом "зелёный").
     if ufw status 2>/dev/null | grep -q inactive; then
-        log_warn "UFW не активен: fail2ban-баны (banaction=ufw) не действуют, пока UFW выключен. Включить: sudo ufw enable"
+        _AWG_TODO=1 log_warn "UFW не активен: fail2ban-баны (banaction=ufw) не действуют, пока UFW выключен. Включить: sudo ufw enable"
     fi
 
     # Debian: journald вместо rsyslog, нужен python3-systemd
@@ -5281,6 +5784,30 @@ create_diagnostic_report() {
             echo "не настроен"
         fi
         echo ""
+        echo "--- Block RU (manage block-ru) ---"
+        if [ -f "${AWG_SYSTEMD_DIR:-/etc/systemd/system}/awg-block-ru.service" ]; then
+            local _br_active _br_enabled _br_out _br_pos
+            _br_active=$(systemctl is-active awg-block-ru 2>/dev/null || true)
+            _br_enabled=$(systemctl is-enabled awg-block-ru 2>/dev/null || true)
+            echo "unit awg-block-ru: active=${_br_active:-N/A}, enabled=${_br_enabled:-N/A}"
+            if _br_out=$(iptables -w 10 -S FORWARD 2>&1); then
+                _br_pos=$(awk '/^-A / {n++} /match-set awg_block_ru/ {print n; exit}' <<< "$_br_out")
+                if [ -n "$_br_pos" ]; then echo "правило FORWARD: есть, позиция ${_br_pos}"; else echo "правило FORWARD: нет"; fi
+            else
+                echo "правило FORWARD: ПРОВЕРИТЬ НЕ УДАЛОСЬ: $(head -1 <<< "$_br_out")"
+            fi
+            if ! command -v ipset >/dev/null 2>&1; then
+                echo "ipset: команды нет (пакет ipset не установлен)"
+            elif _br_out=$(ipset list awg_block_ru 2>&1); then
+                grep "Number of entries" <<< "$_br_out" || true
+            else
+                echo "ipset awg_block_ru: набора нет"
+            fi
+            echo "block-ru.zone: $(stat -c '%y, %s байт' "$AWG_DIR/block-ru.zone" 2>/dev/null || echo 'файла нет')"
+        else
+            echo "не включён"
+        fi
+        echo ""
         echo "--- Kernel Params ---"
         sysctl net.ipv4.ip_forward net.ipv6.conf.all.disable_ipv6 2>/dev/null
         echo ""
@@ -5343,6 +5870,26 @@ _awg_uninstall_ports() {
     printf '%s\n' "$out"
 }
 
+# Запрет manage block-ru живёт вне $AWG_DIR: юнит, cron и набор ipset. Правило в
+# FORWARD снимает ExecStop юнита (помощник ещё на месте, $AWG_DIR удаляется позже),
+# остаток - здесь, иначе набор не удалится: на него ссылается правило.
+_uninstall_block_ru() {
+    local unit="${AWG_SYSTEMD_DIR:-/etc/systemd/system}/awg-block-ru.service" n=0
+    local rule="FORWARD -i awg0 -m set --match-set awg_block_ru dst -j REJECT --reject-with icmp-admin-prohibited"
+    if [[ -f "$unit" ]]; then
+        systemctl disable --now awg-block-ru.service >/dev/null 2>&1 || log_warn "Не удалось остановить awg-block-ru.service."
+        rm -f "$unit"
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    rm -f "${AWG_CRON_DIR:-/etc/cron.d}/awg-block-ru"
+    # shellcheck disable=SC2086  # правило намеренно делится на слова
+    while (( n++ < 16 )) && iptables -w 10 -C $rule 2>/dev/null; do iptables -w 10 -D $rule 2>/dev/null || break; done
+    if command -v ipset >/dev/null 2>&1; then
+        ipset destroy awg_block_ru >/dev/null 2>&1 || true
+        ipset destroy awg_block_ru_new >/dev/null 2>&1 || true
+    fi
+}
+
 step_uninstall() {
     log "### ДЕИНСТАЛЛЯЦИЯ AMNEZIAWG ###"
     echo ""
@@ -5358,14 +5905,38 @@ step_uninstall() {
         log "Автоматическое подтверждение деинсталляции (--yes)."
     fi
     if [[ -z "$backup" || "$backup" =~ ^[[:space:]]*[Yy]([Ee][Ss])?[[:space:]]*$ ]]; then
-        local bf
+        local bf bk_err="" bk_rb="" bk_rc=0 bk_ok=0 go=""
         bf="$HOME/awg_uninstall_backup_$(date +%F_%H-%M-%S).tar.gz"
         log "Создание бэкапа: $bf"
-        if tar -czf "$bf" -C / etc/amnezia "$AWG_DIR" --ignore-failed-read 2>/dev/null \
-            && chmod 600 "$bf"; then
-            log "Бэкап создан: $bf"
+        # Архив рождается с правами 600 (umask), а не получает их chmod-ом после;
+        # поэтому чужой файл на этом пути не переписывается: он сохранил бы свои права.
+        # Код tar проверяется, и архив читается обратно: неудачный бэкап раньше
+        # уходил в одну жёлтую строку, а удаление шло дальше вместе с ключами.
+        if [[ -e "$bf" || -L "$bf" ]]; then
+            bk_err="Путь бэкапа уже занят: $bf"
         else
-            log_warn "Бэкап не удался — проверьте $bf вручную перед продолжением"
+            bk_err=$( (umask 077; tar -czf "$bf" -C / etc/amnezia "$AWG_DIR" --ignore-failed-read) 2>&1 ) || bk_rc=$?
+            # Код 1 у GNU tar: файл менялся во время чтения (например, expiry.log
+            # от cron). Архив при этом цел, решает чтение обратно.
+            if (( bk_rc <= 1 )) && bk_rb=$(tar -tzf "$bf" 2>&1 > /dev/null); then
+                bk_ok=1
+            else
+                rm -f "$bf"
+                bk_err="$bk_rb"$'\n'"$bk_err"
+            fi
+            bk_err=$(printf '%s\n' "$bk_err" | grep -vF -e 'Removing leading' -e "\`/'" | grep . | head -n 3)
+        fi
+        if (( bk_ok )); then
+            log "Бэкап создан: $bf"
+            [[ -n "$bk_err" ]] && log_warn "tar предупредил при создании бэкапа, проверьте, всё ли в архиве:"$'\n'"$bk_err"
+        else
+            [[ -n "$bk_err" ]] && log_warn "$bk_err"
+            if [[ "$AUTO_YES" -eq 1 ]]; then
+                die "Бэкап не создан, удаление остановлено, на сервере ничего не изменено. Освободите место или устраните причину выше и повторите, либо запустите без --yes и подтвердите удаление без бэкапа."
+            fi
+            read -rp "Бэкап не создан. Удалить всё без бэкапа? (введите 'yes'): " go < /dev/tty
+            if [[ "$go" != "yes" ]]; then log "Деинсталляция отменена, на сервере ничего не изменено."; exit 1; fi
+            log_warn "Удаление продолжается без бэкапа, как подтверждено."
         fi
     fi
     # Загружаем флаг --no-tweaks из сохранённой конфигурации
@@ -5501,9 +6072,9 @@ step_uninstall() {
         else
             log "fail2ban оставлен установленным (стоял до установщика или старая версия инсталлятора)."
         fi
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y "${_purge_pkgs[@]}" 2>/dev/null || log_warn "Ошибка purge."
+        DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold purge -y "${_purge_pkgs[@]}" 2>/dev/null || log_warn "Ошибка purge."
     else
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y amneziawg-dkms amneziawg-tools qrencode 2>/dev/null || log_warn "Ошибка purge."
+        DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold purge -y amneziawg-dkms amneziawg-tools qrencode 2>/dev/null || log_warn "Ошибка purge."
     fi
     # Отдельно, чтобы сбой этих пакетов не оставлял остальные; hold, если его
     # поставили руками, apt-get purge -y не даст снять.
@@ -5516,7 +6087,7 @@ step_uninstall() {
         for _kp in "${_kmod_pkgs[@]}"; do
             apt-mark unhold "$_kp" >/dev/null 2>&1 || true
         done
-        if ! _kout=$(DEBIAN_FRONTEND=noninteractive apt-get purge -y "${_kmod_pkgs[@]}" 2>&1); then
+        if ! _kout=$(DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold purge -y "${_kmod_pkgs[@]}" 2>&1); then
             log_warn "Не удалось удалить готовый пакет модуля: ${_kmods}. Ответ apt: $(printf '%s' "$_kout" | tr '\n' ' ' | tail -c 300)"
             log_warn "Удалите вручную: sudo apt-mark unhold ${_kmods} && sudo apt-get purge -y ${_kmods}"
         fi
@@ -5581,11 +6152,14 @@ step_uninstall() {
     sysctl -p --system 2>/dev/null
     rm -f /etc/apt/sources.list.d/*.bak-* "$AWG_DIR"/ubuntu.sources.bak-* 2>/dev/null || true
     log "Удаление cron и скриптов..."
+    _uninstall_block_ru
     rm -f /etc/cron.d/awg-expiry 2>/dev/null
-    log "=== ДЕИНСТАЛЛЯЦИЯ ЗАВЕРШЕНА ==="
-    # Копируем лог и удаляем рабочую директорию
+    log "Удаление рабочей папки $AWG_DIR..."
+    # Копия лога снимается до удаления папки; последняя строка после удаления
+    # пишется в копию и на экран, а не через log: log_msg создал бы папку лога снова.
     cp "$LOG_FILE" "$HOME/awg_uninstall.log" 2>/dev/null || true
-    rm -rf "$AWG_DIR" 2>/dev/null || true
+    _awg_dir_remove || exit 1
+    printf '%s\n' "[$(date +'%F %T')] INFO: === ДЕИНСТАЛЛЯЦИЯ ЗАВЕРШЕНА ===" | tee -a "$HOME/awg_uninstall.log" 2>/dev/null || true
     exit 0
 }
 
@@ -5691,7 +6265,7 @@ _awg_kmod_status_warn() {
 # недонастроенное ядро без модуля). Модуль не загружает, туннель не
 # перезапускает, не перезагружает.
 # Допуск положительный: пакет amneziawg-dkms есть, не в hold (hold ставят
-# пиновый 2.0 и ARM-пребилт), регистрация в DKMS одна и указывает на исходник
+# пиновый путь и ARM-пребилт), регистрация в DKMS одна и указывает на исходник
 # пакета, apt не работает. Любой отказ - до каких-либо изменений.
 repair_module_cmd() {
     local rc=0 hrc=0 frc=0 ver owner src out
@@ -5723,13 +6297,13 @@ repair_module_cmd() {
             log_error "Пакет amneziawg-dkms не установлен: чинить этим путём нечего (модуль ставился не из PPA или AmneziaWG не установлен)."; exit 1 ;;
     esac
     if [[ "${_q%% *}" == hold ]]; then
-        log_error "amneziawg-dkms зафиксирован (hold): так установщик ставит пиновый модуль AmneziaWG 2.0 и предсобранный модуль ARM, этот путь их не чинит."; exit 1
+        log_error "amneziawg-dkms зафиксирован (hold): так установщик ставит модуль из пинового исходника (ядра старее 6.7) и предсобранный модуль ARM, этот путь их не чинит."; exit 1
     fi
     if ! _e=$(apt-mark showhold 2>/dev/null); then
         log_error "Не удалось получить список зафиксированных пакетов (apt-mark showhold). Ничего не меняю."; exit 1
     fi
     if grep -qxF amneziawg-dkms <<<"$_e"; then
-        log_error "amneziawg-dkms зафиксирован (hold): так установщик ставит пиновый модуль AmneziaWG 2.0 и предсобранный модуль ARM, этот путь их не чинит."; exit 1
+        log_error "amneziawg-dkms зафиксирован (hold): так установщик ставит модуль из пинового исходника (ядра старее 6.7) и предсобранный модуль ARM, этот путь их не чинит."; exit 1
     fi
     if ! command -v dkms >/dev/null 2>&1; then log_error "dkms не установлен."; exit 1; fi
     shopt -s nullglob; reg=("$DKMS_STATE_DIR"/amneziawg/*/source); shopt -u nullglob
@@ -5861,6 +6435,8 @@ export AWG_EXIT_IP='${AWG_EXIT_IP:-}'
 export NO_PREBUILT=${NO_PREBUILT:-0}
 # IPv6 устройств клиентов напрямую, мимо туннеля (только режим 2). 0 - через туннель.
 export CLIENT_IPV6_DIRECT=${CLIENT_IPV6_DIRECT:-0}
+# Файлы клиентов в $AWG_DIR/clients (--clients-subdir). 0 - прямо в $AWG_DIR.
+export CLIENTS_SUBDIR=${CLIENTS_SUBDIR:-0}
 # DNS для НОВЫХ клиентов (IP через запятую). Пусто - 1.1.1.1, 1.0.0.1.
 export CLIENT_DNS='${CLIENT_DNS:-}'
 export AWG_APPLY_MODE='${AWG_APPLY_MODE:-syncconf}'
@@ -5898,6 +6474,10 @@ initialize_setup() {
 
     mkdir -p "$AWG_DIR" || die "Ошибка создания $AWG_DIR"
     chown root:root "$AWG_DIR"
+    # Закрыть папку сразу, до записи туда чего-либо: шаг 6 ставит 700 позже,
+    # а до него идут перезагрузки.
+    chmod 700 "$AWG_DIR" || die "Не удалось закрыть $AWG_DIR (chmod 700)"
+    _awg_dir_claim
 
     # Process-wide lock: предотвращает запуск двух экземпляров install_amneziawg.sh
     # одновременно. Без него два concurrent запуска могли бы прочитать одинаковый
@@ -5917,6 +6497,14 @@ initialize_setup() {
     log "### ШАГ 0: Инициализация и проверка параметров ###"
     cd "$AWG_DIR" || die "Ошибка перехода в $AWG_DIR"
     log "Рабочая директория: $AWG_DIR"
+    # Список ручных действий: новый запуск начинает его заново, продолжение
+    # после перезагрузки дописывает.
+    AWG_TODO_FILE="$AWG_DIR/.pending-actions"
+    [[ -f "$STATE_FILE" ]] || rm -f "$AWG_TODO_FILE"
+    _AWG_HAS_CLIENTS=0
+    if [[ -f "$SERVER_CONF_FILE" ]] && grep -q '^\[Peer\]' "$SERVER_CONF_FILE" 2>/dev/null; then
+        _AWG_HAS_CLIENTS=1
+    fi
     log "Лог файл: $LOG_FILE"
 
     check_os_version
@@ -6198,6 +6786,7 @@ initialize_setup() {
 
     # Значения по умолчанию
     if [[ "$DISABLE_IPV6" == "default" ]]; then DISABLE_IPV6=1; fi
+    guard_ifupdown_ipv6 /etc/network /etc/sysctl.d /etc/sysctl.conf
     configure_ipv6_tunnel
     # Конфиг БЕЗ ключа ALLOWED_IPS_MODE, но СО списком - это установка старше самого
     # ключа. Чей именно это список, мы не знаем: он мог быть и пользовательским. Но
@@ -6262,7 +6851,7 @@ initialize_setup() {
         # профилей ещё нет, и о ней уже сказано своим предупреждением.
         if [[ "$config_exists" -eq 1 && -n "${AWG_Jc:-}" && "${AWG_GEN_SWITCHED:-0}" -ne 1 && "${AWG_AUTO_FALLBACK:-0}" -ne 1 ]]; then
             log_warn "ВНИМАНИЕ: --preset/--jc/--jmin/--jmax при переустановке перегенерируют ВСЕ параметры обфускации (включая H1-H4/S1-S4/I1)."
-            log_warn "Все существующие клиентские конфиги перестанут подключаться - перевыпустите их после установки: sudo bash $MANAGE_SCRIPT_PATH regen"
+            _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "Все существующие клиентские конфиги перестанут подключаться - перевыпустите их после установки: sudo bash $MANAGE_SCRIPT_PATH regen"
         fi
         if [[ "${AWG_GEN_SWITCHED:-0}" -eq 1 ]]; then
             _awg_switch_params
@@ -6291,7 +6880,7 @@ initialize_setup() {
     # прежний, их надо перевыпустить.
     if [[ -n "${AWG_I1_PIN:-}" ]]; then
         if [[ "${CLI_I1_SET:-0}" -eq 1 && "$config_exists" -eq 1 && "${AWG_GEN_SWITCHED:-0}" -ne 1 && "${AWG_AUTO_FALLBACK:-0}" -ne 1 ]]; then
-            log_warn "I1 будет заменён значением из --i1. У существующих клиентов прежний I1 - перевыпустите их после установки и переимпортируйте на устройствах: sudo bash $MANAGE_SCRIPT_PATH regen"
+            _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "I1 будет заменён значением из --i1. У существующих клиентов прежний I1 - перевыпустите их после установки и переимпортируйте на устройствах: sudo bash $MANAGE_SCRIPT_PATH regen"
         fi
         AWG_I1="$AWG_I1_PIN"
     fi
@@ -6309,7 +6898,7 @@ initialize_setup() {
     if [[ "${NO_CPS:-0}" -eq 1 ]]; then
         # При смене поколения клиентов ещё нет, перевыпускать некого.
         if [[ -n "${AWG_I1:-}" && "$config_exists" -eq 1 && "${AWG_GEN_SWITCHED:-0}" -ne 1 && "${AWG_AUTO_FALLBACK:-0}" -ne 1 ]]; then
-            log_warn "ВНИМАНИЕ: --no-cps убирает параметр I1 (CPS). Существующие клиентские конфиги с I1 перестанут подключаться - перевыпустите их: sudo bash $MANAGE_SCRIPT_PATH regen"
+            _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "ВНИМАНИЕ: --no-cps убирает параметр I1 (CPS). Существующие клиентские конфиги с I1 перестанут подключаться - перевыпустите их: sudo bash $MANAGE_SCRIPT_PATH regen"
         fi
         AWG_I1=''
         log "CPS (I1) отключён (--no-cps / сохранённый NO_CPS=1): десктопный AmneziaVPN на macOS не поддерживает CPS."
@@ -6331,6 +6920,7 @@ initialize_setup() {
         NO_PREBUILT=1
     fi
     configure_client_ipv6_direct
+    configure_clients_subdir
     # CLIENT_DNS пишется в init в одинарных кавычках: символ вне набора IP-адресов
     # сломал бы файл. Форму проверяем тут же, полную проверку делает awg_client_dns
     # на шаге 6.
@@ -6362,7 +6952,7 @@ initialize_setup() {
        && { [[ "$CLI_ROUTING_MODE" != "default" ]] \
             || [[ "$_cfg_allowed_ips_mode" != "$ALLOWED_IPS_MODE" ]]; }; then
         log_warn "Режим маршрутизации изменён. Существующие клиентские конфиги сохраняют старые AllowedIPs."
-        log_warn "Применить новый режим ко всем клиентам: sudo bash $MANAGE_SCRIPT_PATH regen --reset-routes"
+        _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "Применить новый режим ко всем клиентам: sudo bash $MANAGE_SCRIPT_PATH regen --reset-routes"
     fi
     # Смена изоляции - та же операция над клиентскими конфигами, что и смена
     # режима маршрутизации: новые клиенты получат новый список, существующие -
@@ -6370,20 +6960,20 @@ initialize_setup() {
     if [[ "$config_exists" -eq 1 \
           && "$_cfg_client_isolation" != "$CLIENT_ISOLATION" ]]; then
         log_warn "Режим изоляции клиентов изменён. Существующие клиентские конфиги сохраняют старые AllowedIPs."
-        log_warn "Применить новый режим ко всем клиентам: sudo bash $MANAGE_SCRIPT_PATH regen --reset-routes"
+        _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "Применить новый режим ко всем клиентам: sudo bash $MANAGE_SCRIPT_PATH regen --reset-routes"
     fi
     # Смена порта: шаг 6 пропускает уже существующих клиентов, их Endpoint
     # остаётся со старым портом и они молча перестают подключаться. Подсказываем
     # явный перевыпуск - по аналогии с предупреждением о смене режима (#170).
     if [[ "$config_exists" -eq 1 && -n "$PREV_AWG_PORT" ]]; then
         log_warn "Порт изменён (${PREV_AWG_PORT} -> ${AWG_PORT}). Существующие клиентские конфиги сохраняют старый порт в Endpoint и потеряют связь."
-        log_warn "Перевыпустить всех клиентов: sudo bash $MANAGE_SCRIPT_PATH regen"
+        _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "Перевыпустить всех клиентов: sudo bash $MANAGE_SCRIPT_PATH regen"
     fi
     # Смена имени сервера (D#180): влияет только на vpn:// URI, существующие
     # .vpnuri сохраняют старое имя до перевыпуска.
     if [[ "$config_exists" -eq 1 && "$_cfg_server_name" != "$AWG_SERVER_NAME" ]]; then
         log_warn "Имя сервера изменено ('${_cfg_server_name}' -> '${AWG_SERVER_NAME}'). Существующие vpn:// ссылки сохраняют старое имя."
-        log_warn "Перевыпустить с новым именем: sudo bash $MANAGE_SCRIPT_PATH regen"
+        _AWG_TODO=${_AWG_HAS_CLIENTS:-0} log_warn "Перевыпустить с новым именем: sudo bash $MANAGE_SCRIPT_PATH regen"
     fi
 
     # Загрузка состояния
@@ -6463,7 +7053,7 @@ step1_update_and_optimize() {
     log "Разблокировка dpkg..."
     if ! apt-get check &>/dev/null; then
         log_warn "dpkg заблокирован или повреждён, исправление..."
-        DEBIAN_FRONTEND=noninteractive dpkg --configure -a || log_warn "dpkg --configure -a."
+        DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold || log_warn "dpkg --configure -a."
     fi
 
     # Метапакеты, под которыми висят udev, initramfs-tools и сетевой стек,
@@ -6525,15 +7115,23 @@ step1_update_and_optimize() {
         # Размен осознанный: VPN-серверу нужно не то, чтобы systemd был
         # непременно свежим, а то, чтобы машина загрузилась. Проверка
         # перед перезагрузкой остаётся вторым рубежом.
-        if ! DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs; then
+        # --force-confdef --force-confold (здесь, в dpkg --configure -a и во всех
+        # остальных вызовах apt, которые ставят или удаляют пакеты: при удалении
+        # apt тоже донастраивает отложенные пакеты): DEBIAN_FRONTEND=noninteractive
+        # и -y не отвечают на вопрос dpkg о конфигурационном файле, который правили
+        # или удалили на сервере. С открытым stdin обновление ждало ответа вечно, с
+        # закрытым dpkg падал, и повтор падал так же (Issue #409). Теперь dpkg берёт
+        # ответ по умолчанию, а без него оставляет текущий файл, в том числе
+        # удалённый.
+        if ! DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade -y --with-new-pkgs; then
             local _lock_holder
             _lock_holder="$(fuser /var/lib/dpkg/lock-frontend 2>/dev/null | tr -s ' ' || true)"
             if [[ -n "$_lock_holder" ]]; then
                 log_warn "dpkg-lock занят процессами:${_lock_holder} (обычно first-boot unattended-upgrades)."
             fi
             log_warn "Обновление не прошло, чиню dpkg и повторяю..."
-            DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
-            DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs || _die_upgrade_failed
+            DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold || true
+            DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade -y --with-new-pkgs || _die_upgrade_failed
         fi
         _warn_kept_back
         log "Система обновлена."
@@ -6634,7 +7232,7 @@ _awg_rehold_for_prebuilt() {
     out=$(apt-mark hold amneziawg-dkms amneziawg 2>&1) || true
     if ! _awg_pkg_held amneziawg-dkms; then
         _awg_hold_refusal_log "$out"
-        log_warn "Не удалось вернуть hold на amneziawg-dkms. Верните вручную: sudo apt-mark hold amneziawg-dkms amneziawg. До этого не ставьте пакеты amneziawg вручную: рядом с готовым модулем мог бы встать второй."
+        _AWG_TODO=1 log_warn "Не удалось вернуть hold на amneziawg-dkms. Верните вручную: sudo apt-mark hold amneziawg-dkms amneziawg. До этого не ставьте пакеты amneziawg вручную: рядом с готовым модулем мог бы встать второй."
     fi
 }
 
@@ -6717,22 +7315,130 @@ _try_install_prebuilt_arm() {
     fi
 }
 
-# H0 (AWG 3.0, 31 jul 2026): на ядрах < 6.7 актуальный PPA-модуль = AmneziaWG 3.0,
-# и мы его туда сознательно не пускаем (почему именно - см. _kernel_supports_awg3).
-# Устанавливаем ПИНОВЫЙ последний 2.0-модуль (линия 1.0.x) из исходника через DKMS:
+# _awg_module_src_version <version.h> : печатает WIREGUARD_VERSION исходника модуля
+# (формат вендора X.Y.Z с необязательными датой и суффиксом); 1 и пустой вывод,
+# если файла нет, нет define или значение странное.
+_awg_module_src_version() {
+    local line v="" re='^[[:space:]]*#[[:space:]]*define[[:space:]]+WIREGUARD_VERSION[[:space:]]+"([^"]*)"'
+    [[ -r "$1" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" =~ $re ]]; then
+            v="${BASH_REMATCH[1]}"; break
+        fi
+    done < "$1"
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+~][0-9A-Za-z.+~-]{0,32})?$ ]] || return 1
+    printf '%s\n' "$v"
+}
+
+# _awg_pin_drop_stale <каталог исходника> <нужная версия> <версия dkms> : любая
+# линия модуля вендора раскладывается в один и тот же /usr/src/amneziawg-1.0.0,
+# поэтому сервер, собранный из другого тега (до v6.3.5 - из тега 2.0), при
+# повторном запуске оставил бы свой модуль: DKMS считает его уже собранным для
+# этого ядра. Исходник другой версии (или с нечитаемой версией) и регистрация в
+# DKMS, оставшаяся без исходника, поэтому убираются до раскладки нового исходника.
+# Возврат: 0 - делать нечего, 2 - старая сборка убрана (её версия остаётся в
+# _AWG_PIN_DROPPED для текста ошибки вызывающего кода), 1 - старая сборка
+# осталась зарегистрированной в DKMS или исходник удалить не удалось.
+_awg_pin_drop_stale() {
+    local dir="$1" pin_ver="$2" dver="$3" src_ver="" tree="/var/lib/dkms/amneziawg/$3"
+    if [[ -e "$dir" ]]; then
+        src_ver=$(_awg_module_src_version "$dir/version.h") || src_ver=""
+        [[ "$src_ver" == "$pin_ver" ]] && return 0
+        log "Исходник модуля в $dir версии ${src_ver:-неизвестной}, а пин - $pin_ver: сначала убираю старую сборку."
+    else
+        [[ -z "$(dkms status -m amneziawg -v "$dver" 2>/dev/null)" && ! -e "$tree" ]] && return 0
+        log "Сборка amneziawg $dver зарегистрирована в DKMS без исходника в $dir: сначала убираю её."
+    fi
+    # dkms remove падает и тогда, когда регистрировать нечего, поэтому итог
+    # проверяется по dkms status. Оставшаяся сборка останавливает здесь, до того,
+    # как тронут исходник: с новым version.h следующий запуск пропустил бы эту
+    # чистку, DKMS назвал бы старую сборку собранной, и старый модуль встал бы
+    # снова.
+    _AWG_PIN_DROPPED="${src_ver:-unknown}"
+    dkms remove -m amneziawg -v "$dver" --all >/dev/null 2>&1 || true
+    # Без исходника dkms не может ни показать, ни снять регистрацию (ему нужен
+    # dkms.conf, проверено на dkms 3.0.10): оставшееся дерево этой версии и
+    # ссылки на него удаляются напрямую.
+    if [[ ! -e "$dir/dkms.conf" && -e "$tree" ]]; then
+        rm -rf "$tree"
+        find "${tree%/*}" -maxdepth 1 -xtype l -delete 2>/dev/null || true
+    fi
+    if [[ -n "$(dkms status -m amneziawg -v "$dver" 2>/dev/null)" || -e "$tree" ]]; then
+        # Частичный remove может снять сборку работающего ядра и оставить другую:
+        # пометка остаётся, если модуля для этого ядра на диске больше нет.
+        modinfo -k "$(uname -r)" -F version amneziawg >/dev/null 2>&1 && _AWG_PIN_DROPPED=""
+        log_error "dkms remove -m amneziawg -v $dver --all не снял старую сборку: она всё ещё есть в dkms status или в /var/lib/dkms."
+        log_error "Уберите её вручную (dkms status amneziawg; dkms remove -m amneziawg -v $dver --all) и запустите установщик снова."
+        return 1
+    fi
+    if ! rm -rf "$dir" || [[ -e "$dir" ]]; then
+        log_error "Не удалось удалить старый исходник модуля $dir."
+        return 1
+    fi
+    return 2
+}
+
+# _awg_pin_trial_build <каталог исходника> <рабочий каталог> <ядро> : собирает копию
+# пинового исходника под заголовки ядра до того, как тронут установленный модуль.
+# На сервере, где уже стоит прежняя сборка, _awg_pin_drop_stale её убирает, и
+# исходник, который не собирается под это ядро, иначе оставил бы сервер без модуля
+# после следующей перезагрузки. Копия не пускает продукты сборки в исходник,
+# который раскладывает dkms-install. 0 - собирается, 1 - нет.
+_awg_pin_trial_build() {
+    local log_file="/var/log/amneziawg-pin-trial-build.log"
+    rm -rf "$2"
+    if ! cp -a "$1" "$2"; then
+        log_error "Не удалось скопировать пиновый исходник для пробной сборки ($2)."
+        return 1
+    fi
+    log "Пробная сборка пинового модуля под ядро $3 до любых изменений в установленном..."
+    if ! make -C "$2" KERNELDIR="/lib/modules/$3/build" module >"$log_file" 2>&1; then
+        log_error "Пиновый модуль не собирается под ядро $3; ничего установленного не тронуто. Подробности: $log_file"
+        rm -rf "$2"
+        return 1
+    fi
+    rm -rf "$2"
+    return 0
+}
+
+# _awg_pin_check_built <ядро> <нужная версия> : модуль amneziawg, который modprobe
+# возьмёт для этого ядра, сообщает версию пина. Ловит модуль от прежней сборки,
+# который DKMS не заменил. 0 да, 1 нет (с записью в лог).
+_awg_pin_check_built() {
+    local built_ver
+    built_ver=$(modinfo -k "$1" -F version amneziawg 2>/dev/null | head -n 1) || built_ver=""
+    built_ver="${built_ver//[[:space:]]/}"
+    [[ "$built_ver" == "$2" ]] && return 0
+    log_error "Модуль amneziawg для ядра $1 сообщает версию '${built_ver:-нет}', а из пинового исходника ожидалась $2."
+    log_error "Проверьте: dkms status amneziawg; find /lib/modules/$1 -name 'amneziawg.ko*'"
+    return 1
+}
+
+# H0 (31 jul 2026): на ядрах < 6.7 модуль из PPA не используется (почему именно -
+# см. _kernel_supports_awg3). Собираем модуль из пинового тега вендора через DKMS
+# (с 19 nov 2026 это тег 3.1 с исправлением #233; профиль остаётся 2.0):
 #   1. git clone пинового тега --depth=1;
 #   2. СВЕРКА commit с AWG2_PIN_COMMIT (integrity: immutable-коммит надёжнее, чем
 #      SHA авто-tarball GitHub, который меняется при смене компрессии);
-#   3. upstream-механизм `make dkms-install` (кладёт в /usr/src/amneziawg-1.0.0);
-#   4. dkms add/build/install под текущее ядро;
-#   5. modprobe-проверка (собран != загружаем: Secure Boot может блокировать).
+#   3. пробная сборка копии под работающее ядро (_awg_pin_trial_build): ничего
+#      установленного не трогаем, пока не ясно, что новый исходник собирается;
+#   4. убрать исходник другой версии от прежней сборки (_awg_pin_drop_stale);
+#   5. upstream-механизм `make dkms-install` (кладёт в /usr/src/amneziawg-1.0.0);
+#   6. dkms add/build/install под текущее ядро, затем сверка версии, которую
+#      сообщает собранный модуль (_awg_pin_check_built);
+#   7. modprobe-проверка (собран != загружаем: Secure Boot может блокировать), если
+#      только в ядре не загружен прежний модуль: тогда новый загрузится после
+#      перезагрузки.
 # dkms.conf исходника несёт AUTOINSTALL=yes, поэтому наш helper amneziawg-ensure-
 # module (apt-hook + systemd) пересоберёт пиновый модуль при апгрейде ядра сам -
 # отдельный maintenance-код не нужен. Возврат: 0 успех, 1 провал (лог в ERROR).
 _install_pinned_awg2_module() {
     local repo="https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git"
-    local kver work got_commit
-    local dkms_ver="1.0.0"   # WIREGUARD_VERSION в upstream Makefile (имя /usr/src/amneziawg-<ver>)
+    local kver work got_commit want_ver
+    # dkms_ver - это WIREGUARD_VERSION из upstream Makefile, на всех линиях одно и то
+    # же 1.0.0: имя /usr/src/amneziawg-<ver> и версия в DKMS. Версия самого модуля
+    # (want_ver) берётся из src/version.h.
+    local dkms_ver="1.0.0"
     kver="$(uname -r)"
 
     if ! command -v git >/dev/null 2>&1; then
@@ -6742,7 +7448,7 @@ _install_pinned_awg2_module() {
 
     work="$(mktemp -d /tmp/awg2-pin-XXXXXX)" || { log_error "mktemp -d не удался."; return 1; }
 
-    log "Клонирование пинового исходника AmneziaWG 2.0 ($AWG2_PIN_TAG)..."
+    log "Клонирование пинового исходника модуля AmneziaWG ($AWG2_PIN_TAG)..."
     # GIT_TERMINAL_PROMPT=0: публичному репозиторию пароль не нужен, а запрос
     # логина на /dev/tty на сервере без зрителя - это зависание установки
     # (D#255). GIT_ASKPASS=/bin/true закрывает и внешнюю программу запроса
@@ -6768,6 +7474,19 @@ _install_pinned_awg2_module() {
     fi
     log "Пин-коммит подтверждён: $got_commit"
 
+    if ! want_ver=$(_awg_module_src_version "$work/src/src/version.h"); then
+        log_error "В пиновом исходнике нет читаемой WIREGUARD_VERSION в src/version.h."
+        rm -rf "$work"; return 1
+    fi
+    if ! _awg_pin_trial_build "$work/src/src" "$work/trial" "$kver"; then
+        rm -rf "$work"; return 1
+    fi
+    local _drop_rc=0
+    _awg_pin_drop_stale "/usr/src/amneziawg-${dkms_ver}" "$want_ver" "$dkms_ver" || _drop_rc=$?
+    if [[ "$_drop_rc" -eq 1 ]]; then
+        rm -rf "$work"; return 1
+    fi
+
     # Разложить DKMS-исходник upstream-механизмом (Makefile лежит в src/ подпапке).
     # Вывод make сохраняем в лог: реальную причину сбоя (окружение/coreutils) иначе
     # не увидеть - в отличие от dkms build, тут make.log не создаётся.
@@ -6783,23 +7502,45 @@ _install_pinned_awg2_module() {
         return 1
     fi
 
-    # add идемпотентен: при повторном запуске уже добавлен -> не фатально.
-    dkms add -m amneziawg -v "$dkms_ver" >/dev/null 2>&1 || true
+    # add при повторном запуске отвечает "already added" и падает, поэтому его итог
+    # проверяется по dkms status: после него исходник обязан быть зарегистрирован,
+    # что бы ни ответил add.
+    local _addout _al
+    _addout=$(dkms add -m amneziawg -v "$dkms_ver" 2>&1) || true
+    if [[ -z "$(dkms status -m amneziawg -v "$dkms_ver" 2>/dev/null)" ]]; then
+        log_error "dkms add не зарегистрировал исходник модуля /usr/src/amneziawg-${dkms_ver}. Ответ dkms:"
+        while IFS= read -r _al; do
+            [[ -n "$_al" ]] && log_error "  dkms: $_al"
+        done < <(printf '%s\n' "$_addout" | tail -n 10)
+        return 1
+    fi
     # Идемпотентность (установщик - возобновляемая машина состояний): dkms build на
     # уже собранном ядре возвращает ошибку "already built" -> собираем ТОЛЬКО если
     # для этого ядра сборки ещё нет. install --force ниже идемпотентен сам по себе.
     if dkms status -m amneziawg -v "$dkms_ver" -k "$kver" 2>/dev/null | grep -qE ': (built|installed)'; then
-        log "Пиновый 2.0-модуль уже собран для ядра $kver - пропускаю dkms build."
+        log "Пиновый модуль $want_ver уже собран для ядра $kver - пропускаю dkms build."
     else
-        log "Сборка пинового 2.0-модуля через DKMS (ядро $kver)..."
+        log "Сборка пинового модуля $want_ver через DKMS (ядро $kver)..."
         if ! dkms build -m amneziawg -v "$dkms_ver" -k "$kver" >/dev/null 2>&1; then
-            log_error "DKMS build пинового 2.0-модуля не удался. Смотрите /var/lib/dkms/amneziawg/${dkms_ver}/${kver}/*/log/make.log"
+            log_error "DKMS build пинового модуля не удался. Смотрите /var/lib/dkms/amneziawg/${dkms_ver}/${kver}/*/log/make.log"
             return 1
         fi
     fi
     if ! dkms install -m amneziawg -v "$dkms_ver" -k "$kver" --force >/dev/null 2>&1; then
-        log_error "DKMS install пинового 2.0-модуля не удался."
+        log_error "DKMS install пинового модуля не удался."
         return 1
+    fi
+    _awg_pin_check_built "$kver" "$want_ver" || return 1
+
+    # Уже загруженный модуль modprobe не заменяет: при повторном запуске на
+    # работающем сервере старый остаётся в ядре до перезагрузки, которую просит
+    # шаг 2, а новый после неё проверяет шаг 3.
+    local _loaded=""
+    [[ -r /sys/module/amneziawg/version ]] && IFS= read -r _loaded < /sys/module/amneziawg/version
+    _loaded="${_loaded//[[:space:]]/}"
+    if [[ -n "$_loaded" && "$_loaded" != "$want_ver" ]]; then
+        log "Пиновый модуль AmneziaWG $want_ver собран и установлен (DKMS $dkms_ver, ядро $kver, профиль 2.0); до перезагрузки в ядре работает $_loaded."
+        return 0
     fi
 
     # Собран != загружаем: при включённом Secure Boot неподписанный модуль не грузится.
@@ -6809,7 +7550,7 @@ _install_pinned_awg2_module() {
         log_error "Отключите Secure Boot в BIOS/UEFI VPS либо зарегистрируйте MOK-ключ."
         return 1
     fi
-    log "Пиновый AmneziaWG 2.0-модуль собран и загружен (DKMS $dkms_ver, ядро $kver)."
+    log "Пиновый модуль AmneziaWG $want_ver собран и загружен (DKMS $dkms_ver, ядро $kver, профиль 2.0)."
     return 0
 }
 
@@ -6901,6 +7642,44 @@ install_amnezia_ppa_keyring() {
 # ШАГ 2: Установка AmneziaWG и зависимостей
 # ==============================================================================
 
+# Проба PPA для Ubuntu вне noble, jammy и focal: какой suite брать. Ответ пишет
+# в _PPA_SUITE, а не в stdout, потому что log печатает в stdout.
+# 2xx - у PPA есть сборка для этой версии, suite остаётся.
+# 5xx - PPA ответил, но сам сломан: это сбой Launchpad, а не отсутствие пакетов
+# (I#68, 23 nov 2026: 503 на запросах к PPA). Подмена на noble тогда поставила
+# бы сборку для чужой версии Ubuntu, поэтому suite остаётся, а недоступный PPA
+# покажет обновление списков пакетов ниже.
+# 404 и всё прочее, в том числе нет ответа (000) - берётся noble: DKMS соберёт
+# модуль под текущее ядро (amneziawg-linux-kernel-module#118). Нет ответа
+# бывает и там, где apt ходит через свой прокси, а проба нет; на версии, которую
+# PPA не публикует, сохранённый suite тогда уронил бы установку с ложным советом
+# подождать.
+_ppa_probe_suite() {
+    local codename="$1" code
+    _PPA_SUITE="$codename"
+    log "Проверка доступности PPA Amnezia для Ubuntu '${codename}'..."
+    code=$(curl -sI -o /dev/null -w '%{http_code}' --max-time 15 --retry 2 --retry-delay 5 \
+        "https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/dists/${codename}/Release" 2>/dev/null) || true
+    case "$code" in
+        2??)
+            log "PPA Amnezia доступен для '${codename}'."
+            ;;
+        5??)
+            log_warn "PPA Amnezia ответил на проверку для '${codename}' кодом ${code}: это сбой Launchpad, а не отсутствие пакетов. Оставляю '${codename}'; если PPA недоступен, это покажет обновление списков пакетов ниже."
+            ;;
+        *)
+            if [[ "$code" == 404 ]]; then
+                log_warn "PPA Amnezia не публикует пакеты для Ubuntu '${codename}' (HTTP 404)."
+            else
+                log_warn "PPA Amnezia не ответил на проверку для '${codename}' (код ${code:-нет}), считаю, что сборки для этой версии нет."
+            fi
+            log_warn "Переключаюсь на 'noble': DKMS соберёт модуль под текущее ядро."
+            log_warn "Контекст: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module/issues/118"
+            _PPA_SUITE="noble"
+            ;;
+    esac
+}
+
 step2_install_amnezia() {
     update_state 2
 
@@ -6966,17 +7745,8 @@ step2_install_amnezia() {
                     # Known LTS — пропускаем pre-check (PPA точно опубликован)
                     ;;
                 *)
-                    log "Проверка доступности PPA Amnezia для Ubuntu '${ppa_codename}'..."
-                    if ! curl -fsI --max-time 15 --retry 2 --retry-delay 5 \
-                        "https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/dists/${ppa_codename}/Release" \
-                        >/dev/null 2>&1; then
-                        log_warn "PPA Amnezia не публикует пакеты для Ubuntu '${ppa_codename}' (HTTP 404 или host недоступен)."
-                        log_warn "Переключаюсь на 'noble' — DKMS соберёт модуль под текущее ядро."
-                        log_warn "Контекст: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module/issues/118"
-                        ppa_codename="noble"
-                    else
-                        log "PPA Amnezia доступен для '${ppa_codename}'."
-                    fi
+                    _ppa_probe_suite "$ppa_codename"
+                    ppa_codename="$_PPA_SUITE"
                     ;;
             esac
             ;;
@@ -7107,34 +7877,51 @@ PPASRC
     # Пакеты AmneziaWG + qrencode (БЕЗ Python!)
     log "Установка пакетов AmneziaWG..."
 
-    # H0 (AWG 3.0, 31 jul 2026): путь пинового 2.0-модуля определяем ДО любой
+    # H0 (AWG 3.0, 31 jul 2026): пиновый путь модуля определяем ДО любой
     # установки пакетов - hold обязан стоять раньше даже ARM-пути с предсобранным
     # .deb, где install_packages ставит amneziawg-tools, чьи Recommends иначе
     # подтянут 3.0-модуль в обход гейта. На ядрах < 6.7 PPA-модуль = AmneziaWG 3.0,
     # его здесь не ставим (сознательно, см. _kernel_supports_awg3), а собираем
-    # пиновый 2.0 из исходника; из PPA берём только tools (version-aware, с 2.0
+    # модуль из пинового исходника; из PPA берём только tools (version-aware, с 2.0
     # работают - проверено).
     local use_pinned_awg2=0
     if ! _kernel_supports_awg3; then
         use_pinned_awg2=1
-        log "Ядро $(uname -r) старее 6.7 - здесь ставим проверенный модуль AmneziaWG 2.0, а не 3.0 из PPA."
-        log "Активирован путь пинового AmneziaWG 2.0-модуля из исходника ($AWG2_PIN_TAG)."
+        log "Ядро $(uname -r) старее 6.7 - профиль здесь 2.0, а модуль собирается из пинового исходника, а не берётся из PPA."
+        log "Активирован путь пинового модуля из исходника ($AWG2_PIN_TAG)."
         # Re-entry: если прошлый прогон/стоковый установщик успел поставить (или
         # оставить полу-настроенным) 3.0-пакет - убрать его и его исходник, иначе
         # его failing postinst и владение /usr/src/amneziawg-* конфликтуют со сборкой.
-        if dpkg -l amneziawg-dkms 2>/dev/null | grep -qE '^(ii|iU|iF|iH|rc)'; then
+        # Вход по состоянию пакета, а не по колонке dpkg -l: пакет под hold
+        # (hi, hU, hF) тоже стоит, и его тоже нужно убрать.
+        local _dkms_st="" _purge_out=""
+        _dkms_st=$(_awg_pkg_state amneziawg-dkms) \
+            || die "Не удалось спросить dpkg о пакете amneziawg-dkms: без ответа нельзя понять, не останется ли рядом со сборкой из пинового исходника модуль AmneziaWG 3.0. Проверьте: dpkg -l amneziawg-dkms, затем запустите установщик снова."
+        if [[ "$_dkms_st" != not-installed ]]; then
             log "Обнаружен ранее установленный amneziawg-dkms (AmneziaWG 3.0) - удаляю перед пиновой сборкой."
-            DEBIAN_FRONTEND=noninteractive apt-get purge -y amneziawg-dkms amneziawg >/dev/null 2>&1 \
-                || dpkg --purge --force-all amneziawg-dkms amneziawg >/dev/null 2>&1 \
-                || log_warn "Не удалось полностью удалить ранее установленный amneziawg-dkms - установка ниже может упасть."
+            # apt-get откажет пакету под hold, dpkg --force-all его снимет.
+            if ! _purge_out=$(DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold purge -y amneziawg-dkms amneziawg 2>&1); then
+                _purge_out+=" | $(dpkg --purge --force-all amneziawg-dkms amneziawg 2>&1)" || true
+            fi
+            # Пакет, переживший purge, остался бы под hold ниже: проверка hold
+            # прошла бы, а модуль 3.0 так и стоял бы рядом со сборкой из пина.
+            _dkms_st=$(_awg_pkg_state amneziawg-dkms) \
+                || die "Не удалось спросить dpkg о пакете amneziawg-dkms после удаления: без ответа нельзя понять, ушёл ли модуль AmneziaWG 3.0. Проверьте: dpkg -l amneziawg-dkms, затем запустите установщик снова."
+            if [[ "$_dkms_st" != not-installed && "$_dkms_st" != config-files ]]; then
+                log_error "Ответ apt и dpkg на удаление: $(printf '%s' "$_purge_out" | tr '\n' ' ' | tail -c 300)"
+                die "Не удалось удалить ранее установленный amneziawg-dkms (AmneziaWG 3.0, состояние: $_dkms_st), а с ним рядом со сборкой из пинового исходника остался бы второй модуль amneziawg. Удалите его вручную: sudo dpkg --purge --force-all amneziawg-dkms amneziawg, проверьте: dpkg -l amneziawg-dkms, затем запустите установщик снова."
+            fi
             command -v dkms >/dev/null 2>&1 && dkms remove -m amneziawg -v 1.0.0 --all >/dev/null 2>&1 || true
             rm -rf /var/lib/dkms/amneziawg* /usr/src/amneziawg-* 2>/dev/null || true
         fi
         # ⚠️ Hold ДО любой установки: amneziawg-tools РЕКОМЕНДУЕТ amneziawg-dkms, apt
         # по умолчанию ставит recommends -> без hold установка tools (в т.ч. на ARM-
         # пути) притащила бы 3.0-dkms, и в системе оказались бы ДВА DKMS-дерева с
-        # одним именем модуля amneziawg - пиновое 2.0 и пакетное 3.0. Это защитный
+        # одним именем модуля amneziawg - пиновое и пакетное из PPA. Это защитный
         # механизм, поэтому провал фатален (проверяем, что hold реально встал).
+        if ! _awg_apt_hold_honoured; then
+            die "Без соблюдения hold установка amneziawg-tools может подтянуть из PPA второй модуль amneziawg. Уберите APT::Ignore-Hold (где она задана: grep -r Ignore-Hold /etc/apt/apt.conf /etc/apt/apt.conf.d/) или почините apt-config, затем запустите установщик снова."
+        fi
         local _hold_out=""
         _hold_out=$(apt-mark hold amneziawg-dkms amneziawg 2>&1) || true
         # Проверяем именно amneziawg-dkms - это несущий пакет: его РЕКОМЕНДУЕТ
@@ -7155,16 +7942,18 @@ PPASRC
     # 6.7): сначала пробуем предсобранный .deb (не требует build-tools и headers).
     # При поколении 3.1 готовый пакет не ставится вовсе, см. ветку AWG_PROTOCOL ниже.
     # Откат на DKMS если совпадения нет или скачивание не удалось.
-    # ⚠️ На ядре < 6.7 (use_pinned_awg2=1) предсобранный .deb использовать БЕЗОПАСНО:
-    # наши ARM-пребилты собираются из scripts/arm-module-version.txt, запиненного на
-    # тот же 2.0-тег (v1.0.20260725) и залоченного тестом, то есть это ЗАВЕДОМО 2.0-
-    # модуль, а не 3.0. ⚠️ Это ЕДИНСТВЕННАЯ гарантия, и её достаточно. Прежний второй
-    # довод - "3.0 под ядро < 6.7 всё равно не скомпилируется, значит 3.0-ассета для
-    # debian-bookworm-arm64 в релизе быть не может" - с 31 jul 2026 НЕВЕРЕН (upstream
-    # починил сборку, v3.0.20260731-04), опираться на него нельзя. При отсутствии
-    # совпадения _try_install_prebuilt_arm вернёт 1 и мы уйдём в проверяемую сборку
-    # из исходника ниже. hold, выставленный выше, здесь тоже в силе (не даёт tools
-    # подтянуть 3.0-dkms через Recommends).
+    # С 19 nov 2026 пребилты собираются из тега третьей линии v3.1.20261113-02 (в нём
+    # исправление amneziawg-linux-kernel-module#233, которого во второй линии нет),
+    # а не из закреплённого 2.0-тега. Модуль 3.x поднимает и конфиг 2.0, поэтому
+    # профиль здесь остаётся 2.0, меняется только модуль. На ядре < 6.7
+    # (use_pinned_awg2=1) это тоже верно: модуль из этого тега собирается и на 6.1,
+    # а порог 6.7 решает, какой ПРОФИЛЬ выдать, а не какой модуль поставить.
+    # build-arm-deb.sh не публикует пакет из исходника без исправления #233.
+    # Пакеты, поставленные раньше, остаются второй линии до повторного запуска
+    # установщика под новое ядро. При отсутствии совпадения _try_install_prebuilt_arm
+    # вернёт 1 и мы уйдём в сборку из исходника ниже (на ядре < 6.7 это исходник
+    # пинового тега AWG2_PIN_TAG). hold, выставленный выше, здесь тоже в силе (не даёт
+    # tools подтянуть amneziawg-dkms через Recommends).
     local arch
     arch="$(uname -m)"
     if [[ "$arch" == "aarch64" || "$arch" == "armv7l" ]]; then
@@ -7184,13 +7973,12 @@ PPASRC
                 die "Уже установлен готовый пакет модуля: $_kmod. С --no-prebuilt рядом собрался бы второй модуль. Удалите готовый: sudo apt-get purge -y $_kmod, затем запустите установщик снова."
             fi
         elif [[ "${AWG_PROTOCOL:-}" == "3.1" ]]; then
-            # v6.2.0: готовые пакеты arm-packages собраны из закреплённого
-            # исходника второй линии, профиль 3.1 на таком модуле не поднять
-            # (проба шага 3 откатила бы новую установку на 2.0). Поэтому для 3.1
+            # С v6.2.0 для 3.1 готовый пакет не берётся. Тогда он был второй
+            # линии; с 19 nov 2026 пакеты из 3.1, но причина остаётся: для 3.1
             # модуль берётся из PPA через DKMS, как на x86_64, и вместе с ним
             # ставятся помощник ensure-module и apt-хук: модуль пересобирается
             # при смене ядра, чего на пути готового пакета нет.
-            log "Поколение 3.1: готовый пакет модуля (он второй линии) не ставлю, модуль соберётся из PPA через DKMS."
+            log "Поколение 3.1: готовый пакет модуля не ставлю, модуль соберётся из PPA через DKMS, вместе с помощником, который пересоберёт его при смене ядра."
             # Готовый пакет от прошлого прогона мешает под ЛЮБОЕ ядро, как и с
             # --no-prebuilt (поэтому _awg_installed_kmod_pkgs, а не проверка
             # только работающего ядра): под это ядро он дал бы второе дерево
@@ -7205,7 +7993,7 @@ PPASRC
                 die "Не удалось спросить dpkg о готовых пакетах модуля (amneziawg-kmod-*), а без ответа нельзя понять, не встанет ли сборка через DKMS рядом с готовым модулем. Проверьте: dpkg -l 'amneziawg-kmod-*', затем запустите установщик снова."
             elif [[ -n "$_kmod31" ]]; then
                 _awg_rehold_for_prebuilt
-                die "Уже установлен готовый пакет модуля второй линии: $_kmod31. Для поколения 3.1 модуль собирается через DKMS, а готовый пакет рядом с ним дал бы второй модуль или сбил бы ремонт и диагностику. Удалите готовый: sudo apt-get purge -y $_kmod31, затем запустите установщик снова."
+                die "Уже установлен готовый пакет модуля: $_kmod31. Для поколения 3.1 модуль собирается через DKMS, а готовый пакет рядом с ним дал бы второй модуль или сбил бы ремонт и диагностику. Удалите готовый: sudo apt-get purge -y $_kmod31, затем запустите установщик снова."
             fi
         elif _try_install_prebuilt_arm; then
             log "Модуль ядра установлен из предсобранного пакета. Установка утилит из PPA..."
@@ -7219,10 +8007,14 @@ PPASRC
             # он НЕ удовлетворяет, а самого amneziawg-modules в PPA нет.
             # install_packages ставит через apt install -y С рекомендациями,
             # значит без hold apt дотянул бы amneziawg-dkms из PPA, и рядом с
-            # нашим 2.0-модулем в extra/ встало бы 3.0-дерево в updates/dkms/.
+            # готовым модулем в extra/ встало бы второе дерево в updates/dkms/.
             # Два дерева с модулем ОДНОГО имени - ровно то, от чего hold нужен.
             # Достижимо: target-ы пребилдов ubuntu-2404-arm64 и
             # debian-trixie-arm64 - это ядра 6.7+.
+            if ! _awg_apt_hold_honoured; then
+                _awg_rehold_for_prebuilt
+                die "Без соблюдения hold установка amneziawg-tools может подтянуть из PPA второй модуль amneziawg рядом с готовым. Предсобранный пакет уже установлен; пакеты amneziawg вручную не ставьте. Уберите APT::Ignore-Hold (где она задана: grep -r Ignore-Hold /etc/apt/apt.conf /etc/apt/apt.conf.d/) или почините apt-config, затем запустите установщик снова: шаг выполнится заново."
+            fi
             local _hold_out=""
             _hold_out=$(apt-mark hold amneziawg-dkms amneziawg 2>&1) || true
             if ! _awg_pkg_held amneziawg-dkms; then
@@ -7240,7 +8032,9 @@ PPASRC
             # нём мы не готовы без прогона на ARM-стенде, а без пути к починке
             # обрыв оставит человека ни с чем. Поэтому громкое предупреждение с
             # точной командой. Ужесточение до die - отдельная задача.
-            if dpkg-query -W -f='${Status}' amneziawg-dkms 2>/dev/null | grep -q "ok installed"; then
+            # _pkg_present, а не "ok installed": пакет в состоянии unpacked или
+            # half-configured тоже лежит рядом с пребилтом.
+            if _pkg_present amneziawg-dkms; then
                 log_warn "ВНИМАНИЕ: рядом с предсобранным модулем в системе стоит пакет amneziawg-dkms."
                 log_warn "  Чем это кончится - измерено на стенде, а не предположено: как только в"
                 log_warn "  системе окажутся kernel-headers, DKMS соберётся, ВЫТЕСНИТ файл пребилда из"
@@ -7283,7 +8077,7 @@ PPASRC
     _awg_deploy_ensure_helper
     if [[ "$use_pinned_awg2" -eq 0 ]]; then
         # Запасной путь install_packages (T1) включается только здесь, на пути
-        # PPA/DKMS: не на ARM-пребилте и не на пиновом 2.0.
+        # PPA/DKMS: не на ARM-пребилте и не на пиновом пути.
         _AWG_KMOD_T1=1
         # Пакет модуля уже распакован прошлой попыткой: правим исходник ДО
         # первой транзакции apt (установка gcc-13 ниже - тоже транзакция).
@@ -7294,7 +8088,7 @@ PPASRC
     fi
 
     # Пакеты: на пиновом пути (ядро < 6.7) amneziawg-dkms НЕ ставим (это был бы
-    # 3.0-модуль), вместо него git для сборки пинового 2.0-исходника. Гейт, hold и
+    # 3.0-модуль), вместо него git для сборки пинового исходника. Гейт, hold и
     # очистка ранее установленного 3.0 выполнены выше (до ARM-блока).
     local packages
     if [[ "$use_pinned_awg2" -eq 1 ]]; then
@@ -7352,7 +8146,7 @@ PPASRC
     if [[ "$_has_stale" -eq 1 ]] && ! command -v gcc-13 >/dev/null 2>&1; then
         if apt-cache madison gcc-13 2>/dev/null | grep -q .; then
             log "Обнаружены устаревшие kernel headers (≠ $_running_kernel) — устанавливаю gcc-13 для совместимости DKMS autoinstall."
-            DEBIAN_FRONTEND=noninteractive apt install -y gcc-13 \
+            DEBIAN_FRONTEND=noninteractive apt -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y gcc-13 \
                 || log_warn "Не удалось установить gcc-13 — DKMS autoinstall может падать на устаревших ядрах."
         else
             log_warn "Обнаружены устаревшие kernel headers, но gcc-13 недоступен в repo — DKMS autoinstall может падать."
@@ -7370,11 +8164,14 @@ PPASRC
     fi
     _AWG_KMOD_T1=0
 
-    # H0: пиновый путь - собрать 2.0-модуль из исходника ВМЕСТО PPA-amneziawg-dkms.
+    # H0: пиновый путь - собрать модуль из пинового исходника ВМЕСТО PPA-amneziawg-dkms.
     # Headers текущего ядра уже установлены выше (в packages); hold выставлен ранее.
     if [[ "$use_pinned_awg2" -eq 1 ]]; then
         if ! _install_pinned_awg2_module; then
-            log_error "Не удалось установить пиновый AmneziaWG 2.0-модуль."
+            log_error "Не удалось установить модуль AmneziaWG из пинового исходника."
+            if [[ -n "${_AWG_PIN_DROPPED:-}" ]]; then
+                log_error "Прежний модуль (версия ${_AWG_PIN_DROPPED/#unknown/неизвестна}) уже снят: VPN работает до ближайшей перезагрузки, а после неё не поднимется. Устраните причину и запустите установщик снова, он продолжит с шага 2."
+            fi
             log_error "На ядрах старее 6.7 (у вас $(uname -r)) установщик берёт модуль не из"
             log_error "PPA, а собирает из исходника, и этот шаг не прошёл. Конкретная причина -"
             log_error "в строках выше; чаще всего это отсутствующие kernel headers, нехватка"
@@ -7382,9 +8179,9 @@ PPASRC
             log_error "Boot). Запасной вариант: развернуть сервер на Ubuntu 24.04 LTS,"
             log_error "Ubuntu 26.04 или Debian 13, где модуль приходит пакетом из PPA."
             log_error "См. README/INSTALL_VPS."
-            die "Пиновый AmneziaWG 2.0-модуль не установлен."
+            die "Модуль AmneziaWG из пинового исходника не установлен."
         fi
-        log "Пиновый AmneziaWG 2.0-модуль установлен; PPA-dkms в hold (защита от 3.0)."
+        log "Модуль AmneziaWG из пинового исходника установлен; PPA-dkms в hold."
     fi
 
     # v5.12.0: мета-пакет linux-headers, чтобы apt автоматически подтягивал
@@ -7427,7 +8224,7 @@ PPASRC
                 break
             fi
             log "Установка мета-пакета $meta..."
-            if DEBIAN_FRONTEND=noninteractive apt install -y "$meta" 2>/dev/null; then
+            if DEBIAN_FRONTEND=noninteractive apt -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y "$meta" 2>/dev/null; then
                 log "$meta установлен."
                 meta_installed=1
                 break
@@ -7435,7 +8232,7 @@ PPASRC
             log_warn "Не удалось установить $meta — пробуем следующий вариант."
         done
         if [[ ${#meta_candidates[@]} -gt 0 && $meta_installed -eq 0 ]]; then
-            log_warn "Ни один meta-пакет kernel-headers не установлен - auto-rebuild при kernel upgrade может не работать. Частая причина - разовый сбой сети (apt в установщике не повторяет скачивание). После установки поставьте его вручную: apt-get install ${meta_candidates[0]}"
+            _AWG_TODO=1 log_warn "Ни один meta-пакет kernel-headers не установлен - auto-rebuild при kernel upgrade может не работать. Частая причина - разовый сбой сети (apt в установщике не повторяет скачивание). После установки поставьте его вручную: apt-get install ${meta_candidates[0]}"
         fi
     fi
 
@@ -8470,7 +9267,7 @@ mode_finish() {
     collect_targets 2>/dev/null
     for k in "${TARGETS[@]}"; do if has_module "$k"; then had+=("$k"); else never+=("$k"); fi; done
     log_line "dpkg --configure -a"
-    if ! DEBIAN_FRONTEND=noninteractive dpkg --configure -a; then
+    if ! DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold; then
         log_line "ERROR: dpkg --configure -a failed; see the messages above" >&2; exit 1
     fi
     if ! audit=$(dpkg --audit 2>/dev/null); then
@@ -8543,7 +9340,7 @@ mode_finish() {
 #   status complete=<0|1> time=<epoch>
 # kind repeats the installer's --repair-module admission: an installed
 # prebuilt module package is prebuilt; no amneziawg-dkms is none; a held one
-# is pinned (the pinned 2.0 path and the ARM prebuilt hold it); no dkms,
+# is pinned (the pinned path and the ARM prebuilt hold it); no dkms,
 # not exactly one canonical registration, or a dkms.conf another package
 # owns is refused; any failed query is refused reason=query.
 mode_status() {
@@ -8951,7 +9748,7 @@ AWG_IPOPTS_UNIT_EOF
             systemctl reset-failed amneziawg-ipopts-guard.service >/dev/null 2>&1 || true
             log_warn "Защита от CVE-2026-98432: правило не встало (amneziawg-ipopts-guard status), юнит выключен. Причина: journalctl -u amneziawg-ipopts-guard.service"
         else
-            log_warn "Защита от CVE-2026-98432: правило не встало, а выключить юнит не удалось: sudo systemctl disable amneziawg-ipopts-guard.service. Причина: journalctl -u amneziawg-ipopts-guard.service"
+            _AWG_TODO=1 log_warn "Защита от CVE-2026-98432: правило не встало, а выключить юнит не удалось: sudo systemctl disable amneziawg-ipopts-guard.service. Причина: journalctl -u amneziawg-ipopts-guard.service"
         fi
         return 1
     elif [[ "$_st" -ne 0 ]]; then
@@ -9018,6 +9815,21 @@ _awg31_step3_gate() {
     die "Гейт окружения не смог проверить инструменты и модуль для профиля AmneziaWG 3.1 (код возврата ${_awg31_rc}, причина не названа). Установка остановлена: не зная ответа, третью линию не выпускаем.${_tail}"
 }
 
+# Серийный номер сертификата в одном виде: без двоеточий, заглавными, без
+# ведущих нулей (modinfo печатает байты через двоеточие, openssl - число).
+_awg_serial_norm() { tr -d ':[:space:]' | tr 'a-f' 'A-F' | sed 's/^0*//'; }
+# Серийный номер сертификата из файла: DER (так DKMS пишет mok.pub), иначе PEM.
+# Не прочитался или пустой - код 1.
+_awg_cert_serial() {
+    local s
+    command -v openssl >/dev/null 2>&1 || return 1
+    s=$(openssl x509 -inform DER -in "$1" -noout -serial 2>/dev/null) \
+        || s=$(openssl x509 -inform PEM -in "$1" -noout -serial 2>/dev/null) || return 1
+    s=$(printf '%s' "${s#serial=}" | _awg_serial_norm)
+    [[ -n "$s" ]] || return 1
+    printf '%s' "$s"
+}
+
 # Подсказка к отказу modprobe по его собственным словам (#403). Под Secure Boot
 # ядро с принудительной проверкой подписи отвечает "Key was rejected by service"
 # и на неподписанный модуль, и на модуль с незарегистрированным ключом, поэтому
@@ -9053,15 +9865,50 @@ _awg_modprobe_hint() {
     fi
     signer=$(modinfo -F signer amneziawg 2>/dev/null) || signer=""
     signer="${signer:+ «${signer}»}"
-    if [[ -e "$root/var/lib/dkms/mok.pub" ]]; then
-        key=/var/lib/dkms/mok.pub
-    elif [[ -e "$root/var/lib/shim-signed/mok/MOK.der" ]]; then
-        key=/var/lib/shim-signed/mok/MOK.der
-    fi
+    # Файл ключа на диске сверяется с подписью модуля по серийному номеру
+    # сертификата (sig_key у modinfo). Совпал - точная команда для этого файла;
+    # все прочитались и ни один не совпал - отдельное сообщение «ключ на диске
+    # другой» без команды, только номер подписи для поиска нужного сертификата;
+    # сверить нечем (нет sig_key, openssl не прочитал файл) - команда с оговоркой,
+    # и называется в ней непрочитанный файл, а не тот, что уже не совпал; без
+    # sig_key опровергнуть нечего, и тогда берётся файл, который прочитался.
+    local cand want serial unread="" readable=""
+    want=$(modinfo -F sig_key amneziawg 2>/dev/null | _awg_serial_norm) || want=""
+    for cand in /var/lib/dkms/mok.pub /var/lib/shim-signed/mok/MOK.der; do
+        [[ -e "$root$cand" ]] || continue
+        if serial=$(_awg_cert_serial "$root$cand"); then
+            [[ -n "$readable" ]] || readable="$cand"
+            if [[ -n "$want" && "$serial" == "$want" ]]; then key="$cand"; break; fi
+        else
+            [[ -n "$unread" ]] || unread="$cand"
+        fi
+    done
+    local how=" (попросит придумать пароль), перезагрузка, на синем экране MOK Manager выберите Enroll MOK и введите этот пароль. Экран виден только на мониторе машины или в консоли хостера, по ssh этот шаг не пройти."
+    local head=" Модуль подписан ключом${signer}, но ядро этому ключу не доверяет: он не зарегистрирован в MOK, а Secure Boot включён (проверка: mokutil --sb-state)."
+    local check="${unread:-$readable}"
+    [[ -n "$want" ]] || check="${readable:-$unread}"
     if [[ -n "$key" ]]; then
-        printf '%s' " Модуль подписан ключом${signer}, но ядро этому ключу не доверяет: он не зарегистрирован в MOK, а Secure Boot включён (проверка: mokutil --sb-state). Выключите Secure Boot в настройках UEFI либо зарегистрируйте ключ DKMS: sudo mokutil --import $key (попросит придумать пароль), перезагрузка, на синем экране MOK Manager выберите Enroll MOK и введите этот пароль. Экран виден только на мониторе машины или в консоли хостера, по ssh этот шаг не пройти.$tail"
+        # mokutil --import принимает только DER: ключ в PEM сначала переводится.
+        local imp="$key" conv=""
+        if ! openssl x509 -inform DER -in "$root$key" -noout >/dev/null 2>&1; then
+            imp=/root/dkms-mok.der
+            conv="sudo openssl x509 -in $key -outform DER -out $imp && "
+        fi
+        printf '%s' "$head Выключите Secure Boot в настройках UEFI либо зарегистрируйте ключ DKMS: ${conv}sudo mokutil --import $imp${how}$tail"
+    elif [[ -n "$want" && -n "$readable" && -z "$unread" ]]; then
+        printf '%s' "$head Ключ DKMS на диске - другой, не тот, которым подписан модуль, поэтому его регистрация не поможет. Выключите Secure Boot в настройках UEFI либо зарегистрируйте в MOK сертификат того ключа, которым подписан модуль (его серийный номер: modinfo -F sig_key amneziawg).$tail"
+    elif [[ -n "$check" ]]; then
+        # Формат файла известен, только если он прочитался (без sig_key сверять
+        # не с чем): PEM переводится в DER так же, как в ветке совпадения.
+        local imp="$check" conv="" inform="-inform DER " pemhint=" (для файла в PEM - без -inform DER)"
+        if [[ -n "$readable" && "$check" == "$readable" ]] && ! openssl x509 -inform DER -in "$root$check" -noout >/dev/null 2>&1; then
+            imp=/root/dkms-mok.der
+            conv="sudo openssl x509 -in $check -outform DER -out $imp && "
+            inform="" pemhint=""
+        fi
+        printf '%s' "$head Выключите Secure Boot в настройках UEFI либо зарегистрируйте ключ DKMS: ${conv}sudo mokutil --import $imp${how} Сверить этот файл с подписью модуля не удалось, поэтому до регистрации проверьте, что номер из openssl x509 ${inform}-in $check -noout -serial совпадает с modinfo -F sig_key amneziawg${pemhint}: чужой ключ расширит доверие ядра, а модуль так и не загрузится.$tail"
     else
-        printf '%s' " Модуль подписан ключом${signer}, но ядро этому ключу не доверяет: он не зарегистрирован в MOK, а Secure Boot включён (проверка: mokutil --sb-state). Выключите Secure Boot в настройках UEFI либо зарегистрируйте этот ключ в MOK (mokutil --import).$tail"
+        printf '%s' "$head Выключите Secure Boot в настройках UEFI либо зарегистрируйте этот ключ в MOK (mokutil --import).$tail"
     fi
 }
 
@@ -9162,11 +10009,11 @@ step4_setup_firewall() {
         setup_improved_firewall || die "Ошибка настройки UFW."
         # Защита от CVE-2026-98432 установку не останавливает: VPN работает и
         # без неё, а поставить её позже можно отдельно.
-        _awg_deploy_ipopts_guard || log_warn "Установка продолжается без защиты от CVE-2026-98432. Поставить её позже: sudo bash $0 --ipopts-guard"
+        _awg_deploy_ipopts_guard || _AWG_TODO=1 log_warn "Установка продолжается без защиты от CVE-2026-98432. Поставить её позже: sudo bash $0 --ipopts-guard"
         log "Шаг 4 завершен."
     else
         log "### ШАГ 4: Пропуск настройки UFW (--no-tweaks) ###"
-        log_warn "С --no-tweaks защита от CVE-2026-98432 (правило против TCP-пакетов с IP-опциями) не ставится. Поставить её отдельно: sudo bash $0 --ipopts-guard"
+        _AWG_TODO=1 log_warn "С --no-tweaks защита от CVE-2026-98432 (правило против TCP-пакетов с IP-опциями) не ставится. Поставить её отдельно: sudo bash $0 --ipopts-guard"
     fi
     update_state 5
 }
@@ -9447,8 +10294,10 @@ step6_generate_configs() {
     # Установка прав доступа
     secure_files
 
-    log "Конфигурационные файлы в $AWG_DIR:"
-    ls -la "$AWG_DIR"/*.conf "$AWG_DIR"/*.png 2>/dev/null | while IFS= read -r line; do
+    local _cl_dir="$AWG_DIR"
+    [[ "${CLIENTS_SUBDIR:-0}" == 1 ]] && _cl_dir="$AWG_DIR/clients"
+    log "Конфигурационные файлы в $_cl_dir:"
+    ls -la "$_cl_dir"/*.conf "$_cl_dir"/*.png 2>/dev/null | while IFS= read -r line; do
         log "  $line"
     done
 
@@ -9478,7 +10327,7 @@ step7_start_service() {
 
     if systemctl is-active --quiet awg-quick@awg0; then
         log "Сервис уже активен — перезапуск для применения конфигурации..."
-        systemctl enable awg-quick@awg0 || log_warn "Не удалось enable awg-quick@awg0 — проверьте автозапуск вручную"
+        systemctl enable awg-quick@awg0 || _AWG_TODO=1 log_warn "Не удалось enable awg-quick@awg0 - проверьте автозапуск вручную"
         systemctl restart awg-quick@awg0 || die "Ошибка restart awg-quick@awg0."
     else
         systemctl enable --now awg-quick@awg0 || die "Ошибка enable --now."
@@ -9542,12 +10391,14 @@ step99_finish() {
     log "Установка и настройка AmneziaWG ${AWG_PROTOCOL:-2.0} УСПЕШНО ЗАВЕРШЕНА!"
     log "Поколение протокола: $(_awg_generation_summary)"
     log "Порт VPN: ${AWG_PORT}/udp (сменить: sudo bash $MANAGE_SCRIPT_PATH port <номер>)"
+    local _fin_cl_dir="$AWG_DIR"
+    [[ "${CLIENTS_SUBDIR:-0}" == 1 ]] && _fin_cl_dir="$AWG_DIR/clients"
     log " "
     log "КЛИЕНТСКИЕ ФАЙЛЫ:"
-    log "  Конфиги (.conf) и QR-коды (.png) в: $AWG_DIR"
+    log "  Конфиги (.conf) и QR-коды (.png) в: $_fin_cl_dir"
     log "  Скопируйте их безопасным способом."
     log "  Пример (на вашем ПК):"
-    log "    scp root@<IP_СЕРВЕРА>:$AWG_DIR/*.conf ./"
+    log "    scp root@<IP_СЕРВЕРА>:$_fin_cl_dir/*.conf ./"
     log " "
     log "ПОЛЕЗНЫЕ КОМАНДЫ:"
     log "  sudo bash $MANAGE_SCRIPT_PATH help   # Управление клиентами"
@@ -9586,7 +10437,9 @@ step99_finish() {
     # установку, стал бы стареть. Устаревшее имя (пакет переименован сменой
     # выпуска) останавливало бы следующую установку без внятной причины.
     rm -f "$STATE_FILE" "${STATE_FILE}.lock" "$AWG_DIR/.boot_id_before_step2" \
-          "$BOOT_CRITICAL_SNAPSHOT_FILE" || log_warn "Не удалось удалить $STATE_FILE"
+          "$BOOT_CRITICAL_SNAPSHOT_FILE" || _AWG_TODO=1 log_warn "Не удалось удалить $STATE_FILE: пока он на месте, повторный запуск установщика выходит с кодом 1. Удалите его вручную: rm -f $STATE_FILE"
+    _awg_todo_report
+    rm -f "$AWG_TODO_FILE" 2>/dev/null || true
     log "Установка полностью завершена. Лог: $LOG_FILE"
     log "=============================================================================="
 }
@@ -9642,6 +10495,8 @@ if [[ "$FORCE_REINSTALL" -ne 1 ]] && [[ "$_resume_state" != 2 && "$_resume_state
         fi
     elif [[ -n "$_resume_state" ]]; then
         log_error "В $STATE_FILE значение '${_resume_state:0:40}', которое установщик не пишет: файл повреждён. Проверьте его, прежде чем запускать с --force."
+    elif [[ -e "$STATE_FILE" || -L "$STATE_FILE" ]]; then
+        log_error "Файл $STATE_FILE пуст или не читается: он повреждён или прошлый запуск оборвался. Проверьте его, прежде чем запускать с --force."
     else
         log_error "Чтобы переустановить - добавьте --force (или AWG_FORCE_REINSTALL=1)."
         log_error "ВНИМАНИЕ: переустановка снова прогонит шаги 1 (sysctl/swap/BBR) и 7 (рестарт сервиса)."
@@ -9655,6 +10510,11 @@ if [[ "$FORCE_REINSTALL" -ne 1 ]] && [[ "$_resume_state" != 2 && "$_resume_state
     if [[ -e "$APT_NORETRY_CONF" ]]; then
         log_warn "Остался $APT_NORETRY_CONF от оборванного запуска: apt на этой машине не повторяет скачивание. Если установщик сейчас не работает, удалите его: rm -f $APT_NORETRY_CONF"
     fi
+    # Код 0 - только для законченной установки: так его читает система
+    # автоматизации (--no-reboot). Законченная установка свой файл состояния
+    # удаляет, поэтому любой оставшийся (недоделанный шаг, пустой или
+    # испорченный) - код 1.
+    [[ ! -e "$STATE_FILE" && ! -L "$STATE_FILE" ]] || exit 1
     exit 0
 fi
 
