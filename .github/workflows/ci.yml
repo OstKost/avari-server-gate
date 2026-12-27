@@ -9,6 +9,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check documentation links
         run: python3 scripts/check_docs.py
+      - name: Check for secrets and public IPs
+        run: python3 scripts/check_no_secrets.py
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

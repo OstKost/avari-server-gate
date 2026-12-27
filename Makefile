@@ -1,6 +1,6 @@
 GO ?= go
 VERSION ?= dev
-.PHONY: build test vet package mcp-build mcp-test mcp-vet
+.PHONY: build test vet package mcp-build mcp-test mcp-vet check-secrets
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -o dist/avari-server-gate ./cmd/avari-server-gate
 
@@ -9,6 +9,9 @@ test:
 
 vet:
 	$(GO) vet ./...
+
+check-secrets:
+	python3 scripts/check_no_secrets.py
 
 package:
 	mkdir -p dist
