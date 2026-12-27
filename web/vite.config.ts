@@ -18,11 +18,12 @@ function securityPlugin(): Plugin {
         // В прод-сборке CSP и Referrer-Policy попадают в статический index.html.
         // В dev CSP отдаётся HTTP-заголовком (см. configureServer), чтобы не блокировать React Refresh.
         if (ctx.server) return html;
-        const meta = [
-          `<meta http-equiv="Content-Security-Policy" content="${CONTENT_SECURITY_POLICY}" />`,
-          `<meta name="referrer" content="${REFERRER_POLICY}" />`,
-        ].join('\n    ');
-        return html.replace('<!--SECURITY_META-->', meta);
+        const meta = [`<meta http-equiv="Content-Security-Policy" content="${CONTENT_SECURITY_POLICY}" />`];
+        // В index.html уже может быть статический Referrer-Policy meta — не дублируем.
+        if (!/name=["']referrer["']/i.test(html)) {
+          meta.push(`<meta name="referrer" content="${REFERRER_POLICY}" />`);
+        }
+        return html.replace('<!--SECURITY_META-->', meta.join('\n    '));
       },
     },
     configureServer(server) {

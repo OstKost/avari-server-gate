@@ -1,6 +1,7 @@
 import type {
   AuditEvent,
   BootstrapProvisioning,
+  NodeDiagnostic,
   Operation,
   Passkey,
   Protocol,
@@ -35,6 +36,7 @@ export interface MockNode {
   last_error_class: string | null;
   last_checked: string | null;
   egress_health: 'healthy' | 'unhealthy' | 'unknown';
+  diagnostics?: NodeDiagnostic;
   capabilities: MockCapability[];
   revision: number;
   updated_at: string;
@@ -272,7 +274,7 @@ export function createInitialState(nowIso: string): MockState {
       node_id: IDS.bree,
       slug: 'bree',
       display_name: 'Bree',
-      country: 'NL',
+      country: 'DE',
       enabled: true,
       admin_only: false,
       gate_reachable: true,
@@ -292,7 +294,7 @@ export function createInitialState(nowIso: string): MockState {
       node_id: IDS.narsil,
       slug: 'narsil',
       display_name: 'Narsil',
-      country: 'US',
+      country: 'NL',
       enabled: true,
       admin_only: false,
       gate_reachable: true,
@@ -312,7 +314,7 @@ export function createInitialState(nowIso: string): MockState {
       node_id: IDS.angmar,
       slug: 'angmar',
       display_name: 'Angmar',
-      country: 'SG',
+      country: 'FI',
       enabled: true,
       admin_only: false,
       gate_reachable: true,
@@ -333,7 +335,7 @@ export function createInitialState(nowIso: string): MockState {
       node_id: IDS.isengard,
       slug: 'isengard',
       display_name: 'Isengard',
-      country: 'FI',
+      country: 'DE',
       enabled: true,
       admin_only: false,
       gate_reachable: false,
@@ -341,6 +343,20 @@ export function createInitialState(nowIso: string): MockState {
       last_error_class: 'timeout',
       last_checked: nowIso,
       egress_health: 'unknown',
+      diagnostics: {
+        verdict: 'blocked',
+        block_type: 'tspu',
+        summary: 'TCP недоступен из РФ, но доступен с внешней точки — блокировка ТСПУ',
+        confidence: 'high',
+        checked_at: nowIso,
+        stale: false,
+        effective_health: 'unhealthy',
+        checks: [
+          { vantage: 'ru-mts', vantage_kind: 'ru', layer: 'tcp', target: '198.51.100.13:28443', protocol: 'mieru', outcome: 'timeout', error_class: 'timeout', latency_ms: 1500, checked_at: nowIso },
+          { vantage: 'global-fra', vantage_kind: 'global', layer: 'tcp', target: '198.51.100.13:28443', protocol: 'mieru', outcome: 'ok', latency_ms: 38, checked_at: nowIso },
+          { vantage: 'control', vantage_kind: 'control', layer: 'gate', target: 'isengard.example.invalid', outcome: 'error', error_class: 'timeout', latency_ms: 0, checked_at: nowIso },
+        ],
+      },
       capabilities: [
         cap('mieru', { direct: true, exit: true, max: 500, current: 71 }),
         cap('hy2', { direct: true, exit: true, max: 500, current: 33 }),
@@ -353,7 +369,7 @@ export function createInitialState(nowIso: string): MockState {
       node_id: IDS.mithlond,
       slug: 'mithlond',
       display_name: 'Mithlond',
-      country: 'JP',
+      country: 'NL',
       enabled: true,
       admin_only: true,
       gate_reachable: true,

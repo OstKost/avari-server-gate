@@ -74,6 +74,23 @@ func copyButton(label, value string) inlineButton {
 	return inlineButton{Text: label, CopyText: &copyTextButton{Text: value}}
 }
 
+func adminNodeBlockTypeLabel(blockType string) string {
+	switch strings.ToLower(strings.TrimSpace(blockType)) {
+	case "ip":
+		return "IP-блокировка"
+	case "dpi":
+		return "DPI-блокировка"
+	case "tspu":
+		return "ТСПУ (РФ)"
+	case "service":
+		return "Сервис/Gate недоступен"
+	case "none":
+		return "без блокировки"
+	default:
+		return sanitizeAdminText(blockType, 40)
+	}
+}
+
 func buildAdminNotificationMessage(item *cpAdminNotification) (string, inlineKeyboard, error) {
 	login := sanitizeAdminText(item.Login, 64)
 	var lines []string
@@ -144,6 +161,42 @@ func buildAdminNotificationMessage(item *cpAdminNotification) (string, inlineKey
 		lines = append(lines, "Канал: Telegram-бот — OTP отправлен пользователю.")
 		if login != "" {
 			rows = append(rows, []inlineButton{copyButton("📋 Копировать логин", login)})
+		}
+	case "node_unavailable", "node_recovered":
+		name := sanitizeAdminText(payloadString(item.Payload, "display_name"), 64)
+		if name == "" {
+			name = sanitizeAdminText(payloadString(item.Payload, "slug"), 64)
+		}
+		if name == "" {
+			name = "узел"
+		}
+		slug := sanitizeAdminText(payloadString(item.Payload, "slug"), 64)
+		nodeID := sanitizeAdminText(payloadString(item.Payload, "node_id"), 64)
+		blockType := payloadString(item.Payload, "block_type")
+		summary := sanitizeAdminText(payloadString(item.Payload, "summary"), 240)
+		checkedAt := payloadString(item.Payload, "checked_at")
+		if item.Kind == "node_recovered" {
+			lines = append(lines, "✅ Сервер снова доступен: "+name)
+		} else {
+			lines = append(lines, "⚠️ Сервер недоступен: "+name)
+			if blockType != "" {
+				lines = append(lines, "Тип: "+adminNodeBlockTypeLabel(blockType))
+			}
+		}
+		if summary != "" {
+			lines = append(lines, "Сводка: "+summary)
+		}
+		if slug != "" {
+			lines = append(lines, "Узел: "+slug)
+		}
+		if nodeID != "" {
+			lines = append(lines, "ID: "+nodeID)
+		}
+		if checkedAt != "" {
+			lines = append(lines, "Проверено: "+formatCPTime(checkedAt))
+		}
+		if slug != "" {
+			rows = append(rows, []inlineButton{copyButton("📋 Копировать узел", slug)})
 		}
 	case "cabinet_first_visit", "tma_first_visit":
 		if item.Kind == "tma_first_visit" {

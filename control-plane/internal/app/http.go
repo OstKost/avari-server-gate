@@ -120,6 +120,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /v1/admin/nodes/{node_id}", a.handleAdminGetNode)
 	mux.HandleFunc("PATCH /v1/admin/nodes/{node_id}", a.handleAdminUpdateNode)
 	mux.HandleFunc("PUT /v1/admin/nodes/{node_id}/capabilities", a.handleAdminPutCapabilities)
+	mux.HandleFunc("GET /v1/admin/nodes/{node_id}/diagnostics", a.handleAdminGetNodeDiagnostics)
+	mux.HandleFunc("POST /v1/admin/nodes/{node_id}/diagnostics/recheck", a.handleAdminRecheckNodeDiagnostics)
 	mux.HandleFunc("GET /v1/admin/cascades", a.handleAdminGetCascades)
 	mux.HandleFunc("POST /v1/admin/cascades/{protocol}/switch", a.handleAdminSwitchCascade)
 	mux.HandleFunc("GET /v1/admin/operations", a.handleAdminListOperations)

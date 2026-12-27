@@ -76,6 +76,29 @@ describe('Telegram Mini App (/tma)', () => {
     await waitFor(() => expect(screen.queryByTestId('secret-payload')).not.toBeInTheDocument());
   });
 
+  it('shows real billing balance and sends a payment notice in the pay tab', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    stubTelegram(buildMockInitData('100000002', 'example_demo_tg'));
+    h.renderApp('/tma');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+
+    const tabbar = screen.getByRole('navigation', { name: 'Основная навигация' });
+    await user.click(within(tabbar).getByRole('button', { name: 'Оплата' }));
+
+    await screen.findByRole('heading', { name: 'Оплата' });
+    expect(await screen.findByTestId('tma-billing-balance')).toHaveTextContent('320');
+    expect(screen.getByTestId('tma-billing-requisites')).toHaveTextContent('СБП по номеру');
+    expect(document.body.textContent).not.toMatch(/444444\s*₮/);
+
+    await user.type(screen.getByLabelText(/Сумма пополнения/), '250');
+    await user.click(screen.getByRole('button', { name: 'Я пополнил' }));
+    expect(await screen.findByText(/Сообщение о пополнении отправлено/)).toBeInTheDocument();
+    await waitFor(() => expect(h.engine.state.billing?.notices).toHaveLength(1));
+    expect(h.engine.state.billing?.notices[0]?.amount_lmt).toBe(250);
+    expect(h.engine.state.billing?.notices[0]?.user_id).toBe(IDS.demo);
+  });
+
   it('does not load Telegram SDK or any external scripts in web mode', async () => {
     const h = setupHarness();
     h.renderApp('/start');

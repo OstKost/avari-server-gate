@@ -33,6 +33,7 @@ import type {
   MyRegistrationResponse,
   Node,
   NodeCapabilitiesUpdateRequest,
+  NodeDiagnosticsResponse,
   NodeListResponse,
   NodeUpdateRequest,
   Operation,
@@ -497,6 +498,21 @@ export class Api {
 
   adminGetNode(nodeId: string): Promise<Node> {
     return this.http.request<Node>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}`).then((r) => r.data);
+  }
+
+  adminGetNodeDiagnostics(nodeId: string): Promise<NodeDiagnosticsResponse> {
+    return this.http
+      .request<NodeDiagnosticsResponse>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}/diagnostics`, { idempotency: false })
+      .then((r) => r.data);
+  }
+
+  adminRecheckNodeDiagnostics(nodeId: string): Promise<NodeDiagnosticsResponse> {
+    return this.http
+      .request<NodeDiagnosticsResponse>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}/diagnostics/recheck`, {
+        method: 'POST',
+        idempotency: false,
+      })
+      .then((r) => r.data);
   }
 
   adminUpdateNode(nodeId: string, body: NodeUpdateRequest): Promise<Node> {

@@ -36,7 +36,7 @@ export function keyStatusView(status: ProfileStatus): KeyStatusView {
     case 'revocation_pending':
       return { label: 'Отзывается…', tone: 'warning', canConnect: false, busy: true };
     case 'unavailable':
-      return { label: 'Недоступен', tone: 'danger', canConnect: false, busy: false };
+      return { label: 'Не работает', tone: 'danger', canConnect: false, busy: false };
     case 'revoked':
       return { label: 'Отключён', tone: 'neutral', canConnect: false, busy: false };
     case 'failed':
@@ -48,6 +48,120 @@ export function keyStatusView(status: ProfileStatus): KeyStatusView {
 
 export function statusTone(tone: KeyTone): Tone {
   return tone;
+}
+
+export type KeyServerIssueCode =
+  | 'GATE_UNKNOWN'
+  | 'CASCADE_NO_ENTRY'
+  | 'CASCADE_NO_EXIT'
+  | 'CASCADE_UNAVAILABLE'
+  | 'ENTRY_UNAVAILABLE'
+  | 'EXIT_UNAVAILABLE'
+  | 'DIRECT_UNAVAILABLE'
+  | 'NODE_UNAVAILABLE';
+
+export interface KeyServerIssue {
+  code: KeyServerIssueCode;
+  message: string;
+}
+
+function cascadeReasonMessage(code: string | undefined, message: string | undefined): string {
+  switch (code) {
+    case 'GATE_UNREACHABLE':
+      return 'Gate недоступен — состояние каскада неизвестно.';
+    case 'NO_CASCADE_ENTRY':
+      return 'нет здорового Entry-сервера.';
+    case 'NO_HEALTHY_EXIT':
+      return 'нет здорового Exit-сервера.';
+    case 'ALL_DIRECT_UNAVAILABLE':
+    case 'NO_HEALTHY_NODE':
+    case 'NODE_UNREACHABLE':
+    case 'EGRESS_UNHEALTHY':
+      return message ? `сервер недоступен (${message}).` : 'сервер недоступен.';
+    default:
+      return message ? `каскад недоступен (${message}).` : 'каскад недоступен.';
+  }
+}
+
+/**
+ * Проверяет, работает ли активный ключ с учётом текущего состояния серверов
+ * из /v1/availability. Возвращает null, если ключ доступен или данных ещё нет.
+ */
+export function keyServerIssue(
+  profile: Pick<Profile, 'protocol' | 'route' | 'node'>,
+  availability: AvailabilityResponse | null,
+): KeyServerIssue | null {
+  if (!availability) return null;
+  const pa = availability.protocols.find((p) => p.protocol === profile.protocol);
+  if (!pa) return null;
+
+  if (profile.route === 'cascade') {
+    const cascade = pa.cascade;
+    if (cascade.gate_state !== 'known') {
+      return { code: 'GATE_UNKNOWN', message: 'Gate недоступен — состояние сервера неизвестно.' };
+    }
+    const entries = cascade.entry_nodes ?? [];
+    const entry = entries.find((n) => n.node_id === profile.node.node_id);
+    if (!entry || entry.health !== 'healthy') {
+      return { code: 'ENTRY_UNAVAILABLE', message: `Entry-сервер ${profile.node.display_name} недоступен.` };
+    }
+    if (!cascade.available) {
+      const code = cascade.reason?.code;
+      if (code === 'NO_CASCADE_ENTRY') {
+        return { code: 'CASCADE_NO_ENTRY', message: 'нет здорового Entry-сервера.' };
+      }
+      if (code === 'NO_HEALTHY_EXIT') {
+        return { code: 'CASCADE_NO_EXIT', message: 'нет здорового Exit-сервера.' };
+      }
+      return {
+        code: 'CASCADE_UNAVAILABLE',
+        message: cascadeReasonMessage(code, cascade.reason?.message),
+      };
+    }
+    const exit = cascade.active_exit;
+    if (!exit) {
+      return { code: 'EXIT_UNAVAILABLE', message: 'активный Exit не назначен.' };
+    }
+    const poolExit = cascade.exit_pool?.exits?.find((e) => e.node_id === exit.node_id);
+    if (exit.egress_health !== 'healthy' || (poolExit && (poolExit.node_health !== 'healthy' || poolExit.egress_health !== 'healthy'))) {
+      return { code: 'EXIT_UNAVAILABLE', message: `Exit-сервер ${exit.display_name} недоступен.` };
+    }
+    return null;
+  }
+
+  const direct = pa.direct;
+  if (!direct.available) {
+    return {
+      code: 'DIRECT_UNAVAILABLE',
+      message: direct.reason?.code ? cascadeReasonMessage(direct.reason.code, direct.reason.message) : 'прямой сервер недоступен.',
+    };
+  }
+  const node = (direct.nodes ?? []).find((n) => n.node_id === profile.node.node_id);
+  if (!node || node.health !== 'healthy') {
+    return { code: 'NODE_UNAVAILABLE', message: `сервер ${profile.node.display_name} недоступен.` };
+  }
+  return null;
+}
+
+/** Статус ключа с поправкой на текущее состояние серверов (для активных профилей). */
+export function keyStatusViewFor(
+  profile: Pick<Profile, 'status' | 'protocol' | 'route' | 'node'>,
+  availability: AvailabilityResponse | null,
+): KeyStatusView {
+  const base = keyStatusView(profile.status);
+  if (profile.status !== 'active') return base;
+  if (!keyServerIssue(profile, availability)) return base;
+  return { label: 'Не работает', tone: 'danger', canConnect: false, busy: false };
+}
+
+/** Пояснение для ключа, который не работает из-за состояния сервера. */
+export function keyServerIssueNote(
+  profile: Pick<Profile, 'protocol' | 'route' | 'node'>,
+  availability: AvailabilityResponse | null,
+): string | null {
+  const issue = keyServerIssue(profile, availability);
+  if (!issue) return null;
+  return `Ключ сейчас не работает: ${issue.message} Ключ не отзывается автоматически и заработает, когда сервер вернётся в строй.`;
 }
 
 export function activeExitFor(
@@ -234,9 +348,10 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
           ...(type === 'revoke' && reason?.trim() ? { reason: reason.trim() } : {}),
         };
         const keyLabel = profile.label || profile.technical_name || 'Профиль';
-        const summary = type === 'rotate'
-          ? `Ротация ключа «${keyLabel}» (${profile.node.display_name})`
-          : `Отзыв ключа «${keyLabel}» (${profile.node.display_name})`;
+        const summary =
+          type === 'rotate'
+            ? `Ротация ключа «${keyLabel}» (${profile.node.display_name})`
+            : `Отзыв ключа «${keyLabel}» (${profile.node.display_name})`;
         const result = await runWithStepUp(
           () =>
             type === 'rotate'
@@ -298,7 +413,6 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
 }
 
 export function useProfileSecret(api: Api) {
-  const { runWithStepUp } = useStepUp();
   const [secretProfile, setSecretProfile] = useState<Profile | null>(null);
   const [secret, setSecret] = useState<Awaited<ReturnType<Api['getProfileSecret']>> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -323,18 +437,14 @@ export function useProfileSecret(api: Api) {
       setError(null);
       setBusy(true);
       try {
-        const keyLabel = profile.label || profile.technical_name || 'Профиль';
-        const res = await runWithStepUp(
-          () => api.getProfileSecret(profile.profile_id),
-          `Показать секрет ключа «${keyLabel}» (${profile.node.display_name})`,
-        );
+        const res = await api.getProfileSecret(profile.profile_id);
         if (options?.show !== false) {
           setSecret(res);
           setSecretProfile(profile);
         }
         return res;
       } catch (err) {
-        if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setError(err);
+        setError(err);
         const e = err as { code?: string; retryAfter?: number };
         if (e.code === 'RATE_LIMITED' && e.retryAfter) setRetryAfter(e.retryAfter);
         return null;
@@ -342,7 +452,7 @@ export function useProfileSecret(api: Api) {
         setBusy(false);
       }
     },
-    [api, retryAfter, runWithStepUp],
+    [api, retryAfter],
   );
 
   return { secret, secretProfile, busy, error, retryAfter, request, clear };

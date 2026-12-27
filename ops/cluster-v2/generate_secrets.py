@@ -5,13 +5,15 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from local_nodes import node_ip
+
 OUT = Path.home() / ".config/avari/cluster-v2/secrets.json"
 NODES = {
-    "moria": {"domain": "moria.avari.dev", "ip": "203.0.113.10", "role": "entry"},
-    "narsil": {"domain": "narsil.avari.dev", "ip": "203.0.113.11", "role": "exit"},
-    "bree": {"domain": "bree.avari.dev", "ip": "203.0.113.12", "role": "exit"},
+    "moria": {"domain": "moria.avari.dev", "role": "entry"},
+    "narsil": {"domain": "narsil.avari.dev", "role": "exit"},
+    "bree": {"domain": "bree.avari.dev", "role": "exit"},
 }
-MOIRA_IP = NODES["moria"]["ip"]
 
 def password(n=32):
     alphabet = string.ascii_letters + string.digits
@@ -40,6 +42,7 @@ def main():
     for name, node in NODES.items():
         data["nodes"][name] = {
             **node,
+            "ip": node_ip(name),
             "ports": {"mieru_direct": 28443, "hy2_direct": 8443, "hy2_service": 8461, "mieru_service": 28621, "awg_direct": 51820, "awg_service": 51821, "vless_direct": 443},
             "direct": {
                 "mieru_user": f"{name}-direct",

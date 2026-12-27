@@ -61,8 +61,8 @@
           '</div>' +
           '<div class="ml-mini-list">' +
             '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-server"></use></svg></span><span class="ml-mini-item__text"><strong>Mirkwood · Россия</strong><span>Entry и Direct · AWG, Hy2</span></span><span class="ml-mini-dot"></span></div>' +
-            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-server"></use></svg></span><span class="ml-mini-item__text"><strong>Bree · Нидерланды</strong><span>Exit и Direct · активный Exit</span></span><span class="ml-mini-dot"></span></div>' +
-            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-alert"></use></svg></span><span class="ml-mini-item__text"><strong>Isengard · Финляндия</strong><span>недоступен с 14:28</span></span><span class="ml-mini-dot" style="background:var(--color-status-danger)"></span></div>' +
+            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-server"></use></svg></span><span class="ml-mini-item__text"><strong>Bree · Германия</strong><span>Exit и Direct · активный Exit</span></span><span class="ml-mini-dot"></span></div>' +
+            '<div class="ml-mini-item" data-block><span class="ml-mini-item__icon"><svg class="icon"><use href="#i-alert"></use></svg></span><span class="ml-mini-item__text"><strong>Isengard · Германия</strong><span>недоступен с 14:28</span></span><span class="ml-mini-dot" style="background:var(--color-status-danger)"></span></div>' +
           '</div>' +
         '</div>';
     },

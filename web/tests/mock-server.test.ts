@@ -223,6 +223,47 @@ describe('mock CP: auth, cookies, CSRF, refresh rotation', () => {
     expect(approve.res.status).toBe(202);
     expect(approve.body.bootstrap.status).toBe('provisioning');
   });
+
+  it('requires step-up for rotation and deletion after auth_time is older than 10 minutes', async () => {
+    let now = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const { call, login, authHeaders, engine } = setup({ now: () => now });
+    const session = await login('demo', EXAMPLE_PASSWORDS.demo);
+    const token = session.body.access_token as string;
+    const laptop = engine.state.profiles.find((p) => p.profile_id === IDS.profileLaptop)!;
+
+    now += 11 * 60_000;
+
+    // Просмотр секрета и создание MCP-токена не требуют подтверждения.
+    const secret = await call(`/v1/profiles/${laptop.profile_id}/secret`, {
+      method: 'POST',
+      headers: authHeaders(token),
+    });
+    expect(secret.res.status).toBe(200);
+
+    const tokenCreate = await call('/v1/me/mcp/tokens', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({ name: 'No step-up' }),
+    });
+    expect(tokenCreate.res.status).toBe(201);
+
+    // Ротация и отзыв требуют step-up.
+    const rotate = await call(`/v1/profiles/${laptop.profile_id}/rotate`, {
+      method: 'POST',
+      headers: authHeaders(token, { 'Idempotency-Key': 'rotate-stepup-01' }),
+      body: JSON.stringify({ expected_revision: laptop.revision }),
+    });
+    expect(rotate.res.status).toBe(403);
+    expect(rotate.body.error.code).toBe('STEP_UP_REQUIRED');
+
+    const revoke = await call(`/v1/profiles/${laptop.profile_id}/revoke`, {
+      method: 'POST',
+      headers: authHeaders(token, { 'Idempotency-Key': 'revoke-stepup-01' }),
+      body: JSON.stringify({ expected_revision: laptop.revision }),
+    });
+    expect(revoke.res.status).toBe(403);
+    expect(revoke.body.error.code).toBe('STEP_UP_REQUIRED');
+  });
 });
 
 describe('mock CP: profile lifecycle, secret, availability, Mithlond', () => {

@@ -49,8 +49,7 @@ Moria (не имеет сетевого доступа к Bree):
   `isengard`, `entmoot`, `dolguldur`. На Bree дополнительно `avari-backup-collect.timer`.
 - Первый прогон выполнен; на Bree в `/var/backups/avari/<host>/` лежит по одному
   архиву для всех 8 хостов + `.sha256` (всего ~4.5 MB).
-- `rivendell` (203.0.113.16) на момент настройки недоступен по SSH (network timeout),
-  в список сбора не включён; при возврате доступности повторить установку на нём.
+- Новый сервер Rivendell (`rivendell.avari.dev`, onedash, Direct Exit) добавлен в сеть 2026-12-27; в сбор бэкапов и таймеры `avari-backup*` пока не включён.
 - Локальный offline-экземпляр age identity сохранён у владельца:
   `~/.config/avari-backup/age-identity` (0600). **Не копировать на Bree и в git.**
 
@@ -88,4 +87,3 @@ install -m 0600 /path/to/age-identity /root/age-identity
 - Bree хранит бэкапы всех серверов, включая зашифрованную копию себя; отдельной
   офлайн-копии на другом носителе пока нет (при желании можно периодически
   копировать `/var/backups/avari` на внешний носитель/второй сервер).
-- Rivendell не бэкапится до восстановления SSH-доступа.

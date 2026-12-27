@@ -53,7 +53,7 @@ export function CompareSlider() {
   return (
     <div className="landing-compare">
       <div className="landing-compare__legend">
-        <span>← Avari.Gate · каскад Entry → Exit</span>
+        <span>← Avari Keys · каскад Entry → Exit</span>
         <span>Обычный VPN · один сервер →</span>
       </div>
       <div className="landing-compare__stage">
@@ -85,7 +85,7 @@ export function CompareSlider() {
               <i />
               <i />
             </span>
-            <small>Avari.Gate · каскад Entry → Exit</small>
+            <small>Avari Keys · каскад Entry → Exit</small>
             <span className="badge badge--success">
               <span className="badge__dot" />
               каскад
@@ -108,14 +108,14 @@ export function CompareSlider() {
           value={position}
           onChange={(event) => setPosition(Number(event.target.value))}
           className="landing-compare__range"
-          aria-label="Сравнить обычный VPN и Avari.Gate"
+          aria-label="Сравнить обычный VPN и каскад Avari Keys"
         />
       </div>
 
       <div className="landing-compare__lists">
         <article>
           <small>
-            <span className="landing-beacon" aria-hidden="true" /> Avari.Gate
+            <span className="landing-beacon" aria-hidden="true" /> Avari Keys
           </small>
           {AVARI_POINTS.map((point) => (
             <div className="landing-check" key={point}>

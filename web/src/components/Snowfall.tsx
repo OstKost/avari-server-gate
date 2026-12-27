@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import './Snowfall.css';
 
-const FLAKE_COUNT = 28;
+const FLAKE_COUNT = 20;
 
 interface Flake {
   left: number;
@@ -87,32 +87,24 @@ export function Snowfall({ now }: { now?: Date } = {}) {
                 '--snow-drift': `${flake.drift.toFixed(1)}px`,
                 '--snow-spin': `${flake.spin.toFixed(0)}deg`,
                 '--snow-opacity': flake.opacity.toFixed(2),
+                '--snow-sway': `${flake.sway.toFixed(1)}px`,
+                '--snow-sway-duration': `${flake.swayDuration.toFixed(2)}s`,
+                '--snow-sway-delay': `${flake.swayDelay.toFixed(2)}s`,
               } as CSSProperties
             }
           >
-            <span
-              className="snowfall__glyph"
-              style={
-                {
-                  '--snow-sway': `${flake.sway.toFixed(1)}px`,
-                  '--snow-sway-duration': `${flake.swayDuration.toFixed(2)}s`,
-                  '--snow-sway-delay': `${flake.swayDelay.toFixed(2)}s`,
-                } as CSSProperties
-              }
-            >
-              <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-                <g
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7" />
-                  <path d="m12 4.6-2.1-2.1M12 4.6l2.1-2.1M12 19.4l-2.1 2.1M12 19.4l2.1 2.1M5.2 8.2 2.4 7.6M5.2 8.2l-.5-2.7M18.8 15.8l2.8.6M18.8 15.8l.5 2.7M5.2 15.8l-2.8.6M5.2 15.8l-.5 2.7M18.8 8.2l2.8-.6M18.8 8.2l.5-2.7" />
-                </g>
-              </svg>
-            </span>
+            <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+              <g
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7" />
+                <path d="m12 4.6-2.1-2.1M12 4.6l2.1-2.1M12 19.4l-2.1 2.1M12 19.4l2.1 2.1M5.2 8.2 2.4 7.6M5.2 8.2l-.5-2.7M18.8 15.8l2.8.6M18.8 15.8l.5 2.7M5.2 15.8l-2.8.6M5.2 15.8l-.5 2.7M18.8 8.2l2.8-.6M18.8 8.2l.5-2.7" />
+              </g>
+            </svg>
           </span>
         ))}
       </div>

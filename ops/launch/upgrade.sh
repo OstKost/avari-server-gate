@@ -5,10 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 NODE="${1:?node}"; BIN="${2:-$ROOT/assets/avari-server-gate}"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=12 -o StrictHostKeyChecking=accept-new)
-ip="$(python3 - "$ROOT/catalog.json" "$NODE" <<'PY'
-import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["ip"])
-PY
-)"
+ip="$(python3 "$ROOT/../local_nodes.py" "$NODE")"
 test -x "$BIN"
 scp -q "${SSH_OPTS[@]}" "$BIN" root@"$ip":/root/avari-server-gate.new
 ssh "${SSH_OPTS[@]}" root@"$ip" 'set -euo pipefail

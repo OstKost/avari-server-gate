@@ -32,7 +32,6 @@ const (
 var stepUpSensitiveMCPTools = map[string]bool{
 	"prepare_rotate_profile": true,
 	"prepare_revoke_profile": true,
-	"prepare_export_profile": true,
 }
 
 func (a *App) stepUpCodeHash(challengeID, code string) string {

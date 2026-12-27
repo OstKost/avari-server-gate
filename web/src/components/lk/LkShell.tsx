@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
-import type { MeResponse } from '../../api/types';
+import { useEffect, useState, type ReactNode } from 'react';
+import type { MeResponse, MyBillingResponse } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
 import { Link } from '../../lib/router';
 import { Btn, Icon, ThemeSwitch, showToast } from '../../ds/ui';
-import { PLACEHOLDER_TARIFF } from '../../lib/placeholders';
+import { billingRoleLabel } from '../../lib/billing';
 import markUrl from '../../ds/assets/avari-mark.svg';
 
 export type LkView = 'keys' | 'agents' | 'architecture' | 'billing';
@@ -39,10 +40,28 @@ export function LkShell({
   onRefresh?: () => void;
   children: ReactNode;
 }) {
+  const { api } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [billing, setBilling] = useState<MyBillingResponse | null>(null);
   const isAdmin = user.role === 'admin';
-  const tariff = isAdmin ? 'Администратор' : 'Стандарт';
+  const tariff = isAdmin ? 'Администратор' : billingRoleLabel(billing?.billing_role);
+  const symbol = billing?.symbol ?? 'Ł';
   const letter = avatarLetter(user.login);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getMyBilling()
+      .then((next) => {
+        if (!cancelled) setBilling(next);
+      })
+      .catch(() => {
+        // Баланс в сайдбаре не критичен для работы кабинета.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   const go = (next: LkView) => {
     onView(next);
@@ -71,12 +90,12 @@ export function LkShell({
               e.preventDefault();
               go('keys');
             }}
-            aria-label="Avari.Gate — личный кабинет"
+            aria-label="Avari Keys — личный кабинет"
           >
             <img className="brand__mark" src={markUrl} alt="" />
             <span className="brand__text">
               <span className="brand__name">
-                Avari<span className="brand__accent">.Gate</span>
+                Avari<span className="brand__accent">.Keys</span>
               </span>
               <span className="brand__caption">Личный кабинет · v3.0</span>
             </span>
@@ -137,7 +156,6 @@ export function LkShell({
           >
             <Icon name="wallet" />
             <span>Оплата</span>
-            <span className="count">444444</span>
           </button>
           {isAdmin && (
             <Link to="/admin" className="lk-nav__item" onClick={() => setMenuOpen(false)}>
@@ -148,11 +166,14 @@ export function LkShell({
         </nav>
 
         <div className="lk-sidebar__balance">
-          <span className="lk-sidebar__balance-label">К оплате · lorem ipsum</span>
-          <span className="lk-sidebar__balance-value">
-            444444 <span className="cur">₮</span>
+          <span className="lk-sidebar__balance-label">Текущий баланс</span>
+          <span className="lk-sidebar__balance-value" data-testid="sidebar-balance">
+            {billing ? billing.balance_lmt : '—'} <span className="cur">{symbol}</span>
           </span>
-          <span className="lk-sidebar__balance-meta">Тариф «{tariff}» · {PLACEHOLDER_TARIFF} placeholder</span>
+          <span className="lk-sidebar__balance-meta">
+            Тариф «{tariff}»
+            {billing?.plan ? ` · ${billing.plan.daily_amount_lmt} ${symbol}/день` : ''}
+          </span>
           <Btn variant="secondary" size="sm" onClick={() => go('billing')}>
             Перейти к оплате
           </Btn>
@@ -186,12 +207,12 @@ export function LkShell({
                   e.preventDefault();
                   go('keys');
                 }}
-                aria-label="Avari.Gate — личный кабинет"
+                aria-label="Avari Keys — личный кабинет"
               >
                 <img className="brand__mark" src={markUrl} alt="" />
                 <span className="brand__text">
                   <span className="brand__name">
-                    Avari<span className="brand__accent">.Gate</span>
+                    Avari<span className="brand__accent">.Keys</span>
                   </span>
                   <span className="brand__caption">Личный кабинет</span>
                 </span>
@@ -217,9 +238,9 @@ export function LkShell({
                   <Icon name="refresh" />
                 </button>
               )}
-              <span className="lk-api" title="Связь с Control Plane">
+              <span className="lk-api" title="Связь с сервером Avari Keys">
                 <span className="lk-api__dot" aria-hidden="true" />
-                <span>API · Control Plane</span>
+                <span>API · на связи</span>
               </span>
               <button
                 className="btn btn--icon btn--ghost lk-bell"

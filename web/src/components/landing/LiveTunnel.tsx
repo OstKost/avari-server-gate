@@ -19,7 +19,7 @@ const PROTOCOLS: ProtocolDemo[] = [
     ext: '.conf',
     lines: [
       { tag: 'RU', who: 'Mirkwood · Entry', text: 'Ключ принят, рукопожатие AmneziaWG установлено.' },
-      { tag: 'CP', who: 'Control Plane', text: 'Маршрут согласован: Mirkwood → Bree, каскад Entry → Exit.' },
+      { tag: 'CP', who: 'Avari Keys', text: 'Маршрут согласован: Mirkwood → Bree, каскад Entry → Exit.' },
       { tag: 'NL', who: 'Bree · Exit', text: 'Выходной узел поднят, трафик пошёл через каскад.' },
       { tag: 'KEY', who: 'Профиль «Ноутбук»', text: 'Готов к подключению: откройте QR или скачайте .conf.' },
     ],
@@ -38,7 +38,7 @@ const PROTOCOLS: ProtocolDemo[] = [
     ext: '.yaml',
     lines: [
       { tag: 'RU', who: 'Mirkwood · Entry', text: 'Сессия Hysteria2 по QUIC/UDP поднята.' },
-      { tag: 'CP', who: 'Control Plane', text: 'Каскадный маршрут: Mirkwood → Bree, формат yaml.' },
+      { tag: 'CP', who: 'Avari Keys', text: 'Каскадный маршрут: Mirkwood → Bree, формат yaml.' },
       { tag: 'NL', who: 'Bree · Exit', text: 'Поток проходит через выходной узел, потери сглажены.' },
       { tag: 'KEY', who: 'Профиль «Телефон»', text: 'Готов к подключению: QR, .yaml или копирование конфигурации.' },
     ],
@@ -57,7 +57,7 @@ const PROTOCOLS: ProtocolDemo[] = [
     ext: '.json',
     lines: [
       { tag: 'RU', who: 'Mirkwood · Entry', text: 'Трафик Mieru замаскирован под обычные соединения.' },
-      { tag: 'CP', who: 'Control Plane', text: 'Активный Exit — Angmar, состояние gate известно.' },
+      { tag: 'CP', who: 'Avari Keys', text: 'Активный Exit — Angmar, состояние gate известно.' },
       { tag: 'NL', who: 'Angmar · Exit', text: 'Выходной узел отвечает, канал стабилен.' },
       { tag: 'KEY', who: 'Профиль «Планшет»', text: 'Готов к подключению: QR, .json или копирование конфигурации.' },
     ],

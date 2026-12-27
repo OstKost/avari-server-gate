@@ -21,7 +21,7 @@
 |---|---|---|---|---|
 | Mirkwood | Россия | Entry (основной) | Тёмный лес | `mirkwood` |
 | M1nas | Россия | Admin | Башня над облаком | `m1nas` |
-| Rivendell | Россия | Entry | Последний гостеприимный дом | `rivendell` |
+| Rivendell | Румыния | Exit | Последний гостеприимный дом | `rivendell` |
 | Moria | Россия | Entry | Глубокие залы | `moria` |
 | Narsil | Нидерланды | Exit | Осколки клинка | `narsil` |
 | Bree | Германия | Exit | Перекрёсток дорог | `bree` |

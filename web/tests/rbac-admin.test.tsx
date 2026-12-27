@@ -357,7 +357,7 @@ describe('admin nodes: rename without changing credential_id, capabilities PUT',
       confirm: true,
       expected_revision: 1,
       display_name: 'Bree-West',
-      country: 'NL',
+      country: 'DE',
       enabled: true,
       admin_only: false,
     });
@@ -414,7 +414,7 @@ describe('admin cascades: gate unknown, manual switch with confirm, operations &
     await screen.findByRole('heading', { name: 'Каскады и активный Exit' });
     const mieruCard = await screen.findByTestId('cascade-mieru');
     expect(mieruCard).toHaveTextContent('здоровых: 2 / всего: 2');
-    expect(mieruCard).toHaveTextContent('Активный Exit: Bree (NL)');
+    expect(mieruCard).toHaveTextContent('Активный Exit: Bree (DE)');
     expect(mieruCard).toHaveTextContent('owner: gate');
     expect(mieruCard).toHaveTextContent('auto_failback: false');
     expect(mieruCard).not.toHaveTextContent('1 Exit — резервный Exit недоступен');
@@ -454,7 +454,7 @@ describe('admin cascades: gate unknown, manual switch with confirm, operations &
     await waitFor(
       () => {
         const activeLine = screen.getByTestId('cascade-mieru').querySelector('.cascade-active-line');
-        expect(activeLine?.textContent).toContain('Isengard (FI)');
+        expect(activeLine?.textContent).toContain('Isengard (DE)');
       },
       { timeout: 4000 },
     );

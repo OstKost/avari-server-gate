@@ -99,7 +99,7 @@ export function StartPage() {
         <div className="hero">
           <h1>Avari VPN — доступ по заявке</h1>
           <p className="muted">
-            Веб-кабинет Control Plane работает без Telegram. Регистрация открыта, но ключи выдаются только после
+            Веб-кабинет Avari Keys работает без Telegram. Регистрация открыта, но ключи выдаются только после
             ручного одобрения администратором.
           </p>
         </div>

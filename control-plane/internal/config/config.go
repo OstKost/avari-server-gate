@@ -12,24 +12,25 @@ import (
 )
 
 type Config struct {
-	ListenAddr               string        `yaml:"listen_addr"`
-	DBPath                   string        `yaml:"db_path"`
-	MasterKeyFile            string        `yaml:"master_key_file"`
-	JWTKeyFile               string        `yaml:"jwt_key_file"`
-	PublicBaseURL            string        `yaml:"public_base_url"`
-	AllowedOrigins           []string      `yaml:"allowed_origins"`
-	WebAuthnRPID             string        `yaml:"webauthn_rp_id"`
-	WebAuthnRPName           string        `yaml:"webauthn_rp_name"`
-	TelegramBotTokenFile     string        `yaml:"telegram_bot_token_file"`
-	TelegramBot              TelegramBot   `yaml:"telegram_bot"`
-	BootstrapAdminTelegramID string        `yaml:"bootstrap_admin_telegram_id"`
-	BootstrapAdminLogin      string        `yaml:"bootstrap_admin_login"`
-	Settings                 Settings      `yaml:"settings"`
-	Gate                     GateConfig    `yaml:"gate"`
-	Worker                   WorkerConfig  `yaml:"worker"`
-	Argon2                   Argon2Config  `yaml:"argon2"`
-	MCP                      MCPConfig     `yaml:"mcp"`
-	Billing                  BillingConfig `yaml:"billing"`
+	ListenAddr               string            `yaml:"listen_addr"`
+	DBPath                   string            `yaml:"db_path"`
+	MasterKeyFile            string            `yaml:"master_key_file"`
+	JWTKeyFile               string            `yaml:"jwt_key_file"`
+	PublicBaseURL            string            `yaml:"public_base_url"`
+	AllowedOrigins           []string          `yaml:"allowed_origins"`
+	WebAuthnRPID             string            `yaml:"webauthn_rp_id"`
+	WebAuthnRPName           string            `yaml:"webauthn_rp_name"`
+	TelegramBotTokenFile     string            `yaml:"telegram_bot_token_file"`
+	TelegramBot              TelegramBot       `yaml:"telegram_bot"`
+	BootstrapAdminTelegramID string            `yaml:"bootstrap_admin_telegram_id"`
+	BootstrapAdminLogin      string            `yaml:"bootstrap_admin_login"`
+	Settings                 Settings          `yaml:"settings"`
+	Gate                     GateConfig        `yaml:"gate"`
+	Worker                   WorkerConfig      `yaml:"worker"`
+	Argon2                   Argon2Config      `yaml:"argon2"`
+	MCP                      MCPConfig         `yaml:"mcp"`
+	Billing                  BillingConfig     `yaml:"billing"`
+	Diagnostics              DiagnosticsConfig `yaml:"diagnostics"`
 
 	// Не сериализуются в YAML; заполняются Load.
 	TelegramBotToken string `yaml:"-"`
@@ -114,16 +115,44 @@ type Argon2Config struct {
 	Parallelism uint8  `yaml:"parallelism"`
 }
 
+// DiagnosticsConfig управляет активной проверкой доступности узлов:
+// TCP/TLS-пробы с Control Plane и опциональные внешние точки (ru/global).
+type DiagnosticsConfig struct {
+	Enabled               bool                  `yaml:"enabled"`
+	IntervalSeconds       int                   `yaml:"interval_seconds"`
+	TimeoutMS             int                   `yaml:"timeout_ms"`
+	StaleAfterSeconds     int                   `yaml:"stale_after_seconds"`
+	NotifyCooldownMinutes int                   `yaml:"notify_cooldown_minutes"`
+	TCPPorts              []int                 `yaml:"tcp_ports"`
+	TLSProbes             []TLSProbeConfig      `yaml:"tls_probes"`
+	ExternalProbes        []ExternalProbeConfig `yaml:"external_probes"`
+}
+
+type TLSProbeConfig struct {
+	Protocol string `yaml:"protocol"`
+	Port     int    `yaml:"port"`
+}
+
+type ExternalProbeConfig struct {
+	ID          string `yaml:"id"`
+	VantageKind string `yaml:"vantage_kind"` // ru|global
+	URL         string `yaml:"url"`
+	TokenFile   string `yaml:"token_file"`
+	TimeoutMS   int    `yaml:"timeout_ms"`
+}
+
 func Default() *Config {
 	return &Config{
-		ListenAddr:     "127.0.0.1:8099",
-		DBPath:         "/var/lib/avari-control-plane/cp.db",
-		MasterKeyFile:  "/etc/avari-control-plane/master.key",
-		JWTKeyFile:     "/etc/avari-control-plane/jwt.key",
+		ListenAddr:    "127.0.0.1:8099",
+		DBPath:        "/var/lib/avari-control-plane/cp.db",
+		MasterKeyFile: "/etc/avari-control-plane/master.key",
+		JWTKeyFile:    "/etc/avari-control-plane/jwt.key",
+		// Пользовательский адрес — keys.avari.dev; cp.avari.dev остаётся вторым
+		// адресом приложения и origin для passkey (WebAuthn RP ID).
 		PublicBaseURL:  "https://cp.avari.dev",
-		AllowedOrigins: []string{"https://cp.avari.dev"},
+		AllowedOrigins: []string{"https://keys.avari.dev", "https://cp.avari.dev"},
 		WebAuthnRPID:   "cp.avari.dev",
-		WebAuthnRPName: "Avari Control Plane",
+		WebAuthnRPName: "Avari Keys",
 		TelegramBot:    TelegramBot{Delivery: "direct"},
 		Settings: Settings{
 			MaxActiveProfiles:            15,
@@ -180,6 +209,17 @@ func Default() *Config {
 			ActionTTLMinutes: 10,
 			MaxPending:       5,
 			RatePerMinute:    60,
+		},
+		Diagnostics: DiagnosticsConfig{
+			Enabled:               true,
+			IntervalSeconds:       120,
+			TimeoutMS:             1500,
+			StaleAfterSeconds:     600,
+			NotifyCooldownMinutes: 60,
+			// Mieru Direct использует TCP 28443. Hysteria 2 — UDP/QUIC 8443,
+			// поэтому TCP/TLS-проба по 8443 по умолчанию не выполняется.
+			TCPPorts:  []int{28443},
+			TLSProbes: []TLSProbeConfig{},
 		},
 	}
 }
@@ -284,6 +324,38 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("jwt key must be at least 32 bytes")
 		}
 		cfg.JWTKey = key
+	}
+	if cfg.Diagnostics.IntervalSeconds <= 0 {
+		cfg.Diagnostics.IntervalSeconds = 120
+	}
+	if cfg.Diagnostics.TimeoutMS <= 0 {
+		cfg.Diagnostics.TimeoutMS = 1500
+	}
+	if cfg.Diagnostics.StaleAfterSeconds <= 0 {
+		cfg.Diagnostics.StaleAfterSeconds = 600
+	}
+	if cfg.Diagnostics.NotifyCooldownMinutes <= 0 {
+		cfg.Diagnostics.NotifyCooldownMinutes = 60
+	}
+	seenProbes := map[string]bool{}
+	for i := range cfg.Diagnostics.ExternalProbes {
+		p := &cfg.Diagnostics.ExternalProbes[i]
+		if p.ID == "" || len(p.ID) > 64 {
+			return nil, fmt.Errorf("diagnostics.external_probes[%d].id must be 1..64 characters", i)
+		}
+		if seenProbes[p.ID] {
+			return nil, fmt.Errorf("diagnostics.external_probes contains duplicate id %q", p.ID)
+		}
+		seenProbes[p.ID] = true
+		if p.VantageKind != "ru" && p.VantageKind != "global" {
+			return nil, fmt.Errorf("diagnostics.external_probes[%d].vantage_kind must be ru or global", i)
+		}
+		if strings.TrimSpace(p.URL) == "" {
+			return nil, fmt.Errorf("diagnostics.external_probes[%d].url is required", i)
+		}
+		if p.TimeoutMS <= 0 {
+			p.TimeoutMS = cfg.Diagnostics.TimeoutMS
+		}
 	}
 	return cfg, nil
 }

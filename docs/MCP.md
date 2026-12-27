@@ -2,7 +2,8 @@
 
 MVP-контур: пользователь создаёт персональный bearer-токен в Web ЛК (`/app/agents`)
 и подключает MCP-клиент (Claude Code, Cursor, собственный агент) к
-`https://cp.avari.dev/mcp`. Агент может читать свои профили/доступность и
+`https://keys.avari.dev/mcp`. `https://cp.avari.dev/mcp` остаётся рабочим вторым
+адресом для уже настроенных клиентов. Агент может читать свои профили/доступность и
 **запросить** создание профиля; сам профиль создаётся только после подтверждения
 владельцем в Web ЛК.
 
@@ -95,12 +96,12 @@ Telegram ID, и выполняет approve/reject. Claim атомарно ста
 
 ## Подключение клиентов
 
-URL: `https://cp.avari.dev/mcp`, заголовок `Authorization: Bearer <токен>`.
+URL: `https://keys.avari.dev/mcp`, заголовок `Authorization: Bearer <токен>`.
 
 Claude Code:
 
 ```bash
-claude mcp add --transport http avari https://cp.avari.dev/mcp \
+claude mcp add --transport http avari https://keys.avari.dev/mcp \
   --header "Authorization: Bearer avm_..."
 ```
 
@@ -110,7 +111,7 @@ Cursor / общий JSON-конфиг MCP-клиента:
 {
   "mcpServers": {
     "avari": {
-      "url": "https://cp.avari.dev/mcp",
+      "url": "https://keys.avari.dev/mcp",
       "headers": { "Authorization": "Bearer avm_..." }
     }
   }
@@ -120,7 +121,7 @@ Cursor / общий JSON-конфиг MCP-клиента:
 Проверка через curl (тело — один JSON-RPC объект):
 
 ```bash
-curl -sS https://cp.avari.dev/mcp \
+curl -sS https://keys.avari.dev/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -H "Authorization: Bearer $AVARI_MCP_TOKEN" \
@@ -150,8 +151,8 @@ curl -sS https://cp.avari.dev/mcp \
    `--cp-url http://127.0.0.1:8099`).
 5. В nginx vhost `cp.avari.dev` добавить `location = /mcp` и `location ^~ /agent/`
    из `mcp/ops/nginx/mcp-location.conf`, `nginx -t && systemctl reload nginx`.
-6. Проверить: `curl https://cp.avari.dev/mcp` без токена → 401;
-   `curl https://cp.avari.dev/agent/v1/me` → 404.
+6. Проверить: `curl https://keys.avari.dev/mcp` без токена → 401;
+   `curl https://keys.avari.dev/agent/v1/me` → 404.
 
 Откат: убрать `location = /mcp`, остановить/disable `avari-server-gate-mcp`;
 выключить `mcp.enabled` (management API и agent API начнут отвечать 404).
@@ -234,9 +235,9 @@ Telegram-доставки. Эти же метрики доступны адми�
 
 ## Инструкция для агента (онлайн)
 
-- Публичная страница-инструкция: `https://cp.avari.dev/mcp-guide` (SPA-маршрут
+- Публичная страница-инструкция: `https://keys.avari.dev/mcp-guide` (SPA-маршрут
   Web ЛК, доступен без входа).
-- Текст промпта для агента: `https://cp.avari.dev/mcp-agent-prompt.txt`
+- Текст промпта для агента: `https://keys.avari.dev/mcp-agent-prompt.txt`
   (статический файл из `web/public/mcp-agent-prompt.txt`, копируется в
   `web/dist` при `npm run build`).
 - В блоке «MCP-токен» на `/app/agents`: кнопки «Открыть инструкцию» и
@@ -246,4 +247,5 @@ Telegram-доставки. Эти же метрики доступны адми�
 `web/src/lib/mcpAgentPrompt.ts` (идентичны `web/public/mcp-agent-prompt.txt`,
 синхронность проверяется тестом `web/tests/mcp-guide.test.tsx`). При деплое
 статики убедитесь, что `/mcp-agent-prompt.txt` отдаётся как файл, а
-`/mcp-guide` попадает под SPA fallback на `index.html`.
+`/mcp-guide` отдаёт собранный `mcp-guide.html` (отдельные title/OG для превью
+ссылки); для остальных экранов остаётся SPA fallback на `index.html`.

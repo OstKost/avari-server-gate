@@ -330,6 +330,7 @@ func (a *App) selectBootstrapNode(ctx context.Context, tx store.Store, user *sto
 	if err != nil {
 		return nil, errf(500, "INTERNAL_ERROR", "Internal error")
 	}
+	nodes = applyEffectiveNodeList(ctx, tx, nodes)
 	allowAdmin := user.Role == "admin"
 	type cand struct {
 		nw  store.NodeWithCapabilities

@@ -635,8 +635,8 @@ export interface paths {
          *     для offline-узла ставится в очередь; в обоих случаях возвращается `202` и
          *     `operation_id`, профиль переходит в `rotation_pending` до подтверждения.
          *     Ответ всегда `202`, даже если Gate применил операцию синхронно (операция
-         *     может быть уже `applied`). Требует `expected_revision`; расхождение —
-         *     `409 REVISION_CONFLICT`.
+         *     может быть уже `applied`). Требует свежий step-up (`auth_time` ≤ 10 минут) и
+         *     `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
          */
         post: operations["rotateProfile"];
         delete?: never;
@@ -660,7 +660,8 @@ export interface paths {
          *     профиля `revocation_pending`, секрет больше не выдаётся, профиль остаётся
          *     видимым до подтверждения Gate). Возвращает `202` и `operation_id` всегда, даже
          *     если Gate применил операцию синхронно (операция может быть уже `applied`).
-         *     Требует `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
+         *     Требует свежий step-up (`auth_time` ≤ 10 минут) и `expected_revision`; расхождение —
+         *     `409 REVISION_CONFLICT`.
          */
         post: operations["revokeProfile"];
         delete?: never;
@@ -783,6 +784,7 @@ export interface paths {
          * Подтвердить заявку и создать профиль
          * @description Атомарно переводит заявку `pending → accepted` и создаёт профиль с
          *     операцией через те же проверки квот/узлов, что и `POST /v1/profiles`.
+         *     Для заявки на ротацию или отзыв профиля требуется свежий step-up (`auth_time` ≤ 10 минут).
          *     Повторный вызов для уже принятой заявки идемпотентен.
          */
         post: operations["approveMcpAction"];
@@ -1062,8 +1064,10 @@ export interface paths {
          * Список узлов, capabilities, health и отображаемых имён
          * @description Возвращает метаданные узлов и capabilities (`direct`, `cascade_entry`,
          *     `cascade_exit`, `split_enabled`, `admin_only`, `enabled`), health/last_checked,
+         *     `diagnostics` (последняя классификация DPI/ТСПУ/IP и probe-checks, только админ),
          *     а также `gate_exit_id` (mapping на `exit_id` Gate; пустое значение означает
-         *     fallback на `slug`). Внутренние адреса/токены Gate и секреты не возвращаются.
+         *     fallback на `slug`). Внутренние адреса/токены Gate и секреты не возвращаются;
+         *     в `diagnostics.checks` допустимы только клиентские endpoint-цели проб (IP/домен:порт).
          */
         get: operations["adminListNodes"];
         put?: never;
@@ -1097,6 +1101,55 @@ export interface paths {
          *     `expected_revision`; изменение пишется в аудит без секретов.
          */
         patch: operations["adminUpdateNode"];
+        trace?: never;
+    };
+    "/v1/admin/nodes/{node_id}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Детальная диагностика доступности узла (только админ)
+         * @description Возвращает последнюю классификацию недоступности узла и историю probe-проверок.
+         *     `block_type` различает `ip` (IP/порт недоступен со всех точек), `dpi`
+         *     (TCP проходит, TLS/протокол блокируется), `tspu` (блокировка только из РФ —
+         *     RU-точка fails, внешняя/контрольная ok), `service` (Gate/сервис узла не
+         *     отвечает), `none` (доступен) и `unknown` (недостаточно данных). Детали
+         *     доступны только администраторам; пользователи получают только итоговый
+         *     `health` в availability/topology без `block_type` и probe-checks.
+         */
+        get: operations["adminGetNodeDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/nodes/{node_id}/diagnostics/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Запустить внеплановую диагностику доступности узла
+         * @description Только администратор. Обновляет Gate health узла и запускает активные
+         *     TCP/TLS/внешние пробы, затем сохраняет классификацию и пишет аудит
+         *     `node.diagnostics_recheck`. Тело запроса не требуется. Возвращает тот же
+         *     формат, что `GET /v1/admin/nodes/{node_id}/diagnostics`.
+         */
+        post: operations["adminRecheckNodeDiagnostics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/admin/nodes/{node_id}/capabilities": {
@@ -2114,10 +2167,69 @@ export interface components {
             display_name: string;
             /** @example DE */
             country: string;
-            /** @enum {string} */
+            /**
+             * @description Итоговый статус доступности для пользователя. Учитывает Gate health и
+             *     классификацию сетевых/протокольных проб: заблокированный узел отдаётся
+             *     как `unhealthy` без раскрытия `block_type`.
+             * @enum {string}
+             */
             health: "healthy" | "unhealthy" | "unknown";
             /** Format: date-time */
             last_checked?: string | null;
+        };
+        ProbeCheck: {
+            /** @example ru-mts */
+            vantage: string;
+            /** @enum {string} */
+            vantage_kind: "control" | "ru" | "global";
+            /** @enum {string} */
+            layer: "gate" | "tcp" | "tls" | "protocol" | "sensor";
+            /** @example 192.0.2.11:8443 */
+            target: string;
+            /** @example hy2 */
+            protocol?: string;
+            /** @enum {string} */
+            outcome: "ok" | "timeout" | "reset" | "refused" | "blocked" | "error";
+            /** @example tls_connection_reset */
+            error_class?: string;
+            /** @example 42 */
+            latency_ms?: number;
+            /** Format: date-time */
+            checked_at: string;
+        };
+        NodeDiagnostic: {
+            /** @enum {string} */
+            verdict: "available" | "blocked" | "degraded" | "unknown";
+            /**
+             * @description `ip` — IP/порт недоступен со всех точек; `dpi` — TCP устанавливается,
+             *     но TLS/протокол блокируется; `tspu` — блокировка наблюдается только из РФ;
+             *     `service` — сеть доступна, но Gate/сервис узла не отвечает; `none` — доступен.
+             * @enum {string}
+             */
+            block_type: "none" | "ip" | "dpi" | "tspu" | "service" | "unknown";
+            summary: string;
+            /** @enum {string} */
+            confidence: "low" | "medium" | "high";
+            /** Format: date-time */
+            checked_at?: string | null;
+            /** @description Последняя проверка старше `diagnostics.stale_after_seconds`. */
+            stale: boolean;
+            /**
+             * @description Итоговый статус для пользователей (без деталей блокировки).
+             * @enum {string}
+             */
+            effective_health: "healthy" | "unhealthy" | "unknown";
+            checks: components["schemas"]["ProbeCheck"][];
+            /** Format: uuid */
+            run_id?: string;
+            /** @enum {string} */
+            source?: "auto" | "manual" | "ingest";
+        };
+        NodeDiagnosticsResponse: {
+            /** Format: uuid */
+            node_id: string;
+            diagnostic: components["schemas"]["NodeDiagnostic"];
+            history: components["schemas"]["NodeDiagnostic"][];
         };
         DirectAvailability: {
             available: boolean;
@@ -2387,6 +2499,7 @@ export interface components {
              */
             monthly_cost_lmt?: number;
             health: components["schemas"]["NodeHealth"];
+            diagnostics?: components["schemas"]["NodeDiagnostic"];
             capabilities: components["schemas"]["NodeCapability"][];
             revision: number;
             /** Format: date-time */
@@ -4787,6 +4900,58 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    adminGetNodeDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab5 */
+                node_id: components["parameters"]["NodeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Последняя диагностика и история проверок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDiagnosticsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminRecheckNodeDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab5 */
+                node_id: components["parameters"]["NodeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Диагностика выполнена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDiagnosticsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     adminPutNodeCapabilities: {

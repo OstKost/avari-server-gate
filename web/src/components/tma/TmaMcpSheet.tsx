@@ -5,11 +5,15 @@ import { isApiError } from '../../api/errors';
 import type { MCPAction, MCPToken, MCPTokenCreatedResponse } from '../../api/types';
 import { Badge, Btn, ErrorBanner, Icon, NoticeBox, Sheet, Spinner, copyToClipboard, showToast } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
-import { MCP_AGENT_PROMPT } from '../../lib/mcpAgentPrompt';
+import { buildMcpAgentPrompt } from '../../lib/mcpAgentPrompt';
+import { mcpUrl, siteOrigin } from '../../lib/publicUrls';
+import { ConfirmDialog } from '../ui';
 
 export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { api } = useAuth();
   const { runWithStepUp } = useStepUp();
+  const MCP_URL = mcpUrl();
+  const prompt = buildMcpAgentPrompt(siteOrigin());
   const [tokens, setTokens] = useState<MCPToken[]>([]);
   const [actions, setActions] = useState<MCPAction[]>([]);
   const [loading, setLoading] = useState(false);
@@ -18,6 +22,7 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
   const [created, setCreated] = useState<MCPTokenCreatedResponse | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<MCPToken | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const mountedRef = useRef(true);
@@ -58,14 +63,14 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
     }
     setCreateBusy(true);
     try {
-      const res = await runWithStepUp(() => api.createMcpToken(trimmed), `Создать MCP-токен «${trimmed}»`);
+      const res = await api.createMcpToken(trimmed);
       if (!mountedRef.current) return;
       setCreated(res);
       setName('');
       showToast('MCP-токен создан — сохраните его сейчас', 'key');
       await load();
     } catch (err) {
-      if (mountedRef.current && !(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setCreateError(err);
+      if (mountedRef.current) setCreateError(err);
     } finally {
       if (mountedRef.current) setCreateBusy(false);
     }
@@ -205,7 +210,7 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
               </Btn>
             </div>
             <p className="field__hint">
-              URL сервера: <code>https://cp.avari.dev/mcp</code> · заголовок <code>Authorization: Bearer &lt;токен&gt;</code>
+              URL сервера: <code>{MCP_URL}</code> · заголовок <code>Authorization: Bearer &lt;токен&gt;</code>
             </p>
           </div>
           {createError !== null && <ErrorBanner error={createError} title="Токен не создан:" />}
@@ -257,7 +262,7 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
                       size="sm"
                       icon="trash"
                       busy={busyId === t.id}
-                      onClick={() => void revoke(t.id)}
+                      onClick={() => setRevokeTarget(t)}
                     >
                       Отозвать
                     </Btn>
@@ -280,7 +285,7 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
               size="sm"
               icon="copy"
               onClick={() => {
-                void copyToClipboard(MCP_AGENT_PROMPT, 'Промпт для агента скопирован').then((ok) => {
+                void copyToClipboard(prompt, 'Промпт для агента скопирован').then((ok) => {
                   if (!ok) showToast('Не удалось скопировать промпт', 'alert');
                 });
               }}
@@ -304,6 +309,23 @@ export function TmaMcpSheet({ open, onClose }: { open: boolean; onClose: () => v
           одноразово доступны агенту через MCP resources; в любой момент ключ можно скачать в разделе «Ключи».
         </NoticeBox>
       </div>
+
+      {revokeTarget && (
+        <ConfirmDialog
+          title={`Отозвать MCP-токен «${revokeTarget.name}»?`}
+          danger
+          confirmLabel="Отозвать токен"
+          busy={busyId === revokeTarget.id}
+          onClose={() => setRevokeTarget(null)}
+          onConfirm={() => {
+            const target = revokeTarget;
+            setRevokeTarget(null);
+            void revoke(target.id);
+          }}
+        >
+          <p>Токен сразу перестанет работать, а его ожидающие заявки будут отменены.</p>
+        </ConfirmDialog>
+      )}
     </Sheet>
   );
 }

@@ -346,7 +346,7 @@ func TestJWTRefreshRotationReuseLogout(t *testing.T) {
 		t.Fatalf("missing origin/referer: %d %s", rec.Code, rec.Body.String())
 	}
 	// Referer разрешённого origin допускается
-	ref := map[string]string{"Referer": "https://cp.avari.dev/app", "Cookie": refreshCookieName + "=" + s.Refresh, "X-CSRF-Token": s.CSRF}
+	ref := map[string]string{"Referer": "https://keys.avari.dev/app", "Cookie": refreshCookieName + "=" + s.Refresh, "X-CSRF-Token": s.CSRF}
 	rec = e.request("POST", "/v1/auth/refresh", nil, "", ref)
 	if rec.Code != 200 {
 		t.Fatalf("refresh with referer: %d %s", rec.Code, rec.Body.String())
@@ -800,19 +800,21 @@ func TestLoginRateLimitAndCORSOrigin(t *testing.T) {
 		t.Fatalf("login rate limit: %d %s retry=%q", rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
 	}
 
-	// CORS preflight только для https://cp.avari.dev
-	req, err := http.NewRequest("OPTIONS", "https://cp.avari.dev/v1/profiles", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Origin", "https://cp.avari.dev")
-	req.Header.Set("Access-Control-Request-Method", "POST")
-	rec = e.requestRaw(req)
-	if rec.Code != 204 || rec.Header().Get("Access-Control-Allow-Origin") != "https://cp.avari.dev" {
-		t.Fatalf("preflight allowed: %d %q", rec.Code, rec.Header().Get("Access-Control-Allow-Origin"))
-	}
-	if strings.Contains(rec.Header().Get("Access-Control-Allow-Origin"), "*") {
-		t.Fatal("wildcard CORS forbidden")
+	// CORS preflight только для разрешённых origin приложения (keys + cp).
+	for _, origin := range []string{"https://keys.avari.dev", "https://cp.avari.dev"} {
+		req, err := http.NewRequest("OPTIONS", origin+"/v1/profiles", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		rec = e.requestRaw(req)
+		if rec.Code != 204 || rec.Header().Get("Access-Control-Allow-Origin") != origin {
+			t.Fatalf("preflight allowed %s: %d %q", origin, rec.Code, rec.Header().Get("Access-Control-Allow-Origin"))
+		}
+		if strings.Contains(rec.Header().Get("Access-Control-Allow-Origin"), "*") {
+			t.Fatal("wildcard CORS forbidden")
+		}
 	}
 	badReq, err := http.NewRequest("OPTIONS", "https://cp.avari.dev/v1/profiles", nil)
 	if err != nil {

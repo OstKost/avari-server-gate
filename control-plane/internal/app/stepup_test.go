@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -56,6 +57,7 @@ func (e *testEnv) verifyStepUpCode(s *session, challengeID, code string) *httpte
 func TestStepUpOTPDirectCodeFlowAndWindow(t *testing.T) {
 	e := newEnv(t)
 	e.cfg.MCP.Enabled = true
+	e.cfg.TelegramBot.Username = "AvariKeysBot"
 	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 100))
 	s, u := e.seedTelegramUser("otp_user", "EXAMPLE_ONLY_Password_123", "user", "777000111")
 	if u.TelegramUserID == nil || *u.TelegramUserID != "777000111" {
@@ -64,18 +66,33 @@ func TestStepUpOTPDirectCodeFlowAndWindow(t *testing.T) {
 	profileID := e.createAndApply(s, "awg", "direct")
 	e.advance(11 * time.Minute)
 
+	// Просмотр секрета, создание MCP-токена, passkey и привязка Telegram не требуют свежего step-up.
 	rec := e.request("POST", "/v1/profiles/"+profileID+"/secret", nil, s.Access, nil)
-	if rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
-		t.Fatalf("secret without fresh step-up: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != 200 {
+		t.Fatalf("secret without fresh step-up must be allowed: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := e.request("POST", "/v1/profiles/"+profileID+"/rotate", map[string]any{"expected_revision": 1}, s.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
+	rev1 := int64(e.getProfileAs(s.Access, profileID)["revision"].(float64))
+	if rec := e.request("POST", "/v1/me/mcp/tokens", map[string]any{"name": "agent"}, s.Access, nil); rec.Code != 201 {
+		t.Fatalf("mcp token create without fresh step-up must be allowed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/auth/passkey/register/options", map[string]any{"label": "Security key"}, s.Access, nil); rec.Code != 200 {
+		t.Fatalf("passkey register options without fresh step-up must be allowed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/me/telegram/link-code", map[string]any{}, s.Access, nil); rec.Code != 201 {
+		t.Fatalf("telegram link code without fresh step-up must be allowed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.request("POST", "/v1/me/telegram/link-token", map[string]any{}, s.Access, nil); rec.Code != 201 {
+		t.Fatalf("telegram deep link without fresh step-up must be allowed: %d %s", rec.Code, rec.Body.String())
+	}
+	// Ротация и отзыв ключа требуют свежего step-up.
+	if rec := e.request("POST", "/v1/profiles/"+profileID+"/rotate", map[string]any{"expected_revision": rev1}, s.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
 		t.Fatalf("rotate without fresh step-up: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := e.request("POST", "/v1/me/mcp/tokens", map[string]any{"name": "agent"}, s.Access, nil); rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
-		t.Fatalf("mcp token create without fresh step-up: %d %s", rec.Code, rec.Body.String())
+	if rec := e.request("POST", "/v1/profiles/"+profileID+"/revoke", map[string]any{"expected_revision": rev1}, s.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
+		t.Fatalf("revoke without fresh step-up: %d %s", rec.Code, rec.Body.String())
 	}
 
-	challengeID, _ := e.requestStepUpOTP(s, "Показать секрет ключа")
+	challengeID, _ := e.requestStepUpOTP(s, "Отзыв ключа")
 	if len(e.notifier.stepUpCodes) != 1 {
 		t.Fatalf("expected direct telegram step-up message, got %d", len(e.notifier.stepUpCodes))
 	}
@@ -83,7 +100,7 @@ func TestStepUpOTPDirectCodeFlowAndWindow(t *testing.T) {
 	if len(code) != 6 {
 		t.Fatalf("code = %q, want 6 digits", code)
 	}
-	if e.notifier.stepUpSummaries[0] != "Показать секрет ключа" {
+	if e.notifier.stepUpSummaries[0] != "Отзыв ключа" {
 		t.Fatalf("summary = %q", e.notifier.stepUpSummaries[0])
 	}
 	if e.notifier.stepUpChallenges[0] != challengeID {
@@ -122,20 +139,79 @@ func TestStepUpOTPDirectCodeFlowAndWindow(t *testing.T) {
 		t.Fatalf("status after success: %d %s", statusRec.Code, statusRec.Body.String())
 	}
 
-	// Внутри 10-минутного окна секрет доступен без нового подтверждения.
-	rec = e.request("POST", "/v1/profiles/"+profileID+"/secret", nil, s.Access, nil)
-	if rec.Code != 200 {
-		t.Fatalf("secret inside window: %d %s", rec.Code, rec.Body.String())
+	// Свежий step-up открывает ротацию и отзыв.
+	if rec := e.request("POST", "/v1/profiles/"+profileID+"/rotate", map[string]any{"expected_revision": rev1}, s.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 202 {
+		t.Fatalf("rotate with fresh step-up: %d %s", rec.Code, rec.Body.String())
 	}
+	e.processOnce()
+	rev1 = int64(e.getProfileAs(s.Access, profileID)["revision"].(float64))
+	if rec := e.request("POST", "/v1/profiles/"+profileID+"/revoke", map[string]any{"expected_revision": rev1}, s.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 202 {
+		t.Fatalf("revoke with fresh step-up: %d %s", rec.Code, rec.Body.String())
+	}
+	e.processOnce()
+
+	// Внутри 10-минутного окна отзыв проходит без нового подтверждения.
+	profile2 := e.createAndApply(s, "awg", "direct")
+	rev2 := int64(e.getProfileAs(s.Access, profile2)["revision"].(float64))
 	e.advance(9 * time.Minute)
-	rec = e.request("POST", "/v1/profiles/"+profileID+"/secret", nil, s.Access, nil)
-	if rec.Code != 200 {
-		t.Fatalf("secret at 9m inside 10m window: %d %s", rec.Code, rec.Body.String())
+	if rec := e.request("POST", "/v1/profiles/"+profile2+"/revoke", map[string]any{"expected_revision": rev2}, s.Access, map[string]string{"Idempotency-Key": newID()}); rec.Code != 202 {
+		t.Fatalf("revoke at 9m inside 10m window: %d %s", rec.Code, rec.Body.String())
 	}
+	e.processOnce()
+
+	// После 10 минут отзыв снова требует step-up.
+	profile3 := e.createAndApply(s, "awg", "direct")
+	rev3 := int64(e.getProfileAs(s.Access, profile3)["revision"].(float64))
 	e.advance(2 * time.Minute)
-	rec = e.request("POST", "/v1/profiles/"+profileID+"/secret", nil, s.Access, nil)
+	rec = e.request("POST", "/v1/profiles/"+profile3+"/revoke", map[string]any{"expected_revision": rev3}, s.Access, map[string]string{"Idempotency-Key": newID()})
 	if rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
-		t.Fatalf("secret after 10m must require step-up: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("revoke after 10m must require step-up: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMCPActionStepUpForRotateAndRevoke(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.MCP.Enabled = true
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("awg", 100))
+	e.seedUser("mcp_stepup", "EXAMPLE_ONLY_Password_123", "user", "active", "")
+	s := e.login("mcp_stepup", "EXAMPLE_ONLY_Password_123")
+	profileID := e.createAndApply(s, "awg", "direct")
+	rec := e.request("POST", "/v1/me/mcp/tokens", map[string]any{"name": "agent"}, s.Access, nil)
+	if rec.Code != 201 {
+		t.Fatalf("create mcp token: %d %s", rec.Code, rec.Body.String())
+	}
+	raw := decodeBody(t, rec)["token"].(string)
+	e.advance(11 * time.Minute)
+
+	prepare := func(tool, body string) string {
+		e.t.Helper()
+		rec := e.request("POST", "/agent/v1/actions/"+tool, json.RawMessage(body), raw, nil)
+		if rec.Code != 201 && rec.Code != 200 {
+			e.t.Fatalf("prepare %s: %d %s", tool, rec.Code, rec.Body.String())
+		}
+		return decodeBody(e.t, rec)["action_id"].(string)
+	}
+	approve := func(actionID string) *httptest.ResponseRecorder {
+		e.t.Helper()
+		return e.request("POST", "/v1/me/mcp/actions/"+actionID+"/approve", nil, s.Access, nil)
+	}
+
+	// Ротация требует свежего step-up.
+	rotID := prepare("rotate-profile", `{"profile_id":"`+profileID+`","reason":"test"}`)
+	if rec := approve(rotID); rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
+		t.Fatalf("rotate action without fresh step-up: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Экспорт не требует свежего step-up.
+	expID := prepare("export-profile", `{"profile_id":"`+profileID+`"}`)
+	if rec := approve(expID); rec.Code != 200 {
+		t.Fatalf("export action without fresh step-up must be allowed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Отзыв требует свежего step-up.
+	revID := prepare("revoke-profile", `{"profile_id":"`+profileID+`","reason":"test"}`)
+	if rec := approve(revID); rec.Code != 403 || errCode(decodeBody(t, rec)) != "STEP_UP_REQUIRED" {
+		t.Fatalf("revoke action without fresh step-up: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

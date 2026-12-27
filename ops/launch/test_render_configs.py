@@ -97,6 +97,21 @@ class RenderConfigsCP2Test(unittest.TestCase):
         rc.render_nodes(list(secrets["nodes"]))
         return render_dir, secrets
 
+    def test_relay_via_adds_policy_rule_to_exit_ip_through_upstream(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        render_dir = root / "render"
+        secrets = fixture_secrets()
+        secrets["nodes"]["isengard"]["ip"] = "203.0.113.10"
+        catalog = {**CATALOG, "isengard": {**CATALOG["isengard"], "relay_via": "bree"}}
+        rc.configure(secrets=secrets, root=root, render_dir=render_dir, mode="managed", catalog=catalog)
+        rc.render_nodes(["rivendell"])
+        routing = (render_dir / "rivendell" / "rootfs" / "usr/local/sbin/avari-routing-setup").read_text()
+        self.assertIn("ip -4 rule del pref 2090 2>/dev/null || true", routing)
+        self.assertIn("ip -4 rule add to 203.0.113.10/32 lookup 2101 pref 2090", routing)
+        self.assertNotIn("lookup 2102 pref 2090", routing)
+
     def read(self, render_dir, node, path):
         return (render_dir / node / "rootfs" / path.lstrip("/")).read_text()
 

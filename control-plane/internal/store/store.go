@@ -125,6 +125,15 @@ type Store interface {
 	UpdateNodeToken(ctx context.Context, id string, ciphertext []byte, tokenVersion int, now time.Time) error
 	CountNodeProfiles(ctx context.Context, nodeID, protocol string) (int, error)
 
+	// Reachability diagnostics (admin detail; users see only final availability)
+	UpsertNodeDiagnostic(ctx context.Context, d *NodeDiagnostic) error
+	GetNodeDiagnostic(ctx context.Context, nodeID string) (*NodeDiagnostic, error)
+	ListNodeDiagnostics(ctx context.Context) ([]NodeDiagnostic, error)
+	InsertNodeDiagnosticRun(ctx context.Context, r *NodeDiagnosticRun) error
+	ListNodeDiagnosticRuns(ctx context.Context, nodeID string, limit int) ([]NodeDiagnosticRun, error)
+	GetNodeDiagnosticNotifyState(ctx context.Context, nodeID string) (*NodeDiagnosticNotifyState, error)
+	UpsertNodeDiagnosticNotifyState(ctx context.Context, s *NodeDiagnosticNotifyState) error
+
 	// Profiles & credentials
 	CreateProfileBundle(ctx context.Context, p *Profile, c *Credential, op *Operation) error
 	GetProfile(ctx context.Context, id string) (*Profile, error)

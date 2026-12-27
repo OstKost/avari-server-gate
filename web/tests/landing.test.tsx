@@ -4,12 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { EXAMPLE_PASSWORDS, setupHarness } from './helpers';
 
 describe('landing page (/)', () => {
-  it('renders the Avari.Gate landing with login form immediately and switches to registration', async () => {
+  it('renders the Avari Keys landing with login form immediately and switches to registration', async () => {
     const user = userEvent.setup();
     const h = setupHarness();
     h.renderApp('/');
 
     expect(await screen.findByRole('heading', { name: /Свободный интернет/ })).toBeInTheDocument();
+    expect(document.title).toBe('Avari Keys — личный кабинет и ключи доступа');
     expect(screen.getByRole('heading', { name: 'Вход в кабинет' })).toBeInTheDocument();
     expect(document.getElementById('auth')).not.toBeNull();
 
@@ -24,7 +25,7 @@ describe('landing page (/)', () => {
     expect(screen.getByRole('button', { name: 'Отправить заявку' })).toBeInTheDocument();
 
     // FAQ раскрывается
-    const faqQuestion = screen.getByRole('button', { name: /Avari\.Gate — это VPN-приложение/ });
+    const faqQuestion = screen.getByRole('button', { name: /Чем Avari Keys отличается от Avari Gate/ });
     expect(faqQuestion).toHaveAttribute('aria-expanded', 'true');
     await user.click(screen.getByRole('button', { name: /Где хранятся пароли и секреты/ }));
     expect(screen.getAllByText(/POST \/v1\/profiles\/\{id\}\/secret/).length).toBeGreaterThan(0);
@@ -117,7 +118,7 @@ describe('landing page (/)', () => {
     fireEvent.mouseLeave(within(arch).getByRole('button', { name: 'Компьютер — прямой маршрут' }));
 
     // Слайдер сравнения работает как range
-    const range = screen.getByRole('slider', { name: 'Сравнить обычный VPN и Avari.Gate' });
+    const range = screen.getByRole('slider', { name: 'Сравнить обычный VPN и каскад Avari Keys' });
     expect(range).toHaveValue('50');
     fireEvent.change(range, { target: { value: '70' } });
     expect(range).toHaveValue('70');

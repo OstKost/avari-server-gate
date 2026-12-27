@@ -17,6 +17,7 @@ import { Badge, Btn, Chip, CountryFlag, Icon, Meter, NoticeBox, Sheet, countryNa
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { useOperationPolling } from '../../hooks/useOperation';
 import { formatDateTime } from '../../lib/format';
+import { blockTypeLabel, blockTypeTone, nodeEffectiveHealth } from '../../lib/diagnostics';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import { useRouter } from '../../lib/router';
 
@@ -41,8 +42,9 @@ function capToForm(cap: NodeCapability | undefined): CapFormRow {
 }
 
 function nodeHealthView(node: Node): { label: string; tone: 'success' | 'danger' | 'warning' } {
-  if (node.health.state === 'healthy' && node.health.gate_reachable) return { label: 'Здоров', tone: 'success' };
-  if (node.health.state === 'unhealthy' || !node.health.gate_reachable) return { label: 'Недоступен', tone: 'danger' };
+  const effective = nodeEffectiveHealth(node);
+  if (effective === 'healthy' && node.health.gate_reachable) return { label: 'Здоров', tone: 'success' };
+  if (effective === 'unhealthy' || !node.health.gate_reachable) return { label: 'Недоступен', tone: 'danger' };
   return { label: 'Проверка', tone: 'warning' };
 }
 
@@ -408,7 +410,7 @@ export function AdminInfraPage() {
   };
 
   const legacyTitle = path === '/admin/nodes' ? 'Узлы и capabilities' : 'Каскады и активный Exit';
-  const healthyNodes = nodes.filter((n) => n.health.state === 'healthy' && n.health.gate_reachable).length;
+  const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && n.health.gate_reachable).length;
 
   return (
     <AdminLayout
@@ -482,7 +484,7 @@ export function AdminInfraPage() {
                 return (
                   <article
                     key={node.node_id}
-                    className={`card ad-node${node.health.state === 'unhealthy' || !node.health.gate_reachable ? ' ad-node--danger' : node.health.state === 'unknown' ? ' ad-node--warning' : ''}`}
+                    className={`card ad-node${nodeEffectiveHealth(node) === 'unhealthy' || !node.health.gate_reachable ? ' ad-node--danger' : nodeEffectiveHealth(node) === 'unknown' ? ' ad-node--warning' : ''}`}
                     data-testid={`node-${node.slug}`}
                     data-server-art={serverArtSlug(node.display_name) ?? undefined}
                     style={serverArtStyle(node.display_name)}
@@ -512,6 +514,11 @@ export function AdminInfraPage() {
                         <Badge tone={hv.tone} dot>
                           {hv.label}
                         </Badge>
+                        {node.diagnostics && node.diagnostics.block_type !== 'none' && node.diagnostics.block_type !== 'unknown' && (
+                          <Badge tone={blockTypeTone(node.diagnostics.block_type)} dot>
+                            {blockTypeLabel(node.diagnostics.block_type)}
+                          </Badge>
+                        )}
                         {node.admin_only && <Badge tone="info">admin_only</Badge>}
                         {node.billing_exclusive && <Badge tone="gold">эксклюзив</Badge>}
                         {(node.monthly_cost_lmt ?? 0) > 0 && !node.billing_exclusive && <Badge tone="neutral">{node.monthly_cost_lmt} Ł/мес</Badge>}
@@ -596,9 +603,13 @@ export function AdminInfraPage() {
                       </>
                     )}
                     <div className="ad-node__foot">
-                      <span className="ad-node__checked">
-                        проверен {formatDateTime(node.health.last_checked, 'нет данных')}
-                        {node.health.last_error_class ? ` · ${node.health.last_error_class}` : ''}
+                      <span className="ad-node__checked" title={node.diagnostics?.summary || undefined}>
+                        проверен {formatDateTime(node.diagnostics?.checked_at ?? node.health.last_checked, 'нет данных')}
+                        {node.diagnostics?.block_type && node.diagnostics.block_type !== 'none'
+                          ? ` · ${blockTypeLabel(node.diagnostics.block_type)}`
+                          : node.health.last_error_class
+                            ? ` · ${node.health.last_error_class}`
+                            : ''}
                       </span>
                       <span className="row" style={{ gap: 6 }}>
                         <Btn size="sm" variant="secondary" onClick={() => openEdit(node)} disabled={action.busy}>

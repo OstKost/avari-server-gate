@@ -56,7 +56,7 @@ export function parseErrorResponse(body: unknown): ErrorResponse['error'] | null
 }
 
 const CODE_MESSAGES: Partial<Record<ClientErrorCode, string>> = {
-  NETWORK_ERROR: 'Нет связи с Control Plane. Проверьте подключение и повторите попытку.',
+  NETWORK_ERROR: 'Нет связи с сервером Avari Keys. Проверьте подключение и повторите попытку.',
   VALIDATION_ERROR: 'Проверьте правильность заполнения полей.',
   UNAUTHENTICATED: 'Требуется вход.',
   INVALID_CREDENTIALS: 'Неверный логин или пароль.',
@@ -97,7 +97,7 @@ const CODE_MESSAGES: Partial<Record<ClientErrorCode, string>> = {
   MCP_ACTION_EXPIRED: 'Срок действия заявки истёк или токен был отозван. Попросите агента создать заявку заново.',
   MCP_ACTION_CONFLICT: 'Заявка уже обработана или её состояние изменилось. Обновите список.',
   MCP_PENDING_LIMIT: 'Слишком много заявок агента в ожидании подтверждения. Подтвердите или отклоните их.',
-  INTERNAL_ERROR: 'Внутренняя ошибка Control Plane.',
+  INTERNAL_ERROR: 'Внутренняя ошибка сервера. Попробуйте повторить действие позже.',
   UNKNOWN: 'Не удалось выполнить запрос.',
 };
 

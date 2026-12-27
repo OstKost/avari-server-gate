@@ -109,7 +109,7 @@ export async function makePasskeyAttestation(options: PasskeyOptionsResponse): P
   const credential = (await navigator.credentials.create({
     publicKey: {
       challenge: base64UrlToBuffer(String(publicKey.challenge ?? '')),
-      rp: { name: rp.name ?? 'Avari Control Plane', id: rp.id },
+      rp: { name: rp.name ?? 'Avari Keys', id: rp.id },
       user: {
         id: base64UrlToBuffer(user.id),
         name: user.name,

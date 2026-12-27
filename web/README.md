@@ -1,6 +1,6 @@
-# Avari Control Plane — Web + Telegram Mini App (wave 1 frontend, обновление wave 2)
+# Avari Keys — Web + Telegram Mini App
 
-Фронтенд Control Plane Avari Server Gate: веб-онбординг `https://cp.avari.dev/start`, веб-кабинет с профилями/QR/секретами, Telegram Mini App и админ-панель. Работает на мок-версии Control Plane (фикстуры, без реального CP) и готов к подключению к реальному API по контракту `api/control-plane.openapi.yaml`.
+Пользовательский интерфейс Avari Server Gate: `https://keys.avari.dev` (основной публичный адрес) и `https://cp.avari.dev` (второй адрес того же приложения; на нём доступны passkey). Бренд для пользователей — **Avari Keys**; Avari Gate — отдельное приложение-клиент. Веб-онбординг, кабинет с ключами/QR/секретами, Telegram Mini App и админ-панель. Работает на мок-версии Control Plane (фикстуры, без реального CP) и готов к подключению к реальному API по контракту `api/control-plane.openapi.yaml`.
 
 > Все значения в фикстурах, тестах и примерах — фиктивные (`EXAMPLE_ONLY_...`). Реальных секретов, токенов, ключей и адресов узлов в репозитории нет. Секреты профилей в браузере не сохраняются: только память вкладки и очистка при закрытии карточки.
 
@@ -29,7 +29,7 @@ web/
     pages/                   # Start, Login, Forgot, Reset, Cabinet, Profile, Security, Tma, admin/*
     hooks/                   # useOperationPolling, useAdminAction
     styles.css               # собственная тема (light/dark), системные шрифты
-  tests/                     # 10 файлов, 67 тестов
+  tests/                     # 20 файлов, 101 тест
 ```
 
 ## Запуск
@@ -42,13 +42,13 @@ npm install
 npm run generate:api   # опционально: перегенерировать клиент из ../api/control-plane.openapi.yaml
 npm run dev            # http://localhost:5173 — Vite + mock CP на том же origin
 npm run mock           # опционально: standalone mock CP на http://127.0.0.1:8787
-npm test               # Vitest + RTL (10 файлов, 67 тестов)
-npm run build          # tsc --noEmit + vite build → dist/
+npm test               # Vitest + RTL (20 файлов, 101 тест)
+npm run build          # tsc --noEmit + vite build + статические index.html/mcp-guide.html → dist/
 npm run preview        # http://localhost:4173 — статика dist/ + тот же mock CP middleware
 ```
 
 - `typescript` закреплён на `5.9.x`: `openapi-typescript@7` использует TypeScript Compiler API 5.x.
-- Прод-сборка (`npm run build`) не содержит mock-рантайма: `dist/` ожидает реальный CP на том же origin (`https://cp.avari.dev`). `vite preview` удобен для локальной демонстрации, т.к. плагин поднимает mock на том же origin.
+- Прод-сборка (`npm run build`) не содержит mock-рантайма: `dist/` ожидает реальный CP на том же origin (`https://keys.avari.dev` или `https://cp.avari.dev`). `node scripts/generate-static-pages.mjs` после Vite собирает `dist/mcp-guide.html` с отдельными title/OG и проверяет наличие иконок, manifest и OG-картинок. `vite preview` удобен для локальной демонстрации, т.к. плагин поднимает mock на том же origin.
 - `VITE_API_BASE_URL` — опциональный базовый URL API (по умолчанию same-origin `''`). Для реального CP рекомендуется same-origin за reverse proxy, чтобы refresh cookie (`Path=/v1/auth`) работала без CORS.
 - `VITE_MOCK=1` включает dev-подсказки mock-режима (например, кнопки имитации Telegram initData на `/tma`) в собранном бандле: `VITE_MOCK=1 npm run build`.
 
@@ -62,7 +62,7 @@ npm run preview        # http://localhost:4173 — статика dist/ + тот
 | `waiting_user` | `EXAMPLE_WAITING_PASS_123` | user, pending_approval (заявка в админке) | — |
 | `rejected_user` | `EXAMPLE_REJECTED_PASS_123` | user, rejected (причина в заявке) | — |
 
-Узлы: `Mirkwood` (RU, direct + cascade entry/split), `Bree` (NL, direct + exit), `Narsil` (US, direct), `Angmar` (SG, direct; mieru 410/500 = 82% ёмкости), `Isengard` (FI, direct + exit, по умолчанию **unhealthy** → каскад degraded «1 Exit»), `Mithlond` (JP, `admin_only`, только админ; не fallback).
+Узлы: `Mirkwood` (RU, direct + cascade entry/split), `Bree` (DE, direct + exit), `Narsil` (NL, direct), `Angmar` (FI, direct; mieru 410/500 = 82% ёмкости), `Isengard` (DE, direct + exit, по умолчанию **unhealthy** → каскад degraded «1 Exit»), `Mithlond` (NL, `admin_only`, только админ; не fallback).
 
 Статусы профилей demo: `active` (Bree/AWG/Direct, Mirkwood/Mieru/Cascade, Narsil/Hy2/Direct), `unavailable` (Isengard/Hy2 — узел недоступен), `revoked`. `provisioning`/`rotation_pending`/`revocation_pending` появляются при создании/ротации/отзыве (в т.ч. отзыв на offline-узле остаётся `revocation_pending` до возврата узла). Отозванные/недоступные профили остаются в списке.
 
@@ -133,10 +133,12 @@ TMA:
 ## Безопасность и заголовки
 
 - **Access JWT** — только в памяти React (ref), передаётся `Authorization: Bearer`, не в `localStorage`/`sessionStorage`/cookie/URL. **Refresh** — только `HttpOnly; Secure; SameSite=Lax` cookie `avari_refresh` (`Path=/v1/auth`), `credentials: include`. `POST /v1/auth/refresh` и `/logout` отправляют `X-CSRF-Token`; при 401 выполняется один single-flight refresh и повтор исходного запроса; при неудачном refresh сессия очищается и показывается «Сессия истекла».
-- **CSRF**: клиент берёт токен из памяти (из `SessionResponse.csrf_token`) или из не-HttpOnly cookie `avari_csrf` (если CP её выставляет) — см. вопрос по OpenAPI ниже. Mock выставляет обе cookie и проверяет `X-CSRF-Token` + разрешённый `Origin` (`https://cp.avari.dev`, localhost для dev).
+- **CSRF**: клиент берёт токен из памяти (из `SessionResponse.csrf_token`) или из не-HttpOnly cookie `avari_csrf` (если CP её выставляет) — см. вопрос по OpenAPI ниже. Mock выставляет обе cookie и проверяет `X-CSRF-Token` + разрешённый `Origin` (`https://keys.avari.dev`, `https://cp.avari.dev`, localhost для dev). Cookie остаются host-only: сессии на keys и cp независимые.
+- **Passkey**: WebAuthn RP ID привязан к `cp.avari.dev`; на `keys.avari.dev` кнопки входа/добавления passkey скрыты с подсказкой. Вход по паролю и через Telegram работает на обоих адресах. Ссылки MCP и подписи хоста строятся от текущего origin (`src/lib/publicUrls.ts`).
 - **Idempotency-Key** генерируется один раз на логическую мутацию (`crypto.randomUUID()`) и переиспользуется при повторе после refresh. Секрет запрашивается только `POST /v1/profiles/{id}/secret` без тела — не попадает в URL/логи/историю.
 - **CSP** (`src/security/csp.ts`, прод): `default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`. Единственный сторонний origin — официальный Telegram SDK; QR-библиотека и шрифты локальные. В прод-сборке CSP и `Referrer-Policy: no-referrer` инжектятся в `dist/index.html` как `<meta>`; Vite preview отдаёт их HTTP-заголовками; `public/_headers` содержит статические заголовки; dev-режим Vite добавляет `'unsafe-inline'`/`ws:` только для React Refresh/HMR (внешние источники те же).
 - `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Permissions-Policy` — в `SECURITY_HEADERS` и `_headers`.
+- Готовый шаблон vhost для `https://keys.avari.dev` (та же статика `/var/www/avari-cp-web`, API и MCP): `control-plane/ops/nginx/keys.avari.dev.conf`. Для превью `/mcp-guide` nginx должен отдавать `/mcp-guide.html` по точному location (см. шаблон); SPA fallback остаётся для остальных экранов.
 - Рекомендуемый nginx-сниппет для `https://cp.avari.dev` (vhost CP уже терминирует TLS):
 
 ```nginx
@@ -155,7 +157,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 
 1. **CSRF cookie `avari_csrf`.** Контракт фиксирует non-HttpOnly cookie `avari_csrf` (`Secure; SameSite=Lax; Path=/`, double-submit), её установку на login/passkey login verify/telegram initdata/refresh и очистку на logout/reuse-detection/invalid refresh. Клиент по-прежнему читает токен из памяти или cookie; mock выставляет обе cookie.
 2. **`Idempotency-Key`.** Контракт перечисляет обязательные мутации и исключения (`POST /v1/auth/step-up`, passkey options/verify, `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{id}/secret`, опционально `DELETE /v1/me/telegram`); `POST /v1/admin/users/{id}/reset-code` валидирует ключ, но не кэширует/не реплеит тело с одноразовым кодом. Клиент шлёт ключ только туда, где он обязателен/осмыслен.
-3. **Passkey step-up.** Отдельный endpoint не нужен: используется challenge из `POST /v1/auth/passkey/login/options`; UI step-up использует Telegram-кнопку/код, пароль и passkey (fallback), mock поддерживает все методы и `STEP_UP_REQUIRED` для защищённых пользовательских действий.
+3. **Passkey step-up.** Отдельный endpoint не нужен: используется challenge из `POST /v1/auth/passkey/login/options`; UI step-up использует Telegram-кнопку/код, пароль и passkey (fallback), mock поддерживает все методы и `STEP_UP_REQUIRED` для ротации и отзыва пользовательских ключей.
 4. **Bootstrap в админ-списке и статус `pending`.** `RegistrationRequest` содержит опциональный `bootstrap`; `BootstrapProvisioning.status` включает `not_started` для pending, `awaiting_node` для approved без узла/профиля, `failed` для rejected. Mock отдаёт поле в `/v1/admin/registrations` и зеркалит нормализацию CP; UI использует его для статуса и retry, с fallback на прежнее поведение без поля.
 5. **`telegram_user_id` и `TELEGRAM_NOT_LINKED`.** Контакт из регистрации не подтверждает личность и не даёт TMA-входа до link-code; `DELETE /v1/me/telegram` без привязки → `409 TELEGRAM_NOT_LINKED` (код добавлен в `ErrorCode`).
 6. **Прочие уточнения.** `CascadeSwitchResponse` остаётся `{operation_id, protocol, accepted_at}` без `status` (клиент опрашивает `GET /v1/operations/{id}`); `ErrorResponse.error.details` — JSON-объект или `null`; IDOR разделён на `403 FORBIDDEN` для чужого существующего и `404` для несуществующего; узел/профиль — `healthy|unhealthy|unknown` и `unavailable` соответственно; `gate_exit_id` добавлен в контракт и клиент.
@@ -170,16 +172,16 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 ## Подключение к реальному CP
 
 Что нужно сделать при интеграции (код менять почти не требуется):
-1. Собрать `npm run build` и раздать `web/dist` на `https://cp.avari.dev` (nginx: SPA fallback, security-заголовки выше).
-2. Проксировать `/v1/` (и `/healthz`, `/readyz`) на CP backend `127.0.0.1:8099` на том же origin; `VITE_API_BASE_URL` оставить пустым (same-origin).
-3. Убедиться, что CP выставляет refresh cookie `avari_refresh` (`HttpOnly; Secure; SameSite=Lax; Path=/v1/auth`) и non-HttpOnly `avari_csrf` (`Secure; SameSite=Lax; Path=/`, double-submit), разрешает Origin `https://cp.avari.dev` и возвращает `Cache-Control: no-store` на `/v1/auth/login|refresh|step-up`, `/v1/profiles/{id}/secret`, `/v1/admin/users/{id}/reset-code`, `/v1/me/telegram/link-code`.
-4. Зарегистрировать Telegram Mini App (BotFather) на URL `https://cp.avari.dev/tma` (или подключить TMA-режим на том же пути через menu button); CSP уже разрешает `https://telegram.org`. Серверная проверка `initData` — HMAC-SHA256, свежесть ≤ 15 минут, `user.id`, `query_id`.
+1. Собрать `npm run build` и раздать `web/dist` на `https://keys.avari.dev` и `https://cp.avari.dev` (nginx: SPA fallback, `/mcp-guide` → `/mcp-guide.html`, статические файлы без SPA-fallback, security-заголовки выше).
+2. Проксировать `/v1/` (и `/healthz`, `/readyz`), `/mcp` на CP/MCP backend на обоих адресах; `VITE_API_BASE_URL` оставить пустым (same-origin).
+3. Убедиться, что CP выставляет refresh cookie `avari_refresh` (`HttpOnly; Secure; SameSite=Lax; Path=/v1/auth`) и non-HttpOnly `avari_csrf` (`Secure; SameSite=Lax; Path=/`, double-submit), разрешает Origins `https://keys.avari.dev` и `https://cp.avari.dev` и возвращает `Cache-Control: no-store` на `/v1/auth/login|refresh|step-up`, `/v1/profiles/{id}/secret`, `/v1/admin/users/{id}/reset-code`, `/v1/me/telegram/link-code`. Cookie не ставятся с `Domain=.avari.dev`.
+4. Зарегистрировать Telegram Mini App (BotFather) на URL выбранного хоста (например, `https://keys.avari.dev/tma`); CSP уже разрешает `https://telegram.org`. Серверная проверка `initData` — HMAC-SHA256, свежесть ≤ 15 минут, `user.id`, `query_id`.
 5. Отключить mock: в прод-сборке middleware не используется; не задавать `VITE_MOCK`.
 6. Проверить CORS/Origin: same-origin предпочтителен; access JWT не в cookie.
 
 ## Тесты и сборка
 
-`npm test` — 10 файлов, 67 тестов (Vitest + RTL):
+`npm test` — 20 файлов, 101 тест (Vitest + RTL):
 - `mock-server.test.ts` — cookie/CSRF/refresh rotation/reuse detection, 429 Retry-After, идемпотентность, `202` + polling операций, секрет только POST + `no-store` и 409/503, IDOR, RBAC, Mithlond, availability (degraded 1 Exit / нет Entry / gate unknown), onboarding approve/reject/bootstrap awaiting_node/not_started/failed, bootstrap в админ-списке, Telegram initData/привязка, passkey, восстановление пароля, админ-узлы/каскады/аудит.
 - `auth.test.tsx` — формы входа, ошибка неверных данных, passkey, 401 → refresh → retry, истёкшая сессия, logout, pending→APPROVAL_REQUIRED, forgot/reset.
 - `onboarding.test.tsx` — валидация регистрации, polling `pending → approved/rejected` (причина), bootstrap `provisioning → ready`, «Ожидает доступный узел» без частичных записей, остановка polling после отказа, inline QR/`.conf`/`vpn://` при готовности.
@@ -191,7 +193,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 - `security.test.tsx` — passkey add/delete, отвязка Telegram.
 - `csp-security.test.ts` — CSP/Referrer-Policy/заголовки, только `https://telegram.org` как внешний источник, сгенерированный клиент не редактировался, фикстуры/секреты только `EXAMPLE_*`, в состоянии mock нет секретов.
 
-Результаты прогонов (зафиксированы в отчёте воркера): `npm test` — 10 файлов / 67 тестов passed; `npm run build` — успешно (`tsc --noEmit` + `vite build`), в `dist/index.html` присутствуют CSP и Referrer-Policy мета.
+Результаты прогонов (зафиксированы в отчёте воркера): `npm test` — 20 файлов / 101 тест passed; `npm run build` — успешно (`tsc --noEmit` + `vite build` + `generate-static-pages`), в `dist/index.html` и `dist/mcp-guide.html` присутствуют CSP, title/description/OG и Referrer-Policy мета.
 
 ### Ограничения / что не входит
 

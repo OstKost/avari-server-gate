@@ -3,10 +3,12 @@ import { useAuth } from '../auth/AuthContext';
 import { AppLayout } from '../components/AppLayout';
 import { Button, ErrorBanner, Field, Notice } from '../components/ui';
 import { Link, Navigate, useRouter } from '../lib/router';
+import { PASSKEY_ORIGIN, passkeysAvailableOnHost } from '../lib/publicUrls';
 
 export function LoginPage() {
   const { api, status, user, login, loginWithPasskey, loginWithTelegramSession, expiredNotice, clearExpiredNotice } = useAuth();
   const { navigate } = useRouter();
+  const passkeysAvailable = passkeysAvailableOnHost();
   const [loginName, setLoginName] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -109,8 +111,8 @@ export function LoginPage() {
         <div className="card">
           <h1>Вход в кабинет</h1>
           <p className="muted">
-            Веб-аккаунт Control Plane не зависит от Telegram. Администратор также входит здесь по логину и паролю или
-            passkey.
+            Аккаунт Avari Keys не зависит от Telegram. Администратор также входит здесь по логину и паролю
+            {passkeysAvailable ? ' или passkey' : ''}.
           </p>
           {expiredNotice && (
             <Notice tone="warning" title="Сессия истекла">
@@ -145,13 +147,21 @@ export function LoginPage() {
               <Button type="submit" busy={busy} disabled={passkeyBusy}>
                 Войти
               </Button>
-              <Button variant="secondary" onClick={() => void handlePasskey()} busy={passkeyBusy} disabled={busy || tgBusy}>
-                Войти по passkey
-              </Button>
+              {passkeysAvailable && (
+                <Button variant="secondary" onClick={() => void handlePasskey()} busy={passkeyBusy} disabled={busy || tgBusy}>
+                  Войти по passkey
+                </Button>
+              )}
               <Button variant="secondary" onClick={() => void handleTelegramLogin()} busy={tgBusy} disabled={busy || passkeyBusy}>
                 Войти через Telegram
               </Button>
             </div>
+            {!passkeysAvailable && (
+              <p className="muted small" style={{ marginBottom: 0 }}>
+                Вход по passkey доступен на{' '}
+                <a href={`${PASSKEY_ORIGIN}/login`}>cp.avari.dev</a>.
+              </p>
+            )}
           </form>
           {tgWaiting && (
             <Notice tone="info" title="Подтвердите вход в Telegram">

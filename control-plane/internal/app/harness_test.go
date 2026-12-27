@@ -88,9 +88,9 @@ func newEnv(t *testing.T) *testEnv {
 	cfg.ListenAddr = "127.0.0.1:0"
 	cfg.DBPath = ":memory:"
 	cfg.PublicBaseURL = "https://cp.avari.dev"
-	cfg.AllowedOrigins = []string{"https://cp.avari.dev"}
+	cfg.AllowedOrigins = []string{"https://keys.avari.dev", "https://cp.avari.dev"}
 	cfg.WebAuthnRPID = "cp.avari.dev"
-	cfg.WebAuthnRPName = "Avari Control Plane"
+	cfg.WebAuthnRPName = "Avari Keys"
 	cfg.TelegramBotToken = "EXAMPLE_FAKE_BOT_TOKEN"
 	cfg.JWTKey = []byte("EXAMPLE_ONLY_JWT_KEY_FOR_TESTS_0123456789")
 	cfg.Argon2 = config.Argon2Config{MemoryKiB: 8 * 1024, Iterations: 1, Parallelism: 1}

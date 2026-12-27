@@ -58,11 +58,12 @@ info:
     - Административные критические мутации (одобрение/отклонение заявок, смена ролей и
       квот, изменение узлов и capabilities, ручной switch Exit, выдача кода сброса)
       требуют step-up: `auth_time` в access JWT не старше 10 минут и явное подтверждение
-      `confirm: true` в теле запроса. Критические пользовательские действия (секрет/экспорт,
-      ротация/отзыв ключа, привязка Telegram/passkey/MCP-токена) также требуют `auth_time`
-      не старше 10 минут. Подтверждение выполняется через `POST /v1/auth/step-up`
-      (кнопка/код Telegram-бота, пароль или passkey) и выдаёт новый access JWT.
-      Иначе `403 STEP_UP_REQUIRED`.
+      `confirm: true` в теле запроса. Из пользовательских действий step-up требуют ротация
+      и отзыв ключа/профиля (включая подтверждение заявки агента на ротацию или отзыв).
+      Просмотр секрета, создание профиля/MCP-токена, passkey/Telegram-привязка и экспорт
+      выполняются без step-up. Подтверждение выполняется через `POST /v1/auth/step-up`
+      (кнопка/код Telegram-бота, пароль или passkey) и выдаёт новый access JWT. Иначе
+      `403 STEP_UP_REQUIRED`.
     - Rate limiting по IP/учётной записи/Telegram ID возвращает `429 RATE_LIMITED` с
       заголовком `Retry-After`. Лимит pending-заявок также возвращает
       `429 RATE_LIMITED` + `Retry-After` (отдельный код не вводится).
@@ -1127,8 +1128,8 @@ paths:
         для offline-узла ставится в очередь; в обоих случаях возвращается `202` и
         `operation_id`, профиль переходит в `rotation_pending` до подтверждения.
         Ответ всегда `202`, даже если Gate применил операцию синхронно (операция
-        может быть уже `applied`). Требует `expected_revision`; расхождение —
-        `409 REVISION_CONFLICT`.
+        может быть уже `applied`). Требует свежий step-up (`auth_time` ≤ 10 минут) и
+        `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
       operationId: rotateProfile
       security:
         - bearerAuth: []
@@ -1183,7 +1184,8 @@ paths:
         профиля `revocation_pending`, секрет больше не выдаётся, профиль остаётся
         видимым до подтверждения Gate). Возвращает `202` и `operation_id` всегда, даже
         если Gate применил операцию синхронно (операция может быть уже `applied`).
-        Требует `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
+        Требует свежий step-up (`auth_time` ≤ 10 минут) и `expected_revision`; расхождение —
+        `409 REVISION_CONFLICT`.
       operationId: revokeProfile
       security:
         - bearerAuth: []
@@ -1419,6 +1421,7 @@ paths:
       description: |
         Атомарно переводит заявку `pending → accepted` и создаёт профиль с
         операцией через те же проверки квот/узлов, что и `POST /v1/profiles`.
+        Для заявки на ротацию или отзыв профиля требуется свежий step-up (`auth_time` ≤ 10 минут).
         Повторный вызов для уже принятой заявки идемпотентен.
       operationId: approveMcpAction
       security:
@@ -1973,8 +1976,10 @@ paths:
       description: |
         Возвращает метаданные узлов и capabilities (`direct`, `cascade_entry`,
         `cascade_exit`, `split_enabled`, `admin_only`, `enabled`), health/last_checked,
+        `diagnostics` (последняя классификация DPI/ТСПУ/IP и probe-checks, только админ),
         а также `gate_exit_id` (mapping на `exit_id` Gate; пустое значение означает
-        fallback на `slug`). Внутренние адреса/токены Gate и секреты не возвращаются.
+        fallback на `slug`). Внутренние адреса/токены Gate и секреты не возвращаются;
+        в `diagnostics.checks` допустимы только клиентские endpoint-цели проб (IP/домен:порт).
       operationId: adminListNodes
       security:
         - bearerAuth: []
@@ -2055,6 +2060,64 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+
+  /v1/admin/nodes/{node_id}/diagnostics:
+    get:
+      tags: [AdminNodes]
+      summary: Детальная диагностика доступности узла (только админ)
+      description: |
+        Возвращает последнюю классификацию недоступности узла и историю probe-проверок.
+        `block_type` различает `ip` (IP/порт недоступен со всех точек), `dpi`
+        (TCP проходит, TLS/протокол блокируется), `tspu` (блокировка только из РФ —
+        RU-точка fails, внешняя/контрольная ok), `service` (Gate/сервис узла не
+        отвечает), `none` (доступен) и `unknown` (недостаточно данных). Детали
+        доступны только администраторам; пользователи получают только итоговый
+        `health` в availability/topology без `block_type` и probe-checks.
+      operationId: adminGetNodeDiagnostics
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      responses:
+        '200':
+          description: Последняя диагностика и история проверок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDiagnosticsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/nodes/{node_id}/diagnostics/recheck:
+    post:
+      tags: [AdminNodes]
+      summary: Запустить внеплановую диагностику доступности узла
+      description: |
+        Только администратор. Обновляет Gate health узла и запускает активные
+        TCP/TLS/внешние пробы, затем сохраняет классификацию и пишет аудит
+        `node.diagnostics_recheck`. Тело запроса не требуется. Возвращает тот же
+        формат, что `GET /v1/admin/nodes/{node_id}/diagnostics`.
+      operationId: adminRecheckNodeDiagnostics
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      responses:
+        '200':
+          description: Диагностика выполнена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeDiagnosticsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /v1/admin/nodes/{node_id}/capabilities:
     put:
@@ -4153,9 +4216,97 @@ components:
         health:
           type: string
           enum: [healthy, unhealthy, unknown]
+          description: |
+            Итоговый статус доступности для пользователя. Учитывает Gate health и
+            классификацию сетевых/протокольных проб: заблокированный узел отдаётся
+            как `unhealthy` без раскрытия `block_type`.
         last_checked:
           type: [string, 'null']
           format: date-time
+    ProbeCheck:
+      type: object
+      required: [vantage, vantage_kind, layer, target, outcome, checked_at]
+      properties:
+        vantage:
+          type: string
+          example: ru-mts
+        vantage_kind:
+          type: string
+          enum: [control, ru, global]
+        layer:
+          type: string
+          enum: [gate, tcp, tls, protocol, sensor]
+        target:
+          type: string
+          example: 192.0.2.11:8443
+        protocol:
+          type: string
+          example: hy2
+        outcome:
+          type: string
+          enum: [ok, timeout, reset, refused, blocked, error]
+        error_class:
+          type: string
+          example: tls_connection_reset
+        latency_ms:
+          type: integer
+          minimum: 0
+          example: 42
+        checked_at:
+          type: string
+          format: date-time
+    NodeDiagnostic:
+      type: object
+      required: [verdict, block_type, summary, confidence, stale, effective_health, checks]
+      properties:
+        verdict:
+          type: string
+          enum: [available, blocked, degraded, unknown]
+        block_type:
+          type: string
+          enum: [none, ip, dpi, tspu, service, unknown]
+          description: |
+            `ip` — IP/порт недоступен со всех точек; `dpi` — TCP устанавливается,
+            но TLS/протокол блокируется; `tspu` — блокировка наблюдается только из РФ;
+            `service` — сеть доступна, но Gate/сервис узла не отвечает; `none` — доступен.
+        summary:
+          type: string
+        confidence:
+          type: string
+          enum: [low, medium, high]
+        checked_at:
+          type: [string, 'null']
+          format: date-time
+        stale:
+          type: boolean
+          description: Последняя проверка старше `diagnostics.stale_after_seconds`.
+        effective_health:
+          type: string
+          enum: [healthy, unhealthy, unknown]
+          description: Итоговый статус для пользователей (без деталей блокировки).
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProbeCheck'
+        run_id:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum: [auto, manual, ingest]
+    NodeDiagnosticsResponse:
+      type: object
+      required: [node_id, diagnostic, history]
+      properties:
+        node_id:
+          type: string
+          format: uuid
+        diagnostic:
+          $ref: '#/components/schemas/NodeDiagnostic'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeDiagnostic'
     DirectAvailability:
       type: object
       required: [available, degraded, nodes]
@@ -4589,6 +4740,8 @@ components:
           description: Месячная стоимость сервера в Ł (LMT) для общих серверов.
         health:
           $ref: '#/components/schemas/NodeHealth'
+        diagnostics:
+          $ref: '#/components/schemas/NodeDiagnostic'
         capabilities:
           type: array
           items:

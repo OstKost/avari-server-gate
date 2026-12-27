@@ -23,19 +23,19 @@
 | VLESS + REALITY | прямой narsil | — | ОТКЛЮЧЕНО | Play2Go, Xray удалён, каталог has_vless=false |
 | VLESS + REALITY | прямой bree | — | ОТКЛЮЧЕНО | Play2Go, Xray удалён, каталог has_vless=false |
 | Mieru | прямой fangorn | 203.0.113.13 | PASS | TCP, DNS, HTTPS |
-| Mieru | прямой angmar | 203.0.113.21 | PASS | TCP, DNS, HTTPS |
+| Mieru | прямой angmar | 203.0.113.14 | PASS | TCP, DNS, HTTPS |
 | Mieru | каскад moria → fangorn | 203.0.113.13 | PASS | через relay `awg-bree`, обход маршрута |
-| Mieru | каскад moria → angmar | 203.0.113.21 | PASS | отдельный listener и UID |
+| Mieru | каскад moria → angmar | 203.0.113.14 | PASS | отдельный listener и UID |
 | Hysteria 2 | прямой fangorn | 203.0.113.13 | PASS | клиент Hysteria 2, доверенный сертификат |
-| Hysteria 2 | прямой angmar | 203.0.113.21 | PASS | клиент Hysteria 2, доверенный сертификат |
+| Hysteria 2 | прямой angmar | 203.0.113.14 | PASS | клиент Hysteria 2, доверенный сертификат |
 | Hysteria 2 | каскад moria → fangorn | 203.0.113.13 | PASS | MTU 1400 служебного туннеля |
-| Hysteria 2 | каскад moria → angmar | 203.0.113.21 | PASS | MTU 1400 служебного туннеля |
+| Hysteria 2 | каскад moria → angmar | 203.0.113.14 | PASS | MTU 1400 служебного туннеля |
 | AmneziaWG | прямой fangorn | 203.0.113.13 | PASS | handshake, HTTPS в netns |
-| AmneziaWG | прямой angmar | 203.0.113.21 | PASS | handshake, HTTPS в netns |
+| AmneziaWG | прямой angmar | 203.0.113.14 | PASS | handshake, HTTPS в netns |
 | AmneziaWG | каскад moria → fangorn | 203.0.113.13 | PASS | через `awg-bree`, MTU 1400 |
-| AmneziaWG | каскад moria → angmar | 203.0.113.21 | PASS | policy routing, NAT |
+| AmneziaWG | каскад moria → angmar | 203.0.113.14 | PASS | policy routing, NAT |
 | VLESS + REALITY | прямой fangorn | 203.0.113.13 | PASS | SNI www.github.com, Xray 25.10.15 |
-| VLESS + REALITY | прямой angmar | 203.0.113.21 | PASS | SNI www.github.com, Xray 25.10.15 |
+| VLESS + REALITY | прямой angmar | 203.0.113.14 | PASS | SNI www.github.com, Xray 25.10.15 |
 
 ## Дополнительные проверки
 

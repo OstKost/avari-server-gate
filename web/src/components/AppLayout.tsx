@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { Link, useRouter } from '../lib/router';
+import { siteHost } from '../lib/publicUrls';
 import { Badge } from './ui';
 import { ThemeSwitch } from '../ds/ui';
 import markUrl from '../ds/assets/avari-mark.svg';
@@ -18,9 +19,9 @@ export function AppLayout({ children, active }: { children: ReactNode; active?: 
           <img className="brand__mark" src={markUrl} alt="" />
           <span className="brand__text">
             <span className="brand__name">
-              Avari<span className="brand__accent">.Gate</span>
+              Avari<span className="brand__accent">.Keys</span>
             </span>
-            <span className="brand__caption">Control Plane</span>
+            <span className="brand__caption">Avari Server Gate</span>
           </span>
         </Link>
         {status === 'authenticated' && user && (
@@ -71,9 +72,9 @@ export function AppLayout({ children, active }: { children: ReactNode; active?: 
       </header>
       <main className="auth-main">{children}</main>
       <footer className="auth-footer">
-        <span>Avari Server Gate · Control Plane</span>
+        <span>Avari Keys · Avari Server Gate</span>
         <ThemeSwitch />
-        <span>https://cp.avari.dev · секреты не хранятся в браузере</span>
+        <span>{siteHost()} · секреты не хранятся в браузере</span>
       </footer>
     </div>
   );

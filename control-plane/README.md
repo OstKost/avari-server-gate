@@ -27,7 +27,9 @@ control-plane/
   internal/store/sqlite/     SQLite WAL-реализация репозитория, включая MCP-токены и заявки
   internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, outbox-воркер,
                              reconcile, health-loop, passkey, админ-API, Bot API, MCP API, аудит,
-                             billing (баланс Ł/LMT, дневные списания, пополнения, реквизиты) и usage poller
+                             billing (баланс Ł/LMT, дневные списания, пополнения, реквизиты) и usage poller;
+                             diagnostics*.go — TCP/TLS/внешние пробы, классификация DPI/ТСПУ/IP и
+                             effective health для пользователей
   internal/billing/          чистая формула «Лимит» (basis points, целые Ł, без float)
   internal/testutil/         тестовые векторы WebAuthn (только для тестов)
   ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
@@ -40,14 +42,15 @@ MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/)
 ## Модель данных и статусы
 
 SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
-`0006_mcp_agent.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`0013_node_diagnostic_notifications.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
 `refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
 (`telegram_bot_login_requests`, `telegram_recovery_outbox`, `telegram_admin_notifications`,
 `mcp_tokens`, `mcp_actions`, а также биллинг/трафик (`billing_settings`, `billing_accounts`,
 `billing_transactions`, `billing_plans`, `billing_estimates`, `billing_payment_notices`,
-`usage_counter_state`, `usage_daily`, `usage_node_status`).
+`usage_counter_state`, `usage_daily`, `usage_node_status`, а также диагностика узлов
+`node_diagnostics`, `node_diagnostic_runs`, `node_diagnostic_notify_state`).
 
 - Профиль: `provisioning → active|failed`; `active → unavailable|rotation_pending|revocation_pending`;
   `unavailable → active|rotation_pending|revocation_pending`; `rotation_pending → active|failed`;
@@ -162,10 +165,15 @@ avari-control-plane init --config /etc/avari-control-plane/config.yaml
 - Profiles: `GET/POST /v1/profiles`, `GET /v1/profiles/{id}`, `POST .../rotate|revoke|secret`,
   `GET /v1/operations/{id}`.
 - Admin: registrations list/approve/reject/bootstrap; users list/get/patch/reset-code/revoke-sessions;
-  profiles list; nodes list/get/patch/capabilities; cascades overview/switch; operations; audit.
+  profiles list; nodes list/get/patch/capabilities; nodes diagnostics `GET /v1/admin/nodes/{id}/diagnostics`
+  и ручной recheck `POST /v1/admin/nodes/{id}/diagnostics/recheck` (детально — `docs/DIAGNOSTICS.md`);
+  cascades overview/switch; operations; audit.
+- Диагностика недоступности: `block_type` (`ip|dpi|tspu|service|none`) и история проб только
+  для админов; пользовательские `/v1/availability` и `/v1/public/topology` отдают только итоговый
+  `health` (заблокированный узел → `unhealthy`) без `block_type` и `checks`.
 
-Cookie-эндпоинты (`refresh`, `logout`) требуют `Origin`/`Referer` только `https://cp.avari.dev`
-и `X-CSRF-Token` (double-submit с non-HttpOnly cookie `avari_csrf`); access JWT только
+Cookie-эндпоинты (`refresh`, `logout`) требуют `Origin`/`Referer` только из `allowed_origins`
+(`https://keys.avari.dev` и `https://cp.avari.dev`) и `X-CSRF-Token` (double-submit с non-HttpOnly cookie `avari_csrf`); access JWT только
 `Authorization: Bearer`. `avari_csrf` (`Secure; SameSite=Lax; Path=/`) устанавливается на
 login/passkey login verify/telegram initdata/refresh и очищается на logout/reuse-detection
 и невалидном refresh. CORS без wildcard.

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useAuth } from './auth/AuthContext';
 import { StepUpProvider } from './auth/StepUpContext';
 import { ForbiddenPage } from './components/AdminLayout';
@@ -7,6 +7,7 @@ import { Spinner } from './components/ui';
 import { Snowfall } from './components/Snowfall';
 import { IconSprite, ToastHost } from './ds/ui';
 import { Link, Navigate, matchProfileRoute, useRouter } from './lib/router';
+import { pageTitleFor } from './lib/pageTitle';
 import { AdminAuditPage } from './pages/admin/AdminAuditPage';
 import { AdminBillingPage } from './pages/admin/AdminBillingPage';
 import { AdminCascadesPage } from './pages/admin/AdminCascadesPage';
@@ -78,6 +79,10 @@ function NotFoundPage() {
 
 function AppRoutes() {
   const { path } = useRouter();
+
+  useEffect(() => {
+    document.title = pageTitleFor(path);
+  }, [path]);
 
   if (path === '/mcp-guide') return <McpGuidePage />;
   if (path === '/tma') return <TmaPage />;
@@ -187,7 +192,7 @@ export function AppErrorBoundaryFallback() {
     <div className="page-narrow">
       <div className="card">
         <h1>Что-то пошло не так</h1>
-        <p className="muted">Обновите страницу. Если ошибка повторяется, проверьте соединение с Control Plane.</p>
+        <p className="muted">Обновите страницу. Если ошибка повторяется, проверьте соединение с сервером Avari Keys.</p>
         <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
           Перезагрузить
         </button>

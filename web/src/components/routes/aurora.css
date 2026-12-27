@@ -600,6 +600,76 @@
 }
 
 /* ---------- Desktop tooltips ---------- */
+.ak-aurora .ak-node:focus-visible {
+  outline: 2px solid rgba(124, 196, 255, 0.7);
+  outline-offset: 2px;
+}
+.ak-aurora .ak-server-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  transform: translateX(-50%);
+  z-index: 12;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(124, 196, 255, 0.38);
+  background: #071330;
+  color: #dbeafe;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow:
+    0 12px 26px -14px rgba(0, 0, 0, 0.9),
+    0 0 18px -10px rgba(124, 196, 255, 0.5);
+  pointer-events: none;
+}
+.ak-aurora .ak-server-tip__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.ak-aurora .ak-server-tip__head strong {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ak-text);
+}
+.ak-aurora .ak-server-tip__head .country-flag {
+  margin: 0;
+}
+.ak-aurora .ak-server-tip__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.ak-aurora .ak-server-tip__status .ak-dot {
+  margin-left: 0;
+}
+.ak-aurora .ak-server-tip__status--ok {
+  color: #8fe0a8;
+}
+.ak-aurora .ak-server-tip__status--bad {
+  color: #f0a9a9;
+}
+.ak-aurora .ak-server-tip__status--unk {
+  color: #d3c08f;
+}
+.ak-aurora .ak-server-tip__meta {
+  color: var(--ak-muted);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.ak-aurora--compact .ak-server-tip {
+  bottom: auto;
+  top: calc(100% + 9px);
+}
 .ak-aurora .ak-tip-layer {
   position: absolute;
   inset: 0;

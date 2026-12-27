@@ -84,10 +84,17 @@
      Иконка страны — самостоятельный элемент .country-flag[data-country].
      Поддерживаемые коды легко расширять; для неизвестного кода показывается глобус. */
   const COUNTRY_NAMES = {
-    'Россия': 'RU', 'Нидерланды': 'NL', 'США': 'US', 'Финляндия': 'FI'
+    'Россия': 'RU', 'Нидерланды': 'NL', 'США': 'US', 'Финляндия': 'FI',
+    'Германия': 'DE', 'Чехия': 'CZ', 'Румыния': 'RO', 'Сингапур': 'SG'
   };
-  const COUNTRY_TITLES = { RU: 'Россия', NL: 'Нидерланды', US: 'США', FI: 'Финляндия' };
-  const SERVER_COUNTRY_CODES = { Mirkwood: 'RU', Bree: 'NL', Narsil: 'US', Angmar: 'NL', Isengard: 'FI' };
+  const COUNTRY_TITLES = {
+    RU: 'Россия', NL: 'Нидерланды', US: 'США', FI: 'Финляндия',
+    DE: 'Германия', CZ: 'Чехия', RO: 'Румыния', SG: 'Сингапур'
+  };
+  const SERVER_COUNTRY_CODES = {
+    Mirkwood: 'RU', Bree: 'DE', Fangorn: 'CZ', Narsil: 'NL', Angmar: 'FI',
+    Isengard: 'DE', Dolguldur: 'US', Rivendell: 'RO', Mithlond: 'NL', Entmoot: 'NL'
+  };
 
   function flagMarkup(code) {
     const c = String(code || '').toUpperCase();
@@ -118,6 +125,27 @@
       return '<rect width="24" height="16" fill="#fff"/>'
         + '<rect x="6.8" width="3.8" height="16" fill="#003580"/>'
         + '<rect y="5.9" width="24" height="3.8" fill="#003580"/>';
+    }
+    if (c === 'DE') {
+      return '<rect width="24" height="16" fill="#000"/>'
+        + '<rect y="5.34" width="24" height="5.33" fill="#DD0000"/>'
+        + '<rect y="10.67" width="24" height="5.33" fill="#FFCE00"/>';
+    }
+    if (c === 'CZ') {
+      return '<rect width="24" height="8" fill="#fff"/>'
+        + '<rect y="8" width="24" height="8" fill="#D7141A"/>'
+        + '<path d="M0 0 9.5 8 0 16Z" fill="#11457E"/>';
+    }
+    if (c === 'RO') {
+      return '<rect width="8" height="16" fill="#002B7F"/>'
+        + '<rect x="8" width="8" height="16" fill="#FCD116"/>'
+        + '<rect x="16" width="8" height="16" fill="#CE1126"/>';
+    }
+    if (c === 'SG') {
+      return '<rect width="24" height="16" fill="#fff"/>'
+        + '<rect width="24" height="8" fill="#EF3340"/>'
+        + '<circle cx="5.2" cy="4" r="2.2" fill="#fff"/>'
+        + '<circle cx="6" cy="4" r="1.9" fill="#EF3340"/>';
     }
     return '<rect width="24" height="16" fill="#0d3b4a"/>'
       + '<g fill="none" stroke="#9ad8e8" stroke-width="1.35">'
@@ -152,7 +180,7 @@
 
   function appendCountryText(parent, text) {
     const src = text == null ? '' : String(text);
-    const re = /(Россия|Нидерланды|США|Финляндия|\b(?:RU|NL|US|FI)\b)/g;
+    const re = /(Россия|Нидерланды|США|Финляндия|Германия|Чехия|Румыния|Сингапур|\b(?:RU|NL|US|FI|DE|CZ|RO|SG)\b)/g;
     let last = 0;
     let match;
     while ((match = re.exec(src))) {

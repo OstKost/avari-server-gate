@@ -1,11 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import type { AvailabilityResponse, MeResponse, Profile, ProfileStatus } from '../../api/types';
 import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, NoticeBox, Sheet, ThemeSwitch, countryName, showToast } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
-import { PLACEHOLDER_LOREM } from '../../lib/placeholders';
 import { ConfirmDialog } from '../ui';
 import { SecuritySettings } from '../portal/SecuritySettings';
-import { activeExitFor, cascadeEntryFor, keyStatusView } from '../portal/usePortal';
+import { activeExitFor, cascadeEntryFor, keyServerIssue, keyServerIssueNote, keyStatusViewFor } from '../portal/usePortal';
 import { PROTO_LABEL } from '../portal/names';
 import { profileTechnicalName } from '../portal/SecretSheet';
 
@@ -48,16 +47,17 @@ export function DetailsSheet({
   secretError: unknown;
   retryAfter: number;
 }) {
-  const [confirm, setConfirm] = useState<'rotate' | 'revoke' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'rotate' | 'revoke' | null>(null);
   const [reason, setReason] = useState('');
 
   useEffect(() => {
-    setConfirm(null);
+    setConfirmAction(null);
     setReason('');
   }, [profile?.profile_id]);
 
   if (!profile) return null;
-  const sv = keyStatusView(profile.status);
+  const sv = keyStatusViewFor(profile, availability);
+  const serverIssue = profile.status === 'active' ? keyServerIssue(profile, availability) : null;
   const exit = activeExitFor(availability, profile);
   const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
   const routeText =
@@ -68,8 +68,9 @@ export function DetailsSheet({
     profile.route === 'cascade' && exit
       ? `${countryName(profile.country)} → ${countryName(exit.country)}`
       : countryName(profile.country);
-  const note =
-    profile.status === 'active'
+  const note = serverIssue
+    ? (keyServerIssueNote(profile, availability) ?? `Ключ сейчас не работает: ${serverIssue.message}`)
+    : profile.status === 'active'
       ? 'Активный профиль. Подключение работает в штатном режиме.'
       : profile.status === 'unavailable'
         ? 'Профиль не работает / сервер недоступен. Ключ не отозван автоматически; секрет временно не выдаётся.'
@@ -82,7 +83,7 @@ export function DetailsSheet({
               : profile.status === 'revocation_pending'
                 ? 'Отзыв выполняется — секрет больше не выдаётся до подтверждения Gate.'
                 : 'Создание/изменение профиля завершилось ошибкой.';
-  const canRequestSecret = profile.status === 'active';
+  const canRequestSecret = profile.status === 'active' && !serverIssue;
   const isRevoked = profile.status === 'revoked';
   const isBusy = sv.busy;
 
@@ -106,7 +107,7 @@ export function DetailsSheet({
               disabled={actionBusy || isRevoked || isBusy}
               onClick={() => {
                 setReason('');
-                setConfirm('rotate');
+                setConfirmAction('rotate');
               }}
             >
               Ротация
@@ -116,7 +117,7 @@ export function DetailsSheet({
               disabled={actionBusy || isRevoked || isBusy}
               onClick={() => {
                 setReason('');
-                setConfirm('revoke');
+                setConfirmAction('revoke');
               }}
             >
               Отозвать
@@ -134,9 +135,9 @@ export function DetailsSheet({
         }
       >
         <div className="row row--wrap">
-          <Badge tone={sv.tone} dot title={profile.status}>
+          <Badge tone={sv.tone} dot title={serverIssue ? serverIssue.message : profile.status}>
             {sv.label}
-            <span className="sr-only"> {LEGACY_STATUS[profile.status]}</span>
+            <span className="sr-only"> {serverIssue ? LEGACY_STATUS.unavailable : LEGACY_STATUS[profile.status]}</span>
           </Badge>
           <Chip tone="gold">{PROTO_LABEL[profile.protocol]}</Chip>
           <Chip>{profile.route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
@@ -170,12 +171,14 @@ export function DetailsSheet({
             <strong className="mono xs">{profile.credential_id ?? '—'}</strong>
           </div>
         </div>
-        <NoticeBox tone={profile.status === 'active' ? 'gold' : 'warning'} title={note} icon="info">
+        <NoticeBox tone={profile.status === 'active' && !serverIssue ? 'gold' : 'warning'} title={note} icon="info">
           {profile.status === 'unavailable' && 'Узел недоступен — ключ не отзывается автоматически.'}
+          {serverIssue && 'Сервер недоступен — ключ не отзывается автоматически.'}
         </NoticeBox>
         {!canRequestSecret && (
           <p className="muted small">
             Секрет недоступен в статусе «{profile.status}».
+            {serverIssue ? ` Ключ сейчас не работает: ${serverIssue.message}` : ''}
             {retryAfter > 0 ? ` Повторить можно через ${retryAfter} с.` : ''}
           </p>
         )}
@@ -202,14 +205,14 @@ export function DetailsSheet({
         </div>
       </Sheet>
 
-      {confirm === 'rotate' && (
+      {confirmAction === 'rotate' && (
         <ConfirmDialog
           title="Ротировать ключ?"
           confirmLabel="Ротировать"
           busy={actionBusy}
-          onClose={() => setConfirm(null)}
+          onClose={() => setConfirmAction(null)}
           onConfirm={() => {
-            setConfirm(null);
+            setConfirmAction(null);
             void onRotate(profile);
           }}
         >
@@ -223,15 +226,15 @@ export function DetailsSheet({
         </ConfirmDialog>
       )}
 
-      {confirm === 'revoke' && (
+      {confirmAction === 'revoke' && (
         <ConfirmDialog
           title="Отозвать профиль?"
           confirmLabel="Отозвать"
           danger
           busy={actionBusy}
-          onClose={() => setConfirm(null)}
+          onClose={() => setConfirmAction(null)}
           onConfirm={() => {
-            setConfirm(null);
+            setConfirmAction(null);
             void onRevoke(profile, reason);
           }}
         >
@@ -379,94 +382,6 @@ export function ProfileSheet({
           </Btn>
         </div>
       </div>
-    </Sheet>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Оплата (заглушка, API биллинга отсутствует)                         */
-/* ------------------------------------------------------------------ */
-
-export function PaySheet({
-  open,
-  onClose,
-  user,
-}: {
-  open: boolean;
-  onClose: () => void;
-  user: MeResponse;
-}) {
-  const [amount, setAmount] = useState('444444');
-  const [note, setNote] = useState('');
-  const tariff = user.role === 'admin' ? 'Администратор' : 'Стандарт';
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    showToast('API оплаты ещё не реализован — заявка не отправлена (lorem ipsum 444444)', 'info');
-    onClose();
-  };
-
-  return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title="Оплатить взнос"
-      eyebrow="Оплата"
-      subtitle={`Тариф «${tariff}» · Lorem ipsum 444444`}
-      variant="bottom"
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose}>
-            Отмена
-          </Btn>
-          <Btn variant="primary" type="submit" form="lk-pay-form" icon="check">
-            Отправить на проверку
-          </Btn>
-        </>
-      }
-    >
-      <form className="form-grid" id="lk-pay-form" onSubmit={submit} noValidate>
-        <div className="field">
-          <label className="field__label" htmlFor="lk-pay-amount">
-            Сумма <span className="optional">рекомендуемая — 444444 ₮</span>
-          </label>
-          <div className="lk-pay-field">
-            <input
-              className="input nums"
-              id="lk-pay-amount"
-              name="amount"
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              autoComplete="off"
-            />
-            <span className="lk-pay-field__cur" aria-hidden="true">
-              ₮
-            </span>
-          </div>
-          <p className="field__hint">Поле-заглушка: сумма и реквизиты заданы lorem ipsum / 444444 до подключения биллинга.</p>
-        </div>
-        <div className="field">
-          <label className="field__label" htmlFor="lk-pay-note">
-            Комментарий <span className="optional">необязательно</span>
-          </label>
-          <input
-            className="input"
-            id="lk-pay-note"
-            name="note"
-            type="text"
-            placeholder="Например, перевод СБП в 14:40"
-            maxLength={120}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            autoComplete="off"
-          />
-        </div>
-        <div className="secret-row">
-          <code>Lorem ipsum · +7 (444) 444-44-44</code>
-        </div>
-        <NoticeBox icon="info">{PLACEHOLDER_LOREM}</NoticeBox>
-      </form>
     </Sheet>
   );
 }

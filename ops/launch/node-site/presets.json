@@ -46,10 +46,10 @@
     "slug": "rivendell",
     "photo": "rivendell",
     "name": "Rivendell",
-    "role": "Entry",
-    "role_ru": "Входной узел · основной",
+    "role": "Exit",
+    "role_ru": "Выходной узел",
     "epigraph": "Последний гостеприимный дом",
-    "tagline": "Тихая гавань на входе в сеть.",
+    "tagline": "Тихая гавань на выходе из сети.",
     "motif": "valley",
     "monogram": "R",
     "palette": {
@@ -62,7 +62,7 @@
       "ink": "#F6F0E4",
       "muted": "#A8BCB8"
     },
-    "country": "Россия"
+    "country": "Румыния"
   },
   "Moria": {
     "slug": "moria",

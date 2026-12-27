@@ -6,7 +6,7 @@
   "description": "Avari Server Gate — Control Plane web cabinet + Telegram Mini App (wave 1 frontend)",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/generate-static-pages.mjs",
     "preview": "vite preview",
     "mock": "tsx mock/node-server.ts",
     "test": "vitest run",

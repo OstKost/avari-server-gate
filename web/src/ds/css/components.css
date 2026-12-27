@@ -738,6 +738,11 @@
 .empty strong { color: var(--color-text-primary); font-family: var(--font-display); font-size: 18px; }
 
 /* ---------- Sheets & modals ---------- */
+html.av-sheet-open,
+html.av-sheet-open body {
+  overscroll-behavior: none;
+}
+
 .sheet-root {
   position: fixed;
   inset: 0;
@@ -745,6 +750,7 @@
   display: grid;
   visibility: hidden;
   pointer-events: none;
+  overscroll-behavior: contain;
   transition: visibility 0s linear var(--duration-slow);
 }
 .sheet-root.is-open {
@@ -756,8 +762,9 @@
   position: absolute;
   inset: 0;
   background: var(--color-overlay-backdrop);
-  backdrop-filter: blur(4px);
   opacity: 0;
+  touch-action: none;
+  overscroll-behavior: contain;
   transition: opacity var(--duration-slow) var(--ease-out);
 }
 .sheet-root.is-open .sheet-scrim { opacity: 1; }
@@ -869,6 +876,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   display: grid;
+  grid-auto-rows: max-content;
   gap: 16px;
   align-content: start;
   min-height: 0;

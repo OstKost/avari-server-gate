@@ -43,13 +43,13 @@ function LandingHeader({ onAuth }: { onAuth: (tab: LandingAuthTab) => void }) {
   return (
     <header className="landing-header">
       <div className="landing-wrap landing-header__inner">
-        <Link to="/" className="brand landing-brand" aria-label="Avari.Gate — на главную">
+        <Link to="/" className="brand landing-brand" aria-label="Avari Keys — на главную">
           <img className="brand__mark" src={markUrl} alt="" />
           <span className="brand__text">
             <span className="brand__name">
-              Avari<span className="brand__accent">.Gate</span>
+              Avari<span className="brand__accent">.Keys</span>
             </span>
-            <span className="brand__caption">Control Plane</span>
+            <span className="brand__caption">Avari Server Gate</span>
           </span>
         </Link>
 
@@ -182,12 +182,12 @@ const FEATURES: Array<{
   {
     icon: 'fingerprint',
     title: 'Passkey и Telegram',
-    text: 'Вход по WebAuthn без пароля или через Telegram initData. Привязка аккаунта — по коду из кабинета.',
+    text: 'Вход по логину и паролю или через Telegram initData. Passkey (WebAuthn) доступен на cp.avari.dev; привязка аккаунта — по коду из кабинета.',
   },
   {
     icon: 'send',
     title: 'Telegram Mini App',
-    text: 'Ключи, мониторинг серверов, оплата и профиль — прямо в Telegram. Тот же аккаунт и тот же Control Plane.',
+    text: 'Ключи, мониторинг серверов, оплата и профиль — прямо в Telegram. Тот же аккаунт и те же ключи, что и в веб-кабинете.',
   },
 ];
 
@@ -221,12 +221,12 @@ const WHY_CARDS: Array<{ icon: IconName; title: string; text: string; points: st
     icon: 'shield',
     title: 'Вход без лишних следов',
     text: 'Access-токен живёт только в памяти вкладки, refresh — в HttpOnly cookie. Пароли не сохраняются.',
-    points: ['Passkey (WebAuthn)', 'Telegram initData и код привязки', 'CSRF-заголовок на изменяющих запросах'],
+    points: ['Passkey (WebAuthn) на cp.avari.dev', 'Telegram initData и код привязки', 'CSRF-заголовок на изменяющих запросах'],
   },
   {
     icon: 'layers',
     title: 'Три поверхности, один контур',
-    text: 'Личный кабинет, админ-панель и Telegram Mini App работают с одним Control Plane и одним аккаунтом.',
+    text: 'Личный кабинет, админ-панель и Telegram Mini App работают с одним аккаунтом и одним набором ключей.',
     points: ['Веб-кабинет /app', 'Админ-панель /admin', 'Telegram Mini App /tma'],
   },
 ];
@@ -261,7 +261,7 @@ const SURFACES = [
   {
     id: 'admin',
     tab: 'Админ-панель',
-    label: 'Control Plane · /admin',
+    label: 'Администрирование · /admin',
     title: 'Мониторинг, заявки и каскады под контролем.',
     items: [
       'Мониторинг узлов, проблемы и последние операции',
@@ -275,8 +275,8 @@ const SURFACES = [
 
 const FAQ_ITEMS = [
   [
-    'Avari.Gate — это VPN-приложение?',
-    'Это Control Plane: веб-кабинет, админ-панель и Telegram Mini App для управления доступом, ключами и каскадами AmneziaWG, Hysteria2 и Mieru. Подключение на устройстве использует готовую конфигурацию из кабинета.',
+    'Чем Avari Keys отличается от Avari Gate?',
+    'Avari Keys — это веб-кабинет и Telegram Mini App: здесь вы получаете доступ, создаёте ключи и управляете ими. Avari Gate — отдельное приложение-клиент для подключения на устройстве: оно использует готовую конфигурацию из кабинета.',
   ],
   [
     'Как получить доступ?',
@@ -305,7 +305,7 @@ function SurfacesTabs() {
   const surface = SURFACES[active]!;
   return (
     <div className="landing-surfaces">
-      <div className="landing-surfaces__tabs" role="tablist" aria-label="Поверхности Avari.Gate">
+      <div className="landing-surfaces__tabs" role="tablist" aria-label="Возможности Avari Keys">
         {SURFACES.map((item, i) => (
           <button
             key={item.id}
@@ -451,8 +451,8 @@ export function LandingPage() {
                 Свободный интернет — <em>без шума</em> и лишних глаз.
               </h1>
               <p className="landing-hero__lead">
-                Avari.Gate — личный контур доступа на каскадах Entry → Exit. Три протокола, ключи в пару кликов,
-                веб-кабинет, админ-панель и Telegram Mini App на одном Control Plane.
+                Avari Keys — личный кабинет и ключи для Avari Gate. Каскады Entry → Exit, три протокола, ключи
+                в пару кликов, веб-кабинет и Telegram Mini App в одном аккаунте.
               </p>
               <div className="landing-hero__actions">
                 <Btn size="lg" icon="arrow-right" onClick={() => openAuth('register')}>
@@ -467,7 +467,7 @@ export function LandingPage() {
                   <Icon name="lock" className="icon--sm" /> Секреты не хранятся в браузере
                 </li>
                 <li>
-                  <Icon name="fingerprint" className="icon--sm" /> Passkey и Telegram
+                  <Icon name="fingerprint" className="icon--sm" /> Telegram и безопасный вход
                 </li>
                 <li>
                   <Icon name="file" className="icon--sm" /> .conf · .uri · .yaml · .json
@@ -494,7 +494,7 @@ export function LandingPage() {
                   Путь ключа, который <em>видно целиком.</em>
                 </>
               }
-              copy="Выберите протокол и посмотрите, как ключ проходит от входного узла через Control Plane к выходному. Так же устроен и кабинет: без чёрных ящиков и лишних шагов."
+              copy="Выберите протокол и посмотрите, как ключ проходит от входного узла к выходному. Так же устроен и кабинет: без чёрных ящиков и лишних шагов."
             />
             <LiveTunnel/>
             <p className="landing-ticker-label">Один аккаунт — все ваши устройства</p>
@@ -580,7 +580,7 @@ export function LandingPage() {
               label="Три поверхности"
               title={
                 <>
-                  Один Control Plane — <em>три интерфейса.</em>
+                  Один аккаунт — <em>три интерфейса.</em>
                 </>
               }
               copy="Начните с веб-кабинета, управляйте доступом из админ-панели и подключайтесь из Telegram. Везде один аккаунт, одни ключи и одни правила."
@@ -621,7 +621,7 @@ export function LandingPage() {
                   Приватность — это <em>устройство</em> сервиса.
                 </>
               }
-              copy="Мы не просим лишнего и не оставляем секреты там, где их можно случайно увидеть. Вот три принципа, на которых собран Avari.Gate."
+              copy="Мы не просим лишнего и не оставляем секреты там, где их можно случайно увидеть. Вот три принципа, на которых собран Avari Keys."
             />
             <div className="landing-why-grid">
               {WHY_CARDS.map((card) => (
@@ -648,10 +648,10 @@ export function LandingPage() {
               label="Сравнение"
               title={
                 <>
-                  Обычный VPN или <em>каскад</em> Avari.Gate?
+                  Обычный VPN или <em>каскад</em> Avari Keys?
                 </>
               }
-              copy="Потяните ползунок и сравните, как устроен путь до сайта в обоих случаях. Слева — Avari.Gate, справа — типичный VPN с одним сервером."
+              copy="Потяните ползунок и сравните, как устроен путь до сайта в обоих случаях. Слева — каскад Avari Keys, справа — типичный VPN с одним сервером."
             />
             <CompareSlider />
           </div>
@@ -706,14 +706,14 @@ export function LandingPage() {
               <img className="brand__mark" src={markUrl} alt="" />
               <span className="brand__text">
                 <span className="brand__name">
-                  Avari<span className="brand__accent">.Gate</span>
+                  Avari<span className="brand__accent">.Keys</span>
                 </span>
-                <span className="brand__caption">Control Plane</span>
+                <span className="brand__caption">Avari Server Gate</span>
               </span>
             </Link>
             <p>
-              Личный VPN-контур на каскадах AmneziaWG, Hysteria2 и Mieru. Веб-кабинет, админ-панель и Telegram Mini
-              App на одном Control Plane.
+              Личный кабинет и ключи для Avari Gate: каскады Entry → Exit на AmneziaWG, Hysteria2 и Mieru,
+              веб-кабинет и Telegram Mini App в одном аккаунте.
             </p>
             <div className="landing-footer__theme">
               <ThemeSwitch />
@@ -744,7 +744,7 @@ export function LandingPage() {
           </div>
         </div>
         <div className="landing-wrap landing-footer__bottom">
-          <span>© 2026 Avari.Gate · Avari Server Gate</span>
+          <span>© 2026 Avari Keys · Avari Server Gate</span>
           <span>Секреты не передаются через URL и не хранятся в браузере</span>
         </div>
       </footer>

@@ -35,6 +35,7 @@
 | [`PROTOCOLS.md`](PROTOCOLS.md) | Единая матрица протоколов и правил изменения поддержки |
 | [`API.md`](API.md) | Назначение и границы OpenAPI-спецификаций |
 | [`OPERATIONS.md`](OPERATIONS.md) | Эксплуатационный минимум: порты, пути, секреты, проверки, откат |
+| [`DIAGNOSTICS.md`](DIAGNOSTICS.md) | Диагностика недоступности серверов: DPI, ТСПУ, IP-блокировка, роли и API |
 | [`awg-installer-resilience.md`](awg-installer-resilience.md) | Актуальное поведение установки AmneziaWG, фазы и ограничения |
 | [`MCP.md`](MCP.md) | MCP-контур для AI-агентов |
 | [`MCP_AGENT_PROMPT.md`](MCP_AGENT_PROMPT.md) | Промпт/инструкция для MCP-агента |

@@ -3,6 +3,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { Btn, DsField, ErrorBanner, NoticeBox } from '../../ds/ui';
 import { Link } from '../../lib/router';
 import { PASSWORD_POLICY_HINT, validatePassword } from '../../lib/passwordPolicy';
+import { PASSKEY_ORIGIN, passkeysAvailableOnHost } from '../../lib/publicUrls';
 
 export type LandingAuthTab = 'login' | 'register';
 
@@ -26,6 +27,7 @@ export function LandingAuth({
     expiredNotice,
     clearExpiredNotice,
   } = useAuth();
+  const passkeysAvailable = passkeysAvailableOnHost();
 
   /* ---------- Вход ---------- */
   const [loginName, setLoginName] = useState('');
@@ -172,7 +174,7 @@ export function LandingAuth({
       <div className="landing-auth__top">
         <span className="landing-label">
           <span className="landing-beacon" aria-hidden="true" />
-          Control Plane · личный кабинет
+          Avari Keys · личный кабинет
         </span>
         <div className="segmented segmented--block landing-auth__tabs" role="group" aria-label="Вход или регистрация">
           <button
@@ -198,7 +200,11 @@ export function LandingAuth({
         <>
           <div className="landing-auth__heading">
             <h2>Вход в кабинет</h2>
-            <p>Логин и пароль, passkey или Telegram — выбирайте удобный способ.</p>
+            <p>
+              {passkeysAvailable
+                ? 'Логин и пароль, passkey или Telegram — выбирайте удобный способ.'
+                : 'Логин и пароль или Telegram — выбирайте удобный способ.'}
+            </p>
           </div>
           {expiredNotice && (
             <NoticeBox tone="warning" title="Сессия истекла">
@@ -237,14 +243,16 @@ export function LandingAuth({
               Войти
             </Btn>
             <div className="landing-auth__alt">
-              <Btn
-                variant="secondary"
-                onClick={() => void handlePasskey()}
-                busy={passkeyBusy}
-                disabled={loginBusy || tgBusy}
-              >
-                Войти по passkey
-              </Btn>
+              {passkeysAvailable && (
+                <Btn
+                  variant="secondary"
+                  onClick={() => void handlePasskey()}
+                  busy={passkeyBusy}
+                  disabled={loginBusy || tgBusy}
+                >
+                  Войти по passkey
+                </Btn>
+              )}
               <Btn
                 variant="secondary"
                 onClick={() => void handleTelegramLogin()}
@@ -254,6 +262,12 @@ export function LandingAuth({
                 Войти через Telegram
               </Btn>
             </div>
+            {!passkeysAvailable && (
+              <p className="muted small" style={{ margin: 0 }}>
+                Вход по passkey доступен на{' '}
+                <a href={`${PASSKEY_ORIGIN}/login`}>cp.avari.dev</a>.
+              </p>
+            )}
           </form>
           {tgWaiting && (
             <NoticeBox tone="info" title="Подтвердите вход в Telegram">

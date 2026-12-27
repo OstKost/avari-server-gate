@@ -8,13 +8,17 @@ from cryptography.hazmat.primitives import serialization
 ROOT = Path.home() / ".config/avari/launch"
 SECRETS = ROOT / "secrets.json"
 CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_text())
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from local_nodes import node_ip
 KEYS = ["Jc","Jmin","Jmax","S1","S2","S3","S4","H1","H2","H3","H4","I1","I2","I3","I4","I5","HeaderProtectionKey","ContentPaddingAddition"]
 
 def main():
     if len(sys.argv) < 2:
         raise SystemExit("usage: collect_awg.py <node>")
     node = sys.argv[1]
-    ip = CATALOG[node]["ip"]
+    if node not in CATALOG:
+        raise SystemExit(f"unknown node {node!r}")
+    ip = node_ip(node)
     out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", f"root@{ip}",
                           "cat /etc/amnezia/amneziawg/awg0.conf"], capture_output=True, text=True, check=True).stdout
     section = None; vals = {}

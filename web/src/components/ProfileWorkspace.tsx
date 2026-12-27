@@ -146,7 +146,7 @@ export function ProfileWorkspace({
   const [createError, setCreateError] = useState<unknown>(null);
   const [createdProfile, setCreatedProfile] = useState<Profile | null>(null);
 
-  const [actionTarget, setActionTarget] = useState<{ type: 'rotate' | 'revoke'; profile: Profile } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{ type: 'rotate' | 'revoke'; profile: Profile } | null>(null);
   const [actionReason, setActionReason] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -238,10 +238,7 @@ export function ProfileWorkspace({
     else setDetailProfileId(profile.profile_id);
   };
 
-  const handleConfirmAction = async () => {
-    if (!actionTarget) return;
-    const { type, profile } = actionTarget;
-    setActionTarget(null);
+  const runAction = async (type: 'rotate' | 'revoke', profile: Profile, reason = '') => {
     setActionError(null);
     setActionReason('');
     setActionBusy(true);
@@ -249,7 +246,7 @@ export function ProfileWorkspace({
     try {
       const body = {
         expected_revision: profile.revision,
-        ...(type === 'revoke' && actionReason.trim() ? { reason: actionReason.trim() } : {}),
+        ...(type === 'revoke' && reason.trim() ? { reason: reason.trim() } : {}),
       };
       const result =
         type === 'rotate'
@@ -265,6 +262,14 @@ export function ProfileWorkspace({
     } finally {
       setActionBusy(false);
     }
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmAction) return;
+    const { type, profile } = confirmAction;
+    const reason = actionReason;
+    setConfirmAction(null);
+    await runAction(type, profile, reason);
   };
 
   if (detailProfileId) {
@@ -600,7 +605,10 @@ export function ProfileWorkspace({
                             variant="ghost"
                             size="sm"
                             disabled={busyStatus || actionBusy}
-                            onClick={() => setActionTarget({ type: 'rotate', profile: p })}
+                            onClick={() => {
+                              setActionReason('');
+                              setConfirmAction({ type: 'rotate', profile: p });
+                            }}
                           >
                             Ротация
                           </Button>
@@ -608,7 +616,10 @@ export function ProfileWorkspace({
                             variant="ghost"
                             size="sm"
                             disabled={busyStatus || actionBusy}
-                            onClick={() => setActionTarget({ type: 'revoke', profile: p })}
+                            onClick={() => {
+                              setActionReason('');
+                              setConfirmAction({ type: 'revoke', profile: p });
+                            }}
                           >
                             Отозвать
                           </Button>
@@ -623,26 +634,26 @@ export function ProfileWorkspace({
         </>
       )}
 
-      {actionTarget && (
+      {confirmAction && (
         <ConfirmDialog
-          title={actionTarget.type === 'rotate' ? 'Ротировать ключ?' : 'Отозвать профиль?'}
-          danger={actionTarget.type === 'revoke'}
-          confirmLabel={actionTarget.type === 'rotate' ? 'Ротировать' : 'Отозвать'}
+          title={confirmAction.type === 'rotate' ? 'Ротировать ключ?' : 'Отозвать профиль?'}
+          danger={confirmAction.type === 'revoke'}
+          confirmLabel={confirmAction.type === 'rotate' ? 'Ротировать' : 'Отозвать'}
           busy={actionBusy}
           onClose={() => {
-            setActionTarget(null);
+            setConfirmAction(null);
             setActionReason('');
           }}
           onConfirm={() => void handleConfirmAction()}
         >
           <p>
-            Профиль «{actionTarget.profile.label || 'Профиль'}» на узле {actionTarget.profile.node.display_name} (
-            {actionTarget.profile.protocol.toUpperCase()}).{' '}
-            {actionTarget.type === 'rotate'
+            Профиль «{confirmAction.profile.label || 'Профиль'}» на узле {confirmAction.profile.node.display_name} (
+            {confirmAction.profile.protocol.toUpperCase()}).{' '}
+            {confirmAction.type === 'rotate'
               ? 'Gate выпустит новую версию секрета, старый ключ будет инвалидирован. Потребуется заново скачать профиль.'
               : 'Доступ по ключу будет прекращён. При недоступном узле отзыв встанет в очередь (revocation_pending).'}
           </p>
-          {actionTarget.type === 'revoke' && (
+          {confirmAction.type === 'revoke' && (
             <Field label="Причина отзыва (необязательно)" htmlFor="revoke-reason">
               <input
                 id="revoke-reason"

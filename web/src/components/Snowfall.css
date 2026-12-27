@@ -42,26 +42,26 @@
   left: var(--snow-left);
   width: var(--snow-size);
   height: var(--snow-size);
-  opacity: 0;
-  animation: snowfall-fall var(--snow-duration) linear var(--snow-delay) infinite;
-  will-change: transform, opacity;
-}
-
-.snowfall__glyph {
-  display: block;
-  width: 100%;
-  height: 100%;
   color: var(--snow-color);
-  /* Без filter: drop-shadow — он перерисовывал 28 анимированных слоёв каждый кадр
-     и вызывал дёрганье sticky-колонки при скролле. */
-  animation: snowfall-sway var(--snow-sway-duration) ease-in-out var(--snow-sway-delay) infinite alternate;
-  will-change: transform;
+  opacity: 0;
+  /* Падение и покачивание — две анимации на одном элементе/слое:
+     fall двигает transform, sway — независимое свойство translate. */
+  animation:
+    snowfall-fall var(--snow-duration) linear var(--snow-delay) infinite,
+    snowfall-sway var(--snow-sway-duration) ease-in-out var(--snow-sway-delay) infinite alternate;
+  will-change: transform, translate, opacity;
 }
 
-.snowfall__glyph svg {
+.snowfall__flake svg {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* Пока открыт шит, снег скрыт: анимированный слой под backdrop-оверлеем
+   заставлял бы браузер пересчитывать весь оверлей каждый кадр. */
+.av-sheet-open .snowfall {
+  display: none;
 }
 
 @keyframes snowfall-fall {
@@ -83,15 +83,15 @@
 
 @keyframes snowfall-sway {
   from {
-    transform: translate3d(calc(var(--snow-sway) * -0.5), 0, 0);
+    translate: calc(var(--snow-sway) * -0.5) 0;
   }
   to {
-    transform: translate3d(calc(var(--snow-sway) * 0.5), 0, 0);
+    translate: calc(var(--snow-sway) * 0.5) 0;
   }
 }
 
 @media (max-width: 640px) {
-  .snowfall__flake:nth-child(n + 19) {
+  .snowfall__flake:nth-child(n + 15) {
     display: none;
   }
 }

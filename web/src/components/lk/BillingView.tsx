@@ -1,33 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { BillingTransaction, MeResponse, MyBillingResponse } from '../../api/types';
+import type { MeResponse, MyBillingResponse } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBanner, Spinner } from '../ui';
 import { Badge, Btn, Chip, Icon, NoticeBox, showToast } from '../../ds/ui';
+import { billingRoleLabel, billingTransactionTitle, formatTrafficBytes } from '../../lib/billing';
 import { formatDateTime } from '../../lib/format';
-
-const ROLE_LABELS: Record<string, string> = {
-  standard: 'Стандарт',
-  premium: 'Премиум',
-  exclusive: 'Эксклюзив',
-};
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 Б';
-  const units = ['Б', 'КиБ', 'МиБ', 'ГиБ', 'ТиБ'];
-  let value = bytes;
-  let i = 0;
-  while (value >= 1024 && i < units.length - 1) {
-    value /= 1024;
-    i++;
-  }
-  return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
-}
-
-function transactionTitle(tx: BillingTransaction): string {
-  if (tx.kind === 'topup') return 'Пополнение баланса';
-  if (tx.kind === 'adjustment') return 'Корректировка баланса';
-  return `Списание${tx.charge_date ? ` · ${tx.charge_date}` : ''}`;
-}
 
 export function BillingView({ user }: { user: MeResponse }) {
   const { api } = useAuth();
@@ -53,7 +30,7 @@ export function BillingView({ user }: { user: MeResponse }) {
   }, [load]);
 
   const activeNotice = data?.notices.find((n) => n.status === 'new') ?? null;
-  const roleLabel = ROLE_LABELS[data?.billing_role ?? 'standard'] ?? user.role;
+  const roleLabel = billingRoleLabel(data?.billing_role ?? user.role);
 
   const submitNotice = async () => {
     const value = Number(amount);
@@ -97,7 +74,7 @@ export function BillingView({ user }: { user: MeResponse }) {
             </div>
             <div className="lk-page-head__actions">
               <Badge tone={data && data.balance_lmt < 0 ? 'danger' : data?.low_balance ? 'warning' : 'success'} dot>
-                {ROLE_LABELS[data?.billing_role ?? 'standard'] ?? roleLabel}
+                {roleLabel}
               </Badge>
             </div>
           </header>
@@ -214,7 +191,7 @@ export function BillingView({ user }: { user: MeResponse }) {
                             <Icon name={tx.kind === 'charge' ? 'clock' : 'send'} />
                           </span>
                           <div className="lk-history__text">
-                            <strong>{transactionTitle(tx)}</strong>
+                            <strong>{billingTransactionTitle(tx)}</strong>
                             <span>
                               {formatDateTime(tx.created_at)}
                               {tx.comment ? ` · ${tx.comment}` : ''}
@@ -245,7 +222,7 @@ export function BillingView({ user }: { user: MeResponse }) {
                 </div>
                 <div className="lk-formula__row">
                   <span>Ваш трафик за месяц</span>
-                  <strong>{formatBytes(data.explanation.traffic_bytes)}</strong>
+                  <strong>{formatTrafficBytes(data.explanation.traffic_bytes)}</strong>
                 </div>
                 <div className="lk-formula__row">
                   <span>Общие серверы</span>

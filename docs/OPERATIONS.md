@@ -58,7 +58,7 @@ python3 scripts/check_docs.py
 | Конфиг системного cascade actuator | `/etc/avari-server-gate/cascade-actuator.json`, `0600`, без секретов |
 | Состояние установки AWG | `/var/lib/avari-server-gate/awg-install-state.json`, `0600` |
 | Конфиг `mita` | `/etc/mita/server_config.json` и авторитетный `/etc/mita/server.conf.pb` |
-| Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key` — `0600` |
+| Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key` — `0600`; токены внешних probe-сенсоров — отдельные файлы `0600` (`diagnostics.external_probes[].token_file`) |
 | База CP | `/var/lib/avari-control-plane/cp.db` (SQLite WAL) |
 | MCP-шлюз | своего состояния и секретов не хранит |
 
@@ -82,6 +82,7 @@ python3 scripts/check_docs.py
 | Control Plane | `/healthz` (liveness), `/readyz` (проверка БД); health-loop и состояние узлов видны в админ-API |
 | MCP | запрос `POST /mcp` без токена → 401; `/agent/v1/*` снаружи → 404 |
 | Доступность профиля | `GET /v1/profiles/{id}` / availability в CP; не путать `active` профиля с доступностью узла |
+| Диагностика блокировки узла | Админка `GET /v1/admin/nodes/{id}/diagnostics`, ручной recheck `POST .../diagnostics/recheck`; типы `ip`/`dpi`/`tspu`/`service`; пользователи видят только итоговый `health`. Настройка точек — `diagnostics` в `config.yaml`, подробности — [`DIAGNOSTICS.md`](DIAGNOSTICS.md) |
 
 `systemctl is-active` недостаточен: сервис может быть запущен со старым конфигом или не принимать клиентов. Для новых протоколов критерий готовности должен включать реальную проверку, а не только флаг установки.
 

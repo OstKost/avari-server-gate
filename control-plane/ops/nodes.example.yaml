@@ -11,7 +11,7 @@
 nodes:
   - slug: rivendell
     display_name: Rivendell
-    country: XX
+    country: RO
     domain: rivendell.example.invalid
     ip: 192.0.2.11
     enabled: true
@@ -31,7 +31,7 @@ nodes:
 
   - slug: bree
     display_name: Bree
-    country: XX
+    country: DE
     domain: bree.example.invalid
     ip: 192.0.2.12
     enabled: true
@@ -48,7 +48,7 @@ nodes:
 
   - slug: isengard
     display_name: Isengard
-    country: XX
+    country: DE
     domain: isengard.example.invalid
     ip: 192.0.2.13
     enabled: true
@@ -65,7 +65,7 @@ nodes:
 
   - slug: narsil
     display_name: Narsil
-    country: XX
+    country: NL
     domain: narsil.example.invalid
     ip: 192.0.2.14
     enabled: true
@@ -82,7 +82,7 @@ nodes:
 
   - slug: angmar
     display_name: Angmar
-    country: XX
+    country: FI
     domain: angmar.example.invalid
     ip: 192.0.2.15
     enabled: true
@@ -99,7 +99,7 @@ nodes:
 
   - slug: mithlond
     display_name: Mithlond
-    country: XX
+    country: NL
     domain: mithlond.example.invalid
     ip: 192.0.2.16
     enabled: true
@@ -113,3 +113,54 @@ nodes:
       - {protocol: mieru, direct: true, cascade_entry: false, cascade_exit: false, split_enabled: false, max_credentials: 500, capacity_warning_percent: 80}
       - {protocol: hy2, direct: true, cascade_entry: false, cascade_exit: false, split_enabled: false, max_credentials: 500, capacity_warning_percent: 80}
       - {protocol: awg, direct: true, cascade_entry: false, cascade_exit: false, split_enabled: false, max_credentials: 100, capacity_warning_percent: 80}
+
+  - slug: mirkwood
+    display_name: Mirkwood
+    country: RU
+    domain: mirkwood.example.invalid
+    ip: 192.0.2.17
+    enabled: true
+    admin_only: false
+    ssh_host: 192.0.2.17
+    ssh_key_ref: /etc/avari-control-plane/ssh/mirkwood.key
+    host_key_pin: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEONLYREPLACEHOSTKEYPIN0000000000006 example"
+    gate_exit_id: mirkwood
+    token_file: /etc/avari-control-plane/gate-tokens/mirkwood.token
+    capabilities:
+      - {protocol: mieru, direct: true, cascade_entry: true, cascade_exit: false, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
+      - {protocol: hy2, direct: true, cascade_entry: true, cascade_exit: false, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
+      - {protocol: awg, direct: true, cascade_entry: true, cascade_exit: false, split_enabled: true, max_credentials: 100, capacity_warning_percent: 80}
+
+  - slug: dolguldur
+    display_name: Dolguldur
+    country: US
+    domain: dolguldur.example.invalid
+    ip: 192.0.2.18
+    enabled: true
+    admin_only: false
+    ssh_host: 192.0.2.18
+    ssh_key_ref: /etc/avari-control-plane/ssh/dolguldur.key
+    host_key_pin: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEONLYREPLACEHOSTKEYPIN0000000000007 example"
+    gate_exit_id: dolguldur
+    token_file: /etc/avari-control-plane/gate-tokens/dolguldur.token
+    capabilities:
+      - {protocol: mieru, direct: true, cascade_entry: false, cascade_exit: true, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
+      - {protocol: hy2, direct: true, cascade_entry: false, cascade_exit: true, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
+      - {protocol: awg, direct: true, cascade_entry: false, cascade_exit: true, split_enabled: true, max_credentials: 100, capacity_warning_percent: 80}
+
+  - slug: fangorn
+    display_name: Fangorn
+    country: CZ
+    domain: fangorn.example.invalid
+    ip: 192.0.2.19
+    enabled: true
+    admin_only: false
+    ssh_host: 192.0.2.19
+    ssh_key_ref: /etc/avari-control-plane/ssh/fangorn.key
+    host_key_pin: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEONLYREPLACEHOSTKEYPIN0000000000008 example"
+    gate_exit_id: fangorn
+    token_file: /etc/avari-control-plane/gate-tokens/fangorn.token
+    capabilities:
+      - {protocol: mieru, direct: true, cascade_entry: false, cascade_exit: true, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
+      - {protocol: hy2, direct: true, cascade_entry: false, cascade_exit: true, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
+      - {protocol: awg, direct: true, cascade_entry: false, cascade_exit: true, split_enabled: true, max_credentials: 100, capacity_warning_percent: 80}

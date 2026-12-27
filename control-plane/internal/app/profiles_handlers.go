@@ -106,6 +106,7 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 	if err != nil {
 		return nil, nil, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
 	}
+	nodes = applyEffectiveNodeList(ctx, tx, nodes)
 	allowAdminOnly := user.Role == "admin"
 	allowExclusive := allowAdminOnly || user.BillingRole == "exclusive"
 	var chosen *store.NodeWithCapabilities
@@ -571,9 +572,6 @@ func (a *App) handleProfileSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.requireActive(w, r, ac) {
-		return
-	}
-	if !a.requireFreshStepUp(w, r, ac) {
 		return
 	}
 	if ok, retry := a.allowRate("secret:user:"+ac.User.ID, a.Cfg.Settings.SecretRequestsPerUserPerMin, time.Minute); !ok {

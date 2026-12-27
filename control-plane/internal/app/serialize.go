@@ -293,6 +293,7 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 			"last_checked":     fmtTSP(nw.Node.LastCheckedAt),
 			"last_error_class": nilIfEmpty(nw.Node.LastErrorClass),
 		},
+		"diagnostics":  a.diagnosticsSummaryFor(ctx, nw.Node),
 		"capabilities": caps,
 		"revision":     nw.Node.Revision,
 		"updated_at":   fmtTS(nw.Node.UpdatedAt),

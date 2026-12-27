@@ -4,6 +4,7 @@ import { isApiError } from '../api/errors';
 import { PROTOCOL_LABELS, ROUTE_LABELS, type AvailabilityResponse, type Profile, type SecretResponse } from '../api/types';
 import { formatDateTime, shortId } from '../lib/format';
 import { SecretModal } from './SecretModal';
+import { keyServerIssue, keyServerIssueNote } from './portal/usePortal';
 import { Badge, Button, ErrorBanner, Notice, Spinner, StatusBadge } from './ui';
 
 export function ProfileDetailPanel({
@@ -119,9 +120,12 @@ export function ProfileDetailPanel({
 
   const cascadeAvailability =
     availability?.protocols.find((p) => p.protocol === profile.protocol)?.cascade ?? null;
-  const canRequestSecret = profile.status === 'active';
-  const statusNotice =
-    profile.status === 'unavailable'
+  const serverIssue = profile.status === 'active' ? keyServerIssue(profile, availability) : null;
+  const displayStatus = serverIssue ? 'unavailable' : profile.status;
+  const canRequestSecret = displayStatus === 'active';
+  const statusNotice = serverIssue
+    ? (keyServerIssueNote(profile, availability) ?? `Ключ сейчас не работает: ${serverIssue.message}`)
+    : profile.status === 'unavailable'
       ? 'Профиль не работает / сервер недоступен. Ключ не отозван автоматически; секрет временно не выдаётся.'
       : profile.status === 'revoked'
         ? 'Профиль отозван — секрет больше не выдаётся.'
@@ -150,7 +154,7 @@ export function ProfileDetailPanel({
             {ROUTE_LABELS[profile.route]}
           </p>
         </div>
-        <StatusBadge status={profile.status} />
+        <StatusBadge status={displayStatus} />
       </div>
 
       <dl className="meta-grid">
@@ -223,7 +227,7 @@ export function ProfileDetailPanel({
         </div>
       )}
 
-      {statusNotice && <Notice tone={profile.status === 'unavailable' ? 'warning' : 'info'}>{statusNotice}</Notice>}
+      {statusNotice && <Notice tone={displayStatus === 'unavailable' ? 'warning' : 'info'}>{statusNotice}</Notice>}
 
       <div className="secret-section">
         <div className="secret-section-head">
@@ -231,7 +235,7 @@ export function ProfileDetailPanel({
           <Badge tone="muted">POST /v1/profiles/{shortId(profile.profile_id, 8)}/secret</Badge>
         </div>
         <p className="muted">
-          Секрет запрашивается у Gate по требованию через POST и не хранится в Control Plane. Действует только для
+          Секрет запрашивается у Gate по требованию через POST и не хранится на сервере Avari Keys. Действует только для
           владельца профиля.
         </p>
         {secret ? (
@@ -242,7 +246,7 @@ export function ProfileDetailPanel({
               Показать QR и скачать
             </Button>
             {!canRequestSecret && (
-              <span className="muted">Секрет недоступен в статусе «{profile.status}».</span>
+              <span className="muted">Секрет недоступен в статусе «{displayStatus}».</span>
             )}
             {retryLeft > 0 && <span className="muted">Повторить можно через {retryLeft} с.</span>}
           </div>

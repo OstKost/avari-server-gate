@@ -95,8 +95,8 @@ export function CascadeFlow() {
             <span className="landing-hub-orb__ring landing-hub-orb__ring--slow" aria-hidden="true" />
             <img src={markUrl} alt="" />
           </div>
-          <strong>Avari.Gate</strong>
-          <small>Control Plane</small>
+          <strong>Avari Keys</strong>
+          <small>Avari Server Gate</small>
         </div>
 
         <div className="landing-flow__exits">

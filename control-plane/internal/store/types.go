@@ -169,6 +169,39 @@ type NodeWithCapabilities struct {
 	Capabilities []NodeCapability
 }
 
+type NodeDiagnostic struct {
+	NodeID      string
+	Verdict     string // available|blocked|degraded|unknown
+	BlockType   string // none|ip|dpi|tspu|service|unknown
+	Summary     string
+	Confidence  string // low|medium|high
+	CheckedAt   time.Time
+	ResultsJSON string
+	UpdatedAt   time.Time
+}
+
+type NodeDiagnosticRun struct {
+	ID          string
+	NodeID      string
+	Verdict     string
+	BlockType   string
+	Summary     string
+	Confidence  string
+	Source      string // auto|manual|ingest
+	CheckedAt   time.Time
+	ResultsJSON string
+	CreatedAt   time.Time
+}
+
+type NodeDiagnosticNotifyState struct {
+	NodeID         string
+	State          string // up|down|unknown
+	BlockType      string
+	NotifiedDown   bool
+	LastNotifiedAt *time.Time
+	UpdatedAt      time.Time
+}
+
 type Profile struct {
 	ID             string
 	UserID         string

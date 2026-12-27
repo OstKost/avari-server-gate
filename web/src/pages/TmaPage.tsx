@@ -9,7 +9,8 @@ import {
   activeExitFor,
   cascadeEntryFor,
   collectAvailabilityNodes,
-  keyStatusView,
+  keyServerIssue,
+  keyStatusViewFor,
   usePortal,
   useProfileSecret,
 } from '../components/portal/usePortal';
@@ -17,7 +18,7 @@ import { PROTO_LABEL, deviceIcon } from '../components/portal/names';
 import { AuroraRoutes } from '../components/routes/AuroraRoutes';
 import { TmaKeySheet, TmaProfileSheet, TmaServerSheet } from '../components/tma/TmaSheets';
 import { TmaMcpSheet } from '../components/tma/TmaMcpSheet';
-import { PaySheet } from '../components/lk/LkSheets';
+import { TmaPayView } from '../components/tma/TmaPayView';
 import {
   Badge,
   Btn,
@@ -35,11 +36,6 @@ import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { useFirstVisit } from '../hooks/useFirstVisit';
 import { downloadText } from '../lib/download';
 import { formatDateTime, secretDownloadExtension } from '../lib/format';
-import {
-  PLACEHOLDER_BREAKDOWN,
-  PLACEHOLDER_LOREM_SHORT,
-  PLACEHOLDER_PAYMENTS,
-} from '../lib/placeholders';
 import { Link } from '../lib/router';
 import {
   buildMockInitData,
@@ -68,7 +64,7 @@ function TmaBrand() {
       <img className="brand__mark" src={markUrl} alt="" />
       <span className="brand__text">
         <span className="brand__name">
-          Avari<span className="brand__accent">.Gate</span>
+          Avari<span className="brand__accent">.Keys</span>
         </span>
       </span>
     </span>
@@ -78,7 +74,7 @@ function TmaBrand() {
 function TmaFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="tma-stage">
-      <span className="tma-stage__label">Avari.Gate · Telegram Mini App</span>
+      <span className="tma-stage__label">Avari Keys · Telegram Mini App</span>
       <span className="tma-stage__hint">
         Konsta UI patterns · iOS 26 / Material 2025
         <br />
@@ -115,7 +111,6 @@ export function TmaPage() {
   const [serverNodeId, setServerNodeId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(false);
-  const [payOpen, setPayOpen] = useState(false);
 
   const active = status === 'authenticated' && !!user && user.status === 'active';
   const portal = usePortal(api, user ?? fallbackUser, () => void refreshMe(), active);
@@ -389,11 +384,15 @@ export function TmaPage() {
   const newest = sortedActive[0] ?? null;
   const recent = newest && Date.now() - new Date(newest.created_at).getTime() <= 48 * 3600 * 1000;
   const heroProfile = recent ? newest : (sortedActive[0] ?? null);
+  const heroIssue = heroProfile ? keyServerIssue(heroProfile, portal.availability) : null;
+  const heroStatus = heroProfile ? keyStatusViewFor(heroProfile, portal.availability) : null;
   const heroWhy = !heroProfile
     ? ''
-    : recent
-      ? `Последний созданный ключ за 48 ч · создан ${formatDateTime(heroProfile.created_at)}`
-      : 'Самый быстрый рабочий профиль сейчас · 444444 мс · 444444 Мбит/с (placeholder)';
+    : heroIssue
+      ? `Ключ сейчас не работает: ${heroIssue.message}`
+      : recent
+        ? `Последний созданный ключ за 48 ч · создан ${formatDateTime(heroProfile.created_at)}`
+        : 'Самый быстрый рабочий профиль сейчас · 444444 мс · 444444 Мбит/с (placeholder)';
 
   const detailsProfile = detailsId ? profiles.find((p) => p.profile_id === detailsId) ?? null : null;
   const nodes = collectAvailabilityNodes(portal.availability);
@@ -450,7 +449,7 @@ export function TmaPage() {
             className="btn btn--ghost btn--sm"
             style={{ padding: 0, minHeight: 0, border: 0, background: 'transparent' }}
             onClick={() => setView('keys')}
-            aria-label="Avari.Gate — Ключи"
+            aria-label="Avari Keys — Ключи"
           >
             <TmaBrand />
           </button>
@@ -518,8 +517,9 @@ export function TmaPage() {
                   >
                     <div className="tma-hero__top">
                       <span className="eyebrow">Активное подключение</span>
-                      <Badge tone={keyStatusView(heroProfile.status).tone} dot>
-                        {keyStatusView(heroProfile.status).label}
+                      <Badge tone={heroStatus?.tone ?? 'success'} dot title={heroIssue?.message}>
+                        {heroStatus?.label}
+                        {heroIssue && <span className="sr-only"> не работает / сервер недоступен</span>}
                       </Badge>
                     </div>
                     <div>
@@ -553,7 +553,14 @@ export function TmaPage() {
                       <span>{heroWhy}</span>
                     </p>
                     <div className="tma-hero__actions">
-                      <Btn variant="primary" icon="key" busy={secret.busy} onClick={() => handleConnect(heroProfile)}>
+                      <Btn
+                        variant="primary"
+                        icon="key"
+                        busy={secret.busy}
+                        disabled={heroStatus ? !heroStatus.canConnect : false}
+                        title={heroIssue?.message}
+                        onClick={() => handleConnect(heroProfile)}
+                      >
                         Подключиться
                       </Btn>
                       <button
@@ -641,7 +648,8 @@ export function TmaPage() {
                     </div>
                   ) : (
                     visibleKeys.map((p) => {
-                      const sv = keyStatusView(p.status);
+                      const sv = keyStatusViewFor(p, portal.availability);
+                      const serverIssue = p.status === 'active' ? keyServerIssue(p, portal.availability) : null;
                       const tone =
                         sv.tone === 'success'
                           ? 'ok'
@@ -669,6 +677,8 @@ export function TmaPage() {
                           key={p.profile_id}
                           className="tma-row tma-row--group"
                           data-testid={`profile-${p.profile_id}`}
+                          data-status={serverIssue ? 'unavailable' : p.status}
+                          data-key-server-issue={serverIssue?.code}
                           data-server-art={serverArtSlug(artServer) ?? undefined}
                           style={serverArtStyle(artServer)}
                         >
@@ -686,12 +696,18 @@ export function TmaPage() {
                             <span className="tma-row__main">
                               <span className="tma-row__title">{p.label || 'Профиль'}</span>
                               <span className="tma-row__sub tma-row__sub--mono">{profileTechnicalName(p)}</span>
+                              {serverIssue && (
+                                <span className="tma-row__sub tma-row__sub--danger">{serverIssue.message}</span>
+                              )}
                             </span>
                             <span className="tma-row__trail">
-                              <span className={`tma-status tma-status--${tone}`}>
+                              <span className={`tma-status tma-status--${tone}`} title={serverIssue?.message}>
                                 <span className={`beacon ${beacon}`} />
                                 {sv.label}
-                                <span className="sr-only"> {LEGACY_STATUS[p.status]}</span>
+                                <span className="sr-only">
+                                  {' '}
+                                  {serverIssue ? LEGACY_STATUS.unavailable : LEGACY_STATUS[p.status]}
+                                </span>
                               </span>
                               <Icon name="chevron-right" />
                             </span>
@@ -765,7 +781,7 @@ export function TmaPage() {
                   </span>
                   <div className="tma-summary__text">
                     <strong>{healthy > 0 ? 'Связь стабильна' : 'Нет данных о связи'}</strong>
-                    <span>Control Plane · 444444 · Collector 444444 (placeholder)</span>
+                    <span>Avari Keys · 444444 · Collector 444444 (placeholder)</span>
                   </div>
                   <Badge tone={healthy > 0 ? 'success' : 'warning'} dot>
                     {healthy > 0 ? 'Онлайн' : 'Проверка'}
@@ -852,98 +868,7 @@ export function TmaPage() {
             </section>
           )}
 
-          {view === 'pay' && (
-            <section className="tma-view" data-view="pay" data-title="Оплата" aria-labelledby="tma-pay-title">
-              <div className="tma-title-row">
-                <div className="tma-title-row__text">
-                  <h1 id="tma-pay-title">Оплата</h1>
-                  <p>Взнос · Lorem ipsum · тариф «{user.role === 'admin' ? 'Администратор' : 'Стандарт'}».</p>
-                </div>
-                <Badge tone="warning" dot>
-                  К оплате
-                </Badge>
-              </div>
-
-              <div className="gold-frame tma-pay-hero">
-                <div className="gold-frame__inner tma-pay-hero__inner">
-                  <div className="tma-pay-hero__top">
-                    <div>
-                      <span className="eyebrow">Сумма к оплате</span>
-                      <div className="tma-pay-amount">
-                        <strong className="gold-text">444444</strong>
-                        <span className="cur">₮</span>
-                      </div>
-                      <p className="tma-pay-meta">Lorem ipsum · 444444 ключа</p>
-                    </div>
-                    <Badge tone="warning" dot>
-                      444444 дня
-                    </Badge>
-                  </div>
-                  <div className="tma-pay-breakdown" aria-label="Структура взноса (placeholder)">
-                    {PLACEHOLDER_BREAKDOWN.map((item) => (
-                      <div className="tma-bd-row" key={item.label}>
-                        <div className="tma-bd-row__head">
-                          <span>{item.label}</span>
-                          <strong>{item.value}</strong>
-                        </div>
-                        <Meter value={item.percent} tone={item.tone === 'gold' ? undefined : item.tone} label={`${item.label} (placeholder)`} />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="tma-pay-actions">
-                    <Btn variant="priority" icon="card" onClick={() => setPayOpen(true)}>
-                      Оплатить 444444 ₮
-                    </Btn>
-                    <Btn
-                      variant="secondary"
-                      onClick={() => showToast('Напоминание отложено — 444444 · lorem ipsum', 'clock')}
-                    >
-                      Отложить на 444444 дня
-                    </Btn>
-                  </div>
-                  <p className="tma-pay-note">После отправки платёж проверит администратор. Баланс обновится после подтверждения.</p>
-                </div>
-              </div>
-
-              <div>
-                <p className="tma-block-title">
-                  История платежей <span>444444 записи</span>
-                </p>
-                <div className="tma-list" style={{ marginTop: 8 }}>
-                  {PLACEHOLDER_PAYMENTS.map((row, i) => (
-                    <div className="tma-pay-row" key={i}>
-                      <div className="tma-pay-row__main">
-                        <strong>{row.title}</strong>
-                        <span>{row.date}</span>
-                      </div>
-                      <div className="tma-pay-row__trail">
-                        <span className="tma-pay-row__amount">{row.amount}</span>
-                        <Badge tone={row.status} dot>
-                          {row.note}
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="tma-note">
-                <Icon name="info" />
-                <div>
-                  <strong>Итог округляется до 10 ₮.</strong> {PLACEHOLDER_LOREM_SHORT} 444444.
-                </div>
-              </div>
-
-              <Btn
-                variant="secondary"
-                block
-                icon="send"
-                onClick={() => showToast('Чат с администратором: lorem ipsum 444444', 'send')}
-              >
-                Написать администратору
-              </Btn>
-            </section>
-          )}
+          {view === 'pay' && <TmaPayView user={user} />}
         </main>
 
         <nav className="tma-tabbar" aria-label="Основная навигация">
@@ -1043,7 +968,6 @@ export function TmaPage() {
         }}
       />
       <TmaMcpSheet open={mcpOpen} onClose={() => setMcpOpen(false)} />
-      <PaySheet open={payOpen} onClose={() => setPayOpen(false)} user={user} />
     </>
   );
 }

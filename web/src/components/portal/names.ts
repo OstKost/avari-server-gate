@@ -2,12 +2,15 @@ import type { Profile, Protocol, Route } from '../../api/types';
 
 export const SERVER_COUNTRY: Record<string, string> = {
   Mirkwood: 'RU',
-  Rivendell: 'RU',
-  Bree: 'NL',
-  Narsil: 'US',
-  Angmar: 'NL',
-  Isengard: 'FI',
-  Mithlond: 'JP',
+  Rivendell: 'RO',
+  Bree: 'DE',
+  Fangorn: 'CZ',
+  Angmar: 'FI',
+  Isengard: 'DE',
+  Dolguldur: 'US',
+  Narsil: 'NL',
+  Mithlond: 'NL',
+  Entmoot: 'NL',
 };
 
 export const PROTO_SHORT: Record<Protocol, string> = {

@@ -61,12 +61,19 @@ if [ "$ROLE" = "entry" ]; then
   systemctl restart avari-ru-list.service
   systemctl enable avari-ru-list.timer >/dev/null
   systemctl restart avari-ru-list.timer
-  systemctl enable awg-quick@awg0 awg-quick@awg-bree awg-quick@awg-isengard >/dev/null
+  systemctl enable awg-quick@awg0 >/dev/null
   systemctl restart awg-quick@awg0
-  systemctl restart awg-quick@awg-bree
-  systemctl restart awg-quick@awg-isengard
-  for u in avari-egress-mieru-bree avari-egress-mieru-isengard avari-egress-hy2-bree avari-egress-hy2-isengard; do
-    systemctl enable "$u" >/dev/null; systemctl restart "$u"
+  for conf in /etc/amnezia/amneziawg/awg-*.conf; do
+    [ -e "$conf" ] || continue
+    iface="$(basename "$conf" .conf)"
+    systemctl enable "awg-quick@${iface}" >/dev/null
+    systemctl restart "awg-quick@${iface}"
+  done
+  for unitfile in /etc/systemd/system/avari-egress-*.service; do
+    [ -e "$unitfile" ] || continue
+    unit="$(basename "$unitfile" .service)"
+    systemctl enable "$unit" >/dev/null
+    systemctl restart "$unit"
   done
   systemctl enable avari-mieru-cascade.service avari-hysteria-cascade.service >/dev/null
   systemctl restart avari-mieru-cascade.service

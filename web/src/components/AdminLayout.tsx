@@ -142,14 +142,14 @@ export function AdminLayout({
             e.preventDefault();
             go('/admin/monitoring');
           }}
-          aria-label="Avari.Gate — админ-панель"
+          aria-label="Avari Keys — админ-панель"
         >
           <img className="brand__mark" src={markUrl} alt="" />
           <span className="brand__text">
             <span className="brand__name">
-              Avari<span className="brand__accent">.Gate</span>
+              Avari<span className="brand__accent">.Keys</span>
             </span>
-            <span className="brand__caption">Админ-панель · v3.3.0</span>
+            <span className="brand__caption">Администрирование · v3.3.0</span>
           </span>
         </a>
 
@@ -251,7 +251,7 @@ export function AdminLayout({
             <div className="ad-topbar__actions">
               <div className="ad-api" title="Активный API-узел и состояние связи">
                 <span className="ad-api__dot" aria-hidden="true" />
-                <span className="ad-api__status">API · Control Plane · стабильно</span>
+                <span className="ad-api__status">API · Avari Server Gate · стабильно</span>
               </div>
               <div className="ad-search" role="search">
                 <Icon name="search" />
@@ -348,7 +348,7 @@ export function AdminLayout({
             </span>
             <div className="ad-setting-row__text">
               <strong>Активный API-узел</strong>
-              <span>API · Control Plane · связь стабильна</span>
+              <span>API · Avari Server Gate · связь стабильна</span>
             </div>
             <Badge tone="success">online</Badge>
           </div>

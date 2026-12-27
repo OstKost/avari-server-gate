@@ -57,6 +57,10 @@ type App struct {
 	Notifier Notifier
 	Log      *slog.Logger
 
+	// DiagnosticProber выполняет активные пробы доступности узлов.
+	// В тестах подменяется детерминированной реализацией.
+	DiagnosticProber DiagnosticProber
+
 	Now      func() time.Time
 	Argon2   cpsec.Argon2Params
 	workerID string
@@ -112,6 +116,7 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 		rates:      map[string]*rateWindow{},
 		MCPExports: NewMCPExportStore(mcpExportTTL, mcpExportMaxEntries),
 	}
+	a.DiagnosticProber = NewDefaultDiagnosticProber(cfg.Diagnostics)
 	a.handler = a.routes()
 	return a
 }

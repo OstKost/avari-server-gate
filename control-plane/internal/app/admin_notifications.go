@@ -18,6 +18,8 @@ const (
 	adminNotifPasswordResetRequest   = "password_reset_request"
 	adminNotifPasswordResetOTP       = "password_reset_otp"
 	adminNotifRecoveryOTPSent        = "recovery_otp_sent"
+	adminNotifNodeUnavailable        = "node_unavailable"
+	adminNotifNodeRecovered          = "node_recovered"
 	adminNotificationAADPrefix       = "telegram_admin_notification:"
 	defaultAdminNotificationLifetime = 24 * time.Hour
 )
@@ -43,10 +45,11 @@ func optionalStringPtr(value string) *string {
 
 // enqueueAdminNotification ставит уведомление каждому администратору из
 // telegram_bot.allowed_user_ids в зашифрованный/локальный outbox avari-bot.
-func (a *App) enqueueAdminNotification(ctx context.Context, in adminNotificationInput) {
+// Возвращает true, если хотя бы одно уведомление поставлено в очередь.
+func (a *App) enqueueAdminNotification(ctx context.Context, in adminNotificationInput) bool {
 	recipients := a.Cfg.TelegramBot.AllowedUserIDs
 	if len(recipients) == 0 {
-		return
+		return false
 	}
 	payloadJSON := "{}"
 	if in.Payload != nil {
@@ -59,13 +62,14 @@ func (a *App) enqueueAdminNotification(ctx context.Context, in adminNotification
 		ttl = defaultAdminNotificationLifetime
 	}
 	now := a.now()
+	enqueued := false
 	for _, recipient := range recipients {
 		id := newID()
 		var ciphertext []byte
 		if in.Code != "" {
 			if a.Cipher == nil {
 				a.Log.Warn("admin notification enqueue failed: token cipher is not configured", "kind", in.Kind)
-				return
+				return false
 			}
 			var err error
 			ciphertext, err = a.Cipher.EncryptData(adminNotificationAADPrefix+id, []byte(in.Code))
@@ -90,8 +94,11 @@ func (a *App) enqueueAdminNotification(ctx context.Context, in adminNotification
 		}
 		if err := a.Store.CreateAdminNotification(ctx, item); err != nil {
 			a.Log.Warn("admin notification enqueue failed", "kind", in.Kind, "recipient", recipient, "error", err.Error())
+			continue
 		}
+		enqueued = true
 	}
+	return enqueued
 }
 
 func (a *App) issuePasswordResetCode(ctx context.Context, user *store.User, now time.Time) (string, time.Time, error) {

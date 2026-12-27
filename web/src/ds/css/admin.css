@@ -29,9 +29,8 @@
   gap: 16px;
   padding: 18px 12px 14px;
   overflow-y: auto;
-  background: color-mix(in srgb, var(--color-bg-subtle) 92%, transparent);
+  background: var(--color-bg-subtle);
   border-right: 1px solid var(--color-border-subtle);
-  backdrop-filter: blur(16px);
   transition: transform var(--duration-slow) var(--ease-standard);
 }
 .ad-sidebar__brand { padding: 0 8px; }
@@ -132,7 +131,6 @@
   inset: 0;
   z-index: 29;
   background: var(--color-overlay-backdrop);
-  backdrop-filter: blur(3px);
   opacity: 0;
   visibility: hidden;
   transition: opacity var(--duration-normal) var(--ease-out), visibility 0s linear var(--duration-normal);
@@ -144,9 +142,8 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--color-glass-bg);
+  background: var(--color-bg-subtle);
   border-bottom: 1px solid var(--color-glass-border);
-  backdrop-filter: blur(18px);
 }
 .ad-topbar__inner {
   display: flex;

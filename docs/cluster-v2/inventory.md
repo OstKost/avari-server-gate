@@ -8,7 +8,7 @@
 | narsil | Ubuntu 26.04.1 LTS | 7.0.0-48-generic | 1.9 GiB | 79 GiB | 203.0.113.11 |
 | bree | Ubuntu 26.04 LTS | 7.0.0-48-generic | 3.8 GiB | 45 GiB | 203.0.113.12 |
 | fangorn | Ubuntu 24.04.4 LTS | 6.8.0-100-generic | 3.8 GiB | 116 GiB | 203.0.113.13 |
-| angmar | Ubuntu 24.04.4 LTS | 6.8.0-100-generic | 1.9 GiB | 96 GiB | 203.0.113.21 |
+| angmar | Ubuntu 24.04.4 LTS | 6.8.0-100-generic | 1.9 GiB | 96 GiB | 203.0.113.14 |
 
 ## Исходное состояние
 

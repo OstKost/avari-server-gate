@@ -64,6 +64,33 @@ export function FlagSvg({ code }: { code: string }) {
       </>
     );
   }
+  if (c === 'DE') {
+    return (
+      <>
+        <rect width="24" height="16" fill="#000" />
+        <rect y="5.34" width="24" height="5.33" fill="#DD0000" />
+        <rect y="10.67" width="24" height="5.33" fill="#FFCE00" />
+      </>
+    );
+  }
+  if (c === 'CZ') {
+    return (
+      <>
+        <rect width="24" height="8" fill="#fff" />
+        <rect y="8" width="24" height="8" fill="#D7141A" />
+        <path d="M0 0 9.5 8 0 16Z" fill="#11457E" />
+      </>
+    );
+  }
+  if (c === 'RO') {
+    return (
+      <>
+        <rect width="8" height="16" fill="#002B7F" />
+        <rect x="8" width="8" height="16" fill="#FCD116" />
+        <rect x="16" width="8" height="16" fill="#CE1126" />
+      </>
+    );
+  }
   return (
     <>
       <rect width="24" height="16" fill="#0d3b4a" />
@@ -108,6 +135,8 @@ export const COUNTRY_NAMES: Record<string, string> = {
   SG: 'Сингапур',
   JP: 'Япония',
   DE: 'Германия',
+  CZ: 'Чехия',
+  RO: 'Румыния',
   GB: 'Великобритания',
   FR: 'Франция',
   SE: 'Швеция',
@@ -126,6 +155,31 @@ export function countryName(code: string | null | undefined): string {
 }
 
 export function countryCodeForServer(name: string | null | undefined): string {
-  const map: Record<string, string> = { Mirkwood: 'RU', Rivendell: 'RU', Bree: 'NL', Narsil: 'US', Angmar: 'NL', Isengard: 'FI' };
-  return map[name ?? ''] ?? '';
+  const map: Record<string, string> = {
+    mirkwood: 'RU',
+    rivendell: 'RO',
+    bree: 'DE',
+    fangorn: 'CZ',
+    angmar: 'FI',
+    isengard: 'DE',
+    dolguldur: 'US',
+    'dol-guldur': 'US',
+    narsil: 'NL',
+    mithlond: 'NL',
+    entmoot: 'NL',
+    moria: 'RU',
+    'moria-doors': 'RU',
+    m1nas: 'RU',
+  };
+  return map[(name ?? '').trim().toLowerCase()] ?? '';
+}
+
+/** Код страны узла из API с fallback по имени сервера для старых/неполных данных. */
+export function nodeCountryCode(
+  country: string | null | undefined,
+  serverName: string | null | undefined,
+): string {
+  const code = String(country ?? '').trim().toUpperCase();
+  if (code && code !== 'XX') return code;
+  return countryCodeForServer(serverName);
 }

@@ -22,6 +22,7 @@ export interface AuroraNodeView {
   name: string;
   country: string;
   health: AuroraHealth;
+  lastChecked: string | null;
 }
 
 export interface AuroraExitView extends AuroraNodeView {
@@ -75,7 +76,13 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
   const entries = pa.cascade.entry_nodes ?? [];
   const entryRaw = entries.find((n) => n.health === 'healthy') ?? entries[0] ?? null;
   const entry: AuroraNodeView | null = entryRaw
-    ? { id: entryRaw.node_id, name: entryRaw.display_name, country: entryRaw.country, health: entryRaw.health }
+    ? {
+        id: entryRaw.node_id,
+        name: entryRaw.display_name,
+        country: entryRaw.country,
+        health: entryRaw.health,
+        lastChecked: entryRaw.last_checked ?? null,
+      }
     : null;
 
   const gateKnown = pa.cascade.gate_state === 'known';
@@ -91,6 +98,7 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
       health: x.node_health,
       egress: x.egress_health,
       active: gateKnown && (x.node_id === activeExitId || activeFlagFallback.has(x.node_id)),
+      lastChecked: x.last_checked ?? null,
     }))
     .sort((a, b) => {
       if (a.active !== b.active) return a.active ? -1 : 1;
@@ -102,7 +110,13 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
   const directMap = new Map<string, AuroraNodeView>();
   for (const n of pa.direct.nodes ?? []) {
     if (directMap.has(n.node_id)) continue;
-    directMap.set(n.node_id, { id: n.node_id, name: n.display_name, country: n.country, health: n.health });
+    directMap.set(n.node_id, {
+      id: n.node_id,
+      name: n.display_name,
+      country: n.country,
+      health: n.health,
+      lastChecked: n.last_checked ?? null,
+    });
   }
   const directNodes = Array.from(directMap.values());
   const healthyDirect = directNodes.filter((n) => n.health === 'healthy').length;
@@ -129,6 +143,19 @@ function healthTone(health: AuroraHealth): 'ok' | 'bad' | 'unk' {
 
 function healthWord(health: AuroraHealth): string {
   return health === 'healthy' ? 'Доступен' : health === 'unhealthy' ? 'Недоступен' : 'Неизвестно';
+}
+
+interface AuroraServerTip {
+  key: string;
+  name: string;
+  country: string;
+  role: string;
+  health: AuroraHealth;
+  lastChecked: string | null;
+}
+
+function serverTipStatus(health: AuroraHealth): string {
+  return health === 'healthy' ? 'Доступен' : health === 'unhealthy' ? 'Недоступен' : 'Проверка';
 }
 
 function prefersReducedMotion(): boolean {
@@ -750,6 +777,7 @@ export function AuroraRoutes({
 
   const [hover, setHover] = useState<AuroraUser | null>(null);
   const [pinned, setPinned] = useState<AuroraUser | null>(null);
+  const [serverTip, setServerTip] = useState<AuroraServerTip | null>(null);
   const [directIndex, setDirectIndex] = useState(-1);
   const [directTargetId, setDirectTargetId] = useState<string | null>(null);
 
@@ -1046,6 +1074,43 @@ export function AuroraRoutes({
     );
   }
 
+  const makeServerTip = (
+    key: string,
+    node: AuroraNodeView,
+    role: string,
+  ): AuroraServerTip => ({
+    key,
+    name: node.name,
+    country: node.country,
+    role,
+    health: node.health,
+    lastChecked: node.lastChecked,
+  });
+
+  const serverTipHandlers = (tip: AuroraServerTip) => ({
+    onMouseEnter: () => setServerTip(tip),
+    onMouseLeave: () => setServerTip((prev) => (prev?.key === tip.key ? null : prev)),
+    onFocus: () => setServerTip(tip),
+    onBlur: () => setServerTip((prev) => (prev?.key === tip.key ? null : prev)),
+  });
+
+  const renderServerTip = (tip: AuroraServerTip) =>
+    serverTip?.key === tip.key ? (
+      <span className="ak-server-tip" role="tooltip" data-testid={`server-tip-${tip.key}`}>
+        <span className="ak-server-tip__head">
+          <CountryFlag code={tip.country} variant="xs" />
+          <strong>{tip.name}</strong>
+        </span>
+        <span className={`ak-server-tip__status ak-server-tip__status--${healthTone(tip.health)}`}>
+          <i className={`ak-dot ak-dot--${healthTone(tip.health)}`} aria-hidden="true" />
+          {serverTipStatus(tip.health)}
+        </span>
+        <span className="ak-server-tip__meta">
+          {tip.role} · проверено {formatDateTime(tip.lastChecked, '—')}
+        </span>
+      </span>
+    ) : null;
+
   return (
     <div ref={rootRef} className={`ak-aurora${compact ? ' ak-aurora--compact' : ''}`} data-surface={surface}>
       <div className="ak-card" data-active-user={activeUser ?? ''}>
@@ -1139,7 +1204,7 @@ export function AuroraRoutes({
               <img className="ak-mark" src={markUrl} alt="" />
             </div>
             <strong>AvariKeys</strong>
-            <small>Control Plane</small>
+            <small>Avari Server Gate</small>
           </div>
 
           <div className="ak-col ak-col-direct">
@@ -1147,20 +1212,26 @@ export function AuroraRoutes({
               <span>Прямые серверы</span>
               <b>{directLabel}</b>
             </div>
-            {model.directNodes.map((n) => (
-              <div
-                key={n.id}
-                className={`ak-node${n.health === 'unhealthy' ? ' is-bad' : ''}${n.health === 'healthy' ? '' : n.health === 'unhealthy' ? '' : ' is-unk'}`}
-                data-ak-node={`direct-${n.id}`}
-                aria-label={`${n.name} · ${healthWord(n.health)}`}
-              >
-                <span className="ak-flag">
-                  <CountryFlag code={n.country} variant="sm" />
-                </span>
-                <span className="ak-name">{n.name}</span>
-                <span className={`ak-dot ak-dot--${healthTone(n.health)}`} title={healthWord(n.health)} aria-hidden="true" />
-              </div>
-            ))}
+            {model.directNodes.map((n) => {
+              const tip = makeServerTip(`direct-${n.id}`, n, 'Direct');
+              return (
+                <div
+                  key={n.id}
+                  className={`ak-node${n.health === 'unhealthy' ? ' is-bad' : ''}${n.health === 'healthy' ? '' : n.health === 'unhealthy' ? '' : ' is-unk'}`}
+                  data-ak-node={`direct-${n.id}`}
+                  aria-label={`${n.name} · ${healthWord(n.health)}`}
+                  tabIndex={0}
+                  {...serverTipHandlers(tip)}
+                >
+                  <span className="ak-flag">
+                    <CountryFlag code={n.country} variant="sm" />
+                  </span>
+                  <span className="ak-name">{n.name}</span>
+                  <span className={`ak-dot ak-dot--${healthTone(n.health)}`} title={healthWord(n.health)} aria-hidden="true" />
+                  {renderServerTip(tip)}
+                </div>
+              );
+            })}
             {model.loaded && model.directNodes.length === 0 && <div className="ak-placeholder">Нет Direct-узлов</div>}
           </div>
 
@@ -1170,20 +1241,26 @@ export function AuroraRoutes({
               {cascadeNote ? <span className="ak-col-note">{cascadeNote}</span> : null}
             </div>
             {entries.length > 0 ? (
-              entries.map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`ak-node ak-node--cascade${entry.health === 'unhealthy' ? ' is-bad' : entry.health === 'unknown' ? ' is-unk' : ''}`}
-                  data-ak-node="cascade"
-                  aria-label={`${entry.name} · ${healthWord(entry.health)}`}
-                >
-                  <span className="ak-flag">
-                    <CountryFlag code={entry.country} variant="sm" />
-                  </span>
-                  <span className="ak-name">{entry.name}</span>
-                  <span className={`ak-dot ak-dot--${healthTone(entry.health)}`} title={healthWord(entry.health)} aria-hidden="true" />
-                </div>
-              ))
+              entries.map((entry) => {
+                const tip = makeServerTip('cascade', entry, 'Entry');
+                return (
+                  <div
+                    key={entry.id}
+                    className={`ak-node ak-node--cascade${entry.health === 'unhealthy' ? ' is-bad' : entry.health === 'unknown' ? ' is-unk' : ''}`}
+                    data-ak-node="cascade"
+                    aria-label={`${entry.name} · ${healthWord(entry.health)}`}
+                    tabIndex={0}
+                    {...serverTipHandlers(tip)}
+                  >
+                    <span className="ak-flag">
+                      <CountryFlag code={entry.country} variant="sm" />
+                    </span>
+                    <span className="ak-name">{entry.name}</span>
+                    <span className={`ak-dot ak-dot--${healthTone(entry.health)}`} title={healthWord(entry.health)} aria-hidden="true" />
+                    {renderServerTip(tip)}
+                  </div>
+                );
+              })
             ) : (
               <div className="ak-node ak-node--cascade is-unk ak-placeholder-node" data-ak-node="cascade">
                 <span className="ak-name">{model.loaded ? 'Нет Entry' : 'Загрузка…'}</span>
@@ -1197,21 +1274,27 @@ export function AuroraRoutes({
               <span>Выходы</span>
               <b>{exitsLabel}</b>
             </div>
-            {model.exits.map((x) => (
-              <div
-                key={x.id}
-                className={`ak-node ak-node--exit${x.active ? ' is-active-node' : ''}${x.health === 'unhealthy' ? ' is-bad' : x.health === 'unknown' ? ' is-unk' : ''}`}
-                data-ak-node={`exit-${x.id}`}
-                aria-label={`${x.name} · ${healthWord(x.health)}`}
-              >
-                <span className="ak-flag">
-                  <CountryFlag code={x.country} variant="sm" />
-                </span>
-                <span className="ak-name">{x.name}</span>
-                {x.active ? <span className="ak-tag">активный</span> : null}
-                <span className={`ak-dot ak-dot--${healthTone(x.health)}`} title={healthWord(x.health)} aria-hidden="true" />
-              </div>
-            ))}
+            {model.exits.map((x) => {
+              const tip = makeServerTip(`exit-${x.id}`, x, x.active ? 'Активный Exit' : 'Exit');
+              return (
+                <div
+                  key={x.id}
+                  className={`ak-node ak-node--exit${x.active ? ' is-active-node' : ''}${x.health === 'unhealthy' ? ' is-bad' : x.health === 'unknown' ? ' is-unk' : ''}`}
+                  data-ak-node={`exit-${x.id}`}
+                  aria-label={`${x.name} · ${healthWord(x.health)}`}
+                  tabIndex={0}
+                  {...serverTipHandlers(tip)}
+                >
+                  <span className="ak-flag">
+                    <CountryFlag code={x.country} variant="sm" />
+                  </span>
+                  <span className="ak-name">{x.name}</span>
+                  {x.active ? <span className="ak-tag">активный</span> : null}
+                  <span className={`ak-dot ak-dot--${healthTone(x.health)}`} title={healthWord(x.health)} aria-hidden="true" />
+                  {renderServerTip(tip)}
+                </div>
+              );
+            })}
             <div className="ak-sublabel">
               <span>РуНет</span>
               <span>интернет РФ</span>

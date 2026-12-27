@@ -8,15 +8,15 @@
 
   const SERVERS = {
     angmar: {
-      value: 'angmar', name: 'Angmar', code: 'NL', country: 'Нидерланды',
-      label: 'Angmar · Нидерланды — Direct · Hy2, Mieru (проверка)',
-      shortLabel: 'Angmar · Нидерланды',
+      value: 'angmar', name: 'Angmar', code: 'FI', country: 'Финляндия',
+      label: 'Angmar · Финляндия — Direct · Hy2, Mieru (проверка)',
+      shortLabel: 'Angmar · Финляндия',
       protocols: ['hy2', 'mieru'], defaultProtocol: 'hy2', cascade: false
     },
     bree: {
-      value: 'bree', name: 'Bree', code: 'NL', country: 'Нидерланды',
-      label: 'Bree · Нидерланды — Exit и Direct · AWG, Hy2, Mieru',
-      shortLabel: 'Bree · Нидерланды',
+      value: 'bree', name: 'Bree', code: 'DE', country: 'Германия',
+      label: 'Bree · Германия — Exit и Direct · AWG, Hy2, Mieru',
+      shortLabel: 'Bree · Германия',
       protocols: ['awg', 'hy2', 'mieru'], defaultProtocol: 'awg', cascade: true
     },
     mirkwood: {
@@ -26,15 +26,15 @@
       protocols: ['awg', 'hy2'], defaultProtocol: 'awg', cascade: true
     },
     narsil: {
-      value: 'narsil', name: 'Narsil', code: 'US', country: 'США',
-      label: 'Narsil · США — Exit и Direct · AWG, Hy2',
-      shortLabel: 'Narsil · США',
+      value: 'narsil', name: 'Narsil', code: 'NL', country: 'Нидерланды',
+      label: 'Narsil · Нидерланды — Exit и Direct · AWG, Hy2',
+      shortLabel: 'Narsil · Нидерланды',
       protocols: ['awg', 'hy2'], defaultProtocol: 'awg', cascade: true
     },
     isengard: {
-      value: 'isengard', name: 'Isengard', code: 'FI', country: 'Финляндия',
-      label: 'Isengard · Финляндия — недоступен',
-      shortLabel: 'Isengard · Финляндия',
+      value: 'isengard', name: 'Isengard', code: 'DE', country: 'Германия',
+      label: 'Isengard · Германия — недоступен',
+      shortLabel: 'Isengard · Германия',
       protocols: ['hy2'], defaultProtocol: 'hy2', cascade: true, disabled: true
     }
   };

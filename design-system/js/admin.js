@@ -137,8 +137,8 @@
     if (title) title.textContent = 'Переключить Exit ' + (d.protocol || 'каскада') + '?';
     if (sub) sub.textContent = (d.cascade || 'Mirkwood → Bree') + ' · ' + (d.affected || '14') + ' профилей зависят от активного Exit.';
     if (from) {
-      if (A && typeof A.countryText === 'function') A.countryText(from, d.active || 'Bree · Нидерланды');
-      else from.textContent = d.active || 'Bree · Нидерланды';
+      if (A && typeof A.countryText === 'function') A.countryText(from, d.active || 'Bree · Германия');
+      else from.textContent = d.active || 'Bree · Германия';
     }
     if (proto) proto.textContent = d.protocol || 'AmneziaWG';
     if (target && d.target) target.value = d.target;

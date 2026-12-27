@@ -7,11 +7,14 @@ listen_addr: 127.0.0.1:8099
 db_path: /var/lib/avari-control-plane/cp.db
 master_key_file: /etc/avari-control-plane/master.key
 jwt_key_file: /etc/avari-control-plane/jwt.key
+# keys.avari.dev и cp.avari.dev открывают одно приложение. passkey привязаны
+# к cp.avari.dev (RP ID), поэтому public_base_url и webauthn_rp_id не меняются.
 public_base_url: https://cp.avari.dev
 allowed_origins:
+  - https://keys.avari.dev
   - https://cp.avari.dev
 webauthn_rp_id: cp.avari.dev
-webauthn_rp_name: Avari Control Plane
+webauthn_rp_name: Avari Keys
 
 # Необязательно: OTP через Telegram-бота (файл 0600 с токеном бота).
 telegram_bot_token_file: /etc/avari-control-plane/telegram_bot_token
@@ -77,6 +80,31 @@ billing:
   enabled: false
   usage_poll_interval_seconds: 60
   billing_poll_interval_seconds: 60
+
+# Диагностика недоступности узлов: TCP/TLS-пробы с CP и внешние точки для
+# различения IP-блокировки, DPI и ТСПУ. Детали видят только админы.
+diagnostics:
+  enabled: true
+  interval_seconds: 120
+  timeout_ms: 1500
+  stale_after_seconds: 600
+  # Антиспам Telegram-уведомлений админам (allowed_user_ids) о переходе
+  # узла в недоступность/восстановление: не чаще одного события за окно.
+  notify_cooldown_minutes: 60
+  # Mieru Direct слушает TCP 28443. Hysteria 2 — UDP/QUIC 8443,
+  # поэтому для неё нужен внешний protocol-сенсор, а не TCP/TLS-проба.
+  tcp_ports: [28443]
+  tls_probes: []
+  external_probes: []
+  # Пример внешних сенсоров (контракт — docs/DIAGNOSTICS.md):
+  # - id: ru-mts
+  #   vantage_kind: ru
+  #   url: http://127.0.0.1:9100/probe
+  #   token_file: /etc/avari-control-plane/probes/ru.token
+  # - id: global-fra
+  #   vantage_kind: global
+  #   url: http://127.0.0.1:9101/probe
+  #   token_file: /etc/avari-control-plane/probes/global.token
 
 worker:
   poll_interval_ms: 500

@@ -1,10 +1,8 @@
 import { AppLayout } from '../components/AppLayout';
 import { Badge, Btn, Icon, NoticeBox, copyToClipboard, showToast } from '../ds/ui';
-import { MCP_AGENT_PROMPT } from '../lib/mcpAgentPrompt';
+import { buildMcpAgentPrompt } from '../lib/mcpAgentPrompt';
+import { mcpPromptUrl, mcpUrl, siteOrigin } from '../lib/publicUrls';
 import { Link } from '../lib/router';
-
-const MCP_URL = 'https://cp.avari.dev/mcp';
-const MCP_PROMPT_URL = 'https://cp.avari.dev/mcp-agent-prompt.txt';
 
 const TOOLS: Array<{ name: string; what: string }> = [
   { name: 'get_me', what: 'логин, роль, статус аккаунта и квоты' },
@@ -16,6 +14,9 @@ const TOOLS: Array<{ name: string; what: string }> = [
 ];
 
 export function McpGuidePage() {
+  const MCP_URL = mcpUrl();
+  const MCP_PROMPT_URL = mcpPromptUrl();
+  const prompt = buildMcpAgentPrompt(siteOrigin());
   const copy = (text: string, message: string) => {
     void copyToClipboard(text, message).then((ok) => {
       if (!ok) showToast('Не удалось скопировать — выделите текст вручную', 'alert');
@@ -41,7 +42,7 @@ export function McpGuidePage() {
               variant="secondary"
               size="sm"
               icon="copy"
-              onClick={() => copy(MCP_AGENT_PROMPT, 'Промпт для агента скопирован')}
+              onClick={() => copy(prompt, 'Промпт для агента скопирован')}
             >
               Скопировать промпт для агента
             </Btn>
@@ -114,14 +115,14 @@ export function McpGuidePage() {
             </a>
           </p>
           <pre className="mcp-guide-prompt" data-testid="mcp-agent-prompt-text">
-            {MCP_AGENT_PROMPT}
+            {prompt}
           </pre>
           <div className="row row--wrap">
             <Btn
               variant="primary"
               size="sm"
               icon="copy"
-              onClick={() => copy(MCP_AGENT_PROMPT, 'Промпт для агента скопирован')}
+              onClick={() => copy(prompt, 'Промпт для агента скопирован')}
             >
               Скопировать промпт
             </Btn>

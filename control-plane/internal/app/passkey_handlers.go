@@ -151,9 +151,6 @@ func (a *App) handlePasskeyRegisterOptions(w http.ResponseWriter, r *http.Reques
 	if !a.requireActive(w, r, ac) {
 		return
 	}
-	if !a.requireFreshStepUp(w, r, ac) {
-		return
-	}
 	var req struct {
 		Label string `json:"label"`
 	}
@@ -204,9 +201,6 @@ func (a *App) handlePasskeyRegisterVerify(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if !a.requireActive(w, r, ac) {
-		return
-	}
-	if !a.requireFreshStepUp(w, r, ac) {
 		return
 	}
 	var req struct {
@@ -341,9 +335,6 @@ func (a *App) handleCreateTelegramLinkCode(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !a.requireActive(w, r, ac) {
-		return
-	}
-	if !a.requireFreshStepUp(w, r, ac) {
 		return
 	}
 	if ok, retry := a.allowRate("linkcode:user:"+ac.User.ID, 10, time.Hour); !ok {

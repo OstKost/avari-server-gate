@@ -126,9 +126,6 @@ func (a *App) handleCreateMCPToken(w http.ResponseWriter, r *http.Request) {
 	if !a.requireActive(w, r, ac) {
 		return
 	}
-	if !a.requireFreshStepUp(w, r, ac) {
-		return
-	}
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -390,6 +387,7 @@ func (a *App) handleAgentAvailability(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
+	nodes = a.effectiveNodeList(ctx, nodes)
 	allowAdminOnly := ag.User.Role == "admin"
 	protocols := []map[string]any{}
 	for _, proto := range []string{"mieru", "hy2", "awg"} {

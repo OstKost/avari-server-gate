@@ -5,6 +5,7 @@ import { isApiError } from '../api/errors';
 import type { MCPAction, MCPActionStatus, MCPToken, MCPTokenCreatedResponse } from '../api/types';
 import { ProfileSheet } from '../components/lk/LkSheets';
 import { LkShell } from '../components/lk/LkShell';
+import { ConfirmDialog } from '../components/ui';
 import {
   Badge,
   Btn,
@@ -17,10 +18,9 @@ import {
   showToast,
 } from '../ds/ui';
 import { formatDateTime } from '../lib/format';
-import { MCP_AGENT_PROMPT } from '../lib/mcpAgentPrompt';
+import { buildMcpAgentPrompt } from '../lib/mcpAgentPrompt';
+import { mcpUrl, siteOrigin } from '../lib/publicUrls';
 import { Navigate, useRouter } from '../lib/router';
-
-const MCP_URL = 'https://cp.avari.dev/mcp';
 
 const ACTION_STATUS: Record<MCPActionStatus, { label: string; tone: 'warning' | 'success' | 'danger' | 'neutral' | 'info' }> = {
   pending: { label: 'Ждёт подтверждения', tone: 'warning' },
@@ -46,6 +46,9 @@ export function AgentsPage() {
   const { api, status, user, logout } = useAuth();
   const { runWithStepUp } = useStepUp();
   const { navigate } = useRouter();
+  const MCP_URL = mcpUrl();
+  const MCP_GUIDE_URL = `${siteOrigin()}/mcp-guide`;
+  const prompt = buildMcpAgentPrompt(siteOrigin());
   const [tokens, setTokens] = useState<MCPToken[]>([]);
   const [actions, setActions] = useState<MCPAction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -55,6 +58,7 @@ export function AgentsPage() {
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
   const [created, setCreated] = useState<MCPTokenCreatedResponse | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<MCPToken | null>(null);
   const [revokeBusy, setRevokeBusy] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<unknown>(null);
 
@@ -120,14 +124,14 @@ export function AgentsPage() {
     }
     setCreateBusy(true);
     try {
-      const res = await runWithStepUp(() => api.createMcpToken(name), `Создать MCP-токен «${name}»`);
+      const res = await api.createMcpToken(name);
       if (!mountedRef.current) return;
       setCreated(res);
       setTokenName('');
       showToast('MCP-токен создан — сохраните его сейчас', 'key');
       await load();
     } catch (err) {
-      if (mountedRef.current && !(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setCreateError(err);
+      if (mountedRef.current) setCreateError(err);
     } finally {
       if (mountedRef.current) setCreateBusy(false);
     }
@@ -253,7 +257,7 @@ export function AgentsPage() {
                   Отправьте агенту готовый промпт: он подскажет, как создать токен, проверит подключение и поможет
                   получить ключ. Полная инструкция доступна онлайн:{' '}
                   <a href="/mcp-guide" target="_blank" rel="noreferrer">
-                    cp.avari.dev/mcp-guide
+                    {MCP_GUIDE_URL}
                   </a>
                   , прямая ссылка для агента:{' '}
                   <a href="/mcp-agent-prompt.txt" target="_blank" rel="noreferrer">
@@ -271,7 +275,7 @@ export function AgentsPage() {
                     size="sm"
                     icon="copy"
                     onClick={() => {
-                      void copyToClipboard(MCP_AGENT_PROMPT, 'Промпт для агента скопирован').then((ok) => {
+                      void copyToClipboard(prompt, 'Промпт для агента скопирован').then((ok) => {
                         if (!ok) showToast('Не удалось скопировать промпт', 'alert');
                       });
                     }}
@@ -282,7 +286,7 @@ export function AgentsPage() {
                 <details className="mcp-guide-details">
                   <summary>Показать текст промпта</summary>
                   <pre className="mcp-guide-prompt" data-testid="mcp-agent-prompt-preview">
-                    {MCP_AGENT_PROMPT}
+                    {prompt}
                   </pre>
                 </details>
               </div>
@@ -351,7 +355,7 @@ export function AgentsPage() {
                           size="sm"
                           icon="trash"
                           busy={revokeBusy === t.id}
-                          onClick={() => void handleRevoke(t.id)}
+                          onClick={() => setRevokeTarget(t)}
                         >
                           Отозвать
                         </Btn>
@@ -471,7 +475,7 @@ export function AgentsPage() {
                 block
                 icon="copy"
                 onClick={() => {
-                  void copyToClipboard(MCP_AGENT_PROMPT, 'Промпт для агента скопирован').then((ok) => {
+                  void copyToClipboard(prompt, 'Промпт для агента скопирован').then((ok) => {
                     if (!ok) showToast('Не удалось скопировать промпт', 'alert');
                   });
                 }}
@@ -497,6 +501,26 @@ export function AgentsPage() {
       </LkShell>
 
       <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} user={user} onLogout={handleLogout} />
+
+      {revokeTarget && (
+        <ConfirmDialog
+          title={`Отозвать MCP-токен «${revokeTarget.name}»?`}
+          danger
+          confirmLabel="Отозвать токен"
+          busy={revokeBusy === revokeTarget.id}
+          onClose={() => setRevokeTarget(null)}
+          onConfirm={() => {
+            const target = revokeTarget;
+            setRevokeTarget(null);
+            void handleRevoke(target.id);
+          }}
+        >
+          <p>
+            Токен сразу перестанет работать, а его ожидающие заявки будут отменены. Это действие нельзя отменить — при
+            необходимости создайте новый токен.
+          </p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

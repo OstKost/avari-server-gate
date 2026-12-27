@@ -21,7 +21,7 @@ import {
 } from './names';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { nodeChoicesFor, protocolAvailability } from './usePortal';
-import { countryName } from '../../ds/flags';
+import { countryName, nodeCountryCode } from '../../ds/flags';
 
 const PROTO_LIST: Protocol[] = ['awg', 'hy2', 'mieru'];
 
@@ -85,6 +85,7 @@ export function CreateKeySheet({
 
   const choices = useMemo(() => nodeChoicesFor(availability, protocol, route), [availability, protocol, route]);
   const selectedNode = choices.find((n) => n.node_id === nodeId) ?? choices[0] ?? null;
+  const countryOf = (n: { display_name: string; country: string }) => nodeCountryCode(n.country, n.display_name);
   const pa = protocolAvailability(availability, protocol);
   const directAvailable = !!pa?.direct.available;
   const cascadeAvailable = !!pa?.cascade.available && pa.cascade.gate_state === 'known';
@@ -99,7 +100,7 @@ export function CreateKeySheet({
       nextProfileName(
         {
           serverName: selectedNode?.display_name ?? 'Auto',
-          country: selectedNode?.country ?? 'XX',
+          country: selectedNode ? countryOf(selectedNode) : 'XX',
           protocol,
           route,
           device: guessDevice(title),
@@ -348,9 +349,9 @@ export function CreateKeySheet({
         {route === 'cascade' && cascadeAvailable && pa && (
           <NoticeBox tone={pa.cascade.degraded ? 'warning' : 'gold'} title="Общий каскад" icon="route">
             {pa.cascade.degraded ? '1 Exit — резервный Exit недоступен. ' : ''}
-            Entry: {pa.cascade.entry_nodes.map((n) => `${n.display_name} (${n.country})`).join(', ') || '—'}
+            Entry: {pa.cascade.entry_nodes.map((n) => `${n.display_name} (${countryOf(n)})`).join(', ') || '—'}
             {pa.cascade.active_exit
-              ? ` → активный Exit: ${pa.cascade.active_exit.display_name} (${pa.cascade.active_exit.country})`
+              ? ` → активный Exit: ${pa.cascade.active_exit.display_name} (${countryOf(pa.cascade.active_exit)})`
               : ''}
             {pa.cascade.split_enabled ? ' · split-routing включён' : ''}
           </NoticeBox>
@@ -373,7 +374,7 @@ export function CreateKeySheet({
             <option value="">Автоматически (по политике CP)</option>
             {choices.map((n) => (
               <option key={n.node_id} value={n.node_id}>
-                {n.display_name} · {countryName(n.country)} — {n.health === 'healthy' ? 'доступен' : n.health}
+                {n.display_name} · {countryName(countryOf(n))} — {n.health === 'healthy' ? 'доступен' : n.health}
               </option>
             ))}
           </select>
@@ -393,7 +394,7 @@ export function CreateKeySheet({
                 </span>
                 <span className="lk-choice__body">
                   <strong>Автоматически</strong>
-                  <span>по политике Control Plane</span>
+                  <span>по политике сервиса</span>
                 </span>
                 <span className="lk-choice__check" aria-hidden="true">
                   <Icon name="check" className="icon--sm" />
@@ -413,12 +414,12 @@ export function CreateKeySheet({
                     onClick={() => setNodeId(n.node_id)}
                   >
                     <span className="lk-choice__cc" aria-hidden="true">
-                      <CountryFlag code={n.country} variant="sm" />
+                      <CountryFlag code={countryOf(n)} variant="sm" />
                     </span>
                     <span className="lk-choice__body">
                       <strong>{n.display_name}</strong>
                       <span>
-                        {countryName(n.country)} ·{' '}
+                        {countryName(countryOf(n))} ·{' '}
                         {n.health === 'healthy' ? 'доступен' : n.health === 'unhealthy' ? 'недоступен' : 'проверка'}
                       </span>
                     </span>
@@ -430,7 +431,7 @@ export function CreateKeySheet({
               })}
             </div>
           )}
-          <p className="field__hint">Можно доверить выбор Control Plane или закрепить конкретный сервер.</p>
+          <p className="field__hint">Можно доверить выбор сервису или закрепить конкретный сервер.</p>
         </div>
 
         <div className="field">
@@ -465,7 +466,7 @@ export function CreateKeySheet({
         <div className="row row--wrap">
           <Badge tone="info">{PROTO_LABEL[protocol]}</Badge>
           <Chip>{route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
-          <Chip>{selectedNode ? `${selectedNode.display_name} · ${countryName(selectedNode.country)}` : 'Автовыбор узла'}</Chip>
+          <Chip>{selectedNode ? `${selectedNode.display_name} · ${countryName(countryOf(selectedNode))}` : 'Автовыбор узла'}</Chip>
           <Chip>{DEVICES.find((d) => d.id === guessDevice(title))?.label.split(' — ')[0] ?? 'PC'}</Chip>
         </div>
       </form>

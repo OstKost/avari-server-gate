@@ -54,12 +54,12 @@ Gate API слушает только loopback и требует Bearer-токе�
 | Путь | Ответственность |
 |---|---|
 | `control-plane/cmd/avari-control-plane/` | CLI: serve, migrate, admin, node, keys, init |
-| `control-plane/internal/app/` | HTTP API, auth, профили, availability, outbox, reconcile, админка, Bot/MCP API |
+| `control-plane/internal/app/` | HTTP API, auth, профили, availability, outbox, reconcile, админка, Bot/MCP API; `diagnostics*.go` — пробы DPI/ТСПУ/IP-блокировок и effective health для пользователей |
 | `control-plane/internal/gate/` | SSH/HTTP-транспорт до Gate, circuit breaker, идемпотентные операции, `GetUsage` |
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
 | `control-plane/internal/app/billing*.go` | Баланс, дневные списания, пополнения, реквизиты, usage poller, биллинг-API |
 | `control-plane/internal/store/` | Доменные типы и интерфейс Store; SQLite WAL в `store/sqlite` |
-| `control-plane/migrations/` | Встроенные миграции `0001_init` … `0006_mcp_agent` |
+| `control-plane/migrations/` | Встроенные миграции `0001_init` … `0013_node_diagnostic_notifications` |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов |
 | `api/control-plane.openapi.yaml` | Контракт CP, MCP и Bot API |
 | `control-plane/README.md`, `docs/MCP.md`, `docs/TELEGRAM_BOT.md` | Актуальные описания CP, MCP и бота |

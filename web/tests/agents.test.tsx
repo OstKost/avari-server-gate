@@ -25,7 +25,7 @@ describe('web AI agents (MCP) page', () => {
     const token = created.textContent!.trim();
     expect(token).toMatch(/^avm_mock_/);
     expect(await screen.findByText('Claude Code', { selector: 'strong' })).toBeInTheDocument();
-    expect(screen.getByText(/URL сервера:/)).toHaveTextContent('https://cp.avari.dev/mcp');
+    expect(screen.getByText(/URL сервера:/)).toHaveTextContent(`${window.location.origin}/mcp`);
 
     const createCall = h.mockFetch.calls.find((c) => c.path === '/v1/me/mcp/tokens' && c.method === 'POST')!;
     expect(JSON.parse(createCall.body!)).toEqual({ name: 'Claude Code' });
@@ -33,6 +33,8 @@ describe('web AI agents (MCP) page', () => {
     h.mockFetch.calls.length = 0;
     const tokenRow = screen.getByText('Claude Code', { selector: 'strong' }).closest('li') as HTMLElement;
     await user.click(within(tokenRow).getByRole('button', { name: 'Отозвать' }));
+    const revokeDialog = await screen.findByRole('dialog', { name: 'Отозвать MCP-токен «Claude Code»?' });
+    await user.click(within(revokeDialog).getByRole('button', { name: 'Отозвать токен' }));
     await waitFor(() => expect(screen.queryByTestId('mcp-token-created')).not.toBeInTheDocument());
     await waitFor(() =>
       expect(within(screen.getByText('Claude Code', { selector: 'strong' }).closest('li') as HTMLElement).getByText('отозван')).toBeInTheDocument(),

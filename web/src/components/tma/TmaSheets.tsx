@@ -18,7 +18,7 @@ import { formatDateTime } from '../../lib/format';
 import { PLACEHOLDER_LOREM } from '../../lib/placeholders';
 import { ConfirmDialog } from '../ui';
 import { PROTO_LABEL, PROTO_SHORT, deviceIcon } from '../portal/names';
-import { activeExitFor, cascadeEntryFor, keyStatusView, type AvailabilityNodeInfo } from '../portal/usePortal';
+import { activeExitFor, cascadeEntryFor, keyServerIssue, keyServerIssueNote, keyStatusViewFor, type AvailabilityNodeInfo } from '../portal/usePortal';
 import { profileTechnicalName } from '../portal/SecretSheet';
 import { serverArtStyle } from '../../lib/serverArt';
 
@@ -67,25 +67,27 @@ export function TmaKeySheet({
   secretError: unknown;
   retryAfter: number;
 }) {
-  const [confirm, setConfirm] = useState<'rotate' | 'revoke' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'rotate' | 'revoke' | null>(null);
   const [reason, setReason] = useState('');
 
   useEffect(() => {
-    setConfirm(null);
+    setConfirmAction(null);
     setReason('');
   }, [profile?.profile_id]);
 
   if (!profile) return null;
-  const sv = keyStatusView(profile.status);
+  const sv = keyStatusViewFor(profile, availability);
+  const serverIssue = profile.status === 'active' ? keyServerIssue(profile, availability) : null;
   const fmt = formatForProfile(profile);
   const exit = activeExitFor(availability, profile);
   const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
-  const canRequest = profile.status === 'active';
+  const canRequest = profile.status === 'active' && !serverIssue;
   const tech = profileTechnicalName(profile);
   const isRevoked = profile.status === 'revoked';
   const isBusy = sv.busy;
-  const note =
-    profile.status === 'active'
+  const note = serverIssue
+    ? (keyServerIssueNote(profile, availability) ?? `Ключ сейчас не работает: ${serverIssue.message}`)
+    : profile.status === 'active'
       ? 'Активный профиль. Подключение работает в штатном режиме.'
       : profile.status === 'unavailable'
         ? 'Узел недоступен. Ключ не отозван автоматически: подключение восстановится, когда сервер вернётся в строй.'
@@ -100,7 +102,9 @@ export function TmaKeySheet({
                 : 'Создание/изменение профиля завершилось ошибкой.';
   const why = canRequest
     ? 'QR, файл и копирование откроются после запроса секрета.'
-    : `Будут доступны после статуса «Работает»: QR, файл .${fmt.ext}, копирование конфигурации.`;
+    : serverIssue
+      ? `Ключ сейчас не работает: ${serverIssue.message}`
+      : `Будут доступны после статуса «Работает»: QR, файл .${fmt.ext}, копирование конфигурации.`;
   const artServer = profile.route === 'cascade' ? (exit?.display_name ?? profile.node.display_name) : profile.node.display_name;
 
   return (
@@ -132,7 +136,7 @@ export function TmaKeySheet({
         }
       >
         <div className="row row--wrap" style={{ gap: 6 }}>
-          <Badge tone={sv.tone} dot title={profile.status}>
+          <Badge tone={sv.tone} dot title={serverIssue ? serverIssue.message : profile.status}>
             {sv.label}
           </Badge>
           <Chip tone="gold">{PROTO_LABEL[profile.protocol]}</Chip>
@@ -213,8 +217,12 @@ export function TmaKeySheet({
           )}
         </div>
 
-        <NoticeBox tone="gold" title={note} icon="info">
-          {profile.status === 'unavailable' && 'Узел недоступен — ключ не отзывается автоматически.'}
+        <NoticeBox
+          tone={profile.status === 'active' && !serverIssue ? 'gold' : 'warning'}
+          title={note}
+          icon="info"
+        >
+          {(profile.status === 'unavailable' || serverIssue) && 'Узел недоступен — ключ не отзывается автоматически.'}
         </NoticeBox>
 
         <details className="tma-formats">
@@ -262,7 +270,7 @@ export function TmaKeySheet({
             disabled={actionBusy || isRevoked || isBusy}
             onClick={() => {
               setReason('');
-              setConfirm('rotate');
+              setConfirmAction('rotate');
             }}
           >
             <Icon name="refresh" className="icon--sm" />
@@ -274,7 +282,7 @@ export function TmaKeySheet({
             disabled={actionBusy || isRevoked || isBusy}
             onClick={() => {
               setReason('');
-              setConfirm('revoke');
+              setConfirmAction('revoke');
             }}
           >
             <Icon name="trash" className="icon--sm" />
@@ -285,14 +293,14 @@ export function TmaKeySheet({
         <p className="field__hint">Секрет ключа не хранится в браузере: он запрашивается заново при каждом открытии конфигурации.</p>
       </Sheet>
 
-      {confirm === 'rotate' && (
+      {confirmAction === 'rotate' && (
         <ConfirmDialog
           title="Ротировать ключ?"
           confirmLabel="Ротировать"
           busy={actionBusy}
-          onClose={() => setConfirm(null)}
+          onClose={() => setConfirmAction(null)}
           onConfirm={() => {
-            setConfirm(null);
+            setConfirmAction(null);
             void onRotate(profile);
           }}
         >
@@ -302,15 +310,15 @@ export function TmaKeySheet({
           </p>
         </ConfirmDialog>
       )}
-      {confirm === 'revoke' && (
+      {confirmAction === 'revoke' && (
         <ConfirmDialog
           title="Отозвать профиль?"
           confirmLabel="Отозвать"
           danger
           busy={actionBusy}
-          onClose={() => setConfirm(null)}
+          onClose={() => setConfirmAction(null)}
           onConfirm={() => {
-            setConfirm(null);
+            setConfirmAction(null);
             void onRevoke(profile, reason);
           }}
         >

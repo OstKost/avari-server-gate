@@ -447,6 +447,7 @@ func (a *App) handleAvailability(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
+	nodes = a.effectiveNodeList(ctx, nodes)
 	allowAdminOnly := ac.User.Role == "admin"
 	allowExclusive := allowAdminOnly || ac.User.BillingRole == "exclusive"
 	visibleNodes := make([]store.NodeWithCapabilities, 0, len(nodes))
@@ -484,6 +485,7 @@ func (a *App) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
+	nodes = a.effectiveNodeList(ctx, nodes)
 	publicNodes := make([]store.NodeWithCapabilities, 0, len(nodes))
 	for _, nw := range nodes {
 		if nw.Node.BillingExclusive {
@@ -514,6 +516,7 @@ func (a *App) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) cascadeProtocolViews(ctx context.Context, now time.Time) []map[string]any {
 	nodes, _ := a.Store.ListNodesWithCapabilities(ctx)
+	nodes = a.effectiveNodeList(ctx, nodes)
 	out := []map[string]any{}
 	for _, proto := range []string{"mieru", "hy2", "awg"} {
 		state, _ := a.Store.GetCascadeState(ctx, proto)
@@ -615,6 +618,7 @@ func (a *App) handleAdminSwitchCascade(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return 0, nil, "", errf(500, "INTERNAL_ERROR", "Internal error")
 		}
+		nodes = a.effectiveNodeList(ctx, nodes)
 		var target *store.Node
 		var anchor *store.Node
 		var snaps []cascadeExitSnapshot

@@ -18,7 +18,9 @@ import {
   activeExitFor,
   cascadeEntryFor,
   collectAvailabilityNodes,
-  keyStatusView,
+  keyServerIssue,
+  keyServerIssueNote,
+  keyStatusViewFor,
 } from '../portal/usePortal';
 import { PROTO_LABEL, PROTO_SHORT, deviceIcon, randomKeyTitleExample } from '../portal/names';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
@@ -63,7 +65,8 @@ function KeyCard({
   onDetails: (p: Profile) => void;
   onAskAction?: (type: 'rotate' | 'revoke', profile: Profile) => void;
 }) {
-  const sv = keyStatusView(profile.status);
+  const sv = keyStatusViewFor(profile, availability);
+  const serverIssue = profile.status === 'active' ? keyServerIssue(profile, availability) : null;
   const protoShort = PROTO_SHORT[profile.protocol];
   const protoLabel = PROTO_LABEL[profile.protocol];
   const routeRu = profile.route === 'cascade' ? 'Каскад' : 'Прямой';
@@ -77,8 +80,9 @@ function KeyCard({
       : `Прямой · ${profile.node.display_name}`;
   const countryText = profile.route === 'cascade' && exit ? `${countryName(profile.country)} → ${countryName(exit.country)}` : countryName(profile.country);
   const tech = profileTechnicalName(profile);
-  const note =
-    profile.status === 'unavailable'
+  const note = serverIssue
+    ? keyServerIssueNote(profile, availability)
+    : profile.status === 'unavailable'
       ? 'Узел недоступен; ключ не отзывается автоматически — подключение восстановится, когда сервер вернётся в строй.'
       : profile.status === 'revoked'
         ? 'Профиль отозван; credential удалён на узле.'
@@ -89,7 +93,9 @@ function KeyCard({
             : profile.status === 'revocation_pending'
               ? 'Отзыв выполняется — секрет больше не выдаётся до подтверждения Gate.'
               : 'Активный профиль. Подключение работает в штатном режиме.';
-  const muted = profile.status === 'revoked' || profile.status === 'unavailable';
+  const muted = profile.status === 'revoked' || profile.status === 'unavailable' || !!serverIssue;
+  const effectiveStatus = serverIssue ? 'unavailable' : profile.status;
+  const legacyStatus = serverIssue ? LEGACY_STATUS.unavailable : LEGACY_STATUS[profile.status];
   const artServer = profile.route === 'cascade' ? (exit?.display_name ?? profile.node.display_name) : profile.node.display_name;
   const artSlug = serverArtSlug(artServer);
 
@@ -97,8 +103,9 @@ function KeyCard({
     <article
       className={`card lk-key-card${profile.protocol === 'hy2' ? ' lk-key-card--teal' : ''}${muted ? ' lk-key-card--muted' : ''}`}
       data-testid={`profile-${profile.profile_id}`}
-      data-status={profile.status}
+      data-status={effectiveStatus}
       data-key-name={tech}
+      data-key-server-issue={serverIssue?.code}
       data-server-art={artSlug ?? undefined}
       style={serverArtStyle(artServer)}
     >
@@ -108,9 +115,9 @@ function KeyCard({
       <div className="lk-key-card__body">
         <div className="lk-key-card__title-row">
           <h3 className={`lk-key-card__name${muted ? ' lk-key-card__name--muted' : ''}`}>{profile.label || 'Профиль'}</h3>
-          <Badge tone={sv.tone} dot title={profile.status}>
+          <Badge tone={sv.tone} dot title={serverIssue ? serverIssue.message : profile.status}>
             {sv.label}
-            <span className="sr-only"> {LEGACY_STATUS[profile.status]}</span>
+            <span className="sr-only"> {legacyStatus}</span>
           </Badge>
         </div>
         <div className="lk-key-card__auto" title={tech}>
@@ -385,7 +392,8 @@ export function KeysView({
                 >
                   <div className="lk-hero__track" data-slider-track style={{ transform: `translateX(-${slide * 100}%)` }}>
                     {active.map((profile, idx) => {
-                      const sv = keyStatusView(profile.status);
+                      const sv = keyStatusViewFor(profile, availability);
+                      const serverIssue = keyServerIssue(profile, availability);
                       const exit = activeExitFor(availability, profile);
                       const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
                       const routeLabel = profile.route === 'cascade' ? (exit ? `${entry ?? 'Entry'} → ${exit.display_name}` : 'состояние Exit неизвестно') : profile.node.display_name;
@@ -395,6 +403,8 @@ export function KeysView({
                           key={profile.profile_id}
                           className="lk-hero__slide"
                           data-slide
+                          data-status={serverIssue ? 'unavailable' : profile.status}
+                          data-key-server-issue={serverIssue?.code}
                           data-server-art={serverArtSlug(artServer) ?? undefined}
                           style={serverArtStyle(artServer)}
                           aria-hidden={idx !== slide}
@@ -404,8 +414,9 @@ export function KeysView({
                           <div className="lk-hero__top">
                             <span className="eyebrow">Активное подключение</span>
                             <div className="lk-hero__badges">
-                              <Badge tone={sv.tone} dot>
+                              <Badge tone={sv.tone} dot title={serverIssue ? serverIssue.message : profile.status}>
                                 {sv.label}
+                                {serverIssue && <span className="sr-only"> не работает / сервер недоступен</span>}
                               </Badge>
                               <Chip tone="gold">{PROTO_LABEL[profile.protocol]}</Chip>
                               <Chip>{profile.route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
@@ -421,6 +432,12 @@ export function KeysView({
                               {profile.label || 'Профиль'} · {PROTO_LABEL[profile.protocol]} ·{' '}
                               {profile.route === 'cascade' ? `каскад ${entry ?? 'Entry'} → ${exit?.display_name ?? '—'}` : `прямой через ${profile.node.display_name}`}.
                               Последнее наблюдение — {formatDateTime(profile.last_observed_at ?? profile.updated_at, 'нет данных')}.
+                              {serverIssue && (
+                                <>
+                                  {' '}
+                                  <strong>Ключ сейчас не работает: {serverIssue.message}</strong>
+                                </>
+                              )}
                             </p>
                           </div>
                           <div className="lk-hero__meta">
@@ -460,7 +477,13 @@ export function KeysView({
                             </div>
                           </div>
                           <div className="lk-hero__actions">
-                            <Btn variant="primary" icon="key" onClick={() => onConnect(profile)}>
+                            <Btn
+                              variant="primary"
+                              icon="key"
+                              disabled={!sv.canConnect}
+                              title={serverIssue ? serverIssue.message : undefined}
+                              onClick={() => onConnect(profile)}
+                            >
                               Подключиться
                             </Btn>
                             <Btn variant="secondary" icon="plus" onClick={() => onOpenCreate('')}>

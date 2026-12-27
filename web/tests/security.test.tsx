@@ -37,7 +37,7 @@ describe('web Security page: passkeys and Telegram linking', () => {
     await waitFor(() => expect(screen.queryByText('Новый ключ')).not.toBeInTheDocument());
     expect(h.engine.state.users.find((u) => u.login === 'demo')!.passkeys).toHaveLength(initialItems);
 
-    // Отвязка Telegram (DELETE с Idempotency-Key)
+    // Отвязка Telegram с подтверждением (DELETE с Idempotency-Key)
     expect(screen.getByText(/100000002/)).toBeInTheDocument();
     h.mockFetch.calls.length = 0;
     await user.click(screen.getByRole('button', { name: 'Отвязать Telegram' }));

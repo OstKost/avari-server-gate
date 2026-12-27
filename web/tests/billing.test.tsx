@@ -14,6 +14,8 @@ describe('billing «Лимит» user cabinet', () => {
 
     await screen.findByRole('heading', { name: 'Баланс и оплата' });
     expect(await screen.findByTestId('billing-balance')).toHaveTextContent('320');
+    expect(await screen.findByTestId('sidebar-balance')).toHaveTextContent('320');
+    expect(document.body.textContent).not.toContain('444444');
     expect(screen.getByTestId('billing-requisites')).toHaveTextContent('СБП по номеру');
     expect(screen.getByText('Из чего складывается расчёт')).toBeInTheDocument();
     expect(screen.getByText('Ваши профили с трафиком')).toBeInTheDocument();

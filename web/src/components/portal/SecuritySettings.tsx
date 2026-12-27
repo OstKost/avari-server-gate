@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth, registerPasskeyWithApi } from '../../auth/AuthContext';
-import { useStepUp } from '../../auth/StepUpContext';
-import { isApiError } from '../../api/errors';
 import type { Passkey, TelegramDeepLinkResponse, TelegramLinkCodeResponse } from '../../api/types';
 import { formatDateTime } from '../../lib/format';
-import { Badge, Btn, ErrorBanner, Icon, NoticeBox } from '../../ds/ui';
+import { Badge, Btn, ErrorBanner, Icon, NoticeBox, showToast } from '../../ds/ui';
 import { ConfirmDialog } from '../ui';
 import { Link } from '../../lib/router';
+import { PASSKEY_ORIGIN, passkeysAvailableOnHost } from '../../lib/publicUrls';
 
 export function SecuritySettings({ compact = false }: { compact?: boolean }) {
   const { api, user, refreshMe } = useAuth();
-  const { runWithStepUp } = useStepUp();
+  const passkeysAvailable = passkeysAvailableOnHost();
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -68,12 +67,12 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setAddError(null);
     setAddBusy(true);
     try {
-      const passkeyLabel = label.trim() || 'Passkey';
-      await runWithStepUp(() => registerPasskeyWithApi(api, label.trim() || undefined), `Добавить passkey «${passkeyLabel}»`);
+      await registerPasskeyWithApi(api, label.trim() || undefined);
       setLabel('');
       await loadPasskeys();
+      showToast('Passkey добавлен', 'fingerprint');
     } catch (err) {
-      if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setAddError(err);
+      setAddError(err);
     } finally {
       setAddBusy(false);
     }
@@ -85,6 +84,7 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setError(null);
     try {
       await api.deleteMyPasskey(deleteTarget.passkey_id);
+      showToast(`Passkey «${deleteTarget.label}» удалён`, 'trash');
       setDeleteTarget(null);
       await loadPasskeys();
     } catch (err) {
@@ -99,12 +99,12 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setLinkError(null);
     setLinkBusy(true);
     try {
-      const res = await runWithStepUp(() => api.createTelegramLinkCode(), 'Привязка Telegram: получить код');
+      const res = await api.createTelegramLinkCode();
       if (!mountedRef.current) return;
       setLinkCode(res.data);
       setLinkCacheControl(res.cacheControl);
     } catch (err) {
-      if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setLinkError(err);
+      setLinkError(err);
     } finally {
       setLinkBusy(false);
     }
@@ -114,12 +114,12 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setDeepLinkError(null);
     setDeepLinkBusy(true);
     try {
-      const res = await runWithStepUp(() => api.createTelegramDeepLink(), 'Привязка Telegram');
+      const res = await api.createTelegramDeepLink();
       if (!mountedRef.current) return;
       setDeepLink(res);
       window.open(res.deep_link, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      if (!(isApiError(err) && err.code === 'STEP_UP_REQUIRED')) setDeepLinkError(err);
+      setDeepLinkError(err);
     } finally {
       setDeepLinkBusy(false);
     }
@@ -130,6 +130,7 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
     setUnlinkError(null);
     try {
       await api.unlinkTelegram();
+      showToast('Telegram отвязан', 'send');
       setUnlinkOpen(false);
       setLinkCode(null);
       setLinkCacheControl(null);
@@ -175,28 +176,37 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
           </ul>
         )}
         {error !== null && <ErrorBanner error={error} />}
-        <div className="row row--wrap" style={{ alignItems: 'flex-end' }}>
-          <div className="field grow">
-            <label className="field__label" htmlFor="passkey-label">
-              Название нового passkey
-            </label>
-            <input
-              className="input"
-              id="passkey-label"
-              type="text"
-              maxLength={64}
-              placeholder="Например, Ключ ноутбука"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              disabled={addBusy}
-            />
-          </div>
-          <Btn variant={compact ? 'secondary' : 'primary'} onClick={() => void handleAddPasskey()} busy={addBusy}>
-            <Icon name="plus" className="icon--sm" />
-            Добавить passkey
-          </Btn>
-        </div>
-        {addError !== null && <ErrorBanner error={addError} title="Passkey не добавлен:" />}
+        {passkeysAvailable ? (
+          <>
+            <div className="row row--wrap" style={{ alignItems: 'flex-end' }}>
+              <div className="field grow">
+                <label className="field__label" htmlFor="passkey-label">
+                  Название нового passkey
+                </label>
+                <input
+                  className="input"
+                  id="passkey-label"
+                  type="text"
+                  maxLength={64}
+                  placeholder="Например, Ключ ноутбука"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  disabled={addBusy}
+                />
+              </div>
+              <Btn variant={compact ? 'secondary' : 'primary'} onClick={() => void handleAddPasskey()} busy={addBusy}>
+                <Icon name="plus" className="icon--sm" />
+                Добавить passkey
+              </Btn>
+            </div>
+            {addError !== null && <ErrorBanner error={addError} title="Passkey не добавлен:" />}
+          </>
+        ) : (
+          <p className="muted small" style={{ margin: 0 }}>
+            Добавление новых passkey доступно на <a href={`${PASSKEY_ORIGIN}/app/security`}>cp.avari.dev</a>. Уже
+            добавленные passkey можно удалить здесь.
+          </p>
+        )}
       </section>
 
       <section aria-label="Привязка Telegram" className="stack stack--sm">

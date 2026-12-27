@@ -14,6 +14,8 @@ print(m.get(sys.argv[3], ""))
 PY
 }
 
+node_ip() { python3 "$ROOT/../local_nodes.py" "$1"; }
+
 nodes() {
   if [ "$1" = "all" ]; then python3 - "$ROOT/catalog.json" <<'PY'
 import json,sys
@@ -37,7 +39,7 @@ upload_base() {
 
 cmd_base() {
   local n=$1
-  local ip role cascade sb; ip="$(field "$n" ip)"; role="$(field "$n" role)"
+  local ip role cascade sb; ip="$(node_ip "$n")"; role="$(field "$n" role)"
   cascade="$(field "$n" cascade_exit)"; [ "$cascade" = "True" ] && cascade=1 || cascade=0
   [ "$role" = "entry" ] && sb=1 || sb=0
   echo "[$n] base bootstrap on $ip"
@@ -47,7 +49,7 @@ cmd_base() {
 }
 
 cmd_awg() {
-  local n=$1 ip; ip="$(field "$n" ip)"
+  local n=$1 ip; ip="$(node_ip "$n")"
   echo "[$n] uploading AmneziaWG installer"
   scp -q "${SSH_OPTS[@]}" "$REPO/packaging/scripts/install_amneziawg.sh" root@"$ip":/root/install_amneziawg.sh
   ssh "${SSH_OPTS[@]}" root@"$ip" 'chmod +x /root/install_amneziawg.sh'
@@ -65,7 +67,7 @@ cmd_render() {
 
 cmd_finalize() {
   local n=$1 ip role cascade domain name
-  ip="$(field "$n" ip)"; role="$(field "$n" role)"; cascade="$(field "$n" cascade_exit)"; [ "$cascade" = "True" ] && cascade=1 || cascade=0
+  ip="$(node_ip "$n")"; role="$(field "$n" role)"; cascade="$(field "$n" cascade_exit)"; [ "$cascade" = "True" ] && cascade=1 || cascade=0
   domain="$(field "$n" domain)"; name="$(field "$n" node_name)"
   echo "[$n] applying rendered rootfs to $ip"
   ssh "${SSH_OPTS[@]}" root@"$ip" 'mkdir -p /root/avari-deploy'
@@ -78,7 +80,7 @@ cmd_finalize() {
 }
 
 cmd_status() {
-  local n=$1 ip; ip="$(field "$n" ip)"
+  local n=$1 ip; ip="$(node_ip "$n")"
   echo "== $n ($ip)"
   ssh "${SSH_OPTS[@]}" root@"$ip" 'hostname; uname -r; systemctl is-active avari-server-gate mita avari-hysteria-direct 2>/dev/null | paste -sd" " -; ss -tulpnH | awk "{print \$5}" | grep -E ":(443|28443|8443|51820|28500|8450|28621|8461|51821)$" | sort -u | paste -sd" " -' || echo "unreachable"
 }

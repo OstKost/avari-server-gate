@@ -13,6 +13,7 @@ import type {
   ErrorCode,
   Node,
   NodeCapability,
+  NodeDiagnostic,
   NodeDisplay,
   Operation,
   Profile,
@@ -83,6 +84,7 @@ type AuthOk = {
 };
 
 const DEFAULT_ORIGINS = [
+  'https://keys.avari.dev',
   'https://cp.avari.dev',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -173,6 +175,7 @@ export class MockControlPlane {
   private readonly allowedOrigins: string[];
   private readonly idempotency = new Map<string, { bodyHash: string; response: MockResponse }>();
   private readonly failures = new Map<string, MockFailure>();
+  private readonly diagnosticHistory = new Map<string, NodeDiagnostic[]>();
   private readonly mcpTokens = new Map<
     string,
     {
@@ -244,6 +247,8 @@ export class MockControlPlane {
     node.last_error_class = 'timeout';
     node.last_checked = this.iso();
     node.egress_health = 'unknown';
+    node.diagnostics = undefined;
+    this.diagnosticHistory.delete(node.node_id);
   }
 
   setNodeHealthy(slugOrId: string): void {
@@ -254,6 +259,15 @@ export class MockControlPlane {
     node.last_error_class = null;
     node.last_checked = this.iso();
     node.egress_health = 'healthy';
+    node.diagnostics = undefined;
+    this.diagnosticHistory.delete(node.node_id);
+  }
+
+  setNodeDiagnostics(slugOrId: string, diagnostic: NodeDiagnostic): void {
+    const node = this.findNode(slugOrId);
+    if (!node) throw new Error(`Unknown node: ${slugOrId}`);
+    node.diagnostics = diagnostic;
+    this.diagnosticHistory.set(node.node_id, [diagnostic]);
   }
 
   setNodeEnabled(slugOrId: string, enabled: boolean): void {
@@ -429,6 +443,10 @@ export class MockControlPlane {
       // Admin: profiles / nodes / cascades / ops / audit
       if (method === 'GET' && path === '/v1/admin/profiles') return this.handleAdminListProfiles(req, ctx);
       if (method === 'GET' && path === '/v1/admin/nodes') return this.handleAdminListNodes(req);
+      m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/diagnostics\/recheck$/);
+      if (method === 'POST' && m) return this.handleAdminRecheckNodeDiagnostics(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/diagnostics$/);
+      if (method === 'GET' && m) return this.handleAdminGetNodeDiagnostics(req, ctx, decodeURIComponent(m[1]!));
       m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/capabilities$/);
       if (method === 'PUT' && m) return this.handleAdminPutNodeCapabilities(req, ctx, decodeURIComponent(m[1]!));
       m = path.match(/^\/v1\/admin\/nodes\/([^/]+)$/);
@@ -832,8 +850,77 @@ export class MockControlPlane {
     return node.capabilities.find((c) => c.protocol === protocol);
   }
 
+  private nodeEffectiveHealth(node: MockNode): 'healthy' | 'unhealthy' | 'unknown' {
+    const d = node.diagnostics;
+    if (d) {
+      if (d.verdict === 'blocked') return 'unhealthy';
+      if (d.verdict === 'available' && node.health_state === 'unknown') return 'healthy';
+    }
+    return node.health_state;
+  }
+
+  private nodeDiagnostic(node: MockNode): NodeDiagnostic {
+    const effective = this.nodeEffectiveHealth(node);
+    if (node.diagnostics) {
+      return { ...node.diagnostics, effective_health: effective };
+    }
+    const checkedAt = node.last_checked ?? this.iso();
+    if (effective === 'healthy') {
+      return {
+        verdict: 'available',
+        block_type: 'none',
+        summary: 'Узел доступен с точек проверки, Gate отвечает',
+        confidence: 'high',
+        checked_at: checkedAt,
+        stale: false,
+        effective_health: effective,
+        checks: [
+          { vantage: 'control', vantage_kind: 'control', layer: 'tcp', target: `${node.slug}.example.invalid:28443`, outcome: 'ok', latency_ms: 24, checked_at: checkedAt },
+          { vantage: 'ru-mts', vantage_kind: 'ru', layer: 'tcp', target: `${node.slug}.example.invalid:28443`, outcome: 'ok', latency_ms: 31, checked_at: checkedAt },
+          { vantage: 'global-fra', vantage_kind: 'global', layer: 'tcp', target: `${node.slug}.example.invalid:28443`, outcome: 'ok', latency_ms: 46, checked_at: checkedAt },
+          { vantage: 'control', vantage_kind: 'control', layer: 'gate', target: `${node.slug}.example.invalid`, outcome: 'ok', latency_ms: 12, checked_at: checkedAt },
+        ],
+      };
+    }
+    if (effective === 'unhealthy') {
+      return {
+        verdict: 'blocked',
+        block_type: 'ip',
+        summary: 'IP/порт недоступен со всех точек проверки (timeout/refused/reset)',
+        confidence: 'medium',
+        checked_at: checkedAt,
+        stale: false,
+        effective_health: effective,
+        checks: [
+          { vantage: 'control', vantage_kind: 'control', layer: 'tcp', target: `${node.slug}.example.invalid:28443`, outcome: 'timeout', error_class: 'timeout', latency_ms: 1500, checked_at: checkedAt },
+          { vantage: 'global-fra', vantage_kind: 'global', layer: 'tcp', target: `${node.slug}.example.invalid:28443`, outcome: 'timeout', error_class: 'timeout', latency_ms: 1500, checked_at: checkedAt },
+          { vantage: 'control', vantage_kind: 'control', layer: 'gate', target: `${node.slug}.example.invalid`, outcome: 'error', error_class: node.last_error_class ?? 'timeout', latency_ms: 0, checked_at: checkedAt },
+        ],
+      };
+    }
+    return {
+      verdict: 'unknown',
+      block_type: 'unknown',
+      summary: 'Проверка ещё не выполнялась',
+      confidence: 'low',
+      checked_at: null,
+      stale: false,
+      effective_health: effective,
+      checks: [],
+    };
+  }
+
+  private nodeDiagnosticHistory(node: MockNode): NodeDiagnostic[] {
+    let list = this.diagnosticHistory.get(node.node_id);
+    if (!list) {
+      list = [this.nodeDiagnostic(node)];
+      this.diagnosticHistory.set(node.node_id, list);
+    }
+    return list;
+  }
+
   private nodeUsable(node: MockNode | undefined | null): boolean {
-    return !!node && node.enabled && node.health_state === 'healthy' && node.gate_reachable;
+    return !!node && node.enabled && this.nodeEffectiveHealth(node) === 'healthy' && node.gate_reachable;
   }
 
   private visibleTo(node: MockNode, role: 'user' | 'admin'): boolean {
@@ -1177,6 +1264,7 @@ export class MockControlPlane {
         last_checked: node.last_checked,
         last_error_class: node.last_error_class,
       },
+      diagnostics: this.nodeDiagnostic(node),
       capabilities,
       revision: node.revision,
       updated_at: node.updated_at,
@@ -1184,12 +1272,13 @@ export class MockControlPlane {
   }
 
   private nodeDisplay(node: MockNode): NodeDisplay {
+    const diagnostic = this.nodeDiagnostic(node);
     return {
       node_id: node.node_id,
       display_name: node.display_name,
       country: node.country,
-      health: node.health_state,
-      last_checked: node.last_checked,
+      health: this.nodeEffectiveHealth(node),
+      last_checked: diagnostic.checked_at ?? node.last_checked,
     };
   }
 
@@ -1362,7 +1451,7 @@ export class MockControlPlane {
       node_id: n.node_id,
       display_name: n.display_name,
       country: n.country,
-      node_health: n.health_state,
+      node_health: this.nodeEffectiveHealth(n),
       egress_health: n.egress_health,
       active: cascade.active_node_id === n.node_id,
       last_checked: n.last_checked,
@@ -1913,8 +2002,6 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
-    const step = this.requireStepUp(auth.token.auth_time);
-    if (step) return step;
     if (isRecord(ctx.body) && ctx.body.label !== undefined && (typeof ctx.body.label !== 'string' || ctx.body.label.length > 64)) {
       return this.error(400, 'VALIDATION_ERROR', 'label must be <= 64 chars', { requestId: ctx.requestId });
     }
@@ -1932,7 +2019,7 @@ export class MockControlPlane {
         challenge_id: challengeId,
         publicKey: {
           challenge: `EXAMPLE_CHALLENGE_${challengeId}`,
-          rp: { name: 'Avari Control Plane', id: 'cp.avari.dev' },
+          rp: { name: 'Avari Keys', id: 'cp.avari.dev' },
           user: { id: base64Url(auth.user.user_id), name: auth.user.login, displayName: auth.user.login },
           pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
           timeout: 60_000,
@@ -1951,8 +2038,6 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
-    const step = this.requireStepUp(auth.token.auth_time);
-    if (step) return step;
     if (!isRecord(ctx.body) || typeof ctx.body.challenge_id !== 'string' || !isRecord(ctx.body.credential)) {
       return this.error(400, 'VALIDATION_ERROR', 'challenge_id and credential are required', { requestId: ctx.requestId });
     }
@@ -2103,8 +2188,6 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
-    const step = this.requireStepUp(auth.token.auth_time);
-    if (step) return step;
     const code = `LINK-${this.nextUuid().replace(/-/g, '').slice(-6).toUpperCase()}`;
     const expiresAt = this.ms() + 10 * 60_000;
     this.state.codes.push({ code, purpose: 'telegram_link', user_id: auth.user.user_id, expires_at: expiresAt, used: false });
@@ -2211,8 +2294,6 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
-    const step = this.requireStepUp(auth.token.auth_time);
-    if (step) return step;
     const body = ctx.body;
     if (!isRecord(body) || typeof body.name !== 'string') {
       return this.error(400, 'VALIDATION_ERROR', 'name is required', { requestId: ctx.requestId });
@@ -2317,7 +2398,7 @@ export class MockControlPlane {
     const own = this.ownedMcpAction(req, ctx.requestId, actionId);
     if (!own.ok) return own.response;
     const { auth, action } = own;
-    if (['prepare_rotate_profile', 'prepare_revoke_profile', 'prepare_export_profile'].includes(action.tool)) {
+    if (['prepare_rotate_profile', 'prepare_revoke_profile'].includes(action.tool)) {
       const step = this.requireStepUp(auth.token.auth_time);
       if (step) return step;
     }
@@ -2959,8 +3040,6 @@ export class MockControlPlane {
     if (!auth.ok) return auth.response;
     const denied = this.requireApproved(auth.user);
     if (denied) return denied;
-    const step = this.requireStepUp(auth.token.auth_time);
-    if (step) return step;
     const fail = this.failResponse('secret', ctx.requestId);
     if (fail) return fail;
     const profile = this.profileById(profileId);
@@ -3422,6 +3501,45 @@ export class MockControlPlane {
     const node = this.nodeById(nodeId);
     if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId: ctx.requestId });
     return this.json(200, this.publicNode(node));
+  }
+
+  private handleAdminGetNodeDiagnostics(req: MockRequest, ctx: { requestId: string }, nodeId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const node = this.nodeById(nodeId);
+    if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId: ctx.requestId });
+    const diagnostic = this.nodeDiagnostic(node);
+    const history = this.nodeDiagnosticHistory(node).map((item) => ({ ...item, effective_health: this.nodeEffectiveHealth(node) }));
+    return this.json(200, { node_id: node.node_id, diagnostic, history });
+  }
+
+  private handleAdminRecheckNodeDiagnostics(req: MockRequest, ctx: { requestId: string }, nodeId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const node = this.nodeById(nodeId);
+    if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId: ctx.requestId });
+    const nowIso = this.iso();
+    const previous = this.nodeDiagnostic(node);
+    const history = this.nodeDiagnosticHistory(node);
+    const next: NodeDiagnostic = {
+      ...previous,
+      checked_at: nowIso,
+      stale: false,
+      checks: previous.checks.map((c) => ({ ...c, checked_at: nowIso })),
+    };
+    node.diagnostics = next;
+    node.last_checked = nowIso;
+    history.unshift(next);
+    if (history.length > 10) history.length = 10;
+    this.addAudit(
+      { user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role },
+      'node.diagnostics_recheck',
+      { type: 'node', id: node.node_id },
+      'success',
+      ctx.requestId,
+      { metadata: { verdict: next.verdict, block_type: next.block_type } },
+    );
+    return this.json(200, { node_id: node.node_id, diagnostic: next, history });
   }
 
   private handleAdminUpdateNode(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, nodeId: string): MockResponse {

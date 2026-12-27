@@ -138,6 +138,21 @@ func TestAdminNotificationsDelivery(t *testing.T) {
 			"user_id": "44444444-4444-7444-8444-444444444444", "login": "dave",
 			"payload": map[string]any{"surface": "tma", "telegram_user_id": "777000444", "telegram_username": "dave_tg"},
 		},
+		map[string]any{
+			"id": "n7", "telegram_user_id": "132058094", "kind": "node_unavailable",
+			"payload": map[string]any{
+				"node_id": "55555555-5555-7555-8555-555555555555", "slug": "bree", "display_name": "Bree",
+				"block_type": "tspu", "summary": "Протокол/TLS заблокирован из РФ, но проходит с внешней точки — ТСПУ",
+				"checked_at": "2026-12-27T10:00:00Z",
+			},
+		},
+		map[string]any{
+			"id": "n8", "telegram_user_id": "132058094", "kind": "node_recovered",
+			"payload": map[string]any{
+				"node_id": "55555555-5555-7555-8555-555555555555", "slug": "bree", "display_name": "Bree",
+				"block_type": "none", "summary": "Узел доступен", "checked_at": "2026-12-27T11:00:00Z",
+			},
+		},
 	)
 	cfg := testConfig(apiBase)
 	cfg.ControlPlaneURL = cp.server.URL
@@ -147,7 +162,7 @@ func TestAdminNotificationsDelivery(t *testing.T) {
 	bot.deliverPendingAdminNotifications(context.Background())
 
 	sent := callsByMethod(fakeTG.snapshot(), "sendMessage")
-	if len(sent) != 6 {
+	if len(sent) != 8 {
 		t.Fatalf("sendMessage calls = %d", len(sent))
 	}
 	texts := make([]string, len(sent))
@@ -180,11 +195,18 @@ func TestAdminNotificationsDelivery(t *testing.T) {
 	if !strings.Contains(texts[5], "впервые открыл Telegram Mini App") || !strings.Contains(texts[5], "dave") {
 		t.Fatalf("tma first visit notification = %q", texts[5])
 	}
+	if !strings.Contains(texts[6], "Сервер недоступен: Bree") || !strings.Contains(texts[6], "ТСПУ (РФ)") ||
+		!strings.Contains(texts[6], "Проверено:") || !strings.Contains(stringifyJSON(sent[6].Fields["reply_markup"]), "Копировать узел") {
+		t.Fatalf("node unavailable notification = %q / %#v", texts[6], sent[6].Fields["reply_markup"])
+	}
+	if !strings.Contains(texts[7], "Сервер снова доступен: Bree") || strings.Contains(texts[7], "ТСПУ") {
+		t.Fatalf("node recovered notification = %q", texts[7])
+	}
 	if strings.Contains(logs.String(), "ABCDE12345") {
 		t.Fatal("admin OTP code leaked into bot logs")
 	}
 	paths := cp.snapshotPaths()
-	if len(paths) != 13 { // 7 claims (6 items + empty) + 6 acks
+	if len(paths) != 17 { // 9 claims (8 items + empty) + 8 acks
 		t.Fatalf("CP calls = %#v", paths)
 	}
 	wantAcks := []string{
@@ -194,6 +216,8 @@ func TestAdminNotificationsDelivery(t *testing.T) {
 		"POST /v1/bot/admin/notifications/n4/sent",
 		"POST /v1/bot/admin/notifications/n5/sent",
 		"POST /v1/bot/admin/notifications/n6/sent",
+		"POST /v1/bot/admin/notifications/n7/sent",
+		"POST /v1/bot/admin/notifications/n8/sent",
 	}
 	for _, want := range wantAcks {
 		found := false

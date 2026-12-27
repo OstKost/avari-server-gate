@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { CascadeOverviewResponse, CascadeProtocolView, Node, Protocol } from '../../api/types';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CascadeOverviewResponse, CascadeProtocolView, Node, NodeDiagnostic, Protocol } from '../../api/types';
 import { PROTOCOL_LABELS } from '../../api/types';
 import { CountryFlag, countryName } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
+import { blockTypeLabel, nodeEffectiveHealth } from '../../lib/diagnostics';
 import markUrl from '../../ds/assets/avari-mark.svg';
 import './pult.css';
 
@@ -20,6 +21,7 @@ interface PultNode {
   lastChecked: string | null;
   enabled: boolean;
   adminOnly: boolean;
+  blockType?: NodeDiagnostic['block_type'];
 }
 
 export interface PultExit extends PultNode {
@@ -85,8 +87,9 @@ const EMPTY_MODEL: PultModel = {
 
 function nodeHealth(node: Node | undefined): PultHealth {
   if (!node) return 'unknown';
-  if (node.health.state === 'unhealthy' || !node.health.gate_reachable) return 'unhealthy';
-  if (node.health.state === 'healthy') return 'healthy';
+  const effective = nodeEffectiveHealth(node);
+  if (effective === 'unhealthy' || !node.health.gate_reachable) return 'unhealthy';
+  if (effective === 'healthy') return 'healthy';
   return 'unknown';
 }
 
@@ -105,9 +108,10 @@ function toPultNode(node: Node): PultNode {
     health: nodeHealth(node),
     protocols: protocols.length ? protocols : PROTO_ORDER,
     roles,
-    lastChecked: node.health.last_checked ?? null,
+    lastChecked: node.diagnostics?.checked_at ?? node.health.last_checked ?? null,
     enabled: node.enabled,
     adminOnly: node.admin_only,
+    blockType: node.diagnostics?.block_type,
   };
 }
 
@@ -294,6 +298,9 @@ interface EdgeRuntime {
   mode: 'idle' | 'active' | 'draining';
   dots: Array<{ p: number }>;
   activeColor: string;
+  samples: Array<{ x: number; y: number }> | null;
+  denseStyle: boolean | null;
+  visibleDots: number;
 }
 
 interface FlowState {
@@ -498,12 +505,18 @@ function createEdges(svg: SVGSVGElement, specs: EdgeSpec[]): EdgeRuntime[] {
       mode: 'idle',
       dots: seedDots(IDLE_OFFSETS, IDLE_DUR, index),
       activeColor,
+      samples: null,
+      denseStyle: null,
+      visibleDots: 0,
     };
   });
 }
 
-function positionStatic(edge: EdgeRuntime): void {
-  edge.circles.forEach((c) => c.setAttribute('opacity', '0'));
+const PATH_SAMPLES = 64;
+
+/** Кэширует точки пути, чтобы не дёргать getTotalLength/getPointAtLength каждый кадр. */
+function sampleEdgePath(edge: EdgeRuntime): void {
+  edge.samples = null;
   const path = edge.path as SVGPathElement & { getTotalLength?: () => number; getPointAtLength?: (d: number) => DOMPoint };
   if (typeof path.getTotalLength !== 'function' || typeof path.getPointAtLength !== 'function') return;
   let len = 0;
@@ -512,20 +525,47 @@ function positionStatic(edge: EdgeRuntime): void {
   } catch {
     return;
   }
-  if (!len) return;
-  (edge.active ? [0.18, 0.5, 0.82] : [0.5]).forEach((off, i) => {
+  if (!len || !Number.isFinite(len)) return;
+  const samples: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i <= PATH_SAMPLES; i++) {
+    try {
+      const pt = path.getPointAtLength((len * i) / PATH_SAMPLES);
+      samples.push({ x: pt.x, y: pt.y });
+    } catch {
+      return;
+    }
+  }
+  edge.samples = samples;
+}
+
+function placeCircle(edge: EdgeRuntime, circle: SVGCircleElement, offset: number): void {
+  const samples = edge.samples;
+  if (!samples) return;
+  const n = samples.length - 1;
+  const pos = Math.max(0, Math.min(1, offset)) * n;
+  const idx = pos >= n ? n - 1 : Math.floor(pos);
+  const t = pos - idx;
+  const a = samples[idx];
+  const b = samples[idx + 1];
+  const x = a.x + (b.x - a.x) * t;
+  const y = a.y + (b.y - a.y) * t;
+  circle.setAttribute('cx', x.toFixed(2));
+  circle.setAttribute('cy', y.toFixed(2));
+}
+
+function positionStatic(edge: EdgeRuntime): void {
+  edge.circles.forEach((c) => c.setAttribute('opacity', '0'));
+  edge.visibleDots = 0;
+  edge.denseStyle = null;
+  if (!edge.samples) return;
+  const offsets = edge.active ? [0.18, 0.5, 0.82] : [0.5];
+  offsets.forEach((off, i) => {
     const c = edge.circles[i];
     if (!c) return;
-    try {
-      const pt = path.getPointAtLength(len * off);
-      c.setAttribute('cx', pt.x.toFixed(2));
-      c.setAttribute('cy', pt.y.toFixed(2));
-      c.setAttribute('r', edge.active ? '3.4' : '2');
-      c.setAttribute('fill', edge.active ? edge.activeColor : '#8fc7d8');
-      c.setAttribute('opacity', edge.active ? '1' : '0.62');
-    } catch {
-      // ignore
-    }
+    placeCircle(edge, c, off);
+    c.setAttribute('r', edge.active ? '3.4' : '2');
+    c.setAttribute('fill', edge.active ? edge.activeColor : '#8fc7d8');
+    c.setAttribute('opacity', edge.active ? '1' : '0.62');
   });
 }
 
@@ -547,6 +587,7 @@ function layoutEdges(flow: FlowState): void {
     edge.pstart.setAttribute('cy', String(num(p1.y)));
     edge.pend.setAttribute('cx', String(num(p2.x)));
     edge.pend.setAttribute('cy', String(num(p2.y)));
+    sampleEdgePath(edge);
     if (!flow.canAnimate) positionStatic(edge);
   });
 }
@@ -578,10 +619,24 @@ function setEdgeActive(edge: EdgeRuntime, active: boolean): void {
   }
 }
 
+function applyDotStyle(edge: EdgeRuntime, dense: boolean, from: number, to: number): void {
+  const r = dense ? '3.6' : '2.1';
+  const fill = dense ? edge.activeColor : '#8fc7d8';
+  const opacity = dense ? '1' : '0.62';
+  for (let i = from; i < to; i++) {
+    const c = edge.circles[i];
+    if (!c) continue;
+    c.setAttribute('r', r);
+    c.setAttribute('fill', fill);
+    c.setAttribute('opacity', opacity);
+  }
+}
+
 function tickFlow(flow: FlowState, now: number): void {
   const dt = Math.min((now - flow.last) / 1000, 0.05);
   flow.last = now;
   flow.edges.forEach((edge) => {
+    if (!edge.samples) return;
     if (edge.mode === 'draining') {
       edge.dots.forEach((d) => {
         d.p += dt / ACTIVE_DUR;
@@ -598,33 +653,24 @@ function tickFlow(flow: FlowState, now: number): void {
         if (d.p >= 1) d.p -= 1;
       });
     }
-    const path = edge.path as SVGPathElement & { getTotalLength?: () => number; getPointAtLength?: (d: number) => DOMPoint };
-    if (typeof path.getTotalLength !== 'function' || typeof path.getPointAtLength !== 'function') return;
-    let len = 0;
-    try {
-      len = path.getTotalLength();
-    } catch {
-      return;
-    }
-    if (!len) return;
+    const count = edge.dots.length;
     const dense = edge.mode !== 'idle';
-    edge.circles.forEach((c, i) => {
-      const d = edge.dots[i];
-      if (!d) {
-        c.setAttribute('opacity', '0');
-        return;
+    if (edge.denseStyle !== dense) {
+      edge.denseStyle = dense;
+      applyDotStyle(edge, dense, 0, count);
+      for (let i = count; i < edge.visibleDots; i++) edge.circles[i]?.setAttribute('opacity', '0');
+      edge.visibleDots = count;
+    } else if (count !== edge.visibleDots) {
+      if (count > edge.visibleDots) {
+        applyDotStyle(edge, dense, edge.visibleDots, count);
+      } else {
+        for (let i = count; i < edge.visibleDots; i++) edge.circles[i]?.setAttribute('opacity', '0');
       }
-      try {
-        const pt = path.getPointAtLength(d.p * len);
-        c.setAttribute('cx', pt.x.toFixed(2));
-        c.setAttribute('cy', pt.y.toFixed(2));
-        c.setAttribute('r', dense ? '3.6' : '2.1');
-        c.setAttribute('fill', dense ? edge.activeColor : '#8fc7d8');
-        c.setAttribute('opacity', dense ? '1' : '0.62');
-      } catch {
-        // ignore
-      }
-    });
+      edge.visibleDots = count;
+    }
+    for (let i = 0; i < count; i++) {
+      placeCircle(edge, edge.circles[i], edge.dots[i].p);
+    }
   });
 }
 
@@ -653,6 +699,11 @@ function tipHead(node: PultNode, health: PultHealth): string {
 function tipRow(k: string, v: string): string {
   return `<div class="tip-row"><span class="tip-k">${k}</span><span class="tip-v">${v}</span></div>`;
 }
+function blockTipRow(n: PultNode): string {
+  if (!n.blockType || n.blockType === 'none' || n.blockType === 'unknown') return '';
+  return tipRow('Диагностика', `<span class="tip-chip">${esc(blockTypeLabel(n.blockType))}</span>`);
+}
+
 function serverTipHtml(key: string, model: PultModel): string {
   const servers = model.servers;
   if (key.startsWith('direct-')) {
@@ -664,6 +715,7 @@ function serverTipHtml(key: string, model: PultModel): string {
       tipRow('Роль', 'Direct · прямой сервер') +
       tipRow('Протоколы', n.protocols.map((p) => `<span class="tip-chip">${PROTOCOL_LABELS[p]}</span>`).join('')) +
       tipRow('ID', `<code>${esc(n.gateExitId)}</code>`) +
+      blockTipRow(n) +
       `<div class="tip-note">прямой профиль · проверка ${esc(formatDateTime(n.lastChecked, '—'))}</div>`
     );
   }
@@ -678,6 +730,7 @@ function serverTipHtml(key: string, model: PultModel): string {
       tipRow('Протоколы', n.protocols.map((p) => `<span class="tip-chip">${PROTOCOL_LABELS[p]}</span>`).join('')) +
       tipRow('ID', `<code>${esc(n.gateExitId)}</code>`) +
       tipRow('egress', `<span class="badge st-${healthClass(n.egress)}"><span class="dot st-${healthClass(n.egress)}"></span><span>${healthWord(n.egress)}</span></span>`) +
+      blockTipRow(n) +
       `<div class="tip-note">${n.activeProtos.length ? 'выбран автоматически · gate_failover' : 'резерв пула Exit'} · проверка ${esc(formatDateTime(n.lastChecked, '—'))}</div>`
     );
   }
@@ -696,6 +749,7 @@ function serverTipHtml(key: string, model: PultModel): string {
       tipRow('ID', `<code>${esc(n.gateExitId)}</code>`) +
       tipRow('Gate', esc(gateText)) +
       tipRow('Маршруты', activeText) +
+      blockTipRow(n) +
       `<div class="tip-note">gate_state: ${model.gateUnknownCount === 0 ? 'known' : 'unknown'}${model.cascadeTone === 'warn' && model.healthyExits === 1 ? ' · degraded' : ''} · проверка ${esc(formatDateTime(n.lastChecked, '—'))}</div>`
     );
   }
@@ -726,8 +780,7 @@ export function PultRoutes({
   const activeFocus = hoverFocus ?? pinnedFocus;
 
   const [tip, setTip] = useState<{ key: string; nodeId: string } | null>(null);
-  const [tipPos, setTipPos] = useState<{ left: number; top: number; placement: 'top' | 'bottom'; arrowX: number } | null>(null);
-  const [tipTick, setTipTick] = useState(0);
+  const positionTipRef = useRef<() => void>(() => {});
 
   const primaryKey = model.primaryEntry ? entryKey(model.primaryEntry.id) : null;
 
@@ -817,55 +870,57 @@ export function PultRoutes({
     });
   }, [activeFocus, model, primaryKey]);
 
-  // Position admin tooltip next to hovered node.
+  // Position admin tooltip next to hovered node. Пишем координаты напрямую в DOM,
+  // чтобы каждый ховер не вызывал лишний ререндер и не пересоздавал ResizeObserver.
   useLayoutEffect(() => {
     if (!tip) return;
-    const scene = sceneRef.current;
-    const node = scene?.querySelector<HTMLElement>(`[data-node="${tip.nodeId}"]`);
-    const el = tipRef.current;
-    if (!scene || !node || !el) return;
-    const sr = scene.getBoundingClientRect();
-    const nr = node.getBoundingClientRect();
-    const nL = nr.left - sr.left;
-    const nT = nr.top - sr.top;
-    const nB = nT + nr.height;
-    const tw = el.offsetWidth;
-    const th = el.offsetHeight;
-    if (!tw || !th) return;
-    let left = nL + (nr.width - tw) / 2;
-    left = Math.max(8, Math.min(sr.width - tw - 8, left));
-    const topPos = nT - th - 10;
-    const bottomPos = nB + 10;
-    let top: number;
-    let placement: 'top' | 'bottom';
-    if (topPos >= 6) {
-      placement = 'top';
-      top = topPos;
-    } else if (bottomPos + th <= sr.height - 6) {
-      placement = 'bottom';
-      top = bottomPos;
-    } else {
-      placement = 'top';
-      top = Math.max(6, Math.min(sr.height - th - 6, topPos));
-    }
-    const arrowX = Math.max(14, Math.min(tw - 14, nL + nr.width / 2 - left));
-    if (
-      !tipPos ||
-      Math.abs(left - tipPos.left) > 0.5 ||
-      Math.abs(top - tipPos.top) > 0.5 ||
-      placement !== tipPos.placement ||
-      Math.abs(arrowX - tipPos.arrowX) > 0.5
-    ) {
-      setTipPos({ left, top, placement, arrowX });
-    }
-  }, [tip, tipTick, model, tipPos]);
+    const position = () => {
+      const scene = sceneRef.current;
+      const node = scene?.querySelector<HTMLElement>(`[data-node="${tip.nodeId}"]`);
+      const el = tipRef.current;
+      if (!scene || !node || !el) return;
+      const sr = scene.getBoundingClientRect();
+      const nr = node.getBoundingClientRect();
+      const nL = nr.left - sr.left;
+      const nT = nr.top - sr.top;
+      const nB = nT + nr.height;
+      const tw = el.offsetWidth;
+      const th = el.offsetHeight;
+      if (!tw || !th) return;
+      let left = nL + (nr.width - tw) / 2;
+      left = Math.max(8, Math.min(sr.width - tw - 8, left));
+      const topPos = nT - th - 10;
+      const bottomPos = nB + 10;
+      let top: number;
+      let placement: 'top' | 'bottom';
+      if (topPos >= 6) {
+        placement = 'top';
+        top = topPos;
+      } else if (bottomPos + th <= sr.height - 6) {
+        placement = 'bottom';
+        top = bottomPos;
+      } else {
+        placement = 'top';
+        top = Math.max(6, Math.min(sr.height - th - 6, topPos));
+      }
+      const arrowX = Math.max(14, Math.min(tw - 14, nL + nr.width / 2 - left));
+      el.style.left = `${left.toFixed(1)}px`;
+      el.style.top = `${top.toFixed(1)}px`;
+      el.style.setProperty('--arrow-x', `${arrowX.toFixed(1)}px`);
+      el.dataset.placement = placement;
+      el.classList.add('is-visible');
+    };
+    positionTipRef.current = position;
+    position();
+  }, [tip, model]);
 
   // Recompute tooltip position when the scene resizes.
+  const hasTip = tip !== null;
   useEffect(() => {
-    if (!tip) return;
+    if (!hasTip) return;
     const scene = sceneRef.current;
     if (!scene) return;
-    const recompute = () => setTipTick((t) => t + 1);
+    const recompute = () => positionTipRef.current();
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(recompute);
@@ -874,37 +929,51 @@ export function PultRoutes({
     }
     window.addEventListener('resize', recompute);
     return () => window.removeEventListener('resize', recompute);
-  }, [tip]);
+  }, [hasTip]);
 
-  // Parallax.
+  // Parallax: обновляем CSS-переменные не чаще кадра.
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let frame = 0;
+    let nextX = 0;
+    let nextY = 0;
+    const apply = () => {
+      frame = 0;
+      scene.style.setProperty('--px', nextX.toFixed(3));
+      scene.style.setProperty('--py', nextY.toFixed(3));
+    };
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
       const r = scene.getBoundingClientRect();
       if (!r.width || !r.height) return;
       const nx = ((e.clientX - r.left) / r.width - 0.5) * 2;
       const ny = ((e.clientY - r.top) / r.height - 0.5) * 2;
-      scene.style.setProperty('--px', Math.max(-1, Math.min(1, nx)).toFixed(3));
-      scene.style.setProperty('--py', Math.max(-1, Math.min(1, ny)).toFixed(3));
+      nextX = Math.max(-1, Math.min(1, nx));
+      nextY = Math.max(-1, Math.min(1, ny));
+      if (!frame) frame = requestAnimationFrame(apply);
     };
     const onLeave = () => {
-      scene.style.setProperty('--px', '0');
-      scene.style.setProperty('--py', '0');
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      nextX = 0;
+      nextY = 0;
+      apply();
     };
     scene.addEventListener('pointermove', onMove);
     scene.addEventListener('pointerleave', onLeave);
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       scene.removeEventListener('pointermove', onMove);
       scene.removeEventListener('pointerleave', onLeave);
     };
   }, []);
 
   const showTip = (nodeId: string, key: string) => {
-    setTip({ key, nodeId });
-    setTipPos(null);
+    setTip((prev) => (prev && prev.key === key ? prev : { key, nodeId }));
   };
   const hideTip = (key: string) => {
     setTip((prev) => (prev && prev.key === key ? null : prev));
@@ -1067,7 +1136,7 @@ export function PultRoutes({
                   <img className="mark" src={markUrl} alt="" />
                 </span>
                 <strong>AvariKeys</strong>
-                <small>Control Plane · Gate</small>
+                <small>Avari Server Gate</small>
                 <span className={`hub-gate${model.gateUnknownCount > 0 ? ' is-warn' : ''}`}>
                   <span className={`dot st-${model.gateUnknownCount > 0 ? 'unk' : 'ok'}`} />
                   gate: {model.gateUnknownCount === 0 ? 'известен' : model.gateUnknownCount === model.protocols.length ? 'неизвестен' : `${model.gateUnknownCount} из ${model.protocols.length} ?`}
@@ -1153,15 +1222,7 @@ export function PultRoutes({
               {tip && model.loaded && (
                 <div
                   ref={tipRef}
-                  className="tip is-visible"
-                  data-placement={tipPos?.placement ?? 'top'}
-                  style={
-                    {
-                      left: tipPos ? `${tipPos.left.toFixed(1)}px` : '-9999px',
-                      top: tipPos ? `${tipPos.top.toFixed(1)}px` : '-9999px',
-                      '--arrow-x': tipPos ? `${tipPos.arrowX.toFixed(1)}px` : '50%',
-                    } as CSSProperties
-                  }
+                  className="tip"
                   dangerouslySetInnerHTML={{ __html: serverTipHtml(tip.key, model) }}
                 />
               )}

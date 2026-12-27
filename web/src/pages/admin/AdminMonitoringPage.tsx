@@ -4,8 +4,22 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, Meter, NoticeBox, Sheet, Spinner, countryName, showToast } from '../../ds/ui';
 import { formatDateTime, shortId } from '../../lib/format';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
-import { PLACEHOLDER_LOREM } from '../../lib/placeholders';
-import type { CascadeOverviewResponse, Node, Operation, Profile, RegistrationRequest } from '../../api/types';
+import {
+  blockTypeDescription,
+  blockTypeLabel,
+  blockTypeTone,
+  confidenceLabel,
+  effectiveHealthLabel,
+  effectiveHealthTone,
+  nodeEffectiveHealth,
+  probeLayerLabel,
+  probeOutcomeLabel,
+  probeOutcomeTone,
+  vantageKindLabel,
+  verdictLabel,
+  verdictTone,
+} from '../../lib/diagnostics';
+import type { CascadeOverviewResponse, Node, NodeDiagnostic, Operation, Profile, RegistrationRequest } from '../../api/types';
 
 const OP_STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
   applied: 'success',
@@ -39,6 +53,9 @@ export function AdminMonitoringPage() {
   const [error, setError] = useState<unknown>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [checkNode, setCheckNode] = useState<Node | null>(null);
+  const [checkHistory, setCheckHistory] = useState<NodeDiagnostic[]>([]);
+  const [recheckBusyId, setRecheckBusyId] = useState<string | null>(null);
+  const [bulkRecheckBusy, setBulkRecheckBusy] = useState(false);
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -76,7 +93,7 @@ export function AdminMonitoringPage() {
   const unhealthyNodes: NodeIssue[] = useMemo(
     () =>
       nodes
-        .filter((n) => n.health.state === 'unhealthy' || !n.health.gate_reachable)
+        .filter((n) => nodeEffectiveHealth(n) === 'unhealthy' || !n.health.gate_reachable)
         .map((node) => ({ node, affectedProfiles: profileCountForNode(node.node_id) })),
     [nodes, profileCountForNode],
   );
@@ -98,7 +115,7 @@ export function AdminMonitoringPage() {
 
   const unknownGateCascades = protocols.filter((p) => p.gate_state === 'unknown');
   const unavailableCascades = protocols.filter((p) => p.gate_state === 'known' && !p.available);
-  const healthyNodes = nodes.filter((n) => n.health.state === 'healthy' && n.health.gate_reachable);
+  const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && n.health.gate_reachable);
   const activeExits = protocols.filter((p) => p.gate_state === 'known' && p.active_exit).length;
   const pendingOps = operations.filter((o) => o.status === 'pending' || o.status === 'dispatched');
   const recentOps = useMemo(
@@ -117,14 +134,79 @@ export function AdminMonitoringPage() {
 
   const syncTime = useMemo(() => {
     const latest = nodes
-      .map((n) => n.health.last_checked)
+      .map((n) => n.diagnostics?.checked_at ?? n.health.last_checked)
       .filter((v): v is string => !!v)
       .sort()
       .pop();
-    return latest ? formatDateTime(latest) : '444444';
+    return latest ? formatDateTime(latest) : '—';
   }, [nodes]);
 
+  const openDiagnosticSheet = useCallback(
+    async (node: Node) => {
+      setSelectedNodeId(node.node_id);
+      setCheckNode(node);
+      setCheckHistory([]);
+      try {
+        const res = await api.adminGetNodeDiagnostics(node.node_id);
+        setCheckNode((prev) => (prev && prev.node_id === node.node_id ? { ...prev, diagnostics: res.diagnostic } : prev));
+        setCheckHistory(res.history);
+      } catch {
+        // fallback to node.diagnostics from /v1/admin/nodes
+      }
+    },
+    [api],
+  );
+
+  const recheckNode = useCallback(
+    async (node: Node) => {
+      setRecheckBusyId(node.node_id);
+      try {
+        const res = await api.adminRecheckNodeDiagnostics(node.node_id);
+        setCheckNode((prev) =>
+          prev && prev.node_id === node.node_id
+            ? {
+                ...prev,
+                diagnostics: res.diagnostic,
+                health: {
+                  ...prev.health,
+                  last_checked: res.diagnostic.checked_at ?? prev.health.last_checked,
+                },
+              }
+            : prev,
+        );
+        setCheckHistory(res.history);
+        await load();
+        showToast(`Проверка ${node.display_name}: ${blockTypeLabel(res.diagnostic.block_type)}`, 'refresh');
+      } catch (err) {
+        showToast(`Проверка ${node.display_name} не выполнена: ${err instanceof Error ? err.message : 'ошибка'}`, 'alert');
+      } finally {
+        setRecheckBusyId(null);
+      }
+    },
+    [api, load],
+  );
+
+  const recheckAll = useCallback(async () => {
+    setBulkRecheckBusy(true);
+    try {
+      const results = await Promise.allSettled(nodes.map((n) => api.adminRecheckNodeDiagnostics(n.node_id)));
+      const failed = results.filter((r) => r.status === 'rejected').length;
+      await load();
+      showToast(
+        failed === 0
+          ? `Диагностика выполнена для ${nodes.length} узлов`
+          : `Диагностика: ${nodes.length - failed} ок, ${failed} с ошибкой`,
+        failed === 0 ? 'refresh' : 'alert',
+      );
+    } finally {
+      setBulkRecheckBusy(false);
+    }
+  }, [api, load, nodes]);
+
   const totalIssues = unhealthyNodes.length + unavailableCascades.length;
+  const selectedHealth = selectedNode ? nodeEffectiveHealth(selectedNode) : 'unknown';
+  const selectedDiagnostic = selectedNode?.diagnostics ?? null;
+  const selectedChecks = selectedDiagnostic?.checks?.slice(0, 6) ?? [];
 
   return (
     <AdminLayout
@@ -140,12 +222,7 @@ export function AdminMonitoringPage() {
           <Btn variant="secondary" size="sm" icon="refresh" onClick={() => void load()} busy={refreshing}>
             Обновить
           </Btn>
-          <Btn
-            variant="primary"
-            size="sm"
-            icon="zap"
-            onClick={() => showToast('Проверка всех зон запущена: lorem ipsum 444444 (операция recheck не реализована в API)', 'zap')}
-          >
+          <Btn variant="primary" size="sm" icon="zap" onClick={() => void recheckAll()} busy={bulkRecheckBusy} disabled={nodes.length === 0}>
             Проверить все
           </Btn>
         </>
@@ -232,7 +309,8 @@ export function AdminMonitoringPage() {
                             <div>
                               <h2 className="ad-issue__title">Узел {node.display_name} недоступен</h2>
                               <p className="ad-issue__consequence">
-                                Узел не отвечает на проверки{node.health.last_checked ? ` (${formatDateTime(node.health.last_checked)})` : ''}.
+                                {node.diagnostics?.summary ??
+                                  `Узел не отвечает на проверки${node.health.last_checked ? ` (${formatDateTime(node.health.last_checked)})` : ''}.`}
                                 {affectedProfiles > 0
                                   ? ` ${affectedProfiles} профилей на узле недоступны, резервный Exit выведен из пула.`
                                   : ' Профилей на узле нет.'}{' '}
@@ -240,9 +318,16 @@ export function AdminMonitoringPage() {
                               </p>
                             </div>
                           </div>
-                          <Badge tone="danger" dot>
-                            Недоступен
-                          </Badge>
+                          <div className="row row--wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                            {node.diagnostics?.block_type && node.diagnostics.block_type !== 'unknown' && (
+                              <Badge tone={blockTypeTone(node.diagnostics.block_type)} dot>
+                                {blockTypeLabel(node.diagnostics.block_type)}
+                              </Badge>
+                            )}
+                            <Badge tone="danger" dot>
+                              Недоступен
+                            </Badge>
+                          </div>
                         </div>
                         <div className="ad-issue__meta">
                           {affectedProfiles > 0 && <Chip tone="danger">{affectedProfiles} профиля</Chip>}
@@ -251,17 +336,23 @@ export function AdminMonitoringPage() {
                             {countryName(node.country)} · {node.country}
                           </Chip>
                           <Chip>{node.capabilities.map((c) => c.protocol.toUpperCase()).join(' · ') || 'нет capabilities'}</Chip>
-                          <Chip>последняя проверка {formatDateTime(node.health.last_checked, '—')}</Chip>
+                          <Chip>
+                            последняя проверка{' '}
+                            {formatDateTime(node.diagnostics?.checked_at ?? node.health.last_checked, '—')}
+                          </Chip>
+                          {node.diagnostics && (
+                            <Chip>
+                              уверенность: {confidenceLabel(node.diagnostics.confidence)}
+                              {node.diagnostics.stale ? ' · устарела' : ''}
+                            </Chip>
+                          )}
                         </div>
                         <div className="ad-issue__actions">
                           <Btn
                             variant="secondary"
                             size="sm"
                             icon="search"
-                            onClick={() => {
-                              setSelectedNodeId(node.node_id);
-                              setCheckNode(node);
-                            }}
+                            onClick={() => void openDiagnosticSheet(node)}
                           >
                             Детальная проверка
                           </Btn>
@@ -269,15 +360,14 @@ export function AdminMonitoringPage() {
                             variant="primary"
                             size="sm"
                             icon="refresh"
-                            onClick={() =>
-                              showToast(`Проверка ${node.display_name}: lorem ipsum 444444 (API ручного recheck пока нет)`, 'refresh')
-                            }
+                            busy={recheckBusyId === node.node_id}
+                            disabled={bulkRecheckBusy}
+                            onClick={() => void recheckNode(node)}
                           >
                             Повторить проверку
                           </Btn>
                           <span className="ad-issue__note">
-                            Рекомендация: проверить сеть узла или исключить {node.display_name} из пула Exit до
-                            восстановления.
+                            Рекомендация: {blockTypeDescription(node.diagnostics?.block_type)}
                           </span>
                         </div>
                       </article>
@@ -522,12 +612,10 @@ export function AdminMonitoringPage() {
                 {selectedNode ? (
                   <>
                     <div
-                      className={`ad-inspector__entity${
-                        selectedNode.health.state === 'healthy' ? '' : ''
-                      }`}
+                      className={`ad-inspector__entity${selectedHealth === 'healthy' ? '' : ' ad-inspector__entity--issue'}`}
                       data-server-art={serverArtSlug(selectedNode.display_name) ?? undefined}
                       style={{
-                        ...(selectedNode.health.state === 'healthy'
+                        ...(selectedHealth === 'healthy'
                           ? { borderColor: 'var(--color-border-subtle)', background: 'var(--color-surface-input)' }
                           : undefined),
                         ...serverArtStyle(selectedNode.display_name),
@@ -537,12 +625,12 @@ export function AdminMonitoringPage() {
                         className="ad-inspector__entity-icon"
                         aria-hidden="true"
                         style={
-                          selectedNode.health.state === 'healthy'
+                          selectedHealth === 'healthy'
                             ? { color: 'var(--color-status-success)', background: 'var(--color-status-success-soft)' }
                             : undefined
                         }
                       >
-                        <Icon name="server" />
+                        <Icon name={selectedHealth === 'healthy' ? 'shield-check' : 'alert'} />
                       </span>
                       <div className="ad-inspector__entity-text">
                         <strong>{selectedNode.display_name}</strong>
@@ -560,70 +648,73 @@ export function AdminMonitoringPage() {
                       </div>
                       <div className="ad-inspector__meta-item">
                         <small>Последняя проверка</small>
-                        <strong>{formatDateTime(selectedNode.health.last_checked, 'нет данных')}</strong>
+                        <strong>{formatDateTime(selectedDiagnostic?.checked_at ?? selectedNode.health.last_checked, 'нет данных')}</strong>
+                      </div>
+                      <div className="ad-inspector__meta-item">
+                        <small>Итог для пользователя</small>
+                        <strong>{effectiveHealthLabel(selectedHealth)}</strong>
+                      </div>
+                      <div className="ad-inspector__meta-item">
+                        <small>Тип недоступности</small>
+                        <strong>{blockTypeLabel(selectedDiagnostic?.block_type)}</strong>
                       </div>
                       <div className="ad-inspector__meta-item">
                         <small>Gate</small>
                         <strong>{selectedNode.health.gate_reachable ? 'reachable' : 'unreachable'}</strong>
                       </div>
-                      <div className="ad-inspector__meta-item">
-                        <small>admin_only</small>
-                        <strong>{selectedNode.admin_only ? 'да' : 'нет'}</strong>
-                      </div>
                     </div>
+
+                    <div className="row row--wrap" style={{ gap: 6, marginBottom: 8 }}>
+                      <Badge tone={blockTypeTone(selectedDiagnostic?.block_type)} dot>
+                        {blockTypeLabel(selectedDiagnostic?.block_type)}
+                      </Badge>
+                      {selectedDiagnostic && (
+                        <Badge tone={verdictTone(selectedDiagnostic.verdict)}>{verdictLabel(selectedDiagnostic.verdict)}</Badge>
+                      )}
+                      {selectedDiagnostic?.stale && <Badge tone="warning">диагностика устарела</Badge>}
+                    </div>
+                    {selectedDiagnostic?.summary && (
+                      <p className="field__hint" style={{ marginTop: 0 }}>
+                        {selectedDiagnostic.summary}
+                      </p>
+                    )}
 
                     <p className="ad-subhead">
-                      Проверки <span>{formatDateTime(selectedNode.health.last_checked, '444444')}</span>
+                      Проверки{' '}
+                      <span>{formatDateTime(selectedDiagnostic?.checked_at ?? selectedNode.health.last_checked, 'нет данных')}</span>
                     </p>
                     <div className="ad-checks">
-                      <div className="ad-check-row">
-                        <span className="ad-check-row__name">
-                          <Icon name="globe" />
-                          TCP 443
-                        </span>
-                        <Badge tone="success" dot>
-                          Доступен
-                        </Badge>
-                      </div>
-                      <div className="ad-check-row">
-                        <span className="ad-check-row__name">
-                          <Icon name="wifi" />
-                          UDP 51820
-                        </span>
-                        <Badge tone={selectedNode.health.state === 'healthy' ? 'success' : 'danger'} dot>
-                          {selectedNode.health.state === 'healthy' ? 'Доступен' : 'Таймаут'}
-                        </Badge>
-                      </div>
-                      <div className="ad-check-row">
-                        <span className="ad-check-row__name">
-                          <Icon name="route" />
-                          Gate egress
-                        </span>
-                        <Badge tone={selectedNode.health.gate_reachable ? 'success' : 'warning'} dot>
-                          {selectedNode.health.gate_reachable ? 'Доступен' : 'Degraded'}
-                        </Badge>
-                      </div>
-                      <div className="ad-check-row">
-                        <span className="ad-check-row__name">
-                          <Icon name="hard-drive" />
-                          Collector
-                        </span>
-                        <Badge tone="neutral">444444 · lorem ipsum</Badge>
-                      </div>
+                      {selectedChecks.map((check, idx) => (
+                        <div className="ad-check-row" key={`${check.vantage}-${check.layer}-${check.target}-${idx}`}>
+                          <span className="ad-check-row__name" title={`${check.target}${check.error_class ? ` · ${check.error_class}` : ''}`}>
+                            <Icon name={check.layer === 'gate' ? 'route' : check.layer === 'tls' ? 'shield-alert' : 'globe'} />
+                            {probeLayerLabel(check.layer)} {check.protocol ? check.protocol.toUpperCase() : ''} · {check.vantage}
+                          </span>
+                          <Badge tone={probeOutcomeTone(check.outcome)} dot>
+                            {probeOutcomeLabel(check.outcome)}
+                            {(check.latency_ms ?? 0) > 0 ? ` · ${check.latency_ms} мс` : ''}
+                          </Badge>
+                        </div>
+                      ))}
+                      {selectedChecks.length === 0 && (
+                        <p className="muted small">История probe-проверок пока пуста — запустите проверку.</p>
+                      )}
                     </div>
-                    <p className="field__hint">Детальные сетевые проверки — заглушка 444444 / lorem ipsum: в API нет истории probe-проверок.</p>
+                    <p className="field__hint">
+                      {blockTypeDescription(selectedDiagnostic?.block_type)} Точки: контроль, РФ, внешняя.
+                    </p>
 
                     <div className="ad-inspector__actions">
-                      <Btn variant="secondary" size="sm" icon="search" onClick={() => setCheckNode(selectedNode)}>
+                      <Btn variant="secondary" size="sm" icon="search" onClick={() => void openDiagnosticSheet(selectedNode)}>
                         Детальная проверка
                       </Btn>
                       <Btn
                         variant="primary"
                         size="sm"
                         icon="refresh"
-                        onClick={() =>
-                          showToast(`Проверка ${selectedNode.display_name}: lorem ipsum 444444 (API recheck не реализован)`, 'refresh')
-                        }
+                        busy={recheckBusyId === selectedNode.node_id}
+                        disabled={bulkRecheckBusy}
+                        onClick={() => void recheckNode(selectedNode)}
                       >
                         Проверить
                       </Btn>
@@ -679,7 +770,7 @@ export function AdminMonitoringPage() {
         eyebrow="Проверка узла"
         subtitle={
           checkNode
-            ? `${checkNode.capabilities.map((c) => c.protocol).join(' · ') || '—'} · последняя проверка ${formatDateTime(checkNode.health.last_checked, '—')}`
+            ? `${checkNode.capabilities.map((c) => c.protocol).join(' · ') || '—'} · последняя проверка ${formatDateTime(checkNode.diagnostics?.checked_at ?? checkNode.health.last_checked, '—')}`
             : ''
         }
         variant="right"
@@ -693,113 +784,175 @@ export function AdminMonitoringPage() {
             </Btn>
             <Btn
               variant="primary"
-              onClick={() => {
-                showToast('Проверка запущена · lorem ipsum 444444 (API recheck не реализован)', 'refresh');
-                setCheckNode(null);
-              }}
+              icon="refresh"
+              busy={!!checkNode && recheckBusyId === checkNode.node_id}
+              disabled={bulkRecheckBusy}
+              onClick={() => checkNode && void recheckNode(checkNode)}
             >
               Повторить проверку
             </Btn>
           </>
         }
       >
-        {checkNode && (
-          <>
-            <div className="ad-sheet-summary">
-              <span
-                className="ad-inspector__entity-icon"
-                aria-hidden="true"
-                style={
-                  checkNode.health.state === 'healthy'
-                    ? { color: 'var(--color-status-success)', background: 'var(--color-status-success-soft)' }
-                    : undefined
-                }
-              >
-                <Icon name={checkNode.health.state === 'healthy' ? 'shield-check' : 'alert'} />
-              </span>
-              <div className="ad-sheet-summary__text">
-                <strong>
-                  {checkNode.health.state === 'healthy'
-                    ? 'Узел отвечает на проверки'
-                    : checkNode.health.state === 'unhealthy'
-                      ? 'Узел не отвечает на проверки'
-                      : 'Состояние узла неизвестно'}
-                </strong>
-                <span>
-                  {profileCountForNode(checkNode.node_id)} профилей на узле · класс ошибки: {checkNode.health.last_error_class ?? '—'}
+        {checkNode && (() => {
+          const diagnostic = checkNode.diagnostics;
+          const effective = nodeEffectiveHealth(checkNode);
+          const checks = diagnostic?.checks ?? [];
+          return (
+            <>
+              <div className="ad-sheet-summary">
+                <span
+                  className="ad-inspector__entity-icon"
+                  aria-hidden="true"
+                  style={
+                    effective === 'healthy'
+                      ? { color: 'var(--color-status-success)', background: 'var(--color-status-success-soft)' }
+                      : undefined
+                  }
+                >
+                  <Icon name={effective === 'healthy' ? 'shield-check' : 'alert'} />
                 </span>
+                <div className="ad-sheet-summary__text">
+                  <strong>
+                    {effective === 'healthy'
+                      ? 'Узел отвечает на проверки'
+                      : effective === 'unhealthy'
+                        ? `Узел недоступен: ${blockTypeLabel(diagnostic?.block_type)}`
+                        : 'Состояние узла неизвестно'}
+                  </strong>
+                  <span>
+                    {profileCountForNode(checkNode.node_id)} профилей на узле · Gate: {checkNode.health.gate_reachable ? 'reachable' : 'unreachable'} · класс ошибки:{' '}
+                    {checkNode.health.last_error_class ?? '—'}
+                  </span>
+                </div>
               </div>
-            </div>
-            <div className="table-wrap">
-              <table className="table table--compact">
-                <thead>
-                  <tr>
-                    <th>Проверка</th>
-                    <th>Результат</th>
-                    <th>Детали</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>TCP 443</td>
-                    <td>
-                      <Badge tone={checkNode.health.state === 'healthy' ? 'success' : 'warning'} dot>
-                        {checkNode.health.state === 'healthy' ? 'Доступен' : '444444'}
-                      </Badge>
-                    </td>
-                    <td className="mono xs">444444 ms · lorem ipsum</td>
-                  </tr>
-                  <tr>
-                    <td>UDP 51820</td>
-                    <td>
-                      <Badge tone={checkNode.health.state === 'healthy' ? 'success' : 'danger'} dot>
-                        {checkNode.health.state === 'healthy' ? 'Доступен' : 'Таймаут'}
-                      </Badge>
-                    </td>
-                    <td className="mono xs">444444 из 444444 · lorem ipsum</td>
-                  </tr>
-                  <tr>
-                    <td>Gate connectivity</td>
-                    <td>
-                      <Badge tone={checkNode.health.gate_reachable ? 'success' : 'danger'} dot>
-                        {checkNode.health.gate_reachable ? 'Доступен' : 'Недоступен'}
-                      </Badge>
-                    </td>
-                    <td className="mono xs">{checkNode.health.gate_reachable ? '444444 ms' : 'lorem ipsum'}</td>
-                  </tr>
-                  <tr>
-                    <td>Collector freshness</td>
-                    <td>
-                      <Badge tone="neutral" dot>
-                        444444
-                      </Badge>
-                    </td>
-                    <td className="mono xs">{PLACEHOLDER_LOREM}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <NoticeBox tone={checkNode.health.state === 'healthy' ? 'success' : 'warning'} title="Ключи не отзываются автоматически" icon="info">
-              Профили остаются в списке и восстановятся, когда узел вернётся в строй. Пользователи увидят статус
-              «Недоступен».
-            </NoticeBox>
-            <div className="ad-inspector__meta">
-              {checkNode.capabilities.map((c) => {
-                const max = c.max_credentials ?? 0;
-                const current = c.current_credentials ?? 0;
-                const percent = max > 0 ? Math.round((current / max) * 100) : 0;
-                return (
-                  <div className="ad-inspector__meta-item" key={c.protocol}>
-                    <small>{c.protocol} · ёмкость</small>
-                    <strong>
-                      {current} / {max} · {percent}%
-                    </strong>
+
+              <div className="row row--wrap" style={{ gap: 6, marginBottom: 10 }}>
+                <Badge tone={verdictTone(diagnostic?.verdict)} dot>
+                  {verdictLabel(diagnostic?.verdict)}
+                </Badge>
+                <Badge tone={blockTypeTone(diagnostic?.block_type)} dot>
+                  {blockTypeLabel(diagnostic?.block_type)}
+                </Badge>
+                <Badge tone={effectiveHealthTone(effective)}>
+                  Пользователи видят: {effectiveHealthLabel(effective)}
+                </Badge>
+                {diagnostic && <Chip>уверенность: {confidenceLabel(diagnostic.confidence)}</Chip>}
+                {diagnostic?.stale && <Chip tone="warning">устарела</Chip>}
+                {diagnostic?.checked_at && <Chip>проверено {formatDateTime(diagnostic.checked_at, '—')}</Chip>}
+              </div>
+
+              <NoticeBox
+                tone={effective === 'healthy' ? 'success' : diagnostic?.block_type === 'unknown' ? 'warning' : 'danger'}
+                title={blockTypeLabel(diagnostic?.block_type)}
+                icon={effective === 'healthy' ? 'shield-check' : 'alert'}
+              >
+                <p style={{ margin: 0 }}>{diagnostic?.summary || 'Проверка ещё не выполнялась.'}</p>
+                <p style={{ margin: '6px 0 0' }}>{blockTypeDescription(diagnostic?.block_type)}</p>
+              </NoticeBox>
+
+              <p className="ad-subhead">
+                Probe-проверки <span>{checks.length}</span>
+              </p>
+              <div className="table-wrap">
+                <table className="table table--compact" data-testid="diagnostic-checks">
+                  <thead>
+                    <tr>
+                      <th>Проверка</th>
+                      <th>Точка</th>
+                      <th>Результат</th>
+                      <th>Детали</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {checks.map((check, idx) => (
+                      <tr key={`${check.vantage}-${check.layer}-${check.target}-${idx}`}>
+                        <td>
+                          <strong>{probeLayerLabel(check.layer)}</strong>
+                          {check.protocol ? ` ${check.protocol.toUpperCase()}` : ''}
+                          <div className="mono xs muted">{check.target}</div>
+                        </td>
+                        <td>
+                          {check.vantage}
+                          <div className="small muted">{vantageKindLabel(check.vantage_kind)}</div>
+                        </td>
+                        <td>
+                          <Badge tone={probeOutcomeTone(check.outcome)} dot>
+                            {probeOutcomeLabel(check.outcome)}
+                          </Badge>
+                        </td>
+                        <td className="mono xs">
+                          {(check.latency_ms ?? 0) > 0 ? `${check.latency_ms} мс` : '—'}
+                          {check.error_class ? ` · ${check.error_class}` : ''}
+                          <div className="muted">{formatDateTime(check.checked_at, '—')}</div>
+                        </td>
+                      </tr>
+                    ))}
+                    {checks.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="muted">
+                          Probe-проверки ещё не запускались.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {checkHistory.length > 0 && (
+                <>
+                  <p className="ad-subhead">
+                    История проверок <span>{checkHistory.length}</span>
+                  </p>
+                  <div className="table-wrap">
+                    <table className="table table--compact" data-testid="diagnostic-history">
+                      <thead>
+                        <tr>
+                          <th>Время</th>
+                          <th>Вердикт</th>
+                          <th>Источник</th>
+                          <th>Сводка</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {checkHistory.slice(0, 10).map((run, idx) => (
+                          <tr key={`${run.run_id ?? run.checked_at ?? 'run'}-${idx}`}>
+                            <td className="mono xs">{formatDateTime(run.checked_at, '—')}</td>
+                            <td>
+                              <Badge tone={blockTypeTone(run.block_type)}>{blockTypeLabel(run.block_type)}</Badge>
+                            </td>
+                            <td className="small">{run.source ?? '—'}</td>
+                            <td className="small">{run.summary}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                );
-              })}
-            </div>
-          </>
-        )}
+                </>
+              )}
+
+              <NoticeBox tone={effective === 'healthy' ? 'success' : 'warning'} title="Ключи не отзываются автоматически" icon="info">
+                Профили остаются в списке и восстановятся, когда узел вернётся в строй. Пользователи видят только итоговый
+                статус «{effectiveHealthLabel(effective)}» без типа блокировки.
+              </NoticeBox>
+              <div className="ad-inspector__meta">
+                {checkNode.capabilities.map((c) => {
+                  const max = c.max_credentials ?? 0;
+                  const current = c.current_credentials ?? 0;
+                  const percent = max > 0 ? Math.round((current / max) * 100) : 0;
+                  return (
+                    <div className="ad-inspector__meta-item" key={c.protocol}>
+                      <small>{c.protocol} · ёмкость</small>
+                      <strong>
+                        {current} / {max} · {percent}%
+                      </strong>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          );
+        })()}
       </Sheet>
     </AdminLayout>
   );

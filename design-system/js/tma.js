@@ -426,8 +426,8 @@
     set('tma-config-route', d.configRoute || 'Прямой');
     const configExit = $('#tma-config-exit');
     if (configExit) {
-      if (A && typeof A.countryText === 'function') A.countryText(configExit, d.configExit || 'Bree · NL');
-      else configExit.textContent = d.configExit || 'Bree · NL';
+      if (A && typeof A.countryText === 'function') A.countryText(configExit, d.configExit || 'Bree · DE');
+      else configExit.textContent = d.configExit || 'Bree · DE';
     }
     set('tma-config-format', format.label);
     set('tma-qr-caption', format.label);

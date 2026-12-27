@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EXAMPLE_PASSWORDS, IDS, setupHarness } from './helpers';
+import { buildMockInitData } from '../src/lib/telegram';
 
 function profileCard(profileId: string): HTMLElement {
   return screen.getByTestId(`profile-${profileId}`);
@@ -18,7 +19,7 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
 
     const laptop = profileCard(IDS.profileLaptop);
     expect(laptop).toHaveTextContent('Bree');
-    expect(laptop).toHaveTextContent('NL');
+    expect(laptop).toHaveTextContent('DE');
     expect(laptop).toHaveTextContent('AmneziaWG');
     expect(laptop).toHaveTextContent('Direct');
     expect(within(laptop).getByText('активен')).toBeInTheDocument();
@@ -32,7 +33,7 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     // Профиль на недоступном узле остаётся в списке и показывает «не работает / сервер недоступен»
     const tablet = profileCard(IDS.profileTablet);
     expect(tablet).toHaveTextContent('Isengard');
-    expect(tablet).toHaveTextContent('FI');
+    expect(tablet).toHaveTextContent('DE');
     expect(within(tablet).getByText('не работает / сервер недоступен')).toBeInTheDocument();
     expect(within(tablet).getByText(/ключ не отзывается автоматически/)).toBeInTheDocument();
 
@@ -52,6 +53,53 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     const nodeSelect = (await screen.findByLabelText('Сервер')) as HTMLSelectElement;
     const optionTexts = Array.from(nodeSelect.options).map((o) => o.textContent ?? '');
     expect(optionTexts.join(' ')).not.toMatch(/Mithlond/);
+  });
+
+  it('marks an active cascade key as not working when its Exit pool has no healthy servers', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    // Bree недоступен, Isengard уже unhealthy → здоровых Exit нет, но Entry Mirkwood жив.
+    h.engine.setNodeUnavailable('bree');
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app');
+    await screen.findByText('Телефон');
+
+    const phone = profileCard(IDS.profilePhone);
+    expect(phone).toHaveAttribute('data-status', 'unavailable');
+    expect(phone).toHaveAttribute('data-key-server-issue', 'CASCADE_NO_EXIT');
+    expect(within(phone).getByText('Не работает')).toBeInTheDocument();
+    expect(phone).toHaveTextContent(/Ключ сейчас не работает: нет здорового Exit-сервера/);
+    expect(within(phone).queryByRole('button', { name: 'Подключиться' })).not.toBeInTheDocument();
+
+    // Прямой ключ на живом Narsil продолжает работать.
+    const router = profileCard(IDS.profileRouter);
+    expect(router).toHaveAttribute('data-status', 'active');
+    expect(within(router).getByText('Работает')).toBeInTheDocument();
+
+    // В карточке ключа секрет тоже недоступен, пока сервер не вернётся.
+    await user.click(within(phone).getByRole('button', { name: 'Подробнее' }));
+    const dialog = await screen.findByRole('dialog', { name: /Телефон/ });
+    expect(within(dialog).getByRole('button', { name: 'Показать QR и скачать' })).toBeDisabled();
+    expect(dialog).toHaveTextContent(/Ключ сейчас не работает: нет здорового Exit-сервера/);
+  });
+
+  it('marks the cascade key as not working and disables its actions in TMA too', async () => {
+    const h = setupHarness();
+    h.engine.setNodeUnavailable('bree');
+    const raw = buildMockInitData('100000002', 'example_demo_tg');
+    window.Telegram = {
+      WebApp: { initData: raw, ready: () => {}, expand: () => {} } as unknown as NonNullable<typeof window.Telegram>['WebApp'],
+    };
+    try {
+      h.renderApp('/tma');
+      await screen.findByText('Телефон');
+      const phone = screen.getByTestId(`profile-${IDS.profilePhone}`);
+      expect(phone).toHaveAttribute('data-status', 'unavailable');
+      expect(within(phone).getByText('Не работает')).toBeInTheDocument();
+      expect(phone).toHaveTextContent(/нет здорового Exit-сервера/);
+    } finally {
+      delete window.Telegram;
+    }
   });
 
   it('offers to create a Direct profile when Cascade is unavailable, then polls 202 operation', async () => {
@@ -114,7 +162,7 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
     await user.selectOptions(await screen.findByLabelText('Протокол'), 'hy2');
     const nodeSelect = screen.getByLabelText('Сервер') as HTMLSelectElement;
-    expect(Array.from(nodeSelect.options).map((o) => o.textContent).join(' ')).toContain('Bree · Нидерланды');
+    expect(Array.from(nodeSelect.options).map((o) => o.textContent).join(' ')).toContain('Bree · Германия');
     await user.selectOptions(nodeSelect, IDS.bree);
     await user.type(screen.getByLabelText(/Название ключа/), 'Тест');
     h.mockFetch.calls.length = 0;

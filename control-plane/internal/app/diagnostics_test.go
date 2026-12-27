@@ -1,0 +1,681 @@
+package app
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"avari-control-plane/internal/config"
+	"avari-control-plane/internal/store"
+)
+
+type fakeDiagnosticProber struct {
+	checks []ProbeCheck
+	calls  int
+	err    error
+}
+
+func (f *fakeDiagnosticProber) Probe(_ context.Context, _ DiagnosticTarget) ([]ProbeCheck, error) {
+	f.calls++
+	return append([]ProbeCheck(nil), f.checks...), f.err
+}
+
+func probe(vantageKind, layer, outcome string) ProbeCheck {
+	return ProbeCheck{
+		Vantage: "test-" + vantageKind, VantageKind: vantageKind, Layer: layer,
+		Target: "192.0.2.10:8443", Outcome: outcome, CheckedAt: time.Unix(1_800_000_000, 0).UTC(),
+	}
+}
+
+func TestClassifyNodeDiagnostic(t *testing.T) {
+	cases := []struct {
+		name        string
+		gateHealthy bool
+		checks      []ProbeCheck
+		verdict     string
+		blockType   string
+	}{
+		{
+			name:        "available",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "ok"),
+				probe("global", "tcp", "ok"),
+				probe("ru", "tcp", "ok"),
+			},
+			verdict: "available", blockType: "none",
+		},
+		{
+			name:        "ip blocked from all vantage points",
+			gateHealthy: false,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "timeout"),
+				probe("global", "tcp", "refused"),
+				probe("ru", "tcp", "timeout"),
+			},
+			verdict: "blocked", blockType: "ip",
+		},
+		{
+			name:        "dpi blocks tls after tcp connect",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "ok"),
+				probe("control", "tls", "reset"),
+				probe("global", "tcp", "ok"),
+				probe("global", "tls", "reset"),
+			},
+			verdict: "blocked", blockType: "dpi",
+		},
+		{
+			name:        "tspu blocks tcp from ru only",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("ru", "tcp", "timeout"),
+				probe("global", "tcp", "ok"),
+			},
+			verdict: "blocked", blockType: "tspu",
+		},
+		{
+			name:        "tspu blocks protocol from ru while global ok",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("ru", "tcp", "ok"),
+				probe("ru", "tls", "blocked"),
+				probe("global", "tcp", "ok"),
+				probe("global", "tls", "ok"),
+			},
+			verdict: "blocked", blockType: "tspu",
+		},
+		{
+			name:        "service unavailable while network reachable",
+			gateHealthy: false,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "ok"),
+				probe("global", "tcp", "ok"),
+			},
+			verdict: "blocked", blockType: "service",
+		},
+		{
+			name:        "gate reachable but client port closed everywhere",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "refused"),
+				probe("global", "tcp", "refused"),
+			},
+			verdict: "blocked", blockType: "service",
+		},
+		{
+			name:        "partial failure without clear type",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "timeout"),
+				probe("global", "tcp", "ok"),
+			},
+			verdict: "degraded", blockType: "unknown",
+		},
+		{
+			name:        "single control timeout is not ip block",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "timeout"),
+			},
+			verdict: "degraded", blockType: "unknown",
+		},
+		{
+			name:        "single control refused is not service block",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "refused"),
+			},
+			verdict: "degraded", blockType: "unknown",
+		},
+		{
+			name:        "no probes and gate unhealthy",
+			gateHealthy: false,
+			checks:      nil,
+			verdict:     "blocked", blockType: "service",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			verdict, blockType, confidence, summary := ClassifyNodeDiagnostic(tc.gateHealthy, tc.checks)
+			if verdict != tc.verdict || blockType != tc.blockType {
+				t.Fatalf("got %s/%s (%s), want %s/%s (%q)", verdict, blockType, confidence, tc.verdict, tc.blockType, summary)
+			}
+			if summary == "" || confidence == "" {
+				t.Fatalf("expected confidence and summary, got %q/%q", confidence, summary)
+			}
+		})
+	}
+}
+
+func TestEffectiveHealthOnlyExposesFinalResult(t *testing.T) {
+	node := store.Node{Health: "healthy"}
+	if got := effectiveHealthFor(node, &store.NodeDiagnostic{Verdict: "blocked", BlockType: "tspu"}); got != "unhealthy" {
+		t.Fatalf("blocked node effective health = %q, want unhealthy", got)
+	}
+	if got := effectiveHealthFor(node, &store.NodeDiagnostic{Verdict: "degraded", BlockType: "unknown"}); got != "healthy" {
+		t.Fatalf("degraded node should keep gate health, got %q", got)
+	}
+	if got := effectiveHealthFor(store.Node{Health: "unknown"}, &store.NodeDiagnostic{Verdict: "available"}); got != "healthy" {
+		t.Fatalf("available diagnosis should resolve unknown to healthy, got %q", got)
+	}
+}
+
+func TestAdminDiagnosticsRecheckAndUserFinalResult(t *testing.T) {
+	e, user, admin := setupAvailabilityEnv(t)
+	prober := &fakeDiagnosticProber{checks: []ProbeCheck{
+		probe("ru", "tcp", "timeout"),
+		probe("global", "tcp", "ok"),
+		probe("control", "tcp", "ok"),
+	}}
+	e.app.DiagnosticProber = prober
+	bree := e.mustNodeBySlug("bree")
+
+	// Non-admin cannot read detailed diagnostics.
+	rec := e.request("GET", "/v1/admin/nodes/"+bree.ID+"/diagnostics", nil, user.Access, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("user diagnostics status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	// Non-admin cannot trigger recheck.
+	rec = e.request("POST", "/v1/admin/nodes/"+bree.ID+"/diagnostics/recheck", nil, user.Access, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("user recheck status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+
+	// Before any probe the admin sees an explicit unknown snapshot.
+	rec = e.request("GET", "/v1/admin/nodes/"+bree.ID+"/diagnostics", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin diagnostics: %d %s", rec.Code, rec.Body.String())
+	}
+	initial := decodeBody(t, rec)
+	if initial["diagnostic"].(map[string]any)["verdict"] != "unknown" {
+		t.Fatalf("initial diagnostic: %+v", initial["diagnostic"])
+	}
+	if len(initial["history"].([]any)) != 0 {
+		t.Fatalf("initial history should be empty: %+v", initial["history"])
+	}
+
+	// Manual recheck classifies RU-only failure as TSPU.
+	rec = e.request("POST", "/v1/admin/nodes/"+bree.ID+"/diagnostics/recheck", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin recheck: %d %s", rec.Code, rec.Body.String())
+	}
+	body := decodeBody(t, rec)
+	diag := body["diagnostic"].(map[string]any)
+	if diag["verdict"] != "blocked" || diag["block_type"] != "tspu" || diag["effective_health"] != "unhealthy" {
+		t.Fatalf("unexpected diagnostic: %+v", diag)
+	}
+	if len(diag["checks"].([]any)) != 4 { // 3 probe checks + synthetic gate check
+		t.Fatalf("expected 4 checks, got %+v", diag["checks"])
+	}
+	if len(body["history"].([]any)) != 1 {
+		t.Fatalf("expected history length 1: %+v", body["history"])
+	}
+	if prober.calls != 1 {
+		t.Fatalf("prober calls = %d, want 1", prober.calls)
+	}
+	if !hasString(e.auditActions(), "node.diagnostics_changed") || !hasString(e.auditActions(), "node.diagnostics_recheck") {
+		t.Fatalf("missing diagnostics audit actions: %v", e.auditActions())
+	}
+
+	// GET returns latest snapshot and history.
+	rec = e.request("GET", "/v1/admin/nodes/"+bree.ID+"/diagnostics", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get diagnostics: %d %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody(t, rec)
+	if got["diagnostic"].(map[string]any)["block_type"] != "tspu" || len(got["history"].([]any)) != 1 {
+		t.Fatalf("unexpected diagnostics detail: %+v", got)
+	}
+
+	// Admin node list exposes details.
+	rec = e.request("GET", "/v1/admin/nodes", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin nodes: %d %s", rec.Code, rec.Body.String())
+	}
+	nodes := decodeBody(t, rec)["items"].([]any)
+	found := false
+	for _, raw := range nodes {
+		n := raw.(map[string]any)
+		if n["node_id"] == bree.ID {
+			found = true
+			d := n["diagnostics"].(map[string]any)
+			if d["block_type"] != "tspu" || d["effective_health"] != "unhealthy" {
+				t.Fatalf("admin node diagnostics: %+v", d)
+			}
+			// Stored Gate health remains separate from final user result.
+			if n["health"].(map[string]any)["state"] != "healthy" {
+				t.Fatalf("gate health state changed: %+v", n["health"])
+			}
+		}
+	}
+	if !found {
+		t.Fatal("bree not found in admin nodes")
+	}
+
+	// User availability returns only the final result, without block_type/probe details.
+	rec = e.request("GET", "/v1/availability", nil, user.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("availability: %d %s", rec.Code, rec.Body.String())
+	}
+	rawAvail := rec.Body.String()
+	for _, forbidden := range []string{"block_type", "diagnostics", "tspu", "ProbeCheck", "vantage"} {
+		if strings.Contains(strings.ToLower(rawAvail), strings.ToLower(forbidden)) {
+			t.Fatalf("availability leaked %q: %s", forbidden, rawAvail)
+		}
+	}
+	awg := e.availability(user.Access, "awg")
+	foundBree := false
+	for _, raw := range awg["direct"].(map[string]any)["nodes"].([]any) {
+		n := raw.(map[string]any)
+		if n["display_name"] == "Bree" {
+			foundBree = true
+			if n["health"] != "unhealthy" {
+				t.Fatalf("user-facing Bree health = %v, want unhealthy", n["health"])
+			}
+			checked, _ := n["last_checked"].(string)
+			if checked == "" {
+				t.Fatalf("expected diagnostic checked_at in last_checked: %+v", n)
+			}
+		}
+	}
+	if !foundBree {
+		t.Fatal("Bree missing from user direct availability")
+	}
+
+	// Public topology also exposes only the final status.
+	rec = e.request("GET", "/v1/public/topology", nil, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public topology: %d %s", rec.Code, rec.Body.String())
+	}
+	rawPublic := rec.Body.String()
+	for _, forbidden := range []string{"block_type", "diagnostics", "tspu", "vantage"} {
+		if strings.Contains(strings.ToLower(rawPublic), strings.ToLower(forbidden)) {
+			t.Fatalf("public topology leaked %q: %s", forbidden, rawPublic)
+		}
+	}
+	if !strings.Contains(rawPublic, `"health":"unhealthy"`) {
+		t.Fatalf("public topology should show final unhealthy status: %s", rawPublic)
+	}
+}
+
+func TestRunDiagnosticsOnceAuto(t *testing.T) {
+	e := newEnv(t)
+	e.addNode("alpha", "Alpha", "DE", false, "healthy", capDirect("awg", 100))
+	e.addNode("beta", "Beta", "NL", false, "healthy", capDirect("awg", 100))
+	prober := &fakeDiagnosticProber{checks: []ProbeCheck{
+		probe("control", "tcp", "ok"),
+		probe("global", "tcp", "ok"),
+	}}
+	e.app.DiagnosticProber = prober
+	count, err := e.app.RunDiagnosticsOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || prober.calls != 2 {
+		t.Fatalf("count=%d calls=%d, want 2/2", count, prober.calls)
+	}
+	diags, err := e.st.ListNodeDiagnostics(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diags) != 2 {
+		t.Fatalf("persisted diagnostics = %d, want 2", len(diags))
+	}
+	for _, d := range diags {
+		if d.Verdict != "available" || d.BlockType != "none" {
+			t.Fatalf("unexpected auto diagnostic: %+v", d)
+		}
+	}
+}
+
+func claimAdminNotificationIfAny(t *testing.T, e *testEnv) (map[string]any, string) {
+	t.Helper()
+	rec := e.request("POST", "/v1/bot/admin/notifications/claim", nil, "", adminServiceHeaders(e))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("claim admin notification: %d %s", rec.Code, rec.Body.String())
+	}
+	item, _ := decodeBody(t, rec)["item"].(map[string]any)
+	if item == nil {
+		return nil, ""
+	}
+	id, _ := item["id"].(string)
+	return item, id
+}
+
+func ackAdminNotification(t *testing.T, e *testEnv, id string) {
+	t.Helper()
+	rec := e.request("POST", "/v1/bot/admin/notifications/"+id+"/sent", nil, "", adminServiceHeaders(e))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("ack admin notification: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestNodeDiagnosticAdminNotificationsAndCooldown(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.TelegramBot.AllowedUserIDs = []int64{132058094}
+	e.cfg.Diagnostics.NotifyCooldownMinutes = 60
+	e.addNode("alpha", "Alpha", "DE", false, "healthy", capDirect("awg", 100))
+	prober := &fakeDiagnosticProber{}
+	e.app.DiagnosticProber = prober
+	ctx := context.Background()
+
+	// Первое падение (ТСПУ) → одно уведомление админу.
+	prober.checks = []ProbeCheck{probe("ru", "tcp", "timeout"), probe("global", "tcp", "ok")}
+	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	item, id := claimAdminNotificationIfAny(t, e)
+	if item == nil {
+		t.Fatal("expected node_unavailable notification")
+	}
+	if item["kind"] != "node_unavailable" {
+		t.Fatalf("kind = %v, want node_unavailable", item["kind"])
+	}
+	payload, _ := item["payload"].(map[string]any)
+	if payload["display_name"] != "Alpha" || payload["slug"] != "alpha" || payload["block_type"] != "tspu" {
+		t.Fatalf("unexpected payload: %#v", payload)
+	}
+	ackAdminNotification(t, e, id)
+
+	// Повторная проверка при том же down состоянии не спамит.
+	prober.checks = []ProbeCheck{probe("ru", "tcp", "timeout"), probe("global", "tcp", "ok")}
+	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if item, _ := claimAdminNotificationIfAny(t, e); item != nil {
+		t.Fatalf("unexpected repeated down notification: %#v", item)
+	}
+
+	// Восстановление в пределах cooldown всё равно уведомляет, т.к. об outage сообщили.
+	e.advance(10 * time.Minute)
+	prober.checks = []ProbeCheck{probe("control", "tcp", "ok"), probe("global", "tcp", "ok")}
+	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovery, recoveryID := claimAdminNotificationIfAny(t, e)
+	if recovery == nil || recovery["kind"] != "node_recovered" {
+		t.Fatalf("expected node_recovered notification, got %#v", recovery)
+	}
+	recoveryPayload, _ := recovery["payload"].(map[string]any)
+	if recoveryPayload["display_name"] != "Alpha" {
+		t.Fatalf("unexpected recovery payload: %#v", recoveryPayload)
+	}
+	ackAdminNotification(t, e, recoveryID)
+
+	// Флаппинг: новое падение в пределах cooldown подавляется, состояние down фиксируется.
+	e.advance(5 * time.Minute)
+	prober.checks = []ProbeCheck{probe("ru", "tcp", "timeout"), probe("global", "tcp", "ok")}
+	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if item, _ := claimAdminNotificationIfAny(t, e); item != nil {
+		t.Fatalf("flapping down notification was not suppressed: %#v", item)
+	}
+	node := e.mustNodeBySlug("alpha")
+	st, err := e.st.GetNodeDiagnosticNotifyState(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != "down" || st.NotifiedDown {
+		t.Fatalf("notify state after suppressed down = %+v, want down/not-notified", st)
+	}
+
+	// Если узел всё ещё down после cooldown — отложенное уведомление уходит один раз.
+	e.advance(2 * time.Hour)
+	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	delayed, delayedID := claimAdminNotificationIfAny(t, e)
+	if delayed == nil || delayed["kind"] != "node_unavailable" {
+		t.Fatalf("expected delayed node_unavailable notification, got %#v", delayed)
+	}
+	ackAdminNotification(t, e, delayedID)
+	st, err = e.st.GetNodeDiagnosticNotifyState(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != "down" || !st.NotifiedDown || st.LastNotifiedAt == nil {
+		t.Fatalf("notify state after delayed down = %+v", st)
+	}
+	// Повторно не уведомляет.
+	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if item, _ := claimAdminNotificationIfAny(t, e); item != nil {
+		t.Fatalf("unexpected second delayed notification: %#v", item)
+	}
+
+	// Ручной recheck не должен менять состояние уведомлений и слать сообщения.
+	admin := e.adminSession("diag_admin", "EXAMPLE_ONLY_AdminPassword_123")
+	prober.checks = []ProbeCheck{probe("control", "tcp", "ok"), probe("global", "tcp", "ok")}
+	before, _ := e.st.GetNodeDiagnosticNotifyState(ctx, node.ID)
+	rec := e.request("POST", "/v1/admin/nodes/"+node.ID+"/diagnostics/recheck", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("manual recheck: %d %s", rec.Code, rec.Body.String())
+	}
+	if item, _ := claimAdminNotificationIfAny(t, e); item != nil {
+		t.Fatalf("manual recheck generated notification: %#v", item)
+	}
+	after, err := e.st.GetNodeDiagnosticNotifyState(ctx, node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.State != before.State || after.NotifiedDown != before.NotifiedDown {
+		t.Fatalf("manual recheck changed notify state: before=%+v after=%+v", before, after)
+	}
+}
+
+func selfSignedTLSCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		DNSNames:     []string{"localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+func listenerPort(t *testing.T, addr net.Addr) int {
+	t.Helper()
+	_, portText, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := 0
+	if _, err := fmt.Sscanf(portText, "%d", &port); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func TestSingleControlFailureDoesNotNotify(t *testing.T) {
+	e := newEnv(t)
+	e.cfg.TelegramBot.AllowedUserIDs = []int64{132058094}
+	e.addNode("solo", "Solo", "DE", false, "healthy", capDirect("awg", 100))
+	e.app.DiagnosticProber = &fakeDiagnosticProber{checks: []ProbeCheck{probe("control", "tcp", "timeout")}}
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if item, _ := claimAdminNotificationIfAny(t, e); item != nil {
+		t.Fatalf("single-point failure must not notify: %#v", item)
+	}
+	node := e.mustNodeBySlug("solo")
+	diag, err := e.st.GetNodeDiagnostic(context.Background(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diag.Verdict != "degraded" || diag.BlockType != "unknown" || diag.Confidence != "low" {
+		t.Fatalf("single-point diagnosis = %+v", diag)
+	}
+}
+
+func TestNetworkProberRealTCPAndTLSOk(t *testing.T) {
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{selfSignedTLSCert(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				if tc, ok := c.(*tls.Conn); ok {
+					_ = tc.Handshake()
+				}
+			}(conn)
+		}
+	}()
+	port := listenerPort(t, ln.Addr())
+	prober := &NetworkDiagnosticProber{Cfg: config.DiagnosticsConfig{
+		TimeoutMS: 500, TCPPorts: []int{port},
+		TLSProbes: []config.TLSProbeConfig{{Protocol: "hy2", Port: port}},
+	}}
+	checks, err := prober.Probe(context.Background(), DiagnosticTarget{
+		NodeID: "n1", Slug: "local", IP: "127.0.0.1", Domain: "localhost",
+		Capabilities: []store.NodeCapability{{Protocol: "hy2"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range checks {
+		if c.Outcome != "ok" {
+			t.Fatalf("expected ok %s check, got %+v", c.Layer, c)
+		}
+	}
+	if len(checks) != 2 {
+		t.Fatalf("expected tcp+tls checks, got %+v", checks)
+	}
+	verdict, blockType, _, _ := ClassifyNodeDiagnostic(true, checks)
+	if verdict != "available" || blockType != "none" {
+		t.Fatalf("real probe classification = %s/%s, want available/none", verdict, blockType)
+	}
+}
+
+func TestNetworkProberDetectsDPIResetAfterTLSConnect(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			// TCP-соединение принимается, но TLS/протокол сразу сбрасывается — DPI.
+			_ = conn.Close()
+		}
+	}()
+	port := listenerPort(t, ln.Addr())
+	prober := &NetworkDiagnosticProber{Cfg: config.DiagnosticsConfig{
+		TimeoutMS: 500, TCPPorts: []int{port},
+		TLSProbes: []config.TLSProbeConfig{{Protocol: "hy2", Port: port}},
+	}}
+	checks, err := prober.Probe(context.Background(), DiagnosticTarget{
+		NodeID: "n1", Slug: "local", IP: "127.0.0.1", Domain: "localhost",
+		Capabilities: []store.NodeCapability{{Protocol: "hy2"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tcpOK, tlsFailed bool
+	for _, c := range checks {
+		if c.Layer == "tcp" && c.Outcome == "ok" {
+			tcpOK = true
+		}
+		if c.Layer == "tls" && c.Outcome != "ok" {
+			tlsFailed = true
+		}
+	}
+	if !tcpOK || !tlsFailed {
+		t.Fatalf("expected tcp ok + tls failure, got %+v", checks)
+	}
+	verdict, blockType, _, _ := ClassifyNodeDiagnostic(true, checks)
+	if verdict != "blocked" || blockType != "dpi" {
+		t.Fatalf("classification = %s/%s, want blocked/dpi", verdict, blockType)
+	}
+}
+
+func TestNetworkProberExternalSensorContract(t *testing.T) {
+	var authHeader string
+	var gotReq externalProbeRequest
+	sensor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeader = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotReq)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"checks":[{"vantage":"spoofed","vantage_kind":"control","layer":"tcp","target":"192.0.2.10:28443","outcome":"ok","latency_ms":11,"checked_at":"2026-01-01T00:00:00Z"},{"layer":"sensor","outcome":"ok"}]}`))
+	}))
+	defer sensor.Close()
+	tokenFile := filepath.Join(t.TempDir(), "sensor.token")
+	if err := os.WriteFile(tokenFile, []byte("EXAMPLE_SENSOR_TOKEN\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prober := &NetworkDiagnosticProber{Cfg: config.DiagnosticsConfig{
+		TimeoutMS: 120,
+		TCPPorts:  []int{1},
+		ExternalProbes: []config.ExternalProbeConfig{{
+			ID: "ru-sensor", VantageKind: "ru", URL: sensor.URL, TokenFile: tokenFile, TimeoutMS: 500,
+		}},
+	}}
+	checks, err := prober.Probe(context.Background(), DiagnosticTarget{
+		NodeID: "node-1", Slug: "alpha", IP: "127.0.0.1", Domain: "alpha.example.invalid",
+		Capabilities: []store.NodeCapability{{Protocol: "hy2"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotReq.IP != "127.0.0.1" || gotReq.Slug != "alpha" || len(gotReq.Protocols) != 1 {
+		t.Fatalf("sensor request = %+v", gotReq)
+	}
+	if authHeader != "Bearer EXAMPLE_SENSOR_TOKEN" {
+		t.Fatalf("sensor auth header = %q", authHeader)
+	}
+	foundSensor := false
+	for _, c := range checks {
+		if c.Vantage == "ru-sensor" {
+			foundSensor = true
+			if c.VantageKind != "ru" {
+				t.Fatalf("sensor vantage kind = %q, want ru", c.VantageKind)
+			}
+			if c.Layer == "tcp" && c.Outcome != "ok" {
+				t.Fatalf("sensor tcp check = %+v", c)
+			}
+		}
+	}
+	if !foundSensor {
+		t.Fatalf("missing external sensor checks: %+v", checks)
+	}
+}

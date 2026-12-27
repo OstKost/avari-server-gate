@@ -81,7 +81,7 @@ func (n *TelegramBotNotifier) call(ctx context.Context, method string, payload a
 }
 
 func (n *TelegramBotNotifier) SendRecoveryCode(ctx context.Context, tgID int64, code string, ttl time.Duration) error {
-	text := fmt.Sprintf("Avari Control Plane: одноразовый код восстановления %s. Действует %d мин. Никому не сообщайте код.", code, int(ttl.Minutes()))
+	text := fmt.Sprintf("Avari Keys: одноразовый код восстановления %s. Действует %d мин. Никому не сообщайте код.", code, int(ttl.Minutes()))
 	return n.call(ctx, "sendMessage", map[string]any{"chat_id": tgID, "text": text, "disable_web_page_preview": true}, nil)
 }
 

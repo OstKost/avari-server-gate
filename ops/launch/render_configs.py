@@ -451,7 +451,7 @@ def render_entry(node):
     t = target["nft_table"]
     mu, hu = target["mieru_uid"], target["hy2_uid"]
     mu_map, hu_map = target["mieru_map"], target["hy2_map"]
-    bree = "bree"
+    bree = "bree" if "bree" in CASCADE_EXITS else CASCADE_EXITS[0]
     m_default = n["cascade"]["mieru"][bree]["table"]
     h_default = n["cascade"]["hy2"][bree]["table"]
     target_awg_ip = target["awg"]["client_ip"]
@@ -627,6 +627,18 @@ WantedBy=multi-user.target
             rules += [f"ip -4 route replace unreachable default table {table} metric 1000",
                       f"ip -4 rule del pref {table} 2>/dev/null || true",
                       f"ip -4 rule add fwmark 0x{table:x} lookup {table} pref {table}"]
+    relay_pref = 2090
+    for ex in CASCADE_EXITS:
+        via = CATALOG.get(ex, {}).get("relay_via")
+        if not via:
+            continue
+        if via not in n.get("awg_upstream", {}):
+            raise SystemExit(f"{node}: relay_via {via} has no awg_upstream")
+        via_table = n["awg_upstream"][via]["table"]
+        ex_ip = SECRETS["nodes"][ex]["ip"]
+        rules += [f"ip -4 rule del pref {relay_pref} 2>/dev/null || true",
+                  f"ip -4 rule add to {ex_ip}/32 lookup {via_table} pref {relay_pref}"]
+        relay_pref += 1
     tawg = target["awg"]
     table = tawg["table"]
     awg_rule_source = AWG_CASCADE_NETWORK if not legacy_mode() else tawg["client_ip"] + "/32"

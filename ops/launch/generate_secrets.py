@@ -21,19 +21,23 @@ def wg_keypair():
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return {"private": base64.b64encode(priv).decode(), "public": base64.b64encode(pub).decode()}
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from local_nodes import node_ip
+
 NODES = [
-    ("mirkwood", "mirkwood.avari.dev", "203.0.113.15", "entry"),
-    ("rivendell", "rivendell.avari.dev", "203.0.113.16", "entry"),
-    ("bree", "bree.avari.dev", "203.0.113.12", "exit"),
-    ("isengard", "isengard.avari.dev", "203.0.113.17", "exit"),
-    ("narsil", "narsil.avari.dev", "203.0.113.11", "exit"),
-    ("angmar", "angmar.avari.dev", "203.0.113.21", "exit"),
-    ("mithlond", "mithlond.avari.dev", "203.0.113.18", "exit"),
-    ("entmoot", "entmoot.avari.dev", "203.0.113.19", "exit"),
-    ("dolguldur", "dolguldur.avari.dev", "203.0.113.20", "exit"),
+    ("mirkwood", "mirkwood.avari.dev", "entry"),
+    ("rivendell", "rivendell.avari.dev", "exit"),
+    ("bree", "bree.avari.dev", "exit"),
+    ("isengard", "isengard.avari.dev", "exit"),
+    ("narsil", "narsil.avari.dev", "exit"),
+    ("angmar", "angmar.avari.dev", "exit"),
+    ("mithlond", "mithlond.avari.dev", "exit"),
+    ("entmoot", "entmoot.avari.dev", "exit"),
+    ("dolguldur", "dolguldur.avari.dev", "exit"),
+    ("fangorn", "fangorn.avari.dev", "exit"),
 ]
 ENTRY = "mirkwood"
-CASCADE_EXITS = ["bree", "isengard"]
+CASCADE_EXITS = ["bree", "isengard", "dolguldur", "fangorn"]
 
 def main():
     if OUT.exists():
@@ -44,7 +48,8 @@ def main():
              "mieru_cascade": 28500, "hy2_cascade": 8450,
              "mieru_service": 28621, "hy2_service": 8461, "awg_service": 51821,
              "awg_cascade_table": 2199}
-    for name, domain, ip, role in NODES:
+    for name, domain, role in NODES:
+        ip = node_ip(name)
         n = {
             "name": name, "domain": domain, "ip": ip, "role": role,
             "primary": name == ENTRY,
@@ -73,6 +78,10 @@ def main():
          "avm-bree", "172.30.1.1/30", 2211, "avh-bree", "172.30.3.1/30", 2221),
         ("isengard", 2, "10.67.2.1/30", "10.67.2.2", "10.66.66.22", 2102,
          "avm-iseng", "172.30.2.1/30", 2212, "avh-iseng", "172.30.4.1/30", 2222),
+        ("dolguldur", 3, "10.67.3.1/30", "10.67.3.2", "10.66.66.23", 2103,
+         "avm-dolguldur", "172.30.5.1/30", 2213, "avh-dolguldur", "172.30.7.1/30", 2223),
+        ("fangorn", 4, "10.67.4.1/30", "10.67.4.2", "10.66.66.24", 2104,
+         "avm-fangorn", "172.30.6.1/30", 2214, "avh-fangorn", "172.30.8.1/30", 2224),
     ]
     for (ex, idx, svc_addr, entry_tunnel_ip, client_ip, table,
          mtun, mtun_ip, mtable, htun, htun_ip, htable) in specs:

@@ -46,12 +46,17 @@ describe('CSP / security headers / no third-party sources', () => {
     expect(SECURITY_HEADERS['X-Frame-Options']).toBe('DENY');
   });
 
-  it('static index.html includes Referrer-Policy meta and no external scripts/fonts; built meta placeholder exists', () => {
+  it('static index.html includes Referrer-Policy meta, no external resources, and built meta placeholder', () => {
     const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
     expect(html).toContain('name="referrer" content="no-referrer"');
     expect(html).toContain('<!--SECURITY_META-->');
-    expect(html).not.toMatch(/https?:\/\//);
     expect(html).not.toContain('fonts.google');
+    // Внешние URL допустимы только в метаданных canonical/Open Graph и только на публичный домен.
+    const urls = Array.from(html.matchAll(/https?:\/\/[^\s"'<>]+/g)).map((m) => m[0]);
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((u) => u.startsWith('https://keys.avari.dev/'))).toBe(true);
+    expect(html).not.toMatch(/<script[^>]+src="https?:/i);
+    expect(html).not.toMatch(/<link[^>]+rel="(?:stylesheet|preload|preconnect|dns-prefetch)"[^>]+href="https?:/i);
   });
 
   it('generated OpenAPI client is untouched (auto-generated header) and uses control-plane.openapi.yaml', () => {

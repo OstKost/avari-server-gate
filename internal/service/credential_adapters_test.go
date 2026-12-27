@@ -739,7 +739,7 @@ func TestCredentialNodeDomainValidationAndProfilesRefused(t *testing.T) {
 	}{
 		{"angmar.avari.dev", "angmar.avari.dev", true},
 		{" Angmar.Avari.Dev ", "angmar.avari.dev", true},
-		{"203.0.113.21", "203.0.113.21", true},
+		{"203.0.113.14", "203.0.113.14", true},
 		{"", "", false},
 		{"localhost", "", false},
 		{"LOCALHOST", "", false},

@@ -400,6 +400,7 @@
 .tma-status--info { color: var(--color-status-info); }
 .tma-status--danger { color: var(--color-status-danger); }
 .tma-status--muted { color: var(--color-text-muted); }
+.tma-row__sub--danger { color: var(--color-status-danger); }
 
 /* ---------- Note / limit ---------- */
 .tma-note {

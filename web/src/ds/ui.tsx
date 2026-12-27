@@ -439,9 +439,15 @@ export function DsField({
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/* Блокировка фона под шитами: скрывает остальную страницу от скринридеров и фокуса. */
+/* Блокировка фона под шитами: скрывает остальную страницу от скринридеров и фокуса,
+   а также останавливает прокрутку страницы под оверлеем. */
 let openSheetCount = 0;
 const lockedSiblings = new Map<Element, { ariaHidden: string | null; inert: boolean }>();
+let lockedScroll: {
+  htmlOverflow: string;
+  bodyOverflow: string;
+  bodyPaddingRight: string;
+} | null = null;
 
 function lockBackground() {
   if (typeof document === 'undefined') return;
@@ -452,6 +458,25 @@ function lockBackground() {
     lockedSiblings.set(el, { ariaHidden: el.getAttribute('aria-hidden'), inert: el.hasAttribute('inert') });
     el.setAttribute('aria-hidden', 'true');
     el.setAttribute('inert', '');
+  }
+  const html = document.documentElement;
+  const body = document.body;
+  const viewportWidth = html.clientWidth;
+  const scrollbarWidth =
+    typeof window !== 'undefined' && viewportWidth > 0 && window.innerWidth > viewportWidth
+      ? Math.min(48, window.innerWidth - viewportWidth)
+      : 0;
+  lockedScroll = {
+    htmlOverflow: html.style.overflow,
+    bodyOverflow: body.style.overflow,
+    bodyPaddingRight: body.style.paddingRight,
+  };
+  html.classList.add('av-sheet-open');
+  html.style.overflow = 'hidden';
+  body.style.overflow = 'hidden';
+  if (scrollbarWidth > 0) {
+    const current = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+    body.style.paddingRight = `${current + scrollbarWidth}px`;
   }
 }
 
@@ -465,6 +490,15 @@ function unlockBackground() {
     if (!prev.inert) el.removeAttribute('inert');
   }
   lockedSiblings.clear();
+  if (lockedScroll) {
+    const html = document.documentElement;
+    const body = document.body;
+    html.style.overflow = lockedScroll.htmlOverflow;
+    body.style.overflow = lockedScroll.bodyOverflow;
+    body.style.paddingRight = lockedScroll.bodyPaddingRight;
+    lockedScroll = null;
+  }
+  document.documentElement.classList.remove('av-sheet-open');
 }
 
 export function Sheet({

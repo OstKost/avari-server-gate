@@ -43,3 +43,25 @@ describe('key creation sheet: quota awareness and profile name preview', () => {
     expect(within(dialog).queryByDisplayValue('Ноутбук')).toBeInTheDocument();
   });
 });
+
+describe('key creation sheet: server country flags', () => {
+  it('shows a country flag for Bree and falls back to the known server country when API country is empty', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    h.engine.state.nodes.find((n) => n.slug === 'bree')!.country = '';
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+    await screen.findByText('Ноутбук');
+    await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
+    const dialog = await screen.findByRole('dialog', { name: 'Создать ключ' });
+    const breeChoice = within(dialog)
+      .getAllByRole('radio')
+      .find((el) => el.textContent?.includes('Bree'))!;
+    expect(breeChoice).toHaveTextContent('Германия');
+    const flag = breeChoice.querySelector('.country-flag') as HTMLElement;
+    expect(flag).toHaveAttribute('data-country', 'DE');
+    expect(flag.querySelector('svg')!.innerHTML).toContain('#DD0000');
+    expect(flag.querySelector('svg')!.innerHTML).not.toContain('#0d3b4a');
+  });
+});
