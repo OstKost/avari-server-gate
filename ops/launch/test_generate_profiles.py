@@ -239,6 +239,53 @@ class GenerateProfilesTest(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(list(self.root.glob(".profiles-*")), [])
 
+    def test_awg_client_mtu_tuning_is_used_in_static_and_managed_profiles(self):
+        self.secrets["nodes"][self.entry]["awg_tuning"] = {"client_mtu": 1320}
+        self.secrets["nodes"]["bree"]["awg_tuning"] = {"client_mtu": 1300}
+        self.write_secrets()
+        for mode in ("legacy", "managed"):
+            with self.subTest(mode=mode):
+                result = self.cli("--mode", mode)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                manifest = self.manifest()
+                awg = {item["id"]: item for item in manifest["profiles"] if item["protocol"] == "amneziawg"}
+                if mode == "legacy":
+                    entry_item = awg[f"awg-direct-{self.entry}"]
+                    bree_item = awg["awg-direct-bree"]
+                else:
+                    entry_item = awg[f"awg-breakglass-{self.entry}"]
+                    bree_item = awg["awg-breakglass-bree"]
+                self.assertIn("MTU = 1320\n", (self.out / entry_item["file"]).read_text())
+                self.assertIn("MTU = 1300\n", (self.out / bree_item["file"]).read_text())
+                if mode == "legacy":
+                    cascade_item = awg[f"awg-cascade-{self.entry}"]
+                    self.assertIn("MTU = 1320\n", (self.out / cascade_item["file"]).read_text())
+
+    def test_invalid_awg_tuning_fails_without_replacing_profiles(self):
+        self.assertEqual(self.cli("--mode", "legacy").returncode, 0)
+        before = self.snapshot()
+        for tuning in (
+            {"client_mtu": 1200},
+            {"client_mtu": "1280"},
+            {"client_mtu": True},
+            {"upstream_mtu": 1700},
+            {"mss": "bad"},
+            {"mss": 10},
+            {"unknown": 1},
+            "invalid",
+        ):
+            with self.subTest(tuning=tuning):
+                self.secrets["nodes"][self.entry]["awg_tuning"] = tuning
+                self.write_secrets()
+                result = self.cli("--mode", "managed")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("profile generation failed", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual(list(self.root.glob(".profiles-*")), [])
+        self.secrets["nodes"][self.entry].pop("awg_tuning", None)
+        self.write_secrets()
+
     def test_import_does_not_read_inputs(self):
         result = subprocess.run(
             [sys.executable, "-B", "-c",

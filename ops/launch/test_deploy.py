@@ -442,6 +442,7 @@ class DeployBundleTest(unittest.TestCase):
             "etc/systemd/system/awg-quick@awg0.service.d/guard.conf",
             "etc/avari-cascade/egress/hy2-bree.json",
             "usr/local/sbin/avari-ru-list-load",
+            "etc/avari-server-gate/awg-modes.enabled",
         )
         for name in allowed:
             self.assertTrue(db.allowed(name), name)
@@ -469,6 +470,31 @@ class DeployBundleTest(unittest.TestCase):
         (extra / "etc/systemd/system/awg-quick@awg0.service.d/guard.conf").unlink()
         with self.assertRaisesRegex(db.DeployError, "incomplete render: missing .*guard.conf"):
             db.metadata(extra, case.target)
+
+    def test_awg_modes_marker_and_split_set_are_managed_entry_only(self):
+        for mode, node in (("managed", "rivendell"), ("managed", "bree"), ("legacy", "rivendell")):
+            case = render_case(self.tmp, mode, node)
+            marker = case.rootfs / db.GATE / "awg-modes.enabled"
+            self.assertEqual(marker.exists(), mode == "managed" and node == "rivendell", (mode, node))
+            self.assertEqual(db.metadata(case.rootfs, case.target)["mode"], mode)
+        managed = render_case(self.tmp, "managed", "rivendell", record=False)
+        broken = self.tmp / "missing-marker"
+        shutil.copytree(managed.rootfs, broken)
+        (broken / db.GATE / "awg-modes.enabled").unlink()
+        with self.assertRaisesRegex(db.DeployError, "incomplete render: missing .*awg-modes.enabled"):
+            db.metadata(broken, managed.target)
+        broken = self.tmp / "missing-split-set"
+        shutil.copytree(managed.rootfs, broken)
+        nft = broken / db.CASCADE / "cascade-nftables.conf"
+        nft.write_text(nft.read_text().replace("set awg_split_clients {", "set other_clients {"))
+        with self.assertRaisesRegex(db.DeployError, "managed Entry split set is missing"):
+            db.metadata(broken, managed.target)
+        legacy = render_case(self.tmp, "legacy", "rivendell", record=False)
+        broken = self.tmp / "legacy-marker"
+        shutil.copytree(legacy.rootfs, broken)
+        write_file(broken, f"{db.GATE}/awg-modes.enabled", "1\n", 0o600)
+        with self.assertRaisesRegex(db.DeployError, "render contains unexpected .*awg-modes.enabled"):
+            db.metadata(broken, legacy.target)
 
     def test_unpack_rejects_unsafe_archive_members(self):
         case = render_case(self.tmp, "managed", "bree")

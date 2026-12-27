@@ -286,6 +286,12 @@ class SplitLoaderStatusTest(unittest.TestCase):
     def read(self, render_dir, node, path):
         return (render_dir / node / "rootfs" / path.lstrip("/")).read_text()
 
+    def path(self, render_dir, node, path):
+        return render_dir / node / "rootfs" / path.lstrip("/")
+
+    def mode(self, render_dir, node, path):
+        return self.path(render_dir, node, path).stat().st_mode & 0o777
+
     def load_loader(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
@@ -417,7 +423,125 @@ class SplitLoaderStatusTest(unittest.TestCase):
         routing = self.read(render_dir, "rivendell", "/usr/local/sbin/avari-routing-setup")
         self.assertIn("ip -4 rule add fwmark 0x51 lookup main pref 2198", routing)
         nft = self.read(render_dir, "rivendell", "/etc/avari-cascade/cascade-nftables.conf")
-        self.assertIn("ip saddr 10.66.66.128/25 ip daddr @ru_nets meta mark set 0x51 accept", nft)
+        self.assertIn("ip saddr @awg_split_clients ip daddr @ru_nets meta mark set 0x51 accept", nft)
+        self.assertIn("set awg_split_clients {\n    type ipv4_addr;\n  }", nft)
+        self.assertIn("ip saddr 10.66.66.128/25 ip daddr @extra_foreign_nets meta mark set 0 accept", nft)
+        marker = self.path(render_dir, "rivendell", "/etc/avari-server-gate/awg-modes.enabled")
+        self.assertTrue(marker.is_file())
+        self.assertEqual(self.mode(render_dir, "rivendell", "/etc/avari-server-gate/awg-modes.enabled"), 0o600)
+        self.assertFalse(self.path(render_dir, "bree", "/etc/avari-server-gate/awg-modes.enabled").exists())
+
+    def test_legacy_entry_keeps_awg_ru_rules_and_has_no_mode_marker(self):
+        render_dir, _ = self.render("legacy")
+        nft = self.read(render_dir, "rivendell", "/etc/avari-cascade/cascade-nftables.conf")
+        self.assertNotIn("awg_split_clients", nft)
+        self.assertIn("ip saddr 10.66.66.200 ip daddr @ru_nets meta mark set 0x51 accept", nft)
+        self.assertIn("ip saddr 10.66.66.200 ip daddr @extra_ru_nets meta mark set 0x51 accept", nft)
+        for node in ("rivendell", "bree", "isengard", "narsil"):
+            self.assertFalse(
+                self.path(render_dir, node, "/etc/avari-server-gate/awg-modes.enabled").exists(), node
+            )
+
+    def test_awg_tuning_defaults_and_overrides_cover_mtu_and_awg_only_mss(self):
+        # Defaults preserve existing direct/upstream MTUs and clamp numeric MSS.
+        render_dir, _ = self.render("managed")
+        entry_awg0 = self.read(render_dir, "rivendell", "/etc/amnezia/amneziawg/awg0.conf")
+        exit_awg0 = self.read(render_dir, "bree", "/etc/amnezia/amneziawg/awg0.conf")
+        self.assertIn("MTU = 1280\n", entry_awg0)
+        self.assertIn("MTU = 1280\n", exit_awg0)
+        for tunnel in ("awg-bree", "awg-isengard"):
+            self.assertIn(
+                "MTU = 1400\n",
+                self.read(render_dir, "rivendell", f"/etc/amnezia/amneziawg/{tunnel}.conf"),
+                tunnel,
+            )
+        self.assertIn("MTU = 1400\n", self.read(render_dir, "bree", "/etc/amnezia/amneziawg/awg1.conf"))
+        nft = self.read(render_dir, "rivendell", "/etc/avari-cascade/nftables.conf")
+        self.assertIn(
+            'iifname { "awg0", "awg-bree", "awg-isengard" } '
+            "tcp flags syn tcp option maxseg size > 1100 tcp option maxseg size set 1100",
+            nft,
+        )
+        self.assertIn(
+            'oifname { "awg0", "awg-bree", "awg-isengard" } '
+            "tcp flags syn tcp option maxseg size > 1100 tcp option maxseg size set 1100",
+            nft,
+        )
+        self.assertNotIn("tcp flags syn tcp option maxseg size set 1100", nft)
+        # Non-AWG forwarding rules/entities stay outside the clamp.
+        self.assertNotIn('iifname { "awg0", "awg-bree", "awg-isengard" } tcp flags syn tcp option maxseg size > 1100\n', nft)
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        tuned_render = root / "render"
+        secrets = fixture_secrets()
+        secrets["nodes"]["rivendell"]["awg_tuning"] = {
+            "client_mtu": 1300, "upstream_mtu": 1440, "mss": 1160,
+        }
+        secrets["nodes"]["bree"]["awg_tuning"] = {
+            "client_mtu": 1320, "upstream_mtu": 1420, "mss": "pmtu",
+        }
+        rc.configure(secrets=secrets, root=root, render_dir=tuned_render, mode="managed", catalog=CATALOG)
+        rc.render_nodes(["rivendell", "bree"])
+        self.assertIn(
+            "MTU = 1300\n",
+            (tuned_render / "rivendell/rootfs/etc/amnezia/amneziawg/awg0.conf").read_text(),
+        )
+        self.assertIn(
+            "MTU = 1320\n",
+            (tuned_render / "bree/rootfs/etc/amnezia/amneziawg/awg0.conf").read_text(),
+        )
+        # Exit upstream MTU is used on both ends of the service tunnel.
+        self.assertIn(
+            "MTU = 1420\n",
+            (tuned_render / "rivendell/rootfs/etc/amnezia/amneziawg/awg-bree.conf").read_text(),
+        )
+        self.assertIn(
+            "MTU = 1400\n",
+            (tuned_render / "rivendell/rootfs/etc/amnezia/amneziawg/awg-isengard.conf").read_text(),
+        )
+        self.assertIn(
+            "MTU = 1420\n",
+            (tuned_render / "bree/rootfs/etc/amnezia/amneziawg/awg1.conf").read_text(),
+        )
+        entry_nft = (tuned_render / "rivendell/rootfs/etc/avari-cascade/nftables.conf").read_text()
+        self.assertIn("tcp option maxseg size > 1160 tcp option maxseg size set 1160", entry_nft)
+        exit_nft = (tuned_render / "bree/rootfs/etc/avari-cascade/nftables.conf").read_text()
+        self.assertIn('iifname { "awg0", "awg1" } tcp flags syn tcp option maxseg size set rt mtu', exit_nft)
+        self.assertIn('oifname { "awg0", "awg1" } tcp flags syn tcp option maxseg size set rt mtu', exit_nft)
+        # Egress/sing-box and Mieru MTUs remain non-AWG defaults.
+        egress = json.loads((tuned_render / "rivendell/rootfs/etc/avari-cascade/egress/mieru-bree.json").read_text())
+        self.assertEqual(egress["inbounds"][0]["mtu"], 1400)
+        mita = json.loads((tuned_render / "rivendell/rootfs/etc/mita/server_config.json").read_text())
+        self.assertEqual(mita["mtu"], 1400)
+
+    def test_awg_tuning_validation_rejects_bad_shapes_and_ranges(self):
+        bad_values = [
+            {"client_mtu": 1279},
+            {"client_mtu": 1501},
+            {"client_mtu": True},
+            {"client_mtu": "1280"},
+            {"upstream_mtu": 0},
+            {"upstream_mtu": 1600},
+            {"mss": "bad"},
+            {"mss": 535},
+            {"mss": 65536},
+            {"mss": False},
+            {"unknown": 1},
+            "invalid",
+        ]
+        for tuning in bad_values:
+            with self.subTest(tuning=tuning):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                root = Path(tmp.name)
+                secrets = fixture_secrets()
+                secrets["nodes"]["rivendell"]["awg_tuning"] = tuning
+                rc.configure(secrets=secrets, root=root, render_dir=root / "render",
+                             mode="managed", catalog=CATALOG)
+                with self.assertRaises((ValueError, SystemExit)):
+                    rc.render_nodes(["rivendell"])
 
 
 if __name__ == "__main__":

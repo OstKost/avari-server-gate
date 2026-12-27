@@ -19,6 +19,42 @@ AWG_KEYS = (
     "Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4",
     "I1", "I2", "I3", "I4", "I5", "HeaderProtectionKey", "ContentPaddingAddition",
 )
+AWG_TUNING_DEFAULTS = {"client_mtu": 1280, "upstream_mtu": 1400, "mss": 1100}
+AWG_MTU_RANGE = (1280, 1500)
+AWG_MSS_RANGE = (536, 65535)
+
+
+def validate_awg_tuning(raw, node):
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{node}: awg_tuning must be an object")
+    unknown = sorted(set(raw) - set(AWG_TUNING_DEFAULTS))
+    if unknown:
+        raise ValueError(f"{node}: unsupported awg_tuning field {unknown[0]}")
+    tuning = dict(AWG_TUNING_DEFAULTS)
+    for field in ("client_mtu", "upstream_mtu"):
+        if field not in raw:
+            continue
+        value = raw[field]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"{node}: awg_tuning.{field} must be an integer")
+        low, high = AWG_MTU_RANGE
+        if not low <= value <= high:
+            raise ValueError(f"{node}: awg_tuning.{field} must be between {low} and {high}")
+        tuning[field] = value
+    if "mss" in raw:
+        value = raw["mss"]
+        if value == "pmtu":
+            tuning["mss"] = value
+        elif isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f'{node}: awg_tuning.mss must be an integer or "pmtu"')
+        else:
+            low, high = AWG_MSS_RANGE
+            if not low <= value <= high:
+                raise ValueError(f"{node}: awg_tuning.mss must be between {low} and {high} or \"pmtu\"")
+            tuning["mss"] = value
+    return tuning
 
 
 def mkdir_private(path):
@@ -78,13 +114,14 @@ def export_proxies(out, sub, details, domain, mieru, hy2):
 
 def export_awg(out, sub, details, node, credential):
     params = node["awg_params"]
+    tuning = validate_awg_tuning(node.get("awg_tuning"), details["node"])
     awg_lines = "\n".join(f"{key} = {params[key]}" for key in AWG_KEYS if key in params)
     endpoint = f"{node['domain']}:{node['ports']['awg_direct']}"
     conf = f"""[Interface]
 PrivateKey = {credential['private']}
 Address = {credential['client_ip']}/32
 DNS = 1.1.1.1
-MTU = 1280
+MTU = {tuning['client_mtu']}
 {awg_lines}
 
 [Peer]

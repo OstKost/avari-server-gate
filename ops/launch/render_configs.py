@@ -27,6 +27,52 @@ AWG_CASCADE_NETWORK = "10.66.66.128/25"
 
 AWG_KEYS = ["Jc","Jmin","Jmax","S1","S2","S3","S4","H1","H2","H3","H4","I1","I2","I3","I4","I5","HeaderProtectionKey","ContentPaddingAddition"]
 AWG_RU_MARK = "0x51"
+AWG_TUNING_DEFAULTS = {"client_mtu": 1280, "upstream_mtu": 1400, "mss": 1100}
+AWG_TUNING_KEYS = frozenset(AWG_TUNING_DEFAULTS)
+AWG_MTU_RANGE = (1280, 1500)
+AWG_MSS_RANGE = (536, 65535)
+
+
+def _validated_mtu(node, field, value):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{node}: awg_tuning.{field} must be an integer")
+    low, high = AWG_MTU_RANGE
+    if not low <= value <= high:
+        raise ValueError(f"{node}: awg_tuning.{field} must be between {low} and {high}")
+    return value
+
+
+def _validated_mss(node, value):
+    if value == "pmtu":
+        return value
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f'{node}: awg_tuning.mss must be an integer or "pmtu"')
+    low, high = AWG_MSS_RANGE
+    if not low <= value <= high:
+        raise ValueError(f"{node}: awg_tuning.mss must be between {low} and {high} or \"pmtu\"")
+    return value
+
+
+def validate_awg_tuning(raw, node):
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{node}: awg_tuning must be an object")
+    unknown = sorted(set(raw) - AWG_TUNING_KEYS)
+    if unknown:
+        raise ValueError(f"{node}: unsupported awg_tuning field {unknown[0]}")
+    tuning = dict(AWG_TUNING_DEFAULTS)
+    if "client_mtu" in raw:
+        tuning["client_mtu"] = _validated_mtu(node, "client_mtu", raw["client_mtu"])
+    if "upstream_mtu" in raw:
+        tuning["upstream_mtu"] = _validated_mtu(node, "upstream_mtu", raw["upstream_mtu"])
+    if "mss" in raw:
+        tuning["mss"] = _validated_mss(node, raw["mss"])
+    return tuning
+
+
+def node_tuning(node):
+    return validate_awg_tuning(SECRETS["nodes"][node].get("awg_tuning"), node)
 
 
 def configure(secrets=None, root=None, render_dir=None, mode=None, catalog=None):
@@ -208,10 +254,33 @@ def render_common(node):
     forward_extra = []
     if meta.get("cascade_exit"):
         forward_extra.append(f'    iifname "awg1" oifname "{wan}" accept')
+    tuning = node_tuning(node)
+    awg_ifaces = ["awg0", *upstream]
+    if meta.get("cascade_exit"):
+        awg_ifaces.append("awg1")
+    if len(awg_ifaces) == 1:
+        iif_match = f'iifname "{awg_ifaces[0]}"'
+        oif_match = f'oifname "{awg_ifaces[0]}"'
+    else:
+        rendered = ", ".join(f'"{iface}"' for iface in awg_ifaces)
+        iif_match = f"iifname {{ {rendered} }}"
+        oif_match = f"oifname {{ {rendered} }}"
+    if tuning["mss"] == "pmtu":
+        mss_clause = "tcp flags syn tcp option maxseg size set rt mtu"
+    else:
+        mss = tuning["mss"]
+        mss_clause = (
+            f"tcp flags syn tcp option maxseg size > {mss} "
+            f"tcp option maxseg size set {mss}"
+        )
+    mss_rules = "\n".join((
+        f"    {iif_match} {mss_clause}",
+        f"    {oif_match} {mss_clause}",
+    ))
     nft = f'''table inet avari {{
   chain forward {{
     type filter hook forward priority -20; policy accept;
-    tcp flags syn tcp option maxseg size set 1100
+{mss_rules}
     ct state established,related accept
     iifname "awg0" oifname {{ {awg0_out} }} accept
 {chr(10).join(forward_extra)}
@@ -331,6 +400,13 @@ def render_entry(node):
     h_default = n["cascade"]["hy2"][bree]["table"]
     target_awg_ip = target["awg"]["client_ip"]
     awg_cascade_match = AWG_CASCADE_NETWORK if not legacy_mode() else target_awg_ip
+    awg_ru_source = "@awg_split_clients" if not legacy_mode() else awg_cascade_match
+    awg_split_set = ""
+    if not legacy_mode():
+        awg_split_set = '''  set awg_split_clients {
+    type ipv4_addr;
+  }
+'''
 
     # Base cascade table with destination split sets and fail-closed rules.
     cascade_nft = f'''table inet {t} {{
@@ -339,7 +415,7 @@ def render_entry(node):
     flags interval;
     auto-merge;
   }}
-  set extra_ru_nets {{
+{awg_split_set}  set extra_ru_nets {{
     type ipv4_addr;
     flags interval;
     auto-merge;
@@ -377,8 +453,8 @@ def render_entry(node):
   chain prerouting {{
     type filter hook prerouting priority -200; policy accept;
     iifname "awg0" ip saddr {awg_cascade_match} ip daddr @extra_foreign_nets meta mark set 0 accept
-    iifname "awg0" ip saddr {awg_cascade_match} ip daddr @ru_nets meta mark set {AWG_RU_MARK} accept
-    iifname "awg0" ip saddr {awg_cascade_match} ip daddr @extra_ru_nets meta mark set {AWG_RU_MARK} accept
+    iifname "awg0" ip saddr {awg_ru_source} ip daddr @ru_nets meta mark set {AWG_RU_MARK} accept
+    iifname "awg0" ip saddr {awg_ru_source} ip daddr @extra_ru_nets meta mark set {AWG_RU_MARK} accept
   }}
 }}
 add element inet {t} {mu_map} {{ {mu} : 0x{m_default:x} }}
@@ -454,6 +530,7 @@ WantedBy=multi-user.target
 
     # AWG awg0 and upstream interfaces.
     p = n["awg_params"]
+    tuning = node_tuning(node)
     peers = []
     if legacy_mode():
         peers += [
@@ -475,14 +552,16 @@ WantedBy=multi-user.target
         exn = SECRETS["nodes"][ex]
         exsvc = exn["awg_service"]
         ex_params = exn["awg_params"]
+        upstream_mtu = node_tuning(ex)["upstream_mtu"]
         ep = [("PostUp", f"/usr/local/sbin/avari-route-awg up {up['interface']} {up['table']}"),
               ("PostDown", f"/usr/local/sbin/avari-route-awg down {up['interface']} {up['table']}")]
         cfg = awg_config(up["private"], up["address"], None, ex_params,
                          [{"public": exsvc["public"], "preshared": up["preshared"], "allowed": "0.0.0.0/0",
                            "endpoint": f"{exn['domain']}:{exn['ports']['awg_service']}", "keepalive": 25}],
-                         table_off=True, mtu=1400, extra_interface=ep)
+                         table_off=True, mtu=upstream_mtu, extra_interface=ep)
         write(node, f"/etc/amnezia/amneziawg/{up['interface']}.conf", cfg)
-    cfg0 = awg_config(p["PrivateKey"], "10.66.66.1/24", n["ports"]["awg_direct"], p, peers)
+    cfg0 = awg_config(p["PrivateKey"], "10.66.66.1/24", n["ports"]["awg_direct"], p, peers,
+                      mtu=tuning["client_mtu"])
     write(node, "/etc/amnezia/amneziawg/awg0.conf", cfg0)
 
     # Policy routing: exit tables, AWG upstream, target AWG, RU-direct fwmark.
@@ -538,6 +617,9 @@ WantedBy=multi-user.target
     }
     write(node, "/etc/avari-server-gate/cascade-actuator.json", json.dumps(actuator, indent=2, sort_keys=True) + "\n", 0o600)
     if not legacy_mode():
+        # Gate enables split/full per-client cascade modes only on managed Entry
+        # nodes that also carry awg_split_clients in inet avari_cascade.
+        write(node, "/etc/avari-server-gate/awg-modes.enabled", "1\n", 0o600)
         breakeglass_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"avari:breakglass:{node}"))
         breakglass = [{
             "credential_id": breakeglass_id,
@@ -581,13 +663,16 @@ def render_exit(node):
         "Hysteria 2 direct", "/usr/local/bin/hysteria server -c /etc/avari-cascade/hysteria/direct.yaml --disable-update-check",
         user="hysteria", group="hysteria", supplementary="avari-cert", after="network-online.target"))
     p = n["awg_params"]
+    tuning = node_tuning(node)
     if legacy_mode():
         peers = [{"name": "direct", "public": n["direct"]["awg"]["public"], "preshared": n["direct"]["awg"]["preshared"],
                   "allowed": n["direct"]["awg"]["client_ip"] + "/32"}]
     else:
         peers = [{"name": "breakglass", "public": n["direct"]["awg"]["public"], "preshared": n["direct"]["awg"]["preshared"],
                   "allowed": n["direct"]["awg"]["client_ip"] + "/32"}]
-    write(node, "/etc/amnezia/amneziawg/awg0.conf", awg_config(p["PrivateKey"], "10.66.66.1/24", n["ports"]["awg_direct"], p, peers))
+    write(node, "/etc/amnezia/amneziawg/awg0.conf",
+          awg_config(p["PrivateKey"], "10.66.66.1/24", n["ports"]["awg_direct"], p, peers,
+                     mtu=tuning["client_mtu"]))
     if not legacy_mode():
         breakeglass_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"avari:breakglass:{node}"))
         breakglass = [{
@@ -619,16 +704,29 @@ def render_exit(node):
             raise SystemExit(f"{node}: no entry awg_upstream configured")
         cfg1 = awg_config(svc["private"], svc["address"], svc["port"], p,
                           [{"public": up["public"], "preshared": up["preshared"],
-                            "allowed": up["address"].split("/")[0] + "/32"}], table_off=True, mtu=1400)
+                            "allowed": up["address"].split("/")[0] + "/32"}], table_off=True,
+                          mtu=tuning["upstream_mtu"])
         write(node, "/etc/amnezia/amneziawg/awg1.conf", cfg1)
 
 
 def render_nodes(targets):
+    checked = set()
     for node in targets:
         if node not in SECRETS["nodes"]:
             raise SystemExit(f"unknown node {node}")
         if "awg_params" not in SECRETS["nodes"][node]:
             raise SystemExit(f"{node}: awg_params missing; run collect_awg.py first")
+        names = [node]
+        if SECRETS["nodes"][node]["role"] == "entry":
+            names.extend(CASCADE_EXITS)
+        for name in names:
+            if name in checked:
+                continue
+            if name not in SECRETS["nodes"]:
+                raise SystemExit(f"unknown node {name}")
+            node_tuning(name)
+            checked.add(name)
+    for node in targets:
         node_dir = RENDER / node
         if node_dir.exists():
             shutil.rmtree(node_dir)
@@ -666,7 +764,10 @@ def main(argv=None):
                 print(f"skipping {name}: awg_params missing (run collect_awg.py)", file=sys.stderr)
                 continue
             targets.append(name)
-    render_nodes(targets)
+    try:
+        render_nodes(targets)
+    except ValueError as error:
+        raise SystemExit(str(error))
     print("rendered", ", ".join(sorted(targets)), f"({MODE})")
 
 

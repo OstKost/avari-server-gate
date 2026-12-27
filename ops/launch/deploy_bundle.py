@@ -79,10 +79,15 @@ def validate_tree(root, target, files):
         raise DeployError("rendered node domain does not match target")
 
     managed = target["mode"] == "managed"
+    modes_marker = f"{GATE}/awg-modes.enabled"
     if managed:
         need(f"{GATE}/breakglass.json", f"{GATE}/service-hy2.json")
     else:
         no(f"{GATE}/breakglass.json", f"{GATE}/service-hy2.json")
+    if managed and target["role"] == "entry":
+        need(modes_marker)
+    else:
+        no(modes_marker)
     marker = b"#_Name = breakglass" if managed else b"#_Name = direct"
     if marker not in (root / AWG0).read_bytes().splitlines():
         raise DeployError("rendered awg0.conf does not match credential mode")
@@ -94,6 +99,14 @@ def validate_tree(root, target, files):
              "usr/local/sbin/avari-routing-setup", f"{SYSTEMD}/avari-ru-list.timer",
              f"{GATE}/cascade-actuator.json")
         units("cascade-nftables", "routing", "ru-list", "mieru-cascade", "hysteria-cascade")
+        cascade_nft = (root / f"{CASCADE}/cascade-nftables.conf").read_text()
+        if managed:
+            if "set awg_split_clients {" not in cascade_nft or "type ipv4_addr;" not in cascade_nft:
+                raise DeployError("rendered managed Entry split set is missing")
+            if cascade_nft.count("ip saddr @awg_split_clients") != 2:
+                raise DeployError("rendered managed Entry split set is not gating RU marks")
+        elif "awg_split_clients" in cascade_nft:
+            raise DeployError("legacy render unexpectedly contains managed Entry split set")
         binding = json_file(root / GATE / "cascade-actuator.json")
         try:
             interfaces = binding["awg"]["exit_interfaces"]
@@ -159,7 +172,7 @@ def allowed(name):
     return bool(re.fullmatch(
         r"etc/(?:amnezia/amneziawg/awg(?:0|1|-[a-z0-9-]+)\.conf|"
         r"avari-cascade/(?!tls/)[a-z0-9/_-]+\.[a-z0-9]+|"
-        r"avari-server-gate/(?:breakglass|service-hy2|cascade-actuator)\.json|"
+        r"avari-server-gate/(?:(?:breakglass|service-hy2|cascade-actuator)\.json|awg-modes\.enabled)|"
         r"mita/server_config\.json|sysctl\.d/99-avari\.conf|"
         r"systemd/system/(?:avari-[a-z0-9-]+\.(?:service|timer)|"
         r"avari-server-gate\.service\.d/(?:node-domain|cascade-order)\.conf|"
