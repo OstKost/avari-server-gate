@@ -7,6 +7,7 @@ import { qrSvgDataUrl } from '../../lib/qr';
 import { Badge, Btn, Chip, ErrorBanner, Icon, NoticeBox, Sheet, copyToClipboard } from '../../ds/ui';
 import { PROTO_LABEL, profileTechnicalName } from './names';
 import { activeExitFor, cascadeEntryFor } from './usePortal';
+import { profileCascadeModeLabel } from '../../lib/cascadeMode';
 
 export { profileTechnicalName };
 
@@ -51,6 +52,7 @@ export function SecretSheet({
   const linkAvailable = supportsLink && isHttpsLink;
   const activeExit = activeExitFor(availability ?? null, profile);
   const entryName = profile.route === 'cascade' ? cascadeEntryFor(availability ?? null, profile.protocol) : null;
+  const modeLabel = profileCascadeModeLabel(profile);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,6 +170,12 @@ export function SecretSheet({
               <small>Маршрут</small>
               <strong>{profile.route === 'cascade' ? 'Каскад' : 'Прямой'}</strong>
             </div>
+            {modeLabel && (
+              <div className="lk-meta-item">
+                <small>Режим каскада</small>
+                <strong>{modeLabel}</strong>
+              </div>
+            )}
             <div className="lk-meta-item">
               <small>Узел</small>
               <strong>{profile.node.display_name}</strong>

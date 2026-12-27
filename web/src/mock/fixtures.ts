@@ -2,6 +2,7 @@ import type {
   AuditEvent,
   AWGSplitStatus,
   BootstrapProvisioning,
+  CascadeMode,
   NodeDiagnostic,
   Operation,
   Passkey,
@@ -92,6 +93,7 @@ export interface MockProfile {
   technical_name: string;
   protocol: Protocol;
   route: 'direct' | 'cascade';
+  cascade_mode?: CascadeMode;
   node_id: string;
   admin_only: boolean;
   base_status: MockBaseProfileStatus;
@@ -110,6 +112,7 @@ export interface MockOperation extends Operation {
   _target_node_id: string | null;
   _target_profile_id: string | null;
   _target_protocol: Protocol | null;
+  _target_cascade_mode?: CascadeMode | null;
 }
 
 export interface MockSession {
@@ -200,6 +203,8 @@ export interface MockState {
   split_statuses?: Record<string, AWGSplitStatus>;
   audit: MockAuditRecord[];
   gate_reachable: boolean;
+  /** Gate capability awg_cascade_modes:1; false эмулирует старый Gate без режимов. */
+  awg_cascade_modes?: boolean;
   sequence: number;
 }
 
@@ -757,6 +762,7 @@ export function createInitialState(nowIso: string): MockState {
       },
     },
     gate_reachable: true,
+    awg_cascade_modes: true,
     sequence: 1000,
   };
 }

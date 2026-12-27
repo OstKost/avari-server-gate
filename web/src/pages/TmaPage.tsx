@@ -48,6 +48,7 @@ import {
 import markUrl from '../ds/assets/avari-mark.svg';
 import { serverArtSlug, serverArtStyle } from '../lib/serverArt';
 import type { MeResponse, Profile, ProfileStatus } from '../api/types';
+import { profileCascadeMode, profileCascadeModeLabel } from '../lib/cascadeMode';
 
 const LEGACY_STATUS: Record<ProfileStatus, string> = {
   provisioning: 'создаётся',
@@ -385,6 +386,7 @@ export function TmaPage() {
   const newest = sortedActive[0] ?? null;
   const recent = newest && Date.now() - new Date(newest.created_at).getTime() <= 48 * 3600 * 1000;
   const heroProfile = recent ? newest : (sortedActive[0] ?? null);
+  const heroModeLabel = heroProfile ? profileCascadeModeLabel(heroProfile) : null;
   const heroIssue = heroProfile ? keyServerIssue(heroProfile, portal.availability) : null;
   const heroStatus = heroProfile ? keyStatusViewFor(heroProfile, portal.availability) : null;
   const heroWhy = !heroProfile
@@ -532,6 +534,7 @@ export function TmaPage() {
                       <div className="tma-hero__chips">
                         <Chip tone="gold">{PROTO_LABEL[heroProfile.protocol]}</Chip>
                         <Chip>{heroProfile.route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
+                        {heroModeLabel && <Chip>Режим: {heroModeLabel}</Chip>}
                         {heroProfile.route === 'cascade' && (
                           <Chip>
                             {cascadeEntryFor(portal.availability, heroProfile.protocol) ?? 'Entry'} →{' '}
@@ -671,6 +674,8 @@ export function TmaPage() {
                             : sv.tone === 'danger'
                               ? 'beacon--red'
                               : 'beacon--muted';
+                      const mode = profileCascadeMode(p);
+                      const modeLabel = profileCascadeModeLabel(p);
                       const artServer =
                         p.route === 'cascade'
                           ? (activeExitFor(portal.availability, p)?.display_name ?? p.node.display_name)
@@ -682,6 +687,7 @@ export function TmaPage() {
                           data-testid={`profile-${p.profile_id}`}
                           data-status={serverIssue ? 'unavailable' : p.status}
                           data-key-server-issue={serverIssue?.code}
+                          data-cascade-mode={mode ?? undefined}
                           data-server-art={serverArtSlug(artServer) ?? undefined}
                           style={serverArtStyle(artServer)}
                         >
@@ -699,6 +705,7 @@ export function TmaPage() {
                             <span className="tma-row__main">
                               <span className="tma-row__title">{p.label || 'Профиль'}</span>
                               <span className="tma-row__sub tma-row__sub--mono">{profileTechnicalName(p)}</span>
+                              {modeLabel && <span className="tma-row__sub">Режим: {modeLabel}</span>}
                               {serverIssue && (
                                 <span className="tma-row__sub tma-row__sub--danger">{serverIssue.message}</span>
                               )}
@@ -945,7 +952,7 @@ export function TmaPage() {
         onShowSecret={(p) => void secret.request(p)}
         onDownloadSecret={(p) => void handleTmaDownloadSecret(p)}
         onCopySecret={(p, link) => void handleTmaCopySecret(p, link)}
-        onRotate={(p) => portal.mutate('rotate', p)}
+        onRotate={(p, mode) => portal.mutate('rotate', p, undefined, mode)}
         onRevoke={(p, reason) => portal.mutate('revoke', p, reason)}
         actionBusy={portal.actionBusy}
         actionError={portal.actionError}

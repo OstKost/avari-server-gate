@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { AvailabilityResponse, MeResponse, Profile, ProfileStatus } from '../../api/types';
+import type { AvailabilityResponse, CascadeMode, MeResponse, Profile, ProfileStatus } from '../../api/types';
 import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, NoticeBox, Sheet, ThemeSwitch, countryName, showToast } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
 import { ConfirmDialog } from '../ui';
+import { CascadeModePicker } from '../portal/CascadeModePicker';
+import { canChooseCascadeModeForProfile, currentProfileCascadeMode, profileCascadeModeLabel } from '../../lib/cascadeMode';
 import { SecuritySettings } from '../portal/SecuritySettings';
 import { activeExitFor, cascadeEntryFor, keyServerIssue, keyServerIssueNote, keyStatusViewFor } from '../portal/usePortal';
 import { PROTO_LABEL } from '../portal/names';
@@ -39,7 +41,7 @@ export function DetailsSheet({
   availability: AvailabilityResponse | null;
   onClose: () => void;
   onRequestSecret: (profile: Profile) => void;
-  onRotate: (profile: Profile) => Promise<void>;
+  onRotate: (profile: Profile, cascadeMode?: CascadeMode) => Promise<void>;
   onRevoke: (profile: Profile, reason?: string) => Promise<void>;
   actionBusy: boolean;
   actionError: unknown;
@@ -49,10 +51,12 @@ export function DetailsSheet({
 }) {
   const [confirmAction, setConfirmAction] = useState<'rotate' | 'revoke' | null>(null);
   const [reason, setReason] = useState('');
+  const [rotateMode, setRotateMode] = useState<CascadeMode>('split');
 
   useEffect(() => {
     setConfirmAction(null);
     setReason('');
+    setRotateMode('split');
   }, [profile?.profile_id]);
 
   if (!profile) return null;
@@ -60,6 +64,7 @@ export function DetailsSheet({
   const serverIssue = profile.status === 'active' ? keyServerIssue(profile, availability) : null;
   const exit = activeExitFor(availability, profile);
   const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
+  const modeLabel = profileCascadeModeLabel(profile);
   const routeText =
     profile.route === 'cascade'
       ? `Каскад · ${entry ?? 'Entry'} → ${exit?.display_name ?? '—'}`
@@ -107,6 +112,7 @@ export function DetailsSheet({
               disabled={actionBusy || isRevoked || isBusy}
               onClick={() => {
                 setReason('');
+                setRotateMode(currentProfileCascadeMode(profile));
                 setConfirmAction('rotate');
               }}
             >
@@ -141,12 +147,19 @@ export function DetailsSheet({
           </Badge>
           <Chip tone="gold">{PROTO_LABEL[profile.protocol]}</Chip>
           <Chip>{profile.route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
+          {modeLabel && <Chip>Режим: {modeLabel}</Chip>}
         </div>
         <div className="lk-details-meta lk-meta-grid">
           <div className="lk-meta-item">
             <small>Маршрут</small>
             <strong>{routeText}</strong>
           </div>
+          {modeLabel && (
+            <div className="lk-meta-item">
+              <small>Режим каскада</small>
+              <strong>{modeLabel}</strong>
+            </div>
+          )}
           <div className="lk-meta-item">
             <small>Страна</small>
             <strong>
@@ -213,13 +226,17 @@ export function DetailsSheet({
           onClose={() => setConfirmAction(null)}
           onConfirm={() => {
             setConfirmAction(null);
-            void onRotate(profile);
+            const mode = canChooseCascadeModeForProfile(availability, profile) ? rotateMode : undefined;
+            void onRotate(profile, mode);
           }}
         >
           <p>
             Профиль «{profile.label || 'Профиль'}» на узле {profile.node.display_name} ({profile.protocol.toUpperCase()}).
             Gate выпустит новую версию секрета, старый ключ будет инвалидирован. Потребуется заново скачать профиль.
           </p>
+          {canChooseCascadeModeForProfile(availability, profile) && (
+            <CascadeModePicker id="lk-rotate-cascade-mode" value={rotateMode} onChange={setRotateMode} />
+          )}
           <p className="muted small">
             Операция вернёт 202 Accepted и будет отслеживаться через GET /v1/operations/{'{id}'}.
           </p>

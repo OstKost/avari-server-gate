@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AvailabilityResponse, MeResponse, Profile, Protocol, SecretResponse } from '../../api/types';
+import type { AvailabilityResponse, CascadeMode, MeResponse, Profile, Protocol, SecretResponse } from '../../api/types';
 import {
   Badge,
   Btn,
@@ -20,6 +20,8 @@ import { ConfirmDialog } from '../ui';
 import { PROTO_LABEL, PROTO_SHORT, deviceIcon } from '../portal/names';
 import { activeExitFor, cascadeEntryFor, keyServerIssue, keyServerIssueNote, keyStatusViewFor, type AvailabilityNodeInfo } from '../portal/usePortal';
 import { profileTechnicalName } from '../portal/SecretSheet';
+import { CascadeModePicker } from '../portal/CascadeModePicker';
+import { canChooseCascadeModeForProfile, currentProfileCascadeMode, profileCascadeModeLabel } from '../../lib/cascadeMode';
 import { serverArtStyle } from '../../lib/serverArt';
 
 export function formatForProfile(profile: Pick<Profile, 'protocol' | 'route'>): {
@@ -59,7 +61,7 @@ export function TmaKeySheet({
   onShowSecret: (profile: Profile) => void;
   onDownloadSecret: (profile: Profile) => void;
   onCopySecret: (profile: Profile, link?: boolean) => void;
-  onRotate: (profile: Profile) => Promise<void>;
+  onRotate: (profile: Profile, cascadeMode?: CascadeMode) => Promise<void>;
   onRevoke: (profile: Profile, reason?: string) => Promise<void>;
   actionBusy: boolean;
   actionError: unknown;
@@ -69,10 +71,12 @@ export function TmaKeySheet({
 }) {
   const [confirmAction, setConfirmAction] = useState<'rotate' | 'revoke' | null>(null);
   const [reason, setReason] = useState('');
+  const [rotateMode, setRotateMode] = useState<CascadeMode>('split');
 
   useEffect(() => {
     setConfirmAction(null);
     setReason('');
+    setRotateMode('split');
   }, [profile?.profile_id]);
 
   if (!profile) return null;
@@ -81,6 +85,7 @@ export function TmaKeySheet({
   const fmt = formatForProfile(profile);
   const exit = activeExitFor(availability, profile);
   const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
+  const modeLabel = profileCascadeModeLabel(profile);
   const canRequest = profile.status === 'active' && !serverIssue;
   const tech = profileTechnicalName(profile);
   const isRevoked = profile.status === 'revoked';
@@ -143,6 +148,7 @@ export function TmaKeySheet({
           <Chip>
             {fmt.format} · .{fmt.ext}
           </Chip>
+          {modeLabel && <Chip>Режим: {modeLabel}</Chip>}
         </div>
 
         <div className="tma-meta-grid">
@@ -154,6 +160,12 @@ export function TmaKeySheet({
                 : `Прямой · ${profile.node.display_name}`}
             </strong>
           </div>
+          {modeLabel && (
+            <div className="tma-meta-item">
+              <small>Режим каскада</small>
+              <strong>{modeLabel}</strong>
+            </div>
+          )}
           <div className="tma-meta-item">
             <small>Страна</small>
             <strong>
@@ -270,6 +282,7 @@ export function TmaKeySheet({
             disabled={actionBusy || isRevoked || isBusy}
             onClick={() => {
               setReason('');
+              setRotateMode(currentProfileCascadeMode(profile));
               setConfirmAction('rotate');
             }}
           >
@@ -301,13 +314,17 @@ export function TmaKeySheet({
           onClose={() => setConfirmAction(null)}
           onConfirm={() => {
             setConfirmAction(null);
-            void onRotate(profile);
+            const mode = canChooseCascadeModeForProfile(availability, profile) ? rotateMode : undefined;
+            void onRotate(profile, mode);
           }}
         >
           <p>
             Профиль «{profile.label || 'Профиль'}» на узле {profile.node.display_name} ({profile.protocol.toUpperCase()}).
             Gate выпустит новую версию секрета, старый ключ будет инвалидирован. Потребуется заново скачать профиль.
           </p>
+          {canChooseCascadeModeForProfile(availability, profile) && (
+            <CascadeModePicker id="tma-rotate-cascade-mode" value={rotateMode} onChange={setRotateMode} />
+          )}
         </ConfirmDialog>
       )}
       {confirmAction === 'revoke' && (

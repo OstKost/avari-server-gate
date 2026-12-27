@@ -6,6 +6,7 @@ import {
   PROTOCOL_LABELS,
   ROUTE_LABELS,
   type AvailabilityResponse,
+  type CascadeMode,
   type MeResponse,
   type Profile,
   type Protocol,
@@ -15,6 +16,16 @@ import { useOperationPolling } from '../hooks/useOperation';
 import { formatDateTime, quotaLabel, shortId } from '../lib/format';
 import { OperationProgress } from './OperationProgress';
 import { ProfileDetailPanel } from './ProfileDetailPanel';
+import { CascadeModePicker } from './portal/CascadeModePicker';
+import {
+  canChooseCascadeModeForCreate,
+  canChooseCascadeModeForProfile,
+  cascadeModeForCreate,
+  cascadeModeForRotate,
+  currentProfileCascadeMode,
+  profileCascadeMode,
+  profileCascadeModeLabel,
+} from '../lib/cascadeMode';
 import {
   Badge,
   Button,
@@ -141,6 +152,7 @@ export function ProfileWorkspace({
   const [protocol, setProtocol] = useState<Protocol>('awg');
   const [route, setRoute] = useState<Route>('direct');
   const [nodeId, setNodeId] = useState('');
+  const [cascadeMode, setCascadeMode] = useState<CascadeMode>('split');
   const [label, setLabel] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
@@ -148,6 +160,7 @@ export function ProfileWorkspace({
 
   const [confirmAction, setConfirmAction] = useState<{ type: 'rotate' | 'revoke'; profile: Profile } | null>(null);
   const [actionReason, setActionReason] = useState('');
+  const [rotateMode, setRotateMode] = useState<CascadeMode>('split');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [detailProfileId, setDetailProfileId] = useState<string | null>(null);
@@ -181,11 +194,13 @@ export function ProfileWorkspace({
 
   useEffect(() => {
     setNodeId('');
+    setCascadeMode('split');
   }, [protocol, route]);
 
   const selectedProtocolAvailability = availability?.protocols.find((p) => p.protocol === protocol) ?? null;
   const directInfo = selectedProtocolAvailability?.direct ?? null;
   const cascadeInfo = selectedProtocolAvailability?.cascade ?? null;
+  const canChooseCreateMode = canChooseCascadeModeForCreate(availability, protocol, route);
   const nodeChoices = useMemo(() => {
     if (!selectedProtocolAvailability) return [];
     return route === 'direct'
@@ -212,11 +227,13 @@ export function ProfileWorkspace({
     createOp.reset();
     setCreateBusy(true);
     try {
+      const mode = cascadeModeForCreate(availability, protocol, route, cascadeMode);
       const payload = {
         protocol,
         route,
         ...(label.trim() ? { label: label.trim() } : {}),
         ...(nodeId ? { node_id: nodeId } : {}),
+        ...(mode ? { cascade_mode: mode } : {}),
       };
       const result = await api.createProfile(payload);
       setCreatedProfile(result.profile);
@@ -238,15 +255,17 @@ export function ProfileWorkspace({
     else setDetailProfileId(profile.profile_id);
   };
 
-  const runAction = async (type: 'rotate' | 'revoke', profile: Profile, reason = '') => {
+  const runAction = async (type: 'rotate' | 'revoke', profile: Profile, reason = '', mode?: CascadeMode) => {
     setActionError(null);
     setActionReason('');
     setActionBusy(true);
     actionOp.reset();
     try {
+      const rotateModeValue = type === 'rotate' ? cascadeModeForRotate(availability, profile, mode) : undefined;
       const body = {
         expected_revision: profile.revision,
         ...(type === 'revoke' && reason.trim() ? { reason: reason.trim() } : {}),
+        ...(rotateModeValue ? { cascade_mode: rotateModeValue } : {}),
       };
       const result =
         type === 'rotate'
@@ -268,8 +287,9 @@ export function ProfileWorkspace({
     if (!confirmAction) return;
     const { type, profile } = confirmAction;
     const reason = actionReason;
+    const mode = type === 'rotate' ? rotateMode : undefined;
     setConfirmAction(null);
-    await runAction(type, profile, reason);
+    await runAction(type, profile, reason, mode);
   };
 
   if (detailProfileId) {
@@ -392,6 +412,10 @@ export function ProfileWorkspace({
                 </label>
               </div>
             </fieldset>
+
+            {canChooseCreateMode && (
+              <CascadeModePicker id="profile-create-cascade-mode" value={cascadeMode} onChange={setCascadeMode} />
+            )}
 
             {directInfo?.available === false && (
               <Notice tone="warning" title="Direct недоступен">
@@ -520,10 +544,17 @@ export function ProfileWorkspace({
             <div className="profile-list">
               {profiles.map((p) => {
                 const activeExit = activeExitFor(p);
+                const listMode = profileCascadeMode(p);
+                const listModeLabel = profileCascadeModeLabel(p);
                 const busyStatus =
                   p.status === 'provisioning' || p.status === 'rotation_pending' || p.status === 'revocation_pending';
                 return (
-                  <article key={p.profile_id} className={`card profile-card status-${p.status}`} data-testid={`profile-${p.profile_id}`}>
+                  <article
+                    key={p.profile_id}
+                    className={`card profile-card status-${p.status}`}
+                    data-testid={`profile-${p.profile_id}`}
+                    data-cascade-mode={listMode ?? undefined}
+                  >
                     <div className="profile-card-head">
                       <div>
                         <h4>{p.label || 'Профиль'}</h4>
@@ -550,6 +581,12 @@ export function ProfileWorkspace({
                         <dt>Маршрут</dt>
                         <dd>{ROUTE_LABELS[p.route]}</dd>
                       </div>
+                      {listModeLabel && (
+                        <div>
+                          <dt>Режим каскада</dt>
+                          <dd>{listModeLabel}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>credential</dt>
                         <dd title={p.credential_id}>
@@ -607,6 +644,7 @@ export function ProfileWorkspace({
                             disabled={busyStatus || actionBusy}
                             onClick={() => {
                               setActionReason('');
+                              setRotateMode(currentProfileCascadeMode(p));
                               setConfirmAction({ type: 'rotate', profile: p });
                             }}
                           >
@@ -653,6 +691,9 @@ export function ProfileWorkspace({
               ? 'Gate выпустит новую версию секрета, старый ключ будет инвалидирован. Потребуется заново скачать профиль.'
               : 'Доступ по ключу будет прекращён. При недоступном узле отзыв встанет в очередь (revocation_pending).'}
           </p>
+          {confirmAction.type === 'rotate' && canChooseCascadeModeForProfile(availability, confirmAction.profile) && (
+            <CascadeModePicker id="profile-rotate-cascade-mode" value={rotateMode} onChange={setRotateMode} />
+          )}
           {confirmAction.type === 'revoke' && (
             <Field label="Причина отзыва (необязательно)" htmlFor="revoke-reason">
               <input

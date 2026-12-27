@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type {
   AvailabilityResponse,
+  CascadeMode,
   CreateProfileRequest,
   CreateProfileResponse,
   Profile,
@@ -22,6 +23,8 @@ import {
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { nodeChoicesFor, protocolAvailability } from './usePortal';
 import { countryName, nodeCountryCode } from '../../ds/flags';
+import { canChooseCascadeModeForCreate, cascadeModeForCreate } from '../../lib/cascadeMode';
+import { CascadeModePicker } from './CascadeModePicker';
 
 const PROTO_LIST: Protocol[] = ['awg', 'hy2', 'mieru'];
 
@@ -54,6 +57,7 @@ export function CreateKeySheet({
   const [title, setTitle] = useState(initialTitle);
   const [protocol, setProtocol] = useState<Protocol>('awg');
   const [route, setRoute] = useState<Route>('direct');
+  const [cascadeMode, setCascadeMode] = useState<CascadeMode>('split');
   const [nodeId, setNodeId] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
   const [titleExample, setTitleExample] = useState(() => randomKeyTitleExample());
@@ -76,6 +80,7 @@ export function CreateKeySheet({
     const initialProtocol: Protocol = usable[0] ?? fallback[0] ?? 'awg';
     setProtocol(initialProtocol);
     setRoute('direct');
+    setCascadeMode('split');
     setNodeId('');
     const example = randomKeyTitleExample();
     setTitleExample(example);
@@ -89,6 +94,7 @@ export function CreateKeySheet({
   const pa = protocolAvailability(availability, protocol);
   const directAvailable = !!pa?.direct.available;
   const cascadeAvailable = !!pa?.cascade.available && pa.cascade.gate_state === 'known';
+  const cascadeModeAvailable = canChooseCascadeModeForCreate(availability, protocol, route);
   const gateUnknown = route === 'cascade' && pa?.cascade.gate_state === 'unknown';
 
   useEffect(() => {
@@ -118,11 +124,13 @@ export function CreateKeySheet({
 
   const handleProtocolChange = (next: Protocol) => {
     setProtocol(next);
+    setCascadeMode('split');
     setNodeId('');
   };
 
   const handleRouteChange = (next: Route) => {
     setRoute(next);
+    setCascadeMode('split');
     setNodeId('');
   };
 
@@ -138,10 +146,12 @@ export function CreateKeySheet({
     } else setTitleError(null);
     if (!ok || busy || quotaBlocked) return;
     try {
+      const mode = cascadeModeForCreate(availability, protocol, route, cascadeMode);
       await onCreate({
         protocol,
         route,
         ...(nodeId ? { node_id: nodeId } : {}),
+        ...(mode ? { cascade_mode: mode } : {}),
         label: title.trim(),
       });
       onClose();
@@ -317,6 +327,10 @@ export function CreateKeySheet({
             </p>
           </div>
         </div>
+
+        {cascadeModeAvailable && (
+          <CascadeModePicker id="create-key-cascade-mode" value={cascadeMode} onChange={setCascadeMode} />
+        )}
 
         {gateUnknown && (
           <NoticeBox tone="warning" title="Каскад: состояние неизвестно" icon="shield-alert">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { AvailabilityResponse, CreateProfileRequest, Profile } from '../api/types';
+import type { AvailabilityResponse, CascadeMode, CreateProfileRequest, Profile } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { ConfirmDialog, Spinner } from '../components/ui';
 import { OperationProgress } from '../components/OperationProgress';
@@ -9,8 +9,10 @@ import { KeysView } from '../components/lk/KeysView';
 import { LkShell, type LkView } from '../components/lk/LkShell';
 import { DetailsSheet, ProfileSheet } from '../components/lk/LkSheets';
 import { CreateKeySheet } from '../components/portal/CreateKeySheet';
+import { CascadeModePicker } from '../components/portal/CascadeModePicker';
 import { SecretSheet } from '../components/portal/SecretSheet';
 import { usePortal, useProfileSecret } from '../components/portal/usePortal';
+import { canChooseCascadeModeForProfile, currentProfileCascadeMode } from '../lib/cascadeMode';
 import { ErrorBanner } from '../ds/ui';
 import { showToast } from '../ds/ui';
 import { useBodyClass } from '../hooks/useBodyClass';
@@ -37,6 +39,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
   const [externalError, setExternalError] = useState<unknown>(null);
   const [confirmAction, setConfirmAction] = useState<{ type: 'rotate' | 'revoke'; profile: Profile } | null>(null);
   const [actionReason, setActionReason] = useState('');
+  const [rotateMode, setRotateMode] = useState<CascadeMode>('split');
 
   const portal = usePortal(
     api,
@@ -148,6 +151,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         onDetails={(p) => setDetailsId(p.profile_id)}
         onAskAction={(type, profile) => {
           setActionReason('');
+          setRotateMode(currentProfileCascadeMode(profile));
           setConfirmAction({ type, profile });
         }}
         onOpenCreate={(title) => {
@@ -245,7 +249,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         availability={portal.availability}
         onClose={closeDetails}
         onRequestSecret={(p) => void secret.request(p)}
-        onRotate={(p) => portal.mutate('rotate', p)}
+        onRotate={(p, mode) => portal.mutate('rotate', p, undefined, mode)}
         onRevoke={(p, reason) => portal.mutate('revoke', p, reason)}
         actionBusy={portal.actionBusy}
         actionError={portal.actionError}
@@ -280,8 +284,9 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
             const target = confirmAction;
             setConfirmAction(null);
             const reason = actionReason;
+            const mode = target.type === 'rotate' ? rotateMode : undefined;
             setActionReason('');
-            void portal.mutate(target.type, target.profile, reason);
+            void portal.mutate(target.type, target.profile, reason, mode);
           }}
         >
           <p>
@@ -291,6 +296,9 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
               ? 'Gate выпустит новую версию секрета, старый ключ будет инвалидирован. Потребуется заново скачать профиль.'
               : 'Доступ по ключу будет прекращён. При недоступном узле отзыв встанет в очередь (revocation_pending).'}
           </p>
+          {confirmAction.type === 'rotate' && canChooseCascadeModeForProfile(portal.availability, confirmAction.profile) && (
+            <CascadeModePicker id="rotate-cascade-mode" value={rotateMode} onChange={setRotateMode} />
+          )}
           {confirmAction.type === 'revoke' && (
             <div className="field">
               <label className="field__label" htmlFor="revoke-reason">

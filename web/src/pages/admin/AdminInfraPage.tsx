@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isApiError } from '../../api/errors';
 import type {
+  AvailabilityResponse,
   AWGSplitStatus,
   CascadeOverviewResponse,
   CascadeProtocolView,
@@ -8,6 +9,7 @@ import type {
   Node,
   NodeCapability,
   NodeCapabilityInput,
+  Profile,
   Protocol,
 } from '../../api/types';
 import { PROTOCOLS, PROTOCOL_LABELS } from '../../api/types';
@@ -34,6 +36,7 @@ import {
 } from '../../lib/diagnostics';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import { useRouter } from '../../lib/router';
+import { profileCascadeMode, supportsAwgCascadeModes } from '../../lib/cascadeMode';
 
 interface CapFormRow {
   include: boolean;
@@ -151,10 +154,12 @@ function ProtocolCascadeCard({
   view,
   onSwitch,
   busy,
+  awgModes,
 }: {
   view: CascadeProtocolView;
   onSwitch: (targetNodeId: string, reason: string) => void;
   busy: boolean;
+  awgModes?: { supported: boolean; split: number; full: number };
 }) {
   const healthyExits = view.exit_pool.exits.filter((e) => isUsableHealth(e.node_health) && e.egress_health === 'healthy');
   const defaultTarget = healthyExits.find((e) => e.node_id !== view.active_exit?.node_id)?.node_id ?? healthyExits[0]?.node_id ?? '';
@@ -350,6 +355,25 @@ function ProtocolCascadeCard({
           </div>
         </>
       )}
+      {view.protocol === 'awg' && awgModes && (
+        <div className="stack stack--sm" data-testid="awg-cascade-modes">
+          <div className="row row--between">
+            <strong className="small">Режимы AWG-каскада</strong>
+            <Badge tone={awgModes.supported ? 'success' : 'neutral'} dot>
+              {awgModes.supported ? 'выбор доступен' : 'legacy split'}
+            </Badge>
+          </div>
+          <div className="row row--wrap" style={{ gap: 6 }}>
+            <Chip>Раздельный: {awgModes.split}</Chip>
+            <Chip>Полный: {awgModes.full}</Chip>
+          </div>
+          <span className="small muted">
+            {awgModes.supported
+              ? 'Пользователи могут выбрать раздельный или полный режим для AWG-каскада.'
+              : 'Gate не подтвердил возможность выбора режима; новые профили используют раздельный (split).'}
+          </span>
+        </div>
+      )}
       <SplitStatusPanel view={view} />
     </article>
   );
@@ -439,6 +463,8 @@ export function AdminInfraPage() {
   const switchOp = useOperationPolling(api);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [cascades, setCascades] = useState<CascadeOverviewResponse | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
   const [diagStatus, setDiagStatus] = useState<DiagnosticsStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -463,14 +489,18 @@ export function AdminInfraPage() {
   const load = useCallback(async () => {
     setRefreshing(true);
     setLoadError(null);
-    const [nodesRes, cascadesRes, diagRes] = await Promise.allSettled([
+    const [nodesRes, cascadesRes, diagRes, profilesRes, availabilityRes] = await Promise.allSettled([
       api.adminListNodes(),
       api.adminGetCascades(),
       api.adminGetDiagnosticsStatus(),
+      api.adminListProfiles(),
+      api.getAvailability(),
     ]);
     if (nodesRes.status === 'fulfilled') setNodes(nodesRes.value.items);
     if (cascadesRes.status === 'fulfilled') setCascades(cascadesRes.value);
     if (diagRes.status === 'fulfilled') setDiagStatus(diagRes.value);
+    if (profilesRes.status === 'fulfilled') setProfiles(profilesRes.value.items);
+    if (availabilityRes.status === 'fulfilled') setAvailability(availabilityRes.value);
     const err = [nodesRes, cascadesRes, diagRes].find((r) => r.status === 'rejected');
     if (err && err.status === 'rejected') setLoadError(err.reason);
     setLoading(false);
@@ -482,6 +512,16 @@ export function AdminInfraPage() {
   }, [load]);
 
   const protocolViews = useMemo(() => cascades?.protocols ?? [], [cascades]);
+  const awgModeCounts = useMemo(() => {
+    const counts = { split: 0, full: 0 };
+    for (const profile of profiles) {
+      if (profile.protocol !== 'awg' || profile.route !== 'cascade') continue;
+      if (profile.status === 'revoked' || profile.status === 'failed') continue;
+      counts[profileCascadeMode(profile) ?? 'split'] += 1;
+    }
+    return counts;
+  }, [profiles]);
+  const awgModesSupported = supportsAwgCascadeModes(availability, 'awg');
   const targetNodeName = (protocol: Protocol, nodeId: string): string => {
     const view = protocolViews.find((p) => p.protocol === protocol);
     return view?.exit_pool.exits.find((e) => e.node_id === nodeId)?.display_name ?? nodeId;
@@ -863,6 +903,7 @@ export function AdminInfraPage() {
                   key={view.protocol}
                   view={view}
                   busy={action.busy}
+                  awgModes={view.protocol === 'awg' ? { supported: awgModesSupported, ...awgModeCounts } : undefined}
                   onSwitch={(targetId, reason) => setConfirmSwitch({ view, targetId, reason })}
                 />
               ))}

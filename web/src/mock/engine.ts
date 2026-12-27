@@ -8,6 +8,7 @@ import type {
   AWGSplitStatus,
   BootstrapProvisioning,
   CascadeAvailability,
+  CascadeMode,
   CascadeProtocolView,
   DirectAvailability,
   ExitPoolState,
@@ -289,6 +290,10 @@ export class MockControlPlane {
 
   setGateUnreachable(unreachable: boolean): void {
     this.state.gate_reachable = !unreachable;
+  }
+
+  setAwgCascadeModes(enabled: boolean): void {
+    this.state.awg_cascade_modes = enabled;
   }
 
   setNodeCapacity(slugOrId: string, protocol: Protocol, current: number, max?: number): void {
@@ -1180,6 +1185,9 @@ export class MockControlPlane {
       technical_name: profile.technical_name,
       protocol: profile.protocol,
       route: profile.route,
+      ...(profile.protocol === 'awg' && profile.route === 'cascade'
+        ? { cascade_mode: profile.cascade_mode ?? 'split' }
+        : {}),
       node: {
         node_id: profile.node_id,
         display_name: node?.display_name ?? 'unknown',
@@ -1349,6 +1357,9 @@ export class MockControlPlane {
           op.updated_at = iso;
           continue;
         }
+        if (profile.protocol === 'awg' && profile.route === 'cascade') {
+          profile.cascade_mode = op._target_cascade_mode ?? profile.cascade_mode ?? 'split';
+        }
         profile.base_status = 'active';
       } else if (op._action === 'revoke') {
         profile.base_status = 'revoked';
@@ -1452,6 +1463,7 @@ export class MockControlPlane {
         exit_pool: exitPool,
         active_exit: null,
         split_enabled,
+        ...(protocol === 'awg' ? { awg_cascade_modes: false } : {}),
       };
     }
 
@@ -1517,6 +1529,9 @@ export class MockControlPlane {
       exit_pool: exitPool,
       active_exit: activeExit,
       split_enabled,
+      ...(protocol === 'awg'
+        ? { awg_cascade_modes: entries.length > 0 && this.state.awg_cascade_modes !== false }
+        : {}),
     };
   }
 
@@ -2762,6 +2777,7 @@ export class MockControlPlane {
     route: 'direct' | 'cascade',
     node: MockNode,
     label: string | null,
+    cascadeMode?: CascadeMode,
   ): { profile: MockProfile; operation: MockOperation } {
     const nowIso = this.iso();
     const cap = this.nodeCap(node, protocol);
@@ -2786,6 +2802,7 @@ export class MockControlPlane {
       technical_name: technicalName,
       protocol,
       route,
+      ...(protocol === 'awg' && route === 'cascade' ? { cascade_mode: cascadeMode ?? 'split' } : {}),
       node_id: node.node_id,
       admin_only: node.admin_only,
       base_status: 'provisioning',
@@ -2842,19 +2859,44 @@ export class MockControlPlane {
       if (body.node_id !== undefined && typeof body.node_id !== 'string') {
         return this.error(400, 'VALIDATION_ERROR', 'node_id must be a string', { requestId: ctx.requestId });
       }
+      let cascadeMode: CascadeMode | undefined;
+      const rawMode = body.cascade_mode === '' ? undefined : body.cascade_mode;
+      if (rawMode !== undefined) {
+        if (rawMode !== 'split' && rawMode !== 'full') {
+          return this.error(400, 'VALIDATION_ERROR', 'cascade_mode must be split|full', { requestId: ctx.requestId });
+        }
+        if (protocol !== 'awg' || route !== 'cascade') {
+          return this.error(400, 'VALIDATION_ERROR', 'cascade_mode is only supported for awg cascade', { requestId: ctx.requestId });
+        }
+        if (rawMode === 'full' && (!this.state.gate_reachable || this.state.awg_cascade_modes === false)) {
+          return this.error(409, 'CASCADE_UNAVAILABLE', 'AWG cascade full mode is not available on selected node', { requestId: ctx.requestId });
+        }
+        cascadeMode = rawMode;
+      } else if (protocol === 'awg' && route === 'cascade') {
+        // Обратная совместимость: без cascade_mode создаётся legacy split.
+        cascadeMode = 'split';
+      }
       const quotaErr = this.quotaError(auth.user, protocol, ctx.requestId);
       if (quotaErr) return quotaErr;
       const selected = this.selectNode(auth.user, protocol, route, body.node_id, ctx.requestId);
       if (!selected.ok) return selected.response;
       const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim() : null;
-      const { profile, operation } = this.createProfileRecord(auth.user, protocol, route, selected.node, label);
+      const { profile, operation } = this.createProfileRecord(auth.user, protocol, route, selected.node, label, cascadeMode);
       this.addAudit(
         { user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role },
         'profile.create',
         { type: 'profile', id: profile.profile_id },
         'success',
         ctx.requestId,
-        { operationId: operation.operation_id, metadata: { protocol, route, display_name: selected.node.display_name } },
+        {
+          operationId: operation.operation_id,
+          metadata: {
+            protocol,
+            route,
+            display_name: selected.node.display_name,
+            ...(cascadeMode ? { cascade_mode: cascadeMode } : {}),
+          },
+        },
       );
       return this.json(
         202,
@@ -2902,6 +2944,20 @@ export class MockControlPlane {
       if (profile.base_status === 'revoked' || profile.base_status === 'failed') {
         return this.error(409, 'CREDENTIAL_CONFLICT', 'Revoked profile cannot be rotated', { requestId: ctx.requestId });
       }
+      let cascadeMode: CascadeMode | undefined;
+      const rawMode = body.cascade_mode === '' ? undefined : body.cascade_mode;
+      if (rawMode !== undefined) {
+        if (rawMode !== 'split' && rawMode !== 'full') {
+          return this.error(400, 'VALIDATION_ERROR', 'cascade_mode must be split|full', { requestId: ctx.requestId });
+        }
+        if (profile.protocol !== 'awg' || profile.route !== 'cascade') {
+          return this.error(400, 'VALIDATION_ERROR', 'cascade_mode is only supported for awg cascade', { requestId: ctx.requestId });
+        }
+        if (rawMode === 'full' && (!this.state.gate_reachable || this.state.awg_cascade_modes === false)) {
+          return this.error(409, 'CASCADE_UNAVAILABLE', 'AWG cascade full mode is not available on selected node', { requestId: ctx.requestId });
+        }
+        cascadeMode = rawMode;
+      }
       const nowIso = this.iso();
       profile.base_status = 'rotation_pending';
       profile.revision += 1;
@@ -2924,6 +2980,7 @@ export class MockControlPlane {
         _target_node_id: profile.node_id,
         _target_profile_id: profile.profile_id,
         _target_protocol: profile.protocol,
+        ...(cascadeMode ? { _target_cascade_mode: cascadeMode } : {}),
       };
       this.state.operations.push(op);
       this.addAudit(
@@ -2932,7 +2989,7 @@ export class MockControlPlane {
         { type: 'profile', id: profile.profile_id },
         'success',
         ctx.requestId,
-        { operationId: op.operation_id },
+        { operationId: op.operation_id, metadata: cascadeMode ? { cascade_mode: cascadeMode } : {} },
       );
       return this.json(202, { operation_id: op.operation_id, status: 'pending' }, { 'Cache-Control': 'no-store' });
     });
@@ -2951,6 +3008,9 @@ export class MockControlPlane {
       }
       if (body.expected_revision !== profile.revision) {
         return this.error(409, 'REVISION_CONFLICT', 'Profile revision mismatch', { requestId: ctx.requestId });
+      }
+      if (body.cascade_mode !== undefined && body.cascade_mode !== '') {
+        return this.error(400, 'VALIDATION_ERROR', 'cascade_mode is only supported for profile rotation', { requestId: ctx.requestId });
       }
       const pending = this.state.operations.find(
         (op) => op._target_profile_id === profile.profile_id && (op.status === 'pending' || op.status === 'dispatched'),

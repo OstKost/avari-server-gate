@@ -22,6 +22,7 @@ import {
   verdictTone,
 } from '../../lib/diagnostics';
 import type { CascadeOverviewResponse, Node, NodeDiagnostic, Operation, Profile, RegistrationRequest } from '../../api/types';
+import { profileCascadeMode } from '../../lib/cascadeMode';
 
 const OP_STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
   applied: 'success',
@@ -86,6 +87,15 @@ export function AdminMonitoringPage() {
   }, [load]);
 
   const protocols = cascades?.protocols ?? [];
+  const awgModeCounts = useMemo(() => {
+    const counts = { split: 0, full: 0 };
+    for (const profile of profiles) {
+      if (profile.protocol !== 'awg' || profile.route !== 'cascade') continue;
+      if (profile.status === 'revoked' || profile.status === 'failed') continue;
+      counts[profileCascadeMode(profile) ?? 'split'] += 1;
+    }
+    return counts;
+  }, [profiles]);
 
   const profileCountForNode = useCallback(
     (nodeId: string) => profiles.filter((p) => p.node?.node_id === nodeId).length,
@@ -629,6 +639,11 @@ export function AdminMonitoringPage() {
                         );
                       })}
                       {healthyNodes.length === 0 && <p className="muted small">Нет доступных узлов.</p>}
+                    </div>
+                    <div className="row row--wrap" style={{ gap: 6, marginTop: 10 }} data-testid="awg-cascade-mode-counts">
+                      <strong className="small">AWG-каскад · режимы:</strong>
+                      <Chip>Раздельный: {awgModeCounts.split}</Chip>
+                      <Chip>Полный: {awgModeCounts.full}</Chip>
                     </div>
                   </div>
                 </details>

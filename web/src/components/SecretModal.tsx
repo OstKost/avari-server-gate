@@ -4,6 +4,7 @@ import { downloadText } from '../lib/download';
 import { secretDownloadExtension } from '../lib/format';
 import { qrSvgDataUrl } from '../lib/qr';
 import { profileTechnicalName } from './portal/names';
+import { profileCascadeModeLabel } from '../lib/cascadeMode';
 import { Badge, Button, ErrorBanner, Modal, Notice } from './ui';
 
 const FORMAT_LABELS: Record<SecretResponse['format'], string> = {
@@ -34,6 +35,7 @@ export function SecretModal({
   const [actionError, setActionError] = useState<unknown>(null);
   const extension = secretDownloadExtension(secret.format);
   const baseName = profileTechnicalName(profile);
+  const modeLabel = profileCascadeModeLabel(profile);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +121,7 @@ export function SecretModal({
           <h3>{profile.label || 'Профиль'}</h3>
           <p className="muted">
             {profile.node.display_name} · {profile.country} · {profile.protocol.toUpperCase()} · {profile.route}
+            {modeLabel ? ` · режим ${modeLabel.toLowerCase()}` : ''}
           </p>
           <Notice tone="warning" title="Секрет только в памяти">
             Получен через <code>POST /v1/profiles/{profile.profile_id}/secret</code> с заголовком{' '}

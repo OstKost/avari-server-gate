@@ -5,6 +5,7 @@ import { PROTOCOL_LABELS, ROUTE_LABELS, type AvailabilityResponse, type Profile,
 import { formatDateTime, shortId } from '../lib/format';
 import { SecretModal } from './SecretModal';
 import { keyServerIssue, keyServerIssueNote } from './portal/usePortal';
+import { profileCascadeMode, profileCascadeModeLabel } from '../lib/cascadeMode';
 import { Badge, Button, ErrorBanner, Notice, Spinner, StatusBadge } from './ui';
 
 export function ProfileDetailPanel({
@@ -120,6 +121,8 @@ export function ProfileDetailPanel({
 
   const cascadeAvailability =
     availability?.protocols.find((p) => p.protocol === profile.protocol)?.cascade ?? null;
+  const mode = profileCascadeMode(profile);
+  const modeLabel = profileCascadeModeLabel(profile);
   const serverIssue = profile.status === 'active' ? keyServerIssue(profile, availability) : null;
   const displayStatus = serverIssue ? 'unavailable' : profile.status;
   const canRequestSecret = displayStatus === 'active';
@@ -140,7 +143,7 @@ export function ProfileDetailPanel({
                 : null;
 
   return (
-    <div className="panel profile-detail">
+    <div className="panel profile-detail" data-cascade-mode={mode ?? undefined}>
       {onBack && (
         <Button variant="ghost" size="sm" onClick={onBack}>
           ← Назад к профилям
@@ -152,6 +155,7 @@ export function ProfileDetailPanel({
           <p className="muted">
             {profile.node.display_name} · {profile.country} · {PROTOCOL_LABELS[profile.protocol]} ·{' '}
             {ROUTE_LABELS[profile.route]}
+            {modeLabel ? ` · режим ${modeLabel.toLowerCase()}` : ''}
           </p>
         </div>
         <StatusBadge status={displayStatus} />
@@ -177,6 +181,12 @@ export function ProfileDetailPanel({
           <dt>Маршрут</dt>
           <dd>{ROUTE_LABELS[profile.route]}</dd>
         </div>
+        {modeLabel && (
+          <div>
+            <dt>Режим каскада</dt>
+            <dd>{modeLabel}</dd>
+          </div>
+        )}
         <div>
           <dt>credential_id</dt>
           <dd title={profile.credential_id}>

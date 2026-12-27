@@ -28,6 +28,7 @@ import { PROTO_LABEL, PROTO_SHORT, deviceIcon, randomKeyTitleExample } from '../
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { profileTechnicalName } from '../portal/SecretSheet';
 import type { ProfileStatus } from '../../api/types';
+import { profileCascadeMode, profileCascadeModeLabel } from '../../lib/cascadeMode';
 
 const LEGACY_STATUS: Record<ProfileStatus, string> = {
   provisioning: 'создаётся',
@@ -72,6 +73,8 @@ function KeyCard({
   const protoShort = PROTO_SHORT[profile.protocol];
   const protoLabel = PROTO_LABEL[profile.protocol];
   const routeRu = profile.route === 'cascade' ? 'Каскад' : 'Прямой';
+  const mode = profileCascadeMode(profile);
+  const modeLabel = profileCascadeModeLabel(profile);
   const exit = activeExitFor(availability, profile);
   const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
   const routeText =
@@ -108,6 +111,7 @@ function KeyCard({
       data-status={effectiveStatus}
       data-key-name={tech}
       data-key-server-issue={serverIssue?.code}
+      data-cascade-mode={mode ?? undefined}
       data-server-art={artSlug ?? undefined}
       style={serverArtStyle(artServer)}
     >
@@ -134,6 +138,7 @@ function KeyCard({
             {routeRu}
             <span className="sr-only"> {profile.route === 'cascade' ? 'Cascade' : 'Direct'}</span>
           </Chip>
+          {modeLabel && <Chip>Режим: {modeLabel}</Chip>}
           <span className="lk-key-card__meta-item">
             <Icon name={profile.route === 'cascade' ? 'route' : 'server'} />
             {routeText}
@@ -397,6 +402,8 @@ export function KeysView({
                     {active.map((profile, idx) => {
                       const sv = keyStatusViewFor(profile, availability);
                       const serverIssue = keyServerIssue(profile, availability);
+                      const mode = profileCascadeMode(profile);
+                      const modeLabel = profileCascadeModeLabel(profile);
                       const exit = activeExitFor(availability, profile);
                       const entry = profile.route === 'cascade' ? cascadeEntryFor(availability, profile.protocol) : null;
                       const routeLabel = profile.route === 'cascade' ? (exit ? `${entry ?? 'Entry'} → ${exit.display_name}` : 'состояние Exit неизвестно') : profile.node.display_name;
@@ -408,6 +415,7 @@ export function KeysView({
                           data-slide
                           data-status={serverIssue ? 'unavailable' : profile.status}
                           data-key-server-issue={serverIssue?.code}
+                          data-cascade-mode={mode ?? undefined}
                           data-server-art={serverArtSlug(artServer) ?? undefined}
                           style={serverArtStyle(artServer)}
                           aria-hidden={idx !== slide}
@@ -423,6 +431,7 @@ export function KeysView({
                               </Badge>
                               <Chip tone="gold">{PROTO_LABEL[profile.protocol]}</Chip>
                               <Chip>{profile.route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
+                              {modeLabel && <Chip>Режим: {modeLabel}</Chip>}
                             </div>
                           </div>
                           <div>
@@ -433,7 +442,7 @@ export function KeysView({
                             <div className="lk-hero__profile">{profileTechnicalName(profile)}</div>
                             <p className="lk-hero__sub">
                               {profile.label || 'Профиль'} · {PROTO_LABEL[profile.protocol]} ·{' '}
-                              {profile.route === 'cascade' ? `каскад ${entry ?? 'Entry'} → ${exit?.display_name ?? '—'}` : `прямой через ${profile.node.display_name}`}.
+                              {profile.route === 'cascade' ? `каскад ${entry ?? 'Entry'} → ${exit?.display_name ?? '—'}` : `прямой через ${profile.node.display_name}`}{modeLabel ? ` · режим ${modeLabel.toLowerCase()}` : ''}.
                               Последнее наблюдение — {formatDateTime(profile.last_observed_at ?? profile.updated_at, 'нет данных')}.
                               {serverIssue && (
                                 <>

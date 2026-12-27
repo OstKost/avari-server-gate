@@ -4,6 +4,7 @@ import { useStepUp } from '../../auth/StepUpContext';
 import type { Api } from '../../api/endpoints';
 import type {
   AvailabilityResponse,
+  CascadeMode,
   CreateProfileRequest,
   CreateProfileResponse,
   MeResponse,
@@ -15,6 +16,7 @@ import type {
 import { useOperationPolling } from '../../hooks/useOperation';
 import type { Tone } from '../../ds/ui';
 import { isUsableHealth } from '../../lib/diagnostics';
+import { cascadeModeForRotate } from '../../lib/cascadeMode';
 
 export type KeyTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral';
 
@@ -274,7 +276,7 @@ export interface PortalController {
   createError: unknown;
   resetCreateError: () => void;
   createOp: ReturnType<typeof useOperationPolling>;
-  mutate: (type: 'rotate' | 'revoke', profile: Profile, reason?: string) => Promise<void>;
+  mutate: (type: 'rotate' | 'revoke', profile: Profile, reason?: string, cascadeMode?: CascadeMode) => Promise<void>;
   actionBusy: boolean;
   actionError: unknown;
   actionOp: ReturnType<typeof useOperationPolling>;
@@ -346,14 +348,16 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
   );
 
   const mutate = useCallback(
-    async (type: 'rotate' | 'revoke', profile: Profile, reason?: string): Promise<void> => {
+    async (type: 'rotate' | 'revoke', profile: Profile, reason?: string, cascadeMode?: CascadeMode): Promise<void> => {
       setActionError(null);
       actionOp.reset();
       setActionBusy(true);
       try {
+        const mode = type === 'rotate' ? cascadeModeForRotate(availability, profile, cascadeMode) : undefined;
         const body = {
           expected_revision: profile.revision,
           ...(type === 'revoke' && reason?.trim() ? { reason: reason.trim() } : {}),
+          ...(mode ? { cascade_mode: mode } : {}),
         };
         const keyLabel = profile.label || profile.technical_name || 'Профиль';
         const summary =
@@ -375,7 +379,7 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
         setActionBusy(false);
       }
     },
-    [actionOp, api, loadAll, refreshAfterOperation, runWithStepUp],
+    [actionOp, api, availability, loadAll, refreshAfterOperation, runWithStepUp],
   );
 
   const resetCreateError = useCallback(() => setCreateError(null), []);

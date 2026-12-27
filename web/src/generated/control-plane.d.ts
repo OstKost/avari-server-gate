@@ -636,7 +636,10 @@ export interface paths {
          *     `operation_id`, профиль переходит в `rotation_pending` до подтверждения.
          *     Ответ всегда `202`, даже если Gate применил операцию синхронно (операция
          *     может быть уже `applied`). Требует свежий step-up (`auth_time` ≤ 10 минут) и
-         *     `expected_revision`; расхождение — `409 REVISION_CONFLICT`.
+         *     `expected_revision`; расхождение — `409 REVISION_CONFLICT`. Для AWG
+         *     cascade можно передать `cascade_mode` (`split|full`); без него режим
+         *     credential сохраняется, а `full` требует capability
+         *     `awg_cascade_modes=1` (иначе `409 CASCADE_UNAVAILABLE`).
          */
         post: operations["rotateProfile"];
         delete?: never;
@@ -1564,6 +1567,13 @@ export interface components {
         /** @enum {string} */
         Route: "direct" | "cascade";
         /**
+         * @description Режим AWG cascade: `split` (split-routing, значение по умолчанию для
+         *     legacy/отсутствующего поля) или `full`. Допустим только для профилей
+         *     `protocol=awg`, `route=cascade`.
+         * @enum {string}
+         */
+        CascadeMode: "split" | "full";
+        /**
          * @description Профиль на недоступном/неизвестном узле отображается как `unavailable`
          *     (причина — `NodeHealth.last_error_class`); `NodeHealth.state`/`NodeDisplay.health`
          *     при этом остаются `healthy|unhealthy|unknown`.
@@ -2409,6 +2419,12 @@ export interface components {
             exit_pool: components["schemas"]["ExitPoolState"];
             active_exit?: components["schemas"]["ActiveExit"] | null;
             split_enabled: boolean;
+            /**
+             * @description Только для протокола `awg`: Gate-entry advertises capability
+             *     `awg_cascade_modes: 1` (готов к выбору `split|full`). Для остальных
+             *     протоколов поле отсутствует.
+             */
+            awg_cascade_modes?: boolean;
         };
         ProtocolAvailability: {
             protocol: components["schemas"]["Protocol"];
@@ -2475,6 +2491,11 @@ export interface components {
             updated_at: string;
             /** Format: date-time */
             last_observed_at?: string | null;
+            /**
+             * @description Присутствует только для AWG cascade профилей. Legacy-профили без
+             *     сохранённого режима отображаются как `split`.
+             */
+            cascade_mode?: components["schemas"]["CascadeMode"];
         };
         CreateProfileRequest: {
             protocol: components["schemas"]["Protocol"];
@@ -2485,6 +2506,13 @@ export interface components {
              */
             node_id?: string;
             label?: string;
+            /**
+             * @description Необязательный режим AWG cascade. Отсутствие означает `split` для
+             *     обратной совместимости. Для других протоколов и `route=direct`
+             *     явное значение отклоняется (`400 VALIDATION_ERROR`). `full` требует
+             *     у Gate-entry capability `awg_cascade_modes=1`.
+             */
+            cascade_mode?: components["schemas"]["CascadeMode"];
         };
         CreateProfileResponse: {
             profile: components["schemas"]["Profile"];
@@ -2498,6 +2526,14 @@ export interface components {
             /** @example 3 */
             expected_revision: number;
             reason?: string;
+            /**
+             * @description Только для `POST /v1/profiles/{profile_id}/rotate` AWG cascade
+             *     профиля. Отсутствие сохраняет текущий режим credential; явное
+             *     значение передаётся Gate как top-level `cascade_mode`. `full`
+             *     требует у Gate-entry capability `awg_cascade_modes=1`. Для других
+             *     протоколов/`route=direct` и для revoke отклоняется (`400`).
+             */
+            cascade_mode?: components["schemas"]["CascadeMode"];
         };
         OperationAcceptedResponse: {
             /**
@@ -4056,9 +4092,10 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /**
-             * @description Расхождение ревизии, профиль отозван, операция уже идёт или конфликт
-             *     идемпотентности (`REVISION_CONFLICT`, `CREDENTIAL_CONFLICT`,
-             *     `OPERATION_PENDING`, `IDEMPOTENCY_CONFLICT`).
+             * @description Расхождение ревизии, профиль отозван, операция уже идёт, режим
+             *     недоступен или конфликт идемпотентности (`REVISION_CONFLICT`,
+             *     `CREDENTIAL_CONFLICT`, `OPERATION_PENDING`, `CASCADE_UNAVAILABLE`,
+             *     `IDEMPOTENCY_CONFLICT`).
              */
             409: {
                 headers: {
