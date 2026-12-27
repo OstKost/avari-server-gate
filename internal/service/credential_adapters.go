@@ -1373,7 +1373,7 @@ func (a *AWGCredentialAdapter) RenderSecret(rec credentialRecord, format Profile
 	b.WriteString("PublicKey = " + info.publicKey + "\n")
 	b.WriteString("PresharedKey = " + rec.Secret.PresharedKey + "\n")
 	b.WriteString(fmt.Sprintf("Endpoint = %s:%d\n", domain, port))
-	b.WriteString("AllowedIPs = 0.0.0.0/0\n")
+	b.WriteString("AllowedIPs = 0.0.0.0/0, ::/0\n")
 	b.WriteString("PersistentKeepalive = 25\n")
 	return &SecretResponse{Format: format, ContentType: "text/plain; charset=utf-8", Payload: b.String()}, nil
 }

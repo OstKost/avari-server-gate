@@ -1,3 +1,4 @@
+import { AwgReimportNotice } from '../portal/AwgReimportNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AvailabilityResponse, MeResponse, Profile } from '../../api/types';
 import {
@@ -286,6 +287,7 @@ export function KeysView({
           {availabilityError !== null && availabilityError !== undefined && (
             <ErrorBanner error={availabilityError} title="Не удалось загрузить доступность:" />
           )}
+          <AwgReimportNotice profiles={active} />
           {progress}
 
           {availability && (() => {

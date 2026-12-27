@@ -373,7 +373,7 @@ func TestAWGAdapterDirectLifecycleRollbackAndProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("awg profile: %v", err)
 	}
-	for _, want := range []string{"PrivateKey = " + secret.PrivateKey, "Address = 10.66.66.32/32", "Endpoint = node.example.test:51820", "PresharedKey = " + secret.PresharedKey, "Jc = 4", "AllowedIPs = 0.0.0.0/0"} {
+	for _, want := range []string{"PrivateKey = " + secret.PrivateKey, "Address = 10.66.66.32/32", "Endpoint = node.example.test:51820", "PresharedKey = " + secret.PresharedKey, "Jc = 4", "\nAllowedIPs = 0.0.0.0/0, ::/0\n"} {
 		if !strings.Contains(profile.Payload, want) {
 			t.Fatalf("awg profile missing %q:\n%s", want, profile.Payload)
 		}
@@ -490,7 +490,7 @@ func TestAWGAdapterCascadePoolLifecycle(t *testing.T) {
 		t.Fatal("cascade peer missing from runtime")
 	}
 	profile, err := adapter.RenderSecret(rec, ProfileFormatAWGConf)
-	if err != nil || !strings.Contains(profile.Payload, "Address = 10.66.66.128/32") {
+	if err != nil || !strings.Contains(profile.Payload, "Address = 10.66.66.128/32") || !strings.Contains(profile.Payload, "\nAllowedIPs = 0.0.0.0/0, ::/0\n") {
 		t.Fatalf("cascade profile = %+v, %v", profile, err)
 	}
 	if err := adapter.Remove(ctx, rec); err != nil {

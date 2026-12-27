@@ -1,3 +1,4 @@
+import { AwgReimportNotice } from './AwgReimportNotice';
 import { useEffect, useRef, useState } from 'react';
 import type { AvailabilityResponse, Profile, SecretResponse } from '../../api/types';
 import { downloadText } from '../../lib/download';
@@ -157,6 +158,7 @@ export function SecretSheet({
             <div className="lk-config-title">{profile.label || 'Профиль'}</div>
             <div className="lk-config-sub mono">{techName}</div>
           </div>
+          <AwgReimportNotice profiles={[profile]} />
           <div className="lk-meta-grid">
             <div className="lk-meta-item">
               <small>Протокол</small>

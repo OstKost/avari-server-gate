@@ -40,7 +40,7 @@ MTU = 1280
 PublicKey = {pub}
 PresharedKey = {wg['preshared']}
 Endpoint = {dom}:{n['ports']['awg_direct']}
-AllowedIPs = 0.0.0.0/0
+AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
 """
     write(sub, f"awg-direct-{node}.conf", conf)
@@ -84,7 +84,7 @@ MTU = 1280
 PublicKey = {m['awg_server_public']}
 PresharedKey = {ta['preshared']}
 Endpoint = {dom}:{m['ports']['awg_direct']}
-AllowedIPs = 0.0.0.0/0
+AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
 """
     write("cascade", f"awg-cascade-{ENTRY}.conf", conf)
