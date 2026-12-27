@@ -157,6 +157,8 @@ func healthEnum(h string) string {
 	switch h {
 	case "healthy":
 		return "healthy"
+	case "degraded":
+		return "degraded"
 	case "unhealthy":
 		return "unhealthy"
 	default:
@@ -242,7 +244,7 @@ func (a *App) computeCascade(ctx context.Context, protocol string, nodes []store
 		if isEntry {
 			configuredEntries++
 			res.entryNodes = append(res.entryNodes, nodeDisplay(n))
-			if n.Health == "healthy" {
+			if nodeHealthUsable(n.Health) {
 				res.healthyEntries++
 			}
 		}
@@ -281,7 +283,7 @@ func (a *App) computeCascade(ctx context.Context, protocol string, nodes []store
 			"active":        active,
 			"last_checked":  lastChecked,
 		})
-		if n.Node.Health == "healthy" && (res.gateState != "known" || egress != "unhealthy") {
+		if nodeHealthUsable(n.Node.Health) && (res.gateState != "known" || egress != "unhealthy") {
 			res.healthyExits++
 		}
 	}
@@ -400,6 +402,7 @@ func (c cascadeComputation) availabilityJSON() map[string]any {
 func (a *App) directAvailability(protocol string, nodes []store.NodeWithCapabilities, allowAdminOnly bool) map[string]any {
 	list := []map[string]any{}
 	healthy := 0
+	partial := false
 	for _, nw := range nodes {
 		n := nw.Node
 		if !n.Enabled || (n.AdminOnly && !allowAdminOnly) {
@@ -415,8 +418,11 @@ func (a *App) directAvailability(protocol string, nodes []store.NodeWithCapabili
 			continue
 		}
 		list = append(list, nodeDisplay(n))
-		if n.Health == "healthy" {
+		if nodeHealthUsable(n.Health) {
 			healthy++
+			if n.Health == "degraded" {
+				partial = true
+			}
 		}
 	}
 	var reason any
@@ -426,7 +432,7 @@ func (a *App) directAvailability(protocol string, nodes []store.NodeWithCapabili
 	}
 	return map[string]any{
 		"available": available,
-		"degraded":  false,
+		"degraded":  available && partial,
 		"reason":    reason,
 		"nodes":     list,
 	}
@@ -633,7 +639,7 @@ func (a *App) handleAdminSwitchCascade(w http.ResponseWriter, r *http.Request) {
 				nn := n
 				target = &nn
 			}
-			if n.Enabled && n.Health == "healthy" {
+			if n.Enabled && nodeHealthUsable(n.Health) {
 				for _, c := range nodes[i].Capabilities {
 					if c.Protocol == protocol && c.CascadeEntry && anchor == nil {
 						an := n
@@ -661,13 +667,13 @@ func (a *App) handleAdminSwitchCascade(w http.ResponseWriter, r *http.Request) {
 		if !eligible || !target.Enabled {
 			return 0, nil, "", errf(http.StatusConflict, "NO_ELIGIBLE_NODE", "Target node is not a cascade exit for protocol")
 		}
-		if target.Health != "healthy" {
+		if !nodeHealthUsable(target.Health) {
 			return 0, nil, "", errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "Target exit node is unavailable")
 		}
 		if snap, ok := snapByNode[target.ID]; ok && snap.EgressHealth == "unhealthy" {
 			return 0, nil, "", errf(http.StatusConflict, "NO_ELIGIBLE_NODE", "Target exit egress is unhealthy")
 		}
-		if snap, ok := snapByNode[target.ID]; ok && snap.NodeHealth != "" && snap.NodeHealth != "healthy" {
+		if snap, ok := snapByNode[target.ID]; ok && snap.NodeHealth != "" && !nodeHealthUsable(snap.NodeHealth) {
 			return 0, nil, "", errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "Target exit node is unavailable")
 		}
 		gateExitID := target.GateExitID

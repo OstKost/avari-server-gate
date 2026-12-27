@@ -11,11 +11,12 @@ import {
 import type { AvailabilityResponse } from '../../api/types';
 import { CountryFlag, countryName } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
+import { isUsableHealth } from '../../lib/diagnostics';
 import markUrl from '../../ds/assets/avari-mark.svg';
 import './aurora.css';
 
 export type AuroraUser = 'computer' | 'phone';
-export type AuroraHealth = 'healthy' | 'unhealthy' | 'unknown';
+export type AuroraHealth = 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
 
 export interface AuroraNodeView {
   id: string;
@@ -74,7 +75,7 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
   if (!pa) return { ...EMPTY_MODEL, loaded: true, generatedAt: availability.generated_at };
 
   const entries = pa.cascade.entry_nodes ?? [];
-  const entryRaw = entries.find((n) => n.health === 'healthy') ?? entries[0] ?? null;
+  const entryRaw = entries.find((n) => n.health === 'healthy') ?? entries.find((n) => n.health === 'degraded') ?? entries[0] ?? null;
   const entry: AuroraNodeView | null = entryRaw
     ? {
         id: entryRaw.node_id,
@@ -102,7 +103,7 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
     }))
     .sort((a, b) => {
       if (a.active !== b.active) return a.active ? -1 : 1;
-      if (a.health !== b.health) return a.health === 'healthy' ? -1 : 1;
+      if (a.health !== b.health) return healthRank(a.health) - healthRank(b.health);
       return 0;
     });
   const activeExit = exits.find((x) => x.active) ?? null;
@@ -119,7 +120,7 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
     });
   }
   const directNodes = Array.from(directMap.values());
-  const healthyDirect = directNodes.filter((n) => n.health === 'healthy').length;
+  const healthyDirect = directNodes.filter((n) => isUsableHealth(n.health)).length;
 
   return {
     loaded: true,
@@ -137,12 +138,26 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
   };
 }
 
-function healthTone(health: AuroraHealth): 'ok' | 'bad' | 'unk' {
-  return health === 'healthy' ? 'ok' : health === 'unhealthy' ? 'bad' : 'unk';
+function healthRank(health: AuroraHealth): number {
+  return health === 'healthy' ? 0 : health === 'degraded' ? 1 : health === 'unknown' ? 2 : 3;
+}
+
+function healthTone(health: AuroraHealth): 'ok' | 'warn' | 'bad' | 'unk' {
+  return health === 'healthy' ? 'ok' : health === 'degraded' ? 'warn' : health === 'unhealthy' ? 'bad' : 'unk';
 }
 
 function healthWord(health: AuroraHealth): string {
-  return health === 'healthy' ? 'Доступен' : health === 'unhealthy' ? 'Недоступен' : 'Неизвестно';
+  return health === 'healthy'
+    ? 'Доступен'
+    : health === 'degraded'
+      ? 'Частично доступен'
+      : health === 'unhealthy'
+        ? 'Недоступен'
+        : 'Неизвестно';
+}
+
+function healthNodeClass(health: AuroraHealth): string {
+  return health === 'unhealthy' ? ' is-bad' : health === 'degraded' ? ' is-warn' : health === 'unknown' ? ' is-unk' : '';
 }
 
 interface AuroraServerTip {
@@ -155,7 +170,13 @@ interface AuroraServerTip {
 }
 
 function serverTipStatus(health: AuroraHealth): string {
-  return health === 'healthy' ? 'Доступен' : health === 'unhealthy' ? 'Недоступен' : 'Проверка';
+  return health === 'healthy'
+    ? 'Доступен'
+    : health === 'degraded'
+      ? 'Частично доступен'
+      : health === 'unhealthy'
+        ? 'Недоступен'
+        : 'Проверка';
 }
 
 function prefersReducedMotion(): boolean {
@@ -634,7 +655,7 @@ function computeRoute(model: AuroraModel, activeUser: AuroraUser | null, targetD
     nodeIds.add('user-phone');
     nodeIds.add('app');
     edgeIds.add('phone-app');
-    if (model.entry && model.entry.health === 'healthy') {
+    if (model.entry && isUsableHealth(model.entry.health)) {
       nodeIds.add('cascade');
       picked = 'cascade';
       edgeIds.add('app-cascade');
@@ -669,7 +690,7 @@ function buildStages(model: AuroraModel, activeUser: AuroraUser | null, targetDi
   } else if (activeUser === 'phone') {
     stages.push({ node: 'user-phone', text: 'Телефон подключается по каскадному профилю.' });
     stages.push({ node: 'app', pref: 'bottom', text: 'AvariKeys ведёт по маршруту и следит за доступностью.' });
-    if (model.entry && model.entry.health === 'healthy') {
+    if (model.entry && isUsableHealth(model.entry.health)) {
       if (!model.gateKnown) {
         stages.push({ node: 'cascade', text: 'Каскадный сервер принял трафик, но Gate недоступен — активный выход неизвестен.' });
       } else if (!model.cascadeAvailable) {
@@ -688,7 +709,7 @@ function buildStages(model: AuroraModel, activeUser: AuroraUser | null, targetDi
           : 'РуНет: выход в интернет РФ через каскадный сервер.',
       });
     }
-    if (model.entry && model.entry.health === 'healthy' && model.gateKnown && model.activeExit && model.cascadeAvailable) {
+    if (model.entry && isUsableHealth(model.entry.health) && model.gateKnown && model.activeExit && model.cascadeAvailable) {
       stages.push({ node: `exit-${model.activeExit.id}`, text: `${model.activeExit.name} выпускает трафик в интернет за пределами РФ.` });
     }
   }
@@ -783,7 +804,7 @@ export function AuroraRoutes({
 
   const activeUser = hover ?? pinned;
 
-  const healthyDirect = useMemo(() => model.directNodes.filter((n) => n.health === 'healthy'), [model]);
+  const healthyDirect = useMemo(() => model.directNodes.filter((n) => isUsableHealth(n.health)), [model]);
   const targetDirect = useMemo(() => {
     if (!healthyDirect.length) return null;
     const byId = directTargetId ? healthyDirect.find((n) => n.id === directTargetId) : null;
@@ -980,16 +1001,18 @@ export function AuroraRoutes({
     ? '—'
     : !model.gateKnown
       ? 'неизвестно'
-      : `${model.exits.filter((x) => x.health === 'healthy').length} из ${model.exits.length}`;
+      : `${model.exits.filter((x) => isUsableHealth(x.health)).length} из ${model.exits.length}`;
   const cascadeNote = !model.loaded
     ? ''
-    : !model.entry || model.entry.health !== 'healthy'
+    : !model.entry || !isUsableHealth(model.entry.health)
       ? 'недоступен'
       : !model.gateKnown
         ? 'gate ?'
         : model.cascadeDegraded
           ? 'degraded'
-          : 'Entry · работает';
+          : model.entry.health === 'degraded'
+            ? 'частично доступен'
+            : 'Entry · работает';
   const ruNetHealth: AuroraHealth = model.entry && model.entry.health === 'healthy' ? 'healthy' : (model.entry?.health ?? 'unknown');
 
   let hint: ReactNode;
@@ -1027,7 +1050,7 @@ export function AuroraRoutes({
         <b>Компьютер</b> → AvariKeys · нет здоровых Direct-узлов
       </>
     );
-  } else if (!model.entry || model.entry.health !== 'healthy') {
+  } else if (!model.entry || !isUsableHealth(model.entry.health)) {
     hint = (
       <>
         <b>Телефон</b> → AvariKeys · каскад недоступен: нет здорового Entry
@@ -1217,7 +1240,7 @@ export function AuroraRoutes({
               return (
                 <div
                   key={n.id}
-                  className={`ak-node${n.health === 'unhealthy' ? ' is-bad' : ''}${n.health === 'healthy' ? '' : n.health === 'unhealthy' ? '' : ' is-unk'}`}
+                  className={`ak-node${healthNodeClass(n.health)}`}
                   data-ak-node={`direct-${n.id}`}
                   aria-label={`${n.name} · ${healthWord(n.health)}`}
                   tabIndex={0}
@@ -1246,7 +1269,7 @@ export function AuroraRoutes({
                 return (
                   <div
                     key={entry.id}
-                    className={`ak-node ak-node--cascade${entry.health === 'unhealthy' ? ' is-bad' : entry.health === 'unknown' ? ' is-unk' : ''}`}
+                    className={`ak-node ak-node--cascade${healthNodeClass(entry.health)}`}
                     data-ak-node="cascade"
                     aria-label={`${entry.name} · ${healthWord(entry.health)}`}
                     tabIndex={0}
@@ -1279,7 +1302,7 @@ export function AuroraRoutes({
               return (
                 <div
                   key={x.id}
-                  className={`ak-node ak-node--exit${x.active ? ' is-active-node' : ''}${x.health === 'unhealthy' ? ' is-bad' : x.health === 'unknown' ? ' is-unk' : ''}`}
+                  className={`ak-node ak-node--exit${x.active ? ' is-active-node' : ''}${healthNodeClass(x.health)}`}
                   data-ak-node={`exit-${x.id}`}
                   aria-label={`${x.name} · ${healthWord(x.health)}`}
                   tabIndex={0}
@@ -1300,7 +1323,7 @@ export function AuroraRoutes({
               <span>интернет РФ</span>
             </div>
             <div
-              className={`ak-node ak-node--runet${ruNetHealth === 'unhealthy' ? ' is-bad' : ruNetHealth === 'unknown' ? ' is-unk' : ''}`}
+              className={`ak-node ak-node--runet${healthNodeClass(ruNetHealth)}`}
               data-ak-node="runet"
               aria-label={`РуНет · интернет РФ · ${healthWord(ruNetHealth)}`}
             >

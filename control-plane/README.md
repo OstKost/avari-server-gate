@@ -170,9 +170,12 @@ avari-control-plane init --config /etc/avari-control-plane/config.yaml
   `GET /v1/admin/diagnostics` (детально — `docs/DIAGNOSTICS.md`; внешний сенсор —
   `cmd/avari-probe-sensor`);
   cascades overview/switch; operations; audit.
-- Диагностика недоступности: `block_type` (`ip|dpi|tspu|service|none`) и история проб только
-  для админов; пользовательские `/v1/availability` и `/v1/public/topology` отдают только итоговый
-  `health` (заблокированный узел → `unhealthy`) без `block_type` и `checks`.
+- Диагностика недоступности: `verdict` (`available|blocked|degraded|unknown`), `block_type`
+  (`ip|dpi|tspu|service|none|unknown`) и история проб только для админов; пользовательские
+  `/v1/availability` и `/v1/public/topology` отдают только итоговый `health` без `block_type`
+  и `checks`. Зелёный `healthy` — всё доступно, жёлтый `degraded` («частично доступен») —
+  часть проверок/протоколов/точек работает, красный `unhealthy`/`blocked` — только когда Gate
+  недоступен и все пробы неуспешны; частично доступный узел остаётся в маршрутизации.
 
 Cookie-эндпоинты (`refresh`, `logout`) требуют `Origin`/`Referer` только из `allowed_origins`
 (`https://keys.avari.dev` и `https://cp.avari.dev`) и `X-CSRF-Token` (double-submit с non-HttpOnly cookie `avari_csrf`); access JWT только

@@ -529,6 +529,13 @@
 .ak-aurora .ak-node.is-bad .ak-name {
   color: #f0b4b4;
 }
+.ak-aurora .ak-node.is-warn {
+  border-color: rgba(229, 184, 92, 0.45);
+  background: rgba(54, 44, 22, 0.5);
+}
+.ak-aurora .ak-node.is-warn .ak-name {
+  color: #f3d99d;
+}
 .ak-aurora .ak-node.is-unk {
   border-color: rgba(168, 180, 183, 0.3);
 }
@@ -545,6 +552,9 @@
 }
 .ak-aurora .ak-node--runet.is-bad {
   border-color: rgba(226, 119, 119, 0.45);
+}
+.ak-aurora .ak-node--runet.is-warn {
+  border-color: rgba(229, 184, 92, 0.45);
 }
 .ak-aurora .ak-sublabel {
   display: flex;
@@ -653,6 +663,9 @@
 }
 .ak-aurora .ak-server-tip__status--ok {
   color: #8fe0a8;
+}
+.ak-aurora .ak-server-tip__status--warn {
+  color: #f0cf8c;
 }
 .ak-aurora .ak-server-tip__status--bad {
   color: #f0a9a9;

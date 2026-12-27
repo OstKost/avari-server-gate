@@ -92,8 +92,10 @@ info:
       дублируется в `api/gate-credentials.openapi.yaml`.
     - `gate_exit_id` узла — mapping CP node на `exit_id` Gate: значение берётся из
       `nodes.yaml`/seed, fallback — `slug` узла; поле доступно в admin GET/PATCH узла.
-    - Статусы узла: `NodeHealth.state`/`NodeDisplay.health` — `healthy|unhealthy|unknown`;
-      профиль на недоступном/неизвестном узле отображается как `unavailable`, причина —
+    - Статусы узла: `NodeHealth.state`/`NodeDisplay.health` — `healthy|degraded|unhealthy|unknown`;
+      `degraded` — жёлтый статус «частично доступен» (часть проверок/протоколов/точек
+      работает, часть нет); `unhealthy` — красный, только когда не работает ничего.
+      Профиль на недоступном/неизвестном узле отображается как `unavailable`, причина —
       `last_error_class`.
 
     ## Примеры
@@ -4241,11 +4243,12 @@ components:
           example: DE
         health:
           type: string
-          enum: [healthy, unhealthy, unknown]
+          enum: [healthy, degraded, unhealthy, unknown]
           description: |
             Итоговый статус доступности для пользователя. Учитывает Gate health и
-            классификацию сетевых/протокольных проб: заблокированный узел отдаётся
-            как `unhealthy` без раскрытия `block_type`.
+            классификацию сетевых/протокольных проб: `healthy` — всё доступно,
+            `degraded` — частично доступен (жёлтый), `unhealthy` — недоступен (красный,
+            только когда Gate и все пробы неуспешны). Детали `block_type` не раскрываются.
         last_checked:
           type: [string, 'null']
           format: date-time
@@ -4288,13 +4291,20 @@ components:
         verdict:
           type: string
           enum: [available, blocked, degraded, unknown]
+          description: |
+            `available` — всё доступно (зелёный); `degraded` — частично доступен
+            (жёлтый: часть проверок/протоколов/точек работает, часть нет, включая
+            Gate ok при закрытом клиентском порте и tspu/degraded); `blocked` —
+            недоступен (красный, только когда Gate недоступен и все пробы неуспешны);
+            `unknown` — недостаточно данных.
         block_type:
           type: string
           enum: [none, ip, dpi, tspu, service, unknown]
           description: |
             `ip` — IP/порт недоступен со всех точек; `dpi` — TCP устанавливается,
             но TLS/протокол блокируется; `tspu` — блокировка наблюдается только из РФ;
-            `service` — сеть доступна, но Gate/сервис узла не отвечает; `none` — доступен.
+            `service` — сеть доступна, но Gate/сервис/клиентский порт узла не отвечает
+            (при работающем Gate это частичная доступность `degraded`); `none` — доступен.
         summary:
           type: string
         confidence:
@@ -4308,8 +4318,11 @@ components:
           description: Последняя проверка старше `diagnostics.stale_after_seconds`.
         effective_health:
           type: string
-          enum: [healthy, unhealthy, unknown]
-          description: Итоговый статус для пользователей (без деталей блокировки).
+          enum: [healthy, degraded, unhealthy, unknown]
+          description: |
+            Итоговый статус для пользователей (без деталей блокировки):
+            `healthy` (зелёный), `degraded` (жёлтый, частично доступен),
+            `unhealthy` (красный, полностью недоступен), `unknown`.
         checks:
           type: array
           items:
@@ -4497,6 +4510,7 @@ components:
           type: boolean
         degraded:
           type: boolean
+          description: true, если доступность обеспечивается только частично доступными (`degraded`) узлами.
         reason:
           anyOf:
             - $ref: '#/components/schemas/AvailabilityReason'
@@ -4542,7 +4556,10 @@ components:
           example: NL
         node_health:
           type: string
-          enum: [healthy, unhealthy, unknown]
+          enum: [healthy, degraded, unhealthy, unknown]
+          description: |
+            Итоговый статус узла Exit: `degraded` — частично доступен (жёлтый);
+            `unhealthy` — полностью недоступен (красный).
         egress_health:
           type: string
           enum: [healthy, unhealthy, unknown]
@@ -4840,9 +4857,10 @@ components:
       properties:
         state:
           type: string
-          enum: [healthy, unhealthy, unknown]
+          enum: [healthy, degraded, unhealthy, unknown]
           description: |
-            `unhealthy|unknown` означает недоступность узла; профиль на таком узле
+            `degraded` — частично доступен (жёлтый итоговый статус), `unhealthy|unknown`
+            означает недоступность узла; профиль на полностью недоступном узле
             отображается как `unavailable` (причина — `last_error_class`).
         gate_reachable:
           type: boolean

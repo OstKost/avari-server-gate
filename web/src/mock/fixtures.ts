@@ -32,7 +32,7 @@ export interface MockNode {
   enabled: boolean;
   admin_only: boolean;
   gate_reachable: boolean;
-  health_state: 'healthy' | 'unhealthy' | 'unknown';
+  health_state: 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
   last_error_class: string | null;
   last_checked: string | null;
   egress_health: 'healthy' | 'unhealthy' | 'unknown';
@@ -345,15 +345,15 @@ export function createInitialState(nowIso: string): MockState {
       egress_health: 'unknown',
       diagnostics: {
         verdict: 'blocked',
-        block_type: 'tspu',
-        summary: 'TCP недоступен из РФ, но доступен с внешней точки — блокировка ТСПУ',
+        block_type: 'ip',
+        summary: 'IP/порт недоступен со всех точек проверки (timeout/refused/reset), Gate недоступен',
         confidence: 'high',
         checked_at: nowIso,
         stale: false,
         effective_health: 'unhealthy',
         checks: [
           { vantage: 'ru-mts', vantage_kind: 'ru', layer: 'tcp', target: '198.51.100.13:28443', protocol: 'mieru', outcome: 'timeout', error_class: 'timeout', latency_ms: 1500, checked_at: nowIso },
-          { vantage: 'global-fra', vantage_kind: 'global', layer: 'tcp', target: '198.51.100.13:28443', protocol: 'mieru', outcome: 'ok', latency_ms: 38, checked_at: nowIso },
+          { vantage: 'global-fra', vantage_kind: 'global', layer: 'tcp', target: '198.51.100.13:28443', protocol: 'mieru', outcome: 'timeout', error_class: 'timeout', latency_ms: 1500, checked_at: nowIso },
           { vantage: 'control', vantage_kind: 'control', layer: 'gate', target: 'isengard.example.invalid', outcome: 'error', error_class: 'timeout', latency_ms: 0, checked_at: nowIso },
         ],
       },

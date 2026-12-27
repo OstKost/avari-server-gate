@@ -354,15 +354,19 @@ export function TmaServerSheet({ node, onClose }: { node: AvailabilityNodeInfo |
   const status =
     node.health === 'healthy'
       ? { label: 'Доступен', tone: 'success' as const, beacon: 'beacon--green' }
-      : node.health === 'unhealthy'
-        ? { label: 'Недоступен', tone: 'danger' as const, beacon: 'beacon--red' }
-        : { label: 'Проверка', tone: 'warning' as const, beacon: 'beacon--amber' };
+      : node.health === 'degraded'
+        ? { label: 'Частично доступен', tone: 'warning' as const, beacon: 'beacon--amber' }
+        : node.health === 'unhealthy'
+          ? { label: 'Недоступен', tone: 'danger' as const, beacon: 'beacon--red' }
+          : { label: 'Проверка', tone: 'warning' as const, beacon: 'beacon--amber' };
   const note =
-    node.health === 'unhealthy'
-      ? 'Узел не отвечает на проверки. Ключи на нём не отзываются автоматически и восстановятся после возврата сервера.'
-      : node.health === 'unknown'
-        ? 'Идёт проверка узла. Данные могут быть неполными.'
-        : '';
+    node.health === 'degraded'
+      ? 'Узел доступен частично: часть проверок, протоколов или точек наблюдения не отвечает. Ключи не отзываются автоматически.'
+      : node.health === 'unhealthy'
+        ? 'Узел не отвечает на проверки. Ключи на нём не отзываются автоматически и восстановятся после возврата сервера.'
+        : node.health === 'unknown'
+          ? 'Идёт проверка узла. Данные могут быть неполными.'
+          : '';
   return (
     <Sheet
       open
@@ -410,7 +414,7 @@ export function TmaServerSheet({ node, onClose }: { node: AvailabilityNodeInfo |
       <div style={{ display: 'grid', gap: 5 }}>
         <Meter
           value={44}
-          tone={node.health === 'unhealthy' ? 'danger' : node.health === 'unknown' ? 'warning' : undefined}
+          tone={node.health === 'unhealthy' ? 'danger' : node.health === 'degraded' || node.health === 'unknown' ? 'warning' : undefined}
           label={`Ёмкость ${node.display_name} (placeholder 444444)`}
         />
         <span className="field__hint">Ёмкость — заглушка 444444 до появления метрик в API.</span>

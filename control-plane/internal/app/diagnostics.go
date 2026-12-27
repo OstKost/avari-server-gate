@@ -336,14 +336,24 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 	return out
 }
 
-// ClassifyNodeDiagnostic — чистая классификация недоступности по результатам
+// ClassifyNodeDiagnostic — чистая классификация доступности по результатам
 // проб и состоянию Gate. Возвращает verdict, block_type, confidence и summary.
+//
+// Правила статусов:
+//   - available (зелёный): Gate отвечает и все сетевые пробы успешны;
+//   - blocked (красный): ничего не работает — Gate недоступен и все пробы
+//     неуспешны (либо сетевых проб нет вовсе);
+//   - degraded (жёлтый, частично доступен): хотя бы что-то работает — Gate
+//     отвечает при части/всех неуспешных пробах, либо часть точек/портов видит
+//     узел, либо сеть отвечает при недоступном Gate;
+//   - unknown: недостаточно данных (например, одиночная контрольная точка без
+//     Gate-подтверждения).
 func ClassifyNodeDiagnostic(gateHealthy bool, checks []ProbeCheck) (verdict, blockType, confidence, summary string) {
 	type stats struct {
 		tcpChecks, tcpOK, tcpFail       int
 		protoChecks, protoOK, protoFail int
 		protoResetOrBlocked             int
-		tcpTimeoutOrRefused             int
+		tcpRefused                      int
 	}
 	byKind := map[string]*stats{}
 	get := func(kind string) *stats {
@@ -358,6 +368,7 @@ func ClassifyNodeDiagnostic(gateHealthy bool, checks []ProbeCheck) (verdict, blo
 		return st
 	}
 	hasNet := false
+	anyTCPRefused := false
 	for _, c := range checks {
 		if c.Layer != "tcp" && c.Layer != "tls" && c.Layer != "protocol" {
 			continue
@@ -370,8 +381,9 @@ func ClassifyNodeDiagnostic(gateHealthy bool, checks []ProbeCheck) (verdict, blo
 				st.tcpOK++
 			} else {
 				st.tcpFail++
-				if c.Outcome == "timeout" || c.Outcome == "refused" || c.Outcome == "error" {
-					st.tcpTimeoutOrRefused++
+				if c.Outcome == "refused" {
+					st.tcpRefused++
+					anyTCPRefused = true
 				}
 			}
 		} else {
@@ -403,81 +415,100 @@ func ClassifyNodeDiagnostic(gateHealthy bool, checks []ProbeCheck) (verdict, blo
 		totalProtoFail += st.protoFail
 		totalProtoResetBlocked += st.protoResetOrBlocked
 	}
+	totalOK := totalTCPOK + totalProtoOK
+	totalFail := totalTCPFail + totalProtoFail
 	ru := byKind["ru"]
 	global := byKind["global"]
 	control := byKind["control"]
 
-	// 1. ТСПУ: блокировка видна с российской точки, но не с внешней/контрольной.
+	// ТСПУ: блокировка видна с российской точки, но не с внешней/контрольной.
+	// Это частичная доступность: с других точек узел работает, поэтому статус
+	// жёлтый (degraded), а block_type сохраняет причину tspu.
+	tspuSummary, tspuConfidence := "", ""
 	if ru != nil {
 		ruTransportFail := ru.tcpChecks > 0 && ru.tcpOK == 0 && ru.tcpFail > 0
 		ruProtoFail := ru.protoChecks > 0 && ru.protoOK == 0 && ru.protoFail > 0 && !ruTransportFail
 		if ruTransportFail {
 			if global != nil && global.tcpOK > 0 {
-				return "blocked", "tspu", "high", "TCP недоступен из РФ, но доступен с внешней точки — блокировка ТСПУ"
-			}
-			if control != nil && control.tcpOK > 0 {
-				return "blocked", "tspu", "medium", "TCP недоступен с RU-точки, но доступен с контрольной — вероятно ТСПУ"
+				tspuSummary, tspuConfidence = "TCP недоступен из РФ, но доступен с внешней точки — блокировка ТСПУ; узел частично доступен", "high"
+			} else if control != nil && control.tcpOK > 0 {
+				tspuSummary, tspuConfidence = "TCP недоступен с RU-точки, но доступен с контрольной — вероятно ТСПУ; узел частично доступен", "medium"
 			}
 		}
 		if ruProtoFail {
 			if global != nil && global.protoOK > 0 {
-				return "blocked", "tspu", "high", "Протокол/TLS заблокирован из РФ, но проходит с внешней точки — ТСПУ"
-			}
-			if control != nil && control.protoOK > 0 {
-				return "blocked", "tspu", "medium", "Протокол/TLS заблокирован с RU-точки — вероятно ТСПУ"
+				tspuSummary, tspuConfidence = "Протокол/TLS заблокирован из РФ, но проходит с внешней точки — ТСПУ; узел частично доступен", "high"
+			} else if control != nil && control.protoOK > 0 {
+				tspuSummary, tspuConfidence = "Протокол/TLS заблокирован с RU-точки — вероятно ТСПУ; узел частично доступен", "medium"
 			}
 		}
 	}
 
-	// 2. IP/порт недоступен со всех точек.
-	// Одна контрольная точка не доказывает IP-блокировку: это может быть
-	// локальный маршрут/фаервол CP, поэтому такие сбои остаются degraded.
-	if totalTCP > 0 && totalTCPOK == 0 && totalTCPFail > 0 {
-		if len(byKind) < 2 {
-			return "degraded", "unknown", "low", "TCP-порт недоступен только с одной точки проверки; нужна внешняя точка для классификации"
+	// Все сетевые проверки успешны.
+	if totalFail == 0 {
+		conf := "medium"
+		if len(byKind) >= 2 {
+			conf = "high"
 		}
 		if gateHealthy {
-			return "blocked", "service", "medium", "Gate доступен, но клиентские TCP-порты не принимают соединения со всех точек — проверьте сервис/порт"
+			return "available", "none", conf, "Узел доступен с точек проверки, Gate отвечает"
 		}
-		return "blocked", "ip", "high", "IP/порт недоступен со всех точек проверки (timeout/refused/reset)"
+		return "degraded", "service", "medium", "Сеть и порты доступны, но Gate/сервис узла не отвечает — узел частично доступен"
 	}
-	if totalTCP == 0 && totalProto > 0 && totalProtoOK == 0 && totalProtoFail > 0 {
-		if totalProtoResetBlocked == 0 {
+
+	// Ни одна сетевая проверка не прошла.
+	if totalOK == 0 {
+		if gateHealthy {
 			if len(byKind) < 2 {
-				return "degraded", "unknown", "low", "Протокольные пробы недоступны только с одной точки; нужна внешняя точка"
+				if totalTCP > 0 {
+					return "degraded", "unknown", "low", "TCP-порт недоступен только с одной точки проверки; Gate отвечает — узел частично доступен"
+				}
+				return "degraded", "unknown", "low", "Протокольные пробы недоступны только с одной точки; Gate отвечает — узел частично доступен"
 			}
-			if gateHealthy {
-				return "blocked", "service", "medium", "Сервис/порт не отвечает со всех точек, хотя Gate доступен"
+			if totalTCP == 0 && totalProtoResetBlocked > 0 {
+				return "degraded", "dpi", "medium", "Протокольные пробы блокируются (reset/blocked), но Gate отвечает — узел частично доступен"
 			}
-			return "blocked", "ip", "medium", "Узел не отвечает на протокольные пробы со всех точек"
+			return "degraded", "service", "medium", "Gate доступен, но клиентские TCP-порты/протоколы не отвечают со всех точек — узел частично доступен"
 		}
-		return "blocked", "dpi", "medium", "Протокольные пробы блокируются (reset/blocked)"
+		// Красный статус: Gate недоступен и все пробы неуспешны.
+		if totalTCP == 0 && totalProto > 0 {
+			if totalProtoResetBlocked > 0 {
+				return "blocked", "dpi", "medium", "Протокольные пробы блокируются (reset/blocked), Gate недоступен"
+			}
+			return "blocked", "ip", "medium", "Узел не отвечает на протокольные пробы со всех точек, Gate недоступен"
+		}
+		conf := "high"
+		if len(byKind) < 2 {
+			conf = "medium"
+		}
+		return "blocked", "ip", conf, "IP/порт недоступен со всех точек проверки (timeout/refused/reset), Gate недоступен"
 	}
 
-	// 3. DPI: TCP соединяется, но TLS/протокол режется.
-	if totalTCPOK > 0 && totalProto > 0 && totalProtoFail > 0 {
-		return "blocked", "dpi", "high", "TCP-соединение устанавливается, но TLS/протокол блокируется — DPI"
+	// Смешанная картина: часть проверок/точек/протоколов работает, часть нет.
+	if tspuSummary != "" {
+		return "degraded", "tspu", tspuConfidence, tspuSummary
 	}
+	// DPI: TCP соединяется, но TLS/протокол частично или полностью режется.
+	if totalTCPOK > 0 && totalProtoFail > 0 {
+		conf := "medium"
+		if len(byKind) >= 2 {
+			conf = "high"
+		}
+		return "degraded", "dpi", conf, "TCP-соединение устанавливается, но TLS/протокол блокируется — DPI, узел частично доступен"
+	}
+	if !gateHealthy {
+		return "degraded", "service", "medium", "Gate/сервис узла не отвечает, но часть сетевых проверок проходит — узел частично доступен"
+	}
+	if totalTCPFail > 0 && anyTCPRefused {
+		return "degraded", "service", "medium", "Часть клиентских портов/протоколов недоступна (refused) при работающем Gate — узел частично доступен"
+	}
+	return "degraded", "unknown", "low", "Частичные сбои проб: часть проверок/точек работает, часть нет — узел частично доступен"
+}
 
-	// 4. Сеть доступна, но Gate/сервис узла не отвечает.
-	if !gateHealthy && totalTCPFail == 0 && (totalProto == 0 || totalProtoFail == 0) {
-		return "blocked", "service", "medium", "Сеть и порты доступны, но Gate/сервис узла не отвечает"
-	}
-
-	// 5. Частичные сбои без однозначной картины.
-	if totalTCPFail > 0 || totalProtoFail > 0 {
-		return "degraded", "unknown", "low", "Частичные сбои проб: доступность зависит от точки/протокола, нужна ручная проверка"
-	}
-
-	// 6. Все проверки успешны.
-	conf := "medium"
-	if len(byKind) >= 2 {
-		conf = "high"
-	}
-	if gateHealthy {
-		return "available", "none", conf, "Узел доступен с точек проверки, Gate отвечает"
-	}
-	return "blocked", "service", "medium", "Сетевые пробы успешны, но Gate/сервис узла не отвечает"
+// nodeHealthUsable возвращает true, если узел можно использовать для
+// маршрутизации: полностью здоровый или частично доступный (degraded).
+func nodeHealthUsable(health string) bool {
+	return health == "healthy" || health == "degraded"
 }
 
 func effectiveHealthFor(node store.Node, diag *store.NodeDiagnostic) string {
@@ -491,8 +522,11 @@ func effectiveHealthFor(node store.Node, diag *store.NodeDiagnostic) string {
 	switch diag.Verdict {
 	case "blocked":
 		return "unhealthy"
+	case "degraded":
+		// Частично доступный узел: что-то работает, что-то нет.
+		return "degraded"
 	case "available":
-		if health == "unknown" {
+		if health == "unknown" || health == "degraded" {
 			return "healthy"
 		}
 	}

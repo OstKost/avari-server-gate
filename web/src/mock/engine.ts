@@ -853,11 +853,12 @@ export class MockControlPlane {
     return node.capabilities.find((c) => c.protocol === protocol);
   }
 
-  private nodeEffectiveHealth(node: MockNode): 'healthy' | 'unhealthy' | 'unknown' {
+  private nodeEffectiveHealth(node: MockNode): 'healthy' | 'degraded' | 'unhealthy' | 'unknown' {
     const d = node.diagnostics;
     if (d) {
       if (d.verdict === 'blocked') return 'unhealthy';
-      if (d.verdict === 'available' && node.health_state === 'unknown') return 'healthy';
+      if (d.verdict === 'degraded') return 'degraded';
+      if (d.verdict === 'available' && (node.health_state === 'unknown' || node.health_state === 'degraded')) return 'healthy';
     }
     return node.health_state;
   }
@@ -923,7 +924,9 @@ export class MockControlPlane {
   }
 
   private nodeUsable(node: MockNode | undefined | null): boolean {
-    return !!node && node.enabled && this.nodeEffectiveHealth(node) === 'healthy' && node.gate_reachable;
+    if (!node || !node.enabled) return false;
+    const effective = this.nodeEffectiveHealth(node);
+    return effective === 'healthy' || effective === 'degraded';
   }
 
   private visibleTo(node: MockNode, role: 'user' | 'admin'): boolean {
@@ -1528,7 +1531,7 @@ export class MockControlPlane {
         : { code: 'NO_HEALTHY_NODE', message: 'No eligible node for this protocol', node_id: null };
     return {
       available,
-      degraded: false,
+      degraded: healthy.some((n) => this.nodeEffectiveHealth(n) === 'degraded'),
       reason,
       nodes: healthy.map((n) => this.nodeDisplay(n)),
     };
@@ -3603,6 +3606,7 @@ export class MockControlPlane {
       checks: previous.checks.map((c) => ({ ...c, checked_at: nowIso })),
     };
     node.diagnostics = next;
+    next.effective_health = this.nodeEffectiveHealth(node);
     node.last_checked = nowIso;
     history.unshift(next);
     if (history.length > 10) history.length = 10;

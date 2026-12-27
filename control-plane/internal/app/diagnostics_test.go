@@ -79,7 +79,7 @@ func TestClassifyNodeDiagnostic(t *testing.T) {
 				probe("global", "tcp", "ok"),
 				probe("global", "tls", "reset"),
 			},
-			verdict: "blocked", blockType: "dpi",
+			verdict: "degraded", blockType: "dpi",
 		},
 		{
 			name:        "tspu blocks tcp from ru only",
@@ -88,7 +88,7 @@ func TestClassifyNodeDiagnostic(t *testing.T) {
 				probe("ru", "tcp", "timeout"),
 				probe("global", "tcp", "ok"),
 			},
-			verdict: "blocked", blockType: "tspu",
+			verdict: "degraded", blockType: "tspu",
 		},
 		{
 			name:        "tspu blocks protocol from ru while global ok",
@@ -99,7 +99,7 @@ func TestClassifyNodeDiagnostic(t *testing.T) {
 				probe("global", "tcp", "ok"),
 				probe("global", "tls", "ok"),
 			},
-			verdict: "blocked", blockType: "tspu",
+			verdict: "degraded", blockType: "tspu",
 		},
 		{
 			name:        "service unavailable while network reachable",
@@ -108,7 +108,7 @@ func TestClassifyNodeDiagnostic(t *testing.T) {
 				probe("control", "tcp", "ok"),
 				probe("global", "tcp", "ok"),
 			},
-			verdict: "blocked", blockType: "service",
+			verdict: "degraded", blockType: "service",
 		},
 		{
 			name:        "gate reachable but client port closed everywhere",
@@ -117,7 +117,67 @@ func TestClassifyNodeDiagnostic(t *testing.T) {
 				probe("control", "tcp", "refused"),
 				probe("global", "tcp", "refused"),
 			},
-			verdict: "blocked", blockType: "service",
+			verdict: "degraded", blockType: "service",
+		},
+		{
+			name:        "gate ok but client port refused from all vantage points",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "refused"),
+				probe("global", "tcp", "refused"),
+				probe("ru", "tcp", "refused"),
+			},
+			verdict: "degraded", blockType: "service",
+		},
+		{
+			name:        "mixed ok and refused ports with healthy gate is partial",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				{Target: "192.0.2.10:8443", VantageKind: "control", Layer: "tcp", Outcome: "ok"},
+				{Target: "192.0.2.10:28443", VantageKind: "control", Layer: "tcp", Outcome: "refused"},
+				{Target: "192.0.2.10:8443", VantageKind: "global", Layer: "tcp", Outcome: "ok"},
+				{Target: "192.0.2.10:28443", VantageKind: "global", Layer: "tcp", Outcome: "refused"},
+			},
+			verdict: "degraded", blockType: "service",
+		},
+		{
+			name:        "global sees node while ru and control timeout and gate is down",
+			gateHealthy: false,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "timeout"),
+				probe("global", "tcp", "ok"),
+				probe("ru", "tcp", "timeout"),
+			},
+			verdict: "degraded", blockType: "tspu",
+		},
+		{
+			name:        "control timeout only while global and ru ok and gate ok",
+			gateHealthy: true,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "timeout"),
+				probe("global", "tcp", "ok"),
+				probe("ru", "tcp", "ok"),
+			},
+			verdict: "degraded", blockType: "unknown",
+		},
+		{
+			name:        "all probes fail and gate down is full block",
+			gateHealthy: false,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "timeout"),
+				probe("global", "tcp", "refused"),
+				probe("ru", "tcp", "timeout"),
+			},
+			verdict: "blocked", blockType: "ip",
+		},
+		{
+			name:        "gate down but all probes ok is partial",
+			gateHealthy: false,
+			checks: []ProbeCheck{
+				probe("control", "tcp", "ok"),
+				probe("global", "tcp", "ok"),
+			},
+			verdict: "degraded", blockType: "service",
 		},
 		{
 			name:        "partial failure without clear type",
@@ -169,11 +229,93 @@ func TestEffectiveHealthOnlyExposesFinalResult(t *testing.T) {
 	if got := effectiveHealthFor(node, &store.NodeDiagnostic{Verdict: "blocked", BlockType: "tspu"}); got != "unhealthy" {
 		t.Fatalf("blocked node effective health = %q, want unhealthy", got)
 	}
-	if got := effectiveHealthFor(node, &store.NodeDiagnostic{Verdict: "degraded", BlockType: "unknown"}); got != "healthy" {
-		t.Fatalf("degraded node should keep gate health, got %q", got)
+	if got := effectiveHealthFor(node, &store.NodeDiagnostic{Verdict: "degraded", BlockType: "unknown"}); got != "degraded" {
+		t.Fatalf("partial node effective health = %q, want degraded", got)
+	}
+	if got := effectiveHealthFor(store.Node{Health: "unhealthy"}, &store.NodeDiagnostic{Verdict: "degraded", BlockType: "tspu"}); got != "degraded" {
+		t.Fatalf("partial node with unreachable gate = %q, want degraded", got)
 	}
 	if got := effectiveHealthFor(store.Node{Health: "unknown"}, &store.NodeDiagnostic{Verdict: "available"}); got != "healthy" {
 		t.Fatalf("available diagnosis should resolve unknown to healthy, got %q", got)
+	}
+}
+
+func TestPartialNodeAvailabilityAndPublicTopology(t *testing.T) {
+	e, user, admin := setupAvailabilityEnv(t)
+	ctx := context.Background()
+	bree := e.mustNodeBySlug("bree")
+	checks := []ProbeCheck{
+		{Vantage: "control", VantageKind: "control", Layer: "tcp", Target: "192.0.2.10:28443", Outcome: "refused", CheckedAt: e.now},
+		{Vantage: "global-rivendell", VantageKind: "global", Layer: "tcp", Target: "192.0.2.10:28443", Outcome: "refused", CheckedAt: e.now},
+		{Vantage: "control", VantageKind: "control", Layer: "gate", Target: "bree.example.invalid", Outcome: "ok", CheckedAt: e.now},
+	}
+	rawChecks, _ := json.Marshal(checks)
+	if err := e.st.UpsertNodeDiagnostic(ctx, &store.NodeDiagnostic{
+		NodeID: bree.ID, Verdict: "degraded", BlockType: "service",
+		Summary:    "Gate доступен, но клиентские порты не отвечают — узел частично доступен",
+		Confidence: "medium", CheckedAt: e.now, ResultsJSON: string(rawChecks), UpdatedAt: e.now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	awg := e.availability(user.Access, "awg")
+	direct := awg["direct"].(map[string]any)
+	if direct["available"] != true || direct["degraded"] != true {
+		t.Fatalf("partial direct availability = %+v, want available+degraded", direct)
+	}
+	foundBree := false
+	for _, raw := range direct["nodes"].([]any) {
+		n := raw.(map[string]any)
+		if n["display_name"] == "Bree" {
+			foundBree = true
+			if n["health"] != "degraded" {
+				t.Fatalf("Bree user health = %v, want degraded", n["health"])
+			}
+		}
+	}
+	if !foundBree {
+		t.Fatal("Bree missing from direct nodes")
+	}
+	for _, raw := range awg["cascade"].(map[string]any)["exit_pool"].(map[string]any)["exits"].([]any) {
+		n := raw.(map[string]any)
+		if n["display_name"] == "Bree" && n["node_health"] != "degraded" {
+			t.Fatalf("Bree cascade exit health = %v, want degraded", n["node_health"])
+		}
+	}
+	// Частичный узел остаётся в пуле и не роняет доступность каскада.
+	if awg["cascade"].(map[string]any)["available"] != true {
+		t.Fatalf("cascade should remain available with partial exit: %+v", awg["cascade"])
+	}
+
+	rec := e.request("GET", "/v1/admin/nodes", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin nodes: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, raw := range decodeBody(t, rec)["items"].([]any) {
+		n := raw.(map[string]any)
+		if n["node_id"] == bree.ID {
+			d := n["diagnostics"].(map[string]any)
+			if d["verdict"] != "degraded" || d["effective_health"] != "degraded" {
+				t.Fatalf("admin partial diagnostics: %+v", d)
+			}
+			if n["health"].(map[string]any)["state"] != "healthy" {
+				t.Fatalf("raw gate health changed: %+v", n["health"])
+			}
+		}
+	}
+
+	rec = e.request("GET", "/v1/public/topology", nil, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public topology: %d %s", rec.Code, rec.Body.String())
+	}
+	rawPublic := rec.Body.String()
+	if !strings.Contains(rawPublic, `"health":"degraded"`) {
+		t.Fatalf("public topology should expose degraded status: %s", rawPublic)
+	}
+	for _, forbidden := range []string{"block_type", "diagnostics", "service", "vantage"} {
+		if strings.Contains(strings.ToLower(rawPublic), strings.ToLower(forbidden)) {
+			t.Fatalf("public topology leaked %q: %s", forbidden, rawPublic)
+		}
 	}
 }
 
@@ -218,7 +360,7 @@ func TestAdminDiagnosticsRecheckAndUserFinalResult(t *testing.T) {
 	}
 	body := decodeBody(t, rec)
 	diag := body["diagnostic"].(map[string]any)
-	if diag["verdict"] != "blocked" || diag["block_type"] != "tspu" || diag["effective_health"] != "unhealthy" {
+	if diag["verdict"] != "degraded" || diag["block_type"] != "tspu" || diag["effective_health"] != "degraded" {
 		t.Fatalf("unexpected diagnostic: %+v", diag)
 	}
 	if len(diag["checks"].([]any)) != 4 { // 3 probe checks + synthetic gate check
@@ -256,7 +398,7 @@ func TestAdminDiagnosticsRecheckAndUserFinalResult(t *testing.T) {
 		if n["node_id"] == bree.ID {
 			found = true
 			d := n["diagnostics"].(map[string]any)
-			if d["block_type"] != "tspu" || d["effective_health"] != "unhealthy" {
+			if d["block_type"] != "tspu" || d["effective_health"] != "degraded" {
 				t.Fatalf("admin node diagnostics: %+v", d)
 			}
 			// Stored Gate health remains separate from final user result.
@@ -286,8 +428,8 @@ func TestAdminDiagnosticsRecheckAndUserFinalResult(t *testing.T) {
 		n := raw.(map[string]any)
 		if n["display_name"] == "Bree" {
 			foundBree = true
-			if n["health"] != "unhealthy" {
-				t.Fatalf("user-facing Bree health = %v, want unhealthy", n["health"])
+			if n["health"] != "degraded" {
+				t.Fatalf("user-facing Bree health = %v, want degraded", n["health"])
 			}
 			checked, _ := n["last_checked"].(string)
 			if checked == "" {
@@ -310,8 +452,8 @@ func TestAdminDiagnosticsRecheckAndUserFinalResult(t *testing.T) {
 			t.Fatalf("public topology leaked %q: %s", forbidden, rawPublic)
 		}
 	}
-	if !strings.Contains(rawPublic, `"health":"unhealthy"`) {
-		t.Fatalf("public topology should show final unhealthy status: %s", rawPublic)
+	if !strings.Contains(rawPublic, `"health":"degraded"`) {
+		t.Fatalf("public topology should show final degraded status: %s", rawPublic)
 	}
 }
 
@@ -375,9 +517,14 @@ func TestNodeDiagnosticAdminNotificationsAndCooldown(t *testing.T) {
 	prober := &fakeDiagnosticProber{}
 	e.app.DiagnosticProber = prober
 	ctx := context.Background()
+	alpha := e.mustNodeBySlug("alpha")
+	if err := e.st.UpdateNodeHealth(ctx, alpha.ID, "unhealthy", false, e.now, "timeout"); err != nil {
+		t.Fatal(err)
+	}
+	failAll := []ProbeCheck{probe("ru", "tcp", "timeout"), probe("global", "tcp", "timeout"), probe("control", "tcp", "timeout")}
 
-	// Первое падение (ТСПУ) → одно уведомление админу.
-	prober.checks = []ProbeCheck{probe("ru", "tcp", "timeout"), probe("global", "tcp", "ok")}
+	// Первое полное падение (Gate + все пробы) → одно уведомление админу.
+	prober.checks = failAll
 	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -389,13 +536,13 @@ func TestNodeDiagnosticAdminNotificationsAndCooldown(t *testing.T) {
 		t.Fatalf("kind = %v, want node_unavailable", item["kind"])
 	}
 	payload, _ := item["payload"].(map[string]any)
-	if payload["display_name"] != "Alpha" || payload["slug"] != "alpha" || payload["block_type"] != "tspu" {
+	if payload["display_name"] != "Alpha" || payload["slug"] != "alpha" || payload["block_type"] != "ip" {
 		t.Fatalf("unexpected payload: %#v", payload)
 	}
 	ackAdminNotification(t, e, id)
 
 	// Повторная проверка при том же down состоянии не спамит.
-	prober.checks = []ProbeCheck{probe("ru", "tcp", "timeout"), probe("global", "tcp", "ok")}
+	prober.checks = failAll
 	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -405,6 +552,9 @@ func TestNodeDiagnosticAdminNotificationsAndCooldown(t *testing.T) {
 
 	// Восстановление в пределах cooldown всё равно уведомляет, т.к. об outage сообщили.
 	e.advance(10 * time.Minute)
+	if err := e.st.UpdateNodeHealth(ctx, alpha.ID, "healthy", true, e.now, ""); err != nil {
+		t.Fatal(err)
+	}
 	prober.checks = []ProbeCheck{probe("control", "tcp", "ok"), probe("global", "tcp", "ok")}
 	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
 		t.Fatal(err)
@@ -421,7 +571,10 @@ func TestNodeDiagnosticAdminNotificationsAndCooldown(t *testing.T) {
 
 	// Флаппинг: новое падение в пределах cooldown подавляется, состояние down фиксируется.
 	e.advance(5 * time.Minute)
-	prober.checks = []ProbeCheck{probe("ru", "tcp", "timeout"), probe("global", "tcp", "ok")}
+	if err := e.st.UpdateNodeHealth(ctx, alpha.ID, "unhealthy", false, e.now, "timeout"); err != nil {
+		t.Fatal(err)
+	}
+	prober.checks = failAll
 	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -439,6 +592,7 @@ func TestNodeDiagnosticAdminNotificationsAndCooldown(t *testing.T) {
 
 	// Если узел всё ещё down после cooldown — отложенное уведомление уходит один раз.
 	e.advance(2 * time.Hour)
+	prober.checks = failAll
 	if _, err := e.app.RunDiagnosticsOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -792,8 +946,8 @@ func TestNetworkProberDetectsDPIResetAfterTLSConnect(t *testing.T) {
 		t.Fatalf("expected tcp ok + tls failure, got %+v", checks)
 	}
 	verdict, blockType, _, _ := ClassifyNodeDiagnostic(true, checks)
-	if verdict != "blocked" || blockType != "dpi" {
-		t.Fatalf("classification = %s/%s, want blocked/dpi", verdict, blockType)
+	if verdict != "degraded" || blockType != "dpi" {
+		t.Fatalf("classification = %s/%s, want degraded/dpi", verdict, blockType)
 	}
 }
 

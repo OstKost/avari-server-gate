@@ -22,6 +22,7 @@ import {
   blockTypeLabel,
   blockTypeTone,
   diagnosticDegradedExplanation,
+  isUsableHealth,
   nodeEffectiveHealth,
   probeOutcomeLabel,
   probeOutcomeTone,
@@ -55,8 +56,11 @@ function capToForm(cap: NodeCapability | undefined): CapFormRow {
 
 function nodeHealthView(node: Node): { label: string; tone: 'success' | 'danger' | 'warning' } {
   const effective = nodeEffectiveHealth(node);
-  if (effective === 'healthy' && node.health.gate_reachable) return { label: 'Здоров', tone: 'success' };
+  // Частичная доступность (жёлтый) важнее недоступности Gate: например, Gate
+  // не отвечает, но внешняя точка видит узел — это не полный отказ.
+  if (effective === 'degraded') return { label: 'Частично доступен', tone: 'warning' };
   if (effective === 'unhealthy' || !node.health.gate_reachable) return { label: 'Недоступен', tone: 'danger' };
+  if (effective === 'healthy') return { label: 'Здоров', tone: 'success' };
   return { label: 'Проверка', tone: 'warning' };
 }
 
@@ -69,7 +73,7 @@ function ProtocolCascadeCard({
   onSwitch: (targetNodeId: string, reason: string) => void;
   busy: boolean;
 }) {
-  const healthyExits = view.exit_pool.exits.filter((e) => e.node_health === 'healthy' && e.egress_health === 'healthy');
+  const healthyExits = view.exit_pool.exits.filter((e) => isUsableHealth(e.node_health) && e.egress_health === 'healthy');
   const defaultTarget = healthyExits.find((e) => e.node_id !== view.active_exit?.node_id)?.node_id ?? healthyExits[0]?.node_id ?? '';
   const [target, setTarget] = useState(defaultTarget);
   const [reason, setReason] = useState('');
@@ -196,9 +200,11 @@ function ProtocolCascadeCard({
                   >
                     {exit.node_health === 'healthy' && exit.egress_health === 'healthy'
                       ? 'Здоров'
-                      : exit.node_health === 'unhealthy'
-                        ? 'Недоступен'
-                        : 'Проверка'}
+                      : exit.node_health === 'degraded'
+                        ? 'Частично доступен'
+                        : exit.node_health === 'unhealthy'
+                          ? 'Недоступен'
+                          : 'Проверка'}
                   </Badge>
                   <span className="mono xs muted">{formatDateTime(exit.last_checked, '—')}</span>
                 </span>
@@ -590,7 +596,15 @@ export function AdminInfraPage() {
                 return (
                   <article
                     key={node.node_id}
-                    className={`card ad-node${nodeEffectiveHealth(node) === 'unhealthy' || !node.health.gate_reachable ? ' ad-node--danger' : nodeEffectiveHealth(node) === 'unknown' ? ' ad-node--warning' : ''}`}
+                    className={`card ad-node${
+                      nodeEffectiveHealth(node) === 'degraded'
+                        ? ' ad-node--warning'
+                        : nodeEffectiveHealth(node) === 'unhealthy' || !node.health.gate_reachable
+                          ? ' ad-node--danger'
+                          : nodeEffectiveHealth(node) === 'unknown'
+                            ? ' ad-node--warning'
+                            : ''
+                    }`}
                     data-testid={`node-${node.slug}`}
                     data-server-art={serverArtSlug(node.display_name) ?? undefined}
                     style={serverArtStyle(node.display_name)}
@@ -621,7 +635,7 @@ export function AdminInfraPage() {
                           {hv.label}
                         </Badge>
                         {node.diagnostics && node.diagnostics.block_type !== 'none' && node.diagnostics.block_type !== 'unknown' && (
-                          <Badge tone={blockTypeTone(node.diagnostics.block_type)} dot>
+                          <Badge tone={blockTypeTone(node.diagnostics.block_type, node.diagnostics.verdict)} dot>
                             {blockTypeLabel(node.diagnostics.block_type)}
                           </Badge>
                         )}
