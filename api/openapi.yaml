@@ -2809,6 +2809,10 @@ components:
         - vless_clients
         - vless_empty_clients
       properties:
+        awg_cascade_modes:
+          type: integer
+          enum: [1]
+          description: Поддержка выбора Full и Split на Entry.
         credential_api:
           type: integer
           minimum: 1
@@ -2873,6 +2877,10 @@ components:
         Для Mieru/Hysteria 2 может содержать `username` и/или `listener` (имя
         listener'а/инстанса).
       properties:
+        cascade_mode:
+          type: string
+          enum: [split, full]
+          description: Только AWG Cascade. По умолчанию Split при создании, текущий режим при ротации.
         username:
           type: string
           maxLength: 128
@@ -2954,6 +2962,10 @@ components:
       additionalProperties: false
       required: [operation_id, expected_revision]
       properties:
+        cascade_mode:
+          type: string
+          enum: [split, full]
+          description: Только AWG Cascade. По умолчанию Split при создании, текущий режим при ротации.
         operation_id:
           type: string
           format: uuid

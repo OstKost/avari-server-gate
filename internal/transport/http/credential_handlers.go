@@ -96,6 +96,9 @@ func (s *Server) handleCapabilitiesWithCredentials(w http.ResponseWriter, r *htt
 	if s.cfg.UsageCtl != nil {
 		caps["usage_counters"] = service.UsageCountersV1
 	}
+	if svc := s.credentialService(); svc != nil && svc.AWGCascadeModesReady(r.Context()) {
+		caps["awg_cascade_modes"] = service.AWGCascadeModesV1
+	}
 	writeJSON(w, http.StatusOK, caps)
 }
 

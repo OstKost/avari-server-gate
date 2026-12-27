@@ -20,6 +20,7 @@ const (
 	HysteriaHTTPAuthv1    = 1
 	MieruCascadeAPIV1     = 1
 	AWGPoolsAPIV1         = 1
+	AWGCascadeModesV1     = 1
 	DefaultCredentialPath = "/var/lib/avari-server-gate/credentials.json"
 	maxCredentialFileSize = 4 << 20
 	maxCredentialOps      = 2048
@@ -93,6 +94,31 @@ func (s CredentialState) Valid() bool {
 	return s == CredentialStateActive || s == CredentialStateRevoked
 }
 
+type AWGCascadeMode string
+
+const (
+	AWGCascadeModeSplit AWGCascadeMode = "split"
+	AWGCascadeModeFull  AWGCascadeMode = "full"
+)
+
+func (m AWGCascadeMode) Valid() bool {
+	return m == AWGCascadeModeSplit || m == AWGCascadeModeFull
+}
+
+func effectiveAWGCascadeMode(mode AWGCascadeMode) AWGCascadeMode {
+	if mode == "" {
+		return AWGCascadeModeSplit
+	}
+	return mode
+}
+
+func credentialAWGCascadeMode(c Credential) (AWGCascadeMode, bool) {
+	if c.Protocol != CredentialProtocolAWG || c.Route != CredentialRouteCascade {
+		return "", false
+	}
+	return effectiveAWGCascadeMode(c.Spec.CascadeMode), true
+}
+
 type CredentialOperationType string
 
 const (
@@ -152,9 +178,10 @@ type Credential struct {
 }
 
 type CredentialSpec struct {
-	Username string `json:"username,omitempty"`
-	Listener string `json:"listener,omitempty"`
-	ClientIP string `json:"client_ip,omitempty"`
+	Username    string         `json:"username,omitempty"`
+	Listener    string         `json:"listener,omitempty"`
+	ClientIP    string         `json:"client_ip,omitempty"`
+	CascadeMode AWGCascadeMode `json:"cascade_mode,omitempty"`
 }
 
 // credentialSecret holds generated client material. It is persisted in the
@@ -231,9 +258,10 @@ type CreateCredentialRequest struct {
 }
 
 type RotateCredentialRequest struct {
-	OperationID      string `json:"operation_id"`
-	ExpectedRevision int    `json:"expected_revision"`
-	Reason           string `json:"reason"`
+	OperationID      string         `json:"operation_id"`
+	ExpectedRevision int            `json:"expected_revision"`
+	Reason           string         `json:"reason"`
+	CascadeMode      AWGCascadeMode `json:"cascade_mode,omitempty"`
 }
 
 type RevokeCredentialRequest struct {
@@ -288,6 +316,14 @@ func validCredentialText(value string, max int) bool {
 func normalizeCredentialSpec(protocol CredentialProtocol, route CredentialRoute, spec CredentialSpec) (CredentialSpec, error) {
 	if len(spec.Username) > maxCredentialSpecLen || len(spec.Listener) > maxCredentialSpecLen {
 		return CredentialSpec{}, fmt.Errorf("%w: spec text is too long", ErrCredentialInvalidSpec)
+	}
+	if spec.CascadeMode != "" {
+		if protocol != CredentialProtocolAWG || route != CredentialRouteCascade {
+			return CredentialSpec{}, fmt.Errorf("%w: cascade_mode is only valid for awg cascade", ErrCredentialInvalidSpec)
+		}
+		if !spec.CascadeMode.Valid() {
+			return CredentialSpec{}, fmt.Errorf("%w: cascade_mode must be split or full", ErrCredentialInvalidSpec)
+		}
 	}
 	if spec.Username != "" && (!validCredentialText(spec.Username, maxCredentialSpecLen) || strings.ContainsAny(spec.Username, "/\\\"'<>")) {
 		return CredentialSpec{}, fmt.Errorf("%w: invalid username", ErrCredentialInvalidSpec)
@@ -376,6 +412,16 @@ func awgPoolRange(route CredentialRoute) (int, int, bool) {
 	default:
 		return 0, 0, false
 	}
+}
+
+func publicCredential(c Credential) Credential {
+	out := cloneCredential(c)
+	if mode, ok := credentialAWGCascadeMode(out); ok {
+		// Legacy records omit cascade_mode in storage; expose the effective
+		// split mode in API responses without changing their checksum.
+		out.Spec.CascadeMode = mode
+	}
+	return out
 }
 
 func cloneCredential(c Credential) Credential {

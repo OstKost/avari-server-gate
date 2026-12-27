@@ -19,7 +19,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -121,6 +123,12 @@ type CredentialNodeConfig struct {
 	AWGPort       int
 	AWGDNS        string
 	AWGMTU        int
+
+	// AWGModesMarkerPath gates per-credential AWG cascade modes (split/full).
+	// When the marker file exists and the Gate-owned nft set is available, Gate
+	// maintains split-client membership; otherwise legacy all-split behavior
+	// is preserved and full mode is rejected.
+	AWGModesMarkerPath string
 }
 
 func DefaultCredentialNodeConfig() CredentialNodeConfig {
@@ -151,6 +159,7 @@ func DefaultCredentialNodeConfig() CredentialNodeConfig {
 		AWGPort:             DefaultAWGPort,
 		AWGDNS:              "1.1.1.1",
 		AWGMTU:              1280,
+		AWGModesMarkerPath:  DefaultAWGCascadeModesMarkerPath,
 	}
 }
 
@@ -257,6 +266,9 @@ func (c CredentialNodeConfig) withDefaults() CredentialNodeConfig {
 	}
 	if c.AWGMTU <= 0 {
 		c.AWGMTU = d.AWGMTU
+	}
+	if c.AWGModesMarkerPath == "" {
+		c.AWGModesMarkerPath = d.AWGModesMarkerPath
 	}
 	return c
 }
@@ -1005,6 +1017,7 @@ type AWGCredentialAdapter struct {
 	Route   CredentialRoute
 	runner  CredentialCommandRunner
 	fileOps *credentialFileOps
+	modeMu  sync.Mutex
 }
 
 func (a *AWGCredentialAdapter) commandRunner() CredentialCommandRunner {
@@ -1240,6 +1253,60 @@ func (a *AWGCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, 
 	if rec.Secret.PrivateKey == "" || rec.Secret.PresharedKey == "" || rec.Spec.ClientIP == "" {
 		return ErrCredentialApplyFailed
 	}
+	if rec.Spec.CascadeMode != "" && !rec.Spec.CascadeMode.Valid() {
+		return fmt.Errorf("%w: invalid AWG cascade_mode", ErrCredentialInvalidSpec)
+	}
+	modeManaged := a.Route == CredentialRouteCascade && a.AWGCascadeModesEnabled()
+	wantSplit := effectiveAWGCascadeMode(rec.Spec.CascadeMode) == AWGCascadeModeSplit
+	if !wantSplit && !modeManaged {
+		return fmt.Errorf("%w: full mode requires managed AWG entry", ErrCredentialApplyFailed)
+	}
+	ip := rec.Spec.ClientIP
+	var members map[string]bool
+	var originalMembers map[string]bool
+	splitChanged := false
+	if modeManaged {
+		canonical, ok := canonicalAWGClientIP(ip)
+		if !ok {
+			return fmt.Errorf("%w: invalid AWG client_ip", ErrCredentialInvalidSpec)
+		}
+		ip = canonical
+		a.modeMu.Lock()
+		defer a.modeMu.Unlock()
+		var err error
+		members, err = a.readAWGSplitClients(ctx)
+		if err != nil {
+			return err
+		}
+		originalMembers = cloneAWGSplitClients(members)
+	}
+	updateMembership := func(want bool) error {
+		if !modeManaged || members[ip] == want {
+			return nil
+		}
+		next := cloneAWGSplitClients(members)
+		if want {
+			next[ip] = true
+		} else {
+			delete(next, ip)
+		}
+		if err := a.rebuildAWGSplitClients(ctx, next); err != nil {
+			return err
+		}
+		members = next
+		splitChanged = true
+		return nil
+	}
+	restoreMembership := func() bool {
+		if !modeManaged || !splitChanged {
+			return true
+		}
+		if err := a.rebuildAWGSplitClients(ctx, originalMembers); err == nil {
+			splitChanged = false
+		}
+		return !splitChanged
+	}
+
 	snap, err := readCredentialFileSnapshot(a.cfg.AWGConfigPath)
 	if err != nil || !snap.existed {
 		return fmt.Errorf("%w: AWG server config unavailable", ErrCredentialApplyFailed)
@@ -1260,18 +1327,38 @@ func (a *AWGCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, 
 	if oldPub == "" && previous != nil {
 		oldPub, _ = a.clientPublic(*previous)
 	}
+	// A Full peer must never inherit stale split membership. Remove it before
+	// any peer state is written.
+	if modeManaged && !wantSplit {
+		if err := updateMembership(false); err != nil {
+			return err
+		}
+	}
 	if err := writeCredentialFileAtomic(a.cfg.AWGConfigPath, []byte(newContent), a.fileDefaults(), a.fileOps); err != nil {
+		restoreMembership()
 		return fmt.Errorf("%w: AWG config write failed", ErrCredentialApplyFailed)
 	}
 	rollback := func() {
+		// A cancelled request must not leave the replacement peer enabled.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		ctx = cleanupCtx
+		if newPub != oldPub {
+			if err := a.awgRemovePeer(ctx, newPub); err != nil && modeManaged {
+				// Do not grant Split to a possibly live Full replacement.
+				_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
+				return
+			}
+		}
 		_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
+		if !restoreMembership() {
+			return
+		}
 		if oldPub != "" && oldPub != newPub && previous != nil {
 			if pskPath, cleanup, err := a.writePSKTemp(previous.Secret.PresharedKey); err == nil {
 				_ = a.awgSetPeer(ctx, oldPub, pskPath, previous.Spec.ClientIP)
 				cleanup()
 			}
-		} else if oldPub == "" {
-			_ = a.awgRemovePeer(ctx, newPub)
 		}
 	}
 	if oldPub != "" && oldPub != newPub {
@@ -1280,13 +1367,21 @@ func (a *AWGCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, 
 			return fmt.Errorf("%w: AWG old peer removal failed", ErrCredentialApplyFailed)
 		}
 	}
+	// Add split membership only after any old Full peer has been removed and
+	// before the new split peer becomes active.
+	if modeManaged && wantSplit {
+		if err := updateMembership(true); err != nil {
+			rollback()
+			return err
+		}
+	}
 	pskPath, cleanup, err := a.writePSKTemp(rec.Secret.PresharedKey)
 	if err != nil {
 		rollback()
 		return fmt.Errorf("%w: AWG preshared key staging failed", ErrCredentialApplyFailed)
 	}
 	defer cleanup()
-	if err := a.awgSetPeer(ctx, newPub, pskPath, rec.Spec.ClientIP); err != nil {
+	if err := a.awgSetPeer(ctx, newPub, pskPath, ip); err != nil {
 		rollback()
 		return fmt.Errorf("%w: awg set peer failed", ErrCredentialApplyFailed)
 	}
@@ -1294,6 +1389,23 @@ func (a *AWGCredentialAdapter) Apply(ctx context.Context, rec credentialRecord, 
 }
 
 func (a *AWGCredentialAdapter) Remove(ctx context.Context, rec credentialRecord) error {
+	modeManaged := a.Route == CredentialRouteCascade && a.AWGCascadeModesEnabled()
+	ip := rec.Spec.ClientIP
+	var members map[string]bool
+	if modeManaged {
+		canonical, ok := canonicalAWGClientIP(ip)
+		if !ok {
+			return fmt.Errorf("%w: invalid AWG client_ip", ErrCredentialApplyFailed)
+		}
+		ip = canonical
+		a.modeMu.Lock()
+		defer a.modeMu.Unlock()
+		var err error
+		members, err = a.readAWGSplitClients(ctx)
+		if err != nil {
+			return err
+		}
+	}
 	snap, err := readCredentialFileSnapshot(a.cfg.AWGConfigPath)
 	if err != nil || !snap.existed {
 		return fmt.Errorf("%w: AWG server config unavailable", ErrCredentialApplyFailed)
@@ -1330,8 +1442,23 @@ func (a *AWGCredentialAdapter) Remove(ctx context.Context, rec credentialRecord)
 		blocks := parseAWGPeerBlocks(strings.Split(string(verify), "\n"))
 		for _, block := range blocks {
 			if block.name == name || block.pub == pub {
+				_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
 				return fmt.Errorf("%w: AWG peer is still present in config", ErrCredentialApplyFailed)
 			}
+		}
+	}
+	if modeManaged && members[ip] {
+		next := cloneAWGSplitClients(members)
+		delete(next, ip)
+		if err := a.rebuildAWGSplitClients(ctx, next); err != nil {
+			// The set update is atomic and unchanged on failure. Restore the
+			// active credential's config and runtime peer so revoke can retry.
+			_ = restoreCredentialFile(a.cfg.AWGConfigPath, snap, a.fileDefaults(), a.fileOps)
+			if pskPath, cleanup, pskErr := a.writePSKTemp(rec.Secret.PresharedKey); pskErr == nil {
+				_ = a.awgSetPeer(ctx, pub, pskPath, ip)
+				cleanup()
+			}
+			return err
 		}
 	}
 	return nil

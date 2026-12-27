@@ -543,6 +543,9 @@ func runServe(args []string) {
 	)
 	loadBreakglassSeeds(context.Background(), credSvc, *breakglassFile)
 	loadServiceHy2Tokens(credSvc, *serviceHy2File)
+	if err := credSvc.SyncAWGCascadeModes(context.Background()); err != nil {
+		log.Printf("AWG cascade modes startup sync incomplete: %v", err)
+	}
 	adminSvc.SetCredentialService(credSvc)
 
 	// Ensure token exists with strict permissions
@@ -570,6 +573,24 @@ func runServe(args []string) {
 	monitorCtx, cancelMonitor := context.WithCancel(context.Background())
 	defer cancelMonitor()
 	go monitor.Run(monitorCtx)
+	repairCtx, cancelRepair := context.WithCancel(context.Background())
+	defer cancelRepair()
+	go func() {
+		ticker := time.NewTicker(service.DefaultAWGCascadeModesRepairInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-repairCtx.Done():
+				return
+			case <-ticker.C:
+				ctx, cancel := context.WithTimeout(repairCtx, 10*time.Second)
+				if err := credSvc.RepairAWGCascadeModes(ctx); err != nil {
+					log.Printf("AWG cascade modes repair incomplete: %v", err)
+				}
+				cancel()
+			}
+		}
+	}()
 	hysteriaDone := make(chan error, 1)
 	go func() {
 		log.Printf("Starting Gate Hysteria HTTP auth endpoint on %s", *hysteriaAuthListen)
@@ -589,6 +610,7 @@ func runServe(args []string) {
 	case <-sigChan:
 		log.Println("Shutting down management daemon...")
 		cancelMonitor()
+		cancelRepair()
 		// Start may still be preparing its listener. A signal is re-delivered
 		// using the default action rather than silently losing the shutdown.
 		signal.Stop(sigChan)

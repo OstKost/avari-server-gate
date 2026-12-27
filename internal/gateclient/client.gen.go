@@ -149,6 +149,12 @@ const (
 	Managed    CredentialKind = "managed"
 )
 
+// Defines values for CredentialSpecCascadeMode.
+const (
+	CredentialSpecCascadeModeFull  CredentialSpecCascadeMode = "full"
+	CredentialSpecCascadeModeSplit CredentialSpecCascadeMode = "split"
+)
+
 // Defines values for CredentialState.
 const (
 	Active  CredentialState = "active"
@@ -188,6 +194,12 @@ const (
 	ProtocolAwg   Protocol = "awg"
 	ProtocolHy2   Protocol = "hy2"
 	ProtocolMieru Protocol = "mieru"
+)
+
+// Defines values for RotateCredentialRequestCascadeMode.
+const (
+	RotateCredentialRequestCascadeModeFull  RotateCredentialRequestCascadeMode = "full"
+	RotateCredentialRequestCascadeModeSplit RotateCredentialRequestCascadeMode = "split"
 )
 
 // Defines values for Route.
@@ -639,6 +651,9 @@ type CredentialMutationResponse struct {
 // Для Mieru/Hysteria 2 может содержать `username` и/или `listener` (имя
 // listener'а/инстанса).
 type CredentialSpec struct {
+	// CascadeMode Только AWG Cascade. По умолчанию Split при создании, текущий режим при ротации.
+	CascadeMode *CredentialSpecCascadeMode `json:"cascade_mode,omitempty"`
+
 	// ClientIp Выделенный AWG-адрес клиента из разрешённого пула (не адрес узла).
 	ClientIp *string `json:"client_ip,omitempty"`
 
@@ -648,6 +663,9 @@ type CredentialSpec struct {
 	// Username Несекретное имя пользователя/идентификатор (без пароля).
 	Username *string `json:"username,omitempty"`
 }
+
+// CredentialSpecCascadeMode Только AWG Cascade. По умолчанию Split при создании, текущий режим при ротации.
+type CredentialSpecCascadeMode string
 
 // CredentialState defines model for CredentialState.
 type CredentialState string
@@ -813,10 +831,15 @@ type RevokeCredentialRequest struct {
 
 // RotateCredentialRequest defines model for RotateCredentialRequest.
 type RotateCredentialRequest struct {
-	ExpectedRevision int                `json:"expected_revision"`
-	OperationId      openapi_types.UUID `json:"operation_id"`
-	Reason           *string            `json:"reason,omitempty"`
+	// CascadeMode Только AWG Cascade. По умолчанию Split при создании, текущий режим при ротации.
+	CascadeMode      *RotateCredentialRequestCascadeMode `json:"cascade_mode,omitempty"`
+	ExpectedRevision int                                 `json:"expected_revision"`
+	OperationId      openapi_types.UUID                  `json:"operation_id"`
+	Reason           *string                             `json:"reason,omitempty"`
 }
+
+// RotateCredentialRequestCascadeMode Только AWG Cascade. По умолчанию Split при создании, текущий режим при ротации.
+type RotateCredentialRequestCascadeMode string
 
 // Route defines model for Route.
 type Route string

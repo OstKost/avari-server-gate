@@ -212,7 +212,7 @@ func checkOperationReplay(state *credentialState, operationID string, opType Cre
 		}
 		outcome.replayed = true
 		outcome.result = &CredentialMutationResponse{
-			Credential: cloneCredential(*op.Result),
+			Credential: publicCredential(*op.Result),
 			Operation:  operationSnapshot(*op),
 		}
 		return true, nil
@@ -233,6 +233,24 @@ func validateProtocolRoute(protocol CredentialProtocol, route CredentialRoute) e
 	}
 	if !protocol.Valid() || !route.Valid() {
 		return ErrCredentialProtocolUnsupport
+	}
+	return nil
+}
+
+func validateAWGCascadeModeRequest(adapter CredentialAdapter, protocol CredentialProtocol, route CredentialRoute, mode AWGCascadeMode) error {
+	if mode == "" {
+		return nil
+	}
+	if protocol != CredentialProtocolAWG || route != CredentialRouteCascade {
+		return fmt.Errorf("%w: cascade_mode is only valid for awg cascade", ErrCredentialInvalidSpec)
+	}
+	if !mode.Valid() {
+		return fmt.Errorf("%w: cascade_mode must be split or full", ErrCredentialInvalidSpec)
+	}
+	if mode == AWGCascadeModeFull {
+		if ctrl, ok := adapter.(interface{ AWGCascadeModesEnabled() bool }); ok && !ctrl.AWGCascadeModesEnabled() {
+			return fmt.Errorf("%w: cascade_mode full is not enabled on this node", ErrCredentialInvalidSpec)
+		}
 	}
 	return nil
 }
@@ -260,6 +278,9 @@ func (s *CredentialService) CreateCredential(ctx context.Context, req CreateCred
 	adapter, ok := s.lookupAdapter(req.Protocol, req.Route)
 	if !ok || adapter == nil {
 		return nil, false, ErrCredentialProtocolUnsupport
+	}
+	if err := validateAWGCascadeModeRequest(adapter, req.Protocol, req.Route, spec.CascadeMode); err != nil {
+		return nil, false, err
 	}
 	labelVal := ""
 	if label != nil {
@@ -346,7 +367,7 @@ func (s *CredentialService) CreateCredential(ctx context.Context, req CreateCred
 		}
 		appendCredentialOperation(state, op)
 		outcome.result = &CredentialMutationResponse{
-			Credential: cloneCredential(rec.Credential),
+			Credential: publicCredential(rec.Credential),
 			Operation:  operationSnapshot(op),
 		}
 		return nil
@@ -432,7 +453,18 @@ func (s *CredentialService) RotateCredential(ctx context.Context, credentialID s
 	if len(req.Reason) > 500 {
 		return nil, false, ErrCredentialInvalid
 	}
-	requestHash, err := credentialRequestHash("rotate", credentialID, req.ExpectedRevision, req.Reason)
+	if req.CascadeMode != "" && !req.CascadeMode.Valid() {
+		return nil, false, fmt.Errorf("%w: cascade_mode must be split or full", ErrCredentialInvalidSpec)
+	}
+	var requestHash string
+	var err error
+	// Preserve the legacy hash for requests without cascade_mode so replay of
+	// operations recorded before cascade_mode existed remains idempotent.
+	if req.CascadeMode == "" {
+		requestHash, err = credentialRequestHash("rotate", credentialID, req.ExpectedRevision, req.Reason)
+	} else {
+		requestHash, err = credentialRequestHash("rotate", credentialID, req.ExpectedRevision, req.Reason, req.CascadeMode)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -469,9 +501,17 @@ func (s *CredentialService) RotateCredential(ctx context.Context, credentialID s
 			return ErrCredentialProtocolUnsupport
 		}
 		adapter = adp
+		if req.CascadeMode != "" {
+			if err := validateAWGCascadeModeRequest(adp, rec.Protocol, rec.Route, req.CascadeMode); err != nil {
+				return err
+			}
+		}
 		oldRec := cloneCredentialRecord(*rec)
 		outcome.previous = &oldRec
 		newRec := cloneCredentialRecord(*rec)
+		if req.CascadeMode != "" {
+			newRec.Spec.CascadeMode = req.CascadeMode
+		}
 		secret, err := generateCredentialSecret(newRec.Protocol, newRec.Spec.ClientIP)
 		if err != nil {
 			outcome.applyFailed = true
@@ -509,7 +549,7 @@ func (s *CredentialService) RotateCredential(ctx context.Context, credentialID s
 		}
 		appendCredentialOperation(state, op)
 		outcome.result = &CredentialMutationResponse{
-			Credential: cloneCredential(newRec.Credential),
+			Credential: publicCredential(newRec.Credential),
 			Operation:  operationSnapshot(op),
 		}
 		return nil
@@ -636,7 +676,7 @@ func (s *CredentialService) RevokeCredential(ctx context.Context, credentialID s
 		}
 		appendCredentialOperation(state, op)
 		outcome.result = &CredentialMutationResponse{
-			Credential: cloneCredential(newRec.Credential),
+			Credential: publicCredential(newRec.Credential),
 			Operation:  operationSnapshot(op),
 		}
 		return nil
@@ -677,7 +717,7 @@ func (s *CredentialService) GetCredential(credentialID string) (*Credential, err
 	if !ok {
 		return nil, ErrCredentialNotFound
 	}
-	meta := cloneCredential(rec.Credential)
+	meta := publicCredential(rec.Credential)
 	return &meta, nil
 }
 
@@ -739,7 +779,7 @@ func (s *CredentialService) ListCredentials(filter CredentialListFilter) (*Crede
 			nextCursor = base64.RawURLEncoding.EncodeToString([]byte("id:" + items[len(items)-1].CredentialID))
 			break
 		}
-		items = append(items, cloneCredential(rec.Credential))
+		items = append(items, publicCredential(rec.Credential))
 	}
 	resp := &CredentialListResponse{Items: items, NextCursor: nil}
 	if nextCursor != "" {
@@ -967,6 +1007,9 @@ func (s *CredentialService) SeedBreakglass(seed BreakglassSeed) (*Credential, er
 	if seed.Route != CredentialRouteDirect {
 		return nil, ErrCredentialInvalidSpec
 	}
+	if seed.Spec.CascadeMode != "" {
+		return nil, ErrCredentialInvalidSpec
+	}
 	label, err := normalizeCredentialLabel(seed.Label)
 	if err != nil {
 		return nil, err
@@ -1006,7 +1049,7 @@ func (s *CredentialService) SeedBreakglass(seed BreakglassSeed) (*Credential, er
 		for _, existing := range state.Credentials {
 			if existing.Kind == CredentialKindBreakglass {
 				if existing.CredentialID == seed.CredentialID {
-					meta := cloneCredential(existing.Credential)
+					meta := publicCredential(existing.Credential)
 					result = &meta
 					return nil
 				}
@@ -1034,7 +1077,7 @@ func (s *CredentialService) SeedBreakglass(seed BreakglassSeed) (*Credential, er
 			Secret: secret,
 		}
 		state.Credentials = append(state.Credentials, rec)
-		meta := cloneCredential(rec.Credential)
+		meta := publicCredential(rec.Credential)
 		result = &meta
 		return nil
 	})
@@ -1054,6 +1097,9 @@ func parseCanonicalIPv4(value string) string {
 
 func normalizeCredentialSpecForKind(kind CredentialKind, protocol CredentialProtocol, route CredentialRoute, spec CredentialSpec) (CredentialSpec, error) {
 	if kind == CredentialKindBreakglass && protocol == CredentialProtocolAWG {
+		if spec.CascadeMode != "" {
+			return CredentialSpec{}, fmt.Errorf("%w: cascade_mode is not valid for breakglass", ErrCredentialInvalidSpec)
+		}
 		allowed := CredentialSpec{Username: spec.Username, Listener: spec.Listener, ClientIP: spec.ClientIP}
 		if allowed.ClientIP != "" {
 			if parseCanonicalIPv4(allowed.ClientIP) == "" {
