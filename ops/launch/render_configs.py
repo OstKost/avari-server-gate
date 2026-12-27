@@ -12,6 +12,7 @@ the first rollout so existing traffic keeps working.
 import argparse, json, os, shutil, sys, uuid
 from pathlib import Path
 from target_cascade import target_cascade
+from awg_guard import render_guard
 
 ROOT = Path.home() / ".config/avari/launch"
 RENDER = ROOT / "render"
@@ -196,6 +197,10 @@ def render_common(node):
     meta = CATALOG[node]
     wan = meta.get("wan", "ens3")
     upstream = sorted(v["interface"] for v in n.get("awg_upstream", {}).values())
+    source = None
+    if n["role"] == "entry":
+        source = target_cascade(SECRETS, node)["awg"]["client_ip"] + "/32" if legacy_mode() else AWG_CASCADE_NETWORK
+    render_guard(write, node, SECRETS, wan, upstream, source, AWG_RU_MARK)
     awg0_out = ", ".join([f'"{wan}"'] + [f'"{iface}"' for iface in upstream])
     post_lines = [f'    oifname "{wan}" ip saddr {{ 10.66.66.0/24, 10.67.0.0/16 }} masquerade']
     for iface in upstream:

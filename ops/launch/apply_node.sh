@@ -49,6 +49,8 @@ bash /root/avari-deploy/setup_https_stub.sh "$NODE" "$DOMAIN"
 mita replace config /etc/mita/server_config.json >/dev/null
 systemctl daemon-reload
 
+systemctl enable avari-awg-guard.service >/dev/null
+systemctl reload-or-restart avari-awg-guard.service
 systemctl enable avari-nftables.service >/dev/null
 systemctl restart avari-nftables.service
 
