@@ -33,6 +33,7 @@ type Server struct {
 	stopped    bool
 	cfg        ServerConfig
 	adminSvc   *service.AdminService
+	split      *service.AWGSplitObserver
 	httpServer *http.Server
 	mux        *http.ServeMux
 	listener   net.Listener
@@ -49,6 +50,7 @@ func NewServer(cfg ServerConfig, adminSvc *service.AdminService) *Server {
 	s := &Server{
 		cfg:      cfg,
 		adminSvc: adminSvc,
+		split:    service.NewAWGSplitObserver(),
 		mux:      http.NewServeMux(),
 	}
 	s.registerRoutes()

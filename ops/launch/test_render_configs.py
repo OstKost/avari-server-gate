@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Isolated tests for ops/launch/render_configs.py CP-2 managed/legacy modes."""
 import base64
+import importlib.util
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -242,6 +244,178 @@ class RenderConfigsCP2Test(unittest.TestCase):
             rc.main(["--root", str(root), "--legacy-static-direct", "rivendell"])
             direct_cfg = json.loads((root / "render/rivendell/rootfs/etc/mita/server_config.json").read_text())
             self.assertEqual([u["name"] for u in direct_cfg["users"]], ["rivendell-direct"])
+
+
+def zone_lines(prefix="10"):
+    return [f"{prefix}.{i // 256}.{i % 256}.0/24" for i in range(1024)]
+
+
+class FakeLoaderCommands:
+    def __init__(self, *, curl_ok=True, table=True, apply=True):
+        self.curl_ok = curl_ok
+        self.table = table
+        self.apply = apply
+        self.calls = []
+
+    def run(self, command, timeout):
+        self.calls.append(list(command))
+        if command and command[0] == "curl":
+            if not self.curl_ok:
+                return False
+            output = command[command.index("-o") + 1]
+            Path(output).write_text("\n".join(zone_lines()) + "\n")
+            return True
+        if command == ["/usr/sbin/nft", "list", "table", "inet", "avari_cascade"]:
+            return self.table
+        if command[:2] == ["/usr/sbin/nft", "-f"]:
+            return self.apply
+        raise AssertionError(f"unexpected command {command!r}")
+
+
+class SplitLoaderStatusTest(unittest.TestCase):
+    def render(self, mode):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        render_dir = root / "render"
+        secrets = fixture_secrets()
+        rc.configure(secrets=secrets, root=root, render_dir=render_dir, mode=mode, catalog=CATALOG)
+        rc.render_nodes(list(secrets["nodes"]))
+        return render_dir, secrets
+
+    def read(self, render_dir, node, path):
+        return (render_dir / node / "rootfs" / path.lstrip("/")).read_text()
+
+    def load_loader(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        secrets = fixture_secrets()
+        rc.configure(secrets=secrets, root=root, render_dir=root / "render", mode="managed", catalog=CATALOG)
+        rc.render_nodes(["rivendell"])
+        source = root / "render/rivendell/rootfs/usr/local/sbin/avari-ru-list-load"
+        data = root / "data"
+        data.mkdir()
+        script = data / "loader.py"
+        script.write_text(source.read_text())
+        spec = importlib.util.spec_from_file_location("rendered_split_loader", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.DIR = data
+        mod.ZONE = data / "ru.zone"
+        mod.CACHE_META = data / "ru.zone.metadata.json"
+        mod.STATUS = data / "ru-split-status.json"
+        mod.FALLBACK = data / "fallback.zone"
+        mod.ENV = data / "split.env"
+        mod.URL = "https://example.invalid/ru.zone"
+        return mod, data
+
+    def test_success_records_distinct_attempt_apply_and_data_times(self):
+        mod, data = self.load_loader()
+        stamps = iter(["2026-12-27T01:00:00+00:00", "2026-12-27T01:00:01+00:00",
+                       "2026-12-27T01:00:02+00:00", "2026-12-27T01:01:00+00:00"])
+        mod.timestamp = lambda: next(stamps)
+        commands = FakeLoaderCommands()
+        mod.run = commands.run
+
+        mod.main()
+        status = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(status["result"], "ok")
+        self.assertEqual(status["source"], "ipdeny")
+        self.assertEqual(status["loaded_prefixes"], 1024)
+        self.assertEqual(status["last_attempt_at"], "2026-12-27T01:00:00+00:00")
+        self.assertEqual(status["data_at"], "2026-12-27T01:00:01+00:00")
+        self.assertEqual(status["last_applied_at"], "2026-12-27T01:00:02+00:00")
+        self.assertIsNone(status["last_error"])
+        self.assertTrue((data / "ru.zone").exists())
+        meta = json.loads((data / "ru.zone.metadata.json").read_text())
+        self.assertEqual(meta["data_at"], "2026-12-27T01:00:01+00:00")
+
+    def test_cache_reapply_keeps_data_age_and_updates_apply_time(self):
+        mod, data = self.load_loader()
+        stamps = iter([
+            "2026-12-27T01:00:00+00:00", "2026-12-27T01:00:01+00:00", "2026-12-27T01:00:02+00:00",
+            "2026-12-27T03:00:00+00:00", "2026-12-27T03:00:02+00:00",
+            "2026-12-27T05:00:00+00:00", "2026-12-27T05:00:02+00:00",
+        ])
+        mod.timestamp = lambda: next(stamps)
+        ok = FakeLoaderCommands()
+        mod.run = ok.run
+        mod.main()
+        first = json.loads((data / "ru-split-status.json").read_text())
+
+        offline = FakeLoaderCommands(curl_ok=False)
+        mod.run = offline.run
+        mod.main()
+        second = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(second["source"], "cache")
+        self.assertEqual(second["data_at"], first["data_at"])
+        self.assertEqual(second["last_applied_at"], "2026-12-27T03:00:02+00:00")
+        self.assertEqual(second["last_attempt_at"], "2026-12-27T03:00:00+00:00")
+        self.assertEqual(second["result"], "ok")
+
+        mod.main()
+        third = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(third["data_at"], first["data_at"])
+        self.assertEqual(third["last_applied_at"], "2026-12-27T05:00:02+00:00")
+
+    def test_bundled_fallback_has_no_data_date(self):
+        mod, data = self.load_loader()
+        mod.FALLBACK.write_text("\n".join(zone_lines("172")) + "\n")
+        stamps = iter(["2026-12-27T01:00:00+00:00", "2026-12-27T01:00:02+00:00"])
+        mod.timestamp = lambda: next(stamps)
+        mod.run = FakeLoaderCommands(curl_ok=False).run
+        mod.main()
+        status = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(status["result"], "ok")
+        self.assertEqual(status["source"], "bundled")
+        self.assertEqual(status["loaded_prefixes"], 1024)
+        self.assertIsNone(status["data_at"])
+        self.assertIsNotNone(status["last_applied_at"])
+
+    def test_errors_keep_last_success_and_safe_error_code(self):
+        mod, data = self.load_loader()
+        stamps = iter([
+            "2026-12-27T01:00:00+00:00", "2026-12-27T01:00:01+00:00", "2026-12-27T01:00:02+00:00",
+            "2026-12-27T02:00:00+00:00", "2026-12-27T03:00:00+00:00", "2026-12-27T04:00:00+00:00",
+            "2026-12-27T05:00:00+00:00",
+        ])
+        mod.timestamp = lambda: next(stamps)
+        mod.run = FakeLoaderCommands().run
+        mod.main()
+        success = json.loads((data / "ru-split-status.json").read_text())
+
+        mod.run = FakeLoaderCommands(curl_ok=False, apply=False).run
+        with self.assertRaises(SystemExit):
+            mod.main()
+        failed_apply = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(failed_apply["result"], "error")
+        self.assertEqual(failed_apply["last_error"], "nft_apply_failed")
+        self.assertEqual(failed_apply["last_attempt_at"], "2026-12-27T02:00:00+00:00")
+        for key in ("last_applied_at", "data_at", "source", "loaded_prefixes"):
+            self.assertEqual(failed_apply[key], success[key], key)
+
+        mod.run = FakeLoaderCommands(table=False).run
+        with self.assertRaises(SystemExit):
+            mod.main()
+        missing_table = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(missing_table["last_error"], "nft_table_unavailable")
+        self.assertEqual(missing_table["last_applied_at"], success["last_applied_at"])
+
+        mod.ZONE.unlink()
+        mod.run = FakeLoaderCommands(curl_ok=False).run
+        with self.assertRaises(SystemExit):
+            mod.main()
+        unavailable = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(unavailable["last_error"], "list_unavailable")
+        self.assertEqual(unavailable["loaded_prefixes"], success["loaded_prefixes"])
+
+    def test_actuator_declares_ru_mark_for_gate_and_launch_routing(self):
+        render_dir, _ = self.render("managed")
+        actuator = json.loads(self.read(render_dir, "rivendell", "/etc/avari-server-gate/cascade-actuator.json"))
+        self.assertEqual(actuator["awg"]["ru_mark"], 81)
+        routing = self.read(render_dir, "rivendell", "/usr/local/sbin/avari-routing-setup")
+        self.assertIn("ip -4 rule add fwmark 0x51 lookup main pref 2198", routing)
+        nft = self.read(render_dir, "rivendell", "/etc/avari-cascade/cascade-nftables.conf")
+        self.assertIn("ip saddr 10.66.66.128/25 ip daddr @ru_nets meta mark set 0x51 accept", nft)
 
 
 if __name__ == "__main__":

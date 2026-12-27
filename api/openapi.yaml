@@ -1956,6 +1956,45 @@ components:
         at:
           type: string
           format: date-time
+    AWGSplitStatus:
+      type: object
+      required: [state, sets_state, checked_at, route_state]
+      properties:
+        state:
+          type: string
+          enum: [unknown, missing, stale, degraded, ok]
+        sets_state:
+          type: string
+          enum: [unknown, missing, ok]
+        checked_at:
+          type: string
+          format: date-time
+        last_attempt_at:
+          type: string
+          format: date-time
+        last_applied_at:
+          type: string
+          format: date-time
+        data_at:
+          type: string
+          format: date-time
+          description: Acquisition time of the currently applied list, when known.
+        source:
+          type: string
+          enum: [ipdeny, bundled, cache]
+        loaded_prefixes:
+          type: integer
+          minimum: 1
+          description: Prefix count of the last successful load before nftables interval merging.
+        last_error:
+          type: string
+          enum: [list_unavailable, nft_table_unavailable, nft_apply_failed, io_failed]
+        route_state:
+          type: string
+          enum: [unknown, ok, drift]
+        route_checked_at:
+          type: string
+          format: date-time
     Cascade:
       type: object
       required: [protocol, version, exits, phase, health_policy, split_policy, exit_health, updated_at]
@@ -1984,6 +2023,9 @@ components:
           $ref: '#/components/schemas/CascadeHealthPolicy'
         split_policy:
           $ref: '#/components/schemas/CascadeSplitPolicy'
+        split_status:
+          description: Entry runtime observation, returned for AWG by GET /v1/cascades.
+          $ref: '#/components/schemas/AWGSplitStatus'
         exit_health:
           type: array
           items:

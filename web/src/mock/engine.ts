@@ -4,6 +4,8 @@ import type {
   AuditEvent,
   AvailabilityReason,
   AvailabilityResponse,
+  AWGEntrySplitView,
+  AWGSplitStatus,
   BootstrapProvisioning,
   CascadeAvailability,
   CascadeProtocolView,
@@ -3750,6 +3752,40 @@ export class MockControlPlane {
     });
   }
 
+  private splitEntriesForAdmin(): AWGEntrySplitView[] {
+    const nowIso = this.iso();
+    const entries = this.state.nodes.filter(
+      (n) => n.enabled && this.nodeCap(n, 'awg')?.cascade_entry === true,
+    );
+    return entries.map((node) => {
+      const split_enabled = this.nodeCap(node, 'awg')?.split_enabled === true;
+      if (!this.state.gate_reachable) {
+        return {
+          node_id: node.node_id,
+          split_enabled,
+          split_status: { state: 'unknown', sets_state: 'unknown', route_state: 'unknown' },
+        };
+      }
+      const custom = this.state.split_statuses?.[node.node_id];
+      if (custom) {
+        return { node_id: node.node_id, split_enabled, split_status: { ...custom } };
+      }
+      const split_status: AWGSplitStatus = {
+        state: 'ok',
+        sets_state: 'ok',
+        checked_at: nowIso,
+        last_attempt_at: nowIso,
+        last_applied_at: nowIso,
+        data_at: nowIso,
+        source: 'ipdeny',
+        loaded_prefixes: 18432,
+        route_state: 'ok',
+        route_checked_at: nowIso,
+      };
+      return { node_id: node.node_id, split_enabled, split_status };
+    });
+  }
+
   private handleAdminGetCascades(req: MockRequest): MockResponse {
     const guard = this.adminGuard(req);
     if (!guard.ok) return guard.response;
@@ -3775,6 +3811,7 @@ export class MockControlPlane {
           cooldown_seconds: 60,
           auto_failback: false,
         },
+        ...(pa.protocol === 'awg' ? { split_entries: this.splitEntriesForAdmin() } : {}),
         last_checked: this.state.gate_reachable ? cascade.last_checked : null,
       };
     });

@@ -5060,6 +5060,55 @@ components:
         auto_failback:
           type: boolean
           enum: [false]
+    AWGSplitStatus:
+      type: object
+      required: [state, sets_state, route_state]
+      properties:
+        state:
+          type: string
+          enum: [unknown, missing, stale, degraded, ok]
+        sets_state:
+          type: string
+          enum: [unknown, missing, ok]
+        checked_at:
+          type: string
+          format: date-time
+        last_attempt_at:
+          type: string
+          format: date-time
+        last_applied_at:
+          type: string
+          format: date-time
+        data_at:
+          type: string
+          format: date-time
+          description: Время получения применённого списка, если известно.
+        source:
+          type: string
+          enum: [ipdeny, bundled, cache]
+        loaded_prefixes:
+          type: integer
+          minimum: 1
+          description: Число загруженных префиксов до объединения интервалов в nftables.
+        last_error:
+          type: string
+          enum: [list_unavailable, nft_table_unavailable, nft_apply_failed, io_failed]
+        route_state:
+          type: string
+          enum: [unknown, ok, drift]
+        route_checked_at:
+          type: string
+          format: date-time
+    AWGEntrySplitView:
+      type: object
+      required: [node_id, split_enabled, split_status]
+      properties:
+        node_id:
+          type: string
+        split_enabled:
+          type: boolean
+        split_status:
+          $ref: '#/components/schemas/AWGSplitStatus'
     CascadeProtocolView:
       type: object
       required: [protocol, gate_state, revision, available, degraded, entry_nodes, exit_pool, active_exit, failover_policy]
@@ -5093,6 +5142,11 @@ components:
             - type: 'null'
         failover_policy:
           $ref: '#/components/schemas/FailoverPolicyDisplay'
+        split_entries:
+          type: array
+          description: Настройка split и последнее доступное наблюдение по каждому AWG Entry.
+          items:
+            $ref: '#/components/schemas/AWGEntrySplitView'
         last_checked:
           type: [string, 'null']
           format: date-time
