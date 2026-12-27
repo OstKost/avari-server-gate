@@ -60,6 +60,8 @@
 - [`adr/`](adr/) — архитектурные решения. Статус указан в самом ADR.
 - [`plans/billing.md`](plans/billing.md) — биллинг «Лимит» (Ł / LMT): дневные списания, настраиваемая формула/наценка/реквизиты, учёт трафика, API и UI.
 - [`plans/qeli-trusttunnel.md`](plans/qeli-trusttunnel.md) — план добавления Qeli и TrustTunnel: только Direct; Cascade с фильтрацией не входит в первый этап.
+- [`plans/awg-p1.md`](plans/awg-p1.md) — план четырёх параллельных задач по профилям AWG, сохранности peer, восстановлению маршрутов и мониторингу RU split.
+- [`plans/awg-p2.md`](plans/awg-p2.md) — план модернизации AWG P2 (installer 6.8.0, MTU/MSS, режимы Cascade Split/Full); отчёт о выкатке — [`plans/awg-p2-report.md`](plans/awg-p2-report.md).
 - [`plans/awg-installer-resilience.md`](plans/awg-installer-resilience.md) — исторический план; реализация описана в [`awg-installer-resilience.md`](awg-installer-resilience.md).
 
 ## История и доказательства
