@@ -3,6 +3,7 @@ import { isApiError } from '../../api/errors';
 import type {
   CascadeOverviewResponse,
   CascadeProtocolView,
+  DiagnosticsStatusResponse,
   Node,
   NodeCapability,
   NodeCapabilityInput,
@@ -17,7 +18,18 @@ import { Badge, Btn, Chip, CountryFlag, Icon, Meter, NoticeBox, Sheet, countryNa
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { useOperationPolling } from '../../hooks/useOperation';
 import { formatDateTime } from '../../lib/format';
-import { blockTypeLabel, blockTypeTone, nodeEffectiveHealth } from '../../lib/diagnostics';
+import {
+  blockTypeLabel,
+  blockTypeTone,
+  diagnosticDegradedExplanation,
+  nodeEffectiveHealth,
+  probeOutcomeLabel,
+  probeOutcomeTone,
+  sensorBeaconClass,
+  sensorStatusLabel,
+  sensorStatusTone,
+  summarizeVantages,
+} from '../../lib/diagnostics';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import { useRouter } from '../../lib/router';
 
@@ -253,6 +265,83 @@ function ProtocolCascadeCard({
   );
 }
 
+function DiagnosticsSensorsCard({ status }: { status: DiagnosticsStatusResponse }) {
+  const probes = status.external_probes;
+  return (
+    <article className="card ad-diag" data-testid="diagnostics-sensors">
+      <div className="ad-diag__config">
+        <div className="row row--wrap" style={{ gap: 6 }}>
+          <Badge tone={status.enabled ? 'success' : 'neutral'} dot>
+            {status.enabled ? 'Диагностика включена' : 'Диагностика выключена'}
+          </Badge>
+          <Chip>config.yaml → diagnostics</Chip>
+          <Chip>интервал {status.interval_seconds}с</Chip>
+          <Chip>таймаут {status.timeout_ms}мс</Chip>
+          <Chip>stale {status.stale_after_seconds}с</Chip>
+          <Chip>TCP {status.tcp_ports.join(', ') || '—'}</Chip>
+        </div>
+        <span className="small muted">
+          Узлов с диагностикой: {status.nodes_with_diagnostics} / {status.total_nodes} · последний прогон{' '}
+          {formatDateTime(status.last_run_at, '—')}
+        </span>
+      </div>
+      <div className="ad-diag__points">
+        <div className="ad-diag-point" data-testid="diagnostics-control-point">
+          <span
+            className={status.control_point.status === 'ok' ? 'beacon beacon--green' : 'beacon beacon--amber'}
+            aria-hidden="true"
+          />
+          <div className="ad-diag-point__body">
+            <strong>
+              {status.control_point.id}{' '}
+              <span className="mono xs muted">· встроенная точка Control Plane</span>
+            </strong>
+            <span className="small muted">
+              TCP/TLS-пробы с CP · узлов: {status.control_point.nodes_checked}
+            </span>
+            <span className="mono xs muted">
+              последний ответ: {formatDateTime(status.control_point.last_checked_at, '—')}
+              {status.control_point.error_class ? ` · ${status.control_point.error_class}` : ''}
+            </span>
+          </div>
+          <Badge tone={status.control_point.status === 'ok' ? 'success' : 'neutral'} dot>
+            {status.control_point.status === 'ok' ? 'работает' : 'нет данных'}
+          </Badge>
+        </div>
+        {probes.map((probe) => (
+          <div key={probe.id} className="ad-diag-point" data-testid={`diagnostics-probe-${probe.id}`}>
+            <span className={sensorBeaconClass(probe.status)} aria-hidden="true" />
+            <div className="ad-diag-point__body">
+              <strong>
+                {probe.id}{' '}
+                <span className="mono xs muted">· {probe.vantage_kind === 'ru' ? 'РФ' : 'внешняя'}</span>
+              </strong>
+              <span className="small muted">
+                <code>{probe.host || '—'}</code> · {probe.url || 'URL не задан'} · таймаут {probe.timeout_ms}мс · узлов:{' '}
+                {probe.nodes_checked}
+              </span>
+              <span className="mono xs muted">
+                последний ответ: {formatDateTime(probe.last_ok_at, '—')}
+                {probe.last_checked_at ? ` · проверен ${formatDateTime(probe.last_checked_at, '—')}` : ''}
+                {probe.error_class ? ` · ошибка: ${probe.error_class}` : ''}
+              </span>
+            </div>
+            <Badge tone={sensorStatusTone(probe.status)} dot>
+              {sensorStatusLabel(probe.status)}
+            </Badge>
+          </div>
+        ))}
+        {probes.length === 0 && (
+          <NoticeBox tone="warning" title="Внешние сенсоры не настроены" icon="alert">
+            Добавьте <code>diagnostics.external_probes</code> в config.yaml: без внешней точки сбой виден только с control, и
+            узел остаётся degraded (нужна внешняя точка).
+          </NoticeBox>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export function AdminInfraPage() {
   const { api } = useAuth();
   const { path } = useRouter();
@@ -260,6 +349,7 @@ export function AdminInfraPage() {
   const switchOp = useOperationPolling(api);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [cascades, setCascades] = useState<CascadeOverviewResponse | null>(null);
+  const [diagStatus, setDiagStatus] = useState<DiagnosticsStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -283,10 +373,15 @@ export function AdminInfraPage() {
   const load = useCallback(async () => {
     setRefreshing(true);
     setLoadError(null);
-    const [nodesRes, cascadesRes] = await Promise.allSettled([api.adminListNodes(), api.adminGetCascades()]);
+    const [nodesRes, cascadesRes, diagRes] = await Promise.allSettled([
+      api.adminListNodes(),
+      api.adminGetCascades(),
+      api.adminGetDiagnosticsStatus(),
+    ]);
     if (nodesRes.status === 'fulfilled') setNodes(nodesRes.value.items);
     if (cascadesRes.status === 'fulfilled') setCascades(cascadesRes.value);
-    const err = [nodesRes, cascadesRes].find((r) => r.status === 'rejected');
+    if (diagRes.status === 'fulfilled') setDiagStatus(diagRes.value);
+    const err = [nodesRes, cascadesRes, diagRes].find((r) => r.status === 'rejected');
     if (err && err.status === 'rejected') setLoadError(err.reason);
     setLoading(false);
     setRefreshing(false);
@@ -456,6 +551,17 @@ export function AdminInfraPage() {
         <>
           <div className="ad-section-head">
             <h2>
+              Диагностика и сенсоры <span className="count count--soft">{diagStatus?.external_probes.length ?? 0}</span>
+            </h2>
+            <span className="small muted">config.yaml → diagnostics · control-точка и внешние probe-сенсоры</span>
+          </div>
+          {diagStatus ? (
+            <DiagnosticsSensorsCard status={diagStatus} />
+          ) : (
+            <EmptyState>Нет данных о диагностике и сенсорах.</EmptyState>
+          )}
+          <div className="ad-section-head">
+            <h2>
               Узлы <span className="count count--soft">{nodes.length}</span>
             </h2>
             <span className="small muted">Клиентские ключи не показываются · адреса скрыты</span>
@@ -602,6 +708,22 @@ export function AdminInfraPage() {
                         </div>
                       </>
                     )}
+                    {node.diagnostics && (() => {
+                      const vantages = summarizeVantages(node.diagnostics.checks);
+                      const hint = diagnosticDegradedExplanation(node.diagnostics);
+                      return (
+                        <div className="ad-node__diagnostics" data-testid={`node-vantage-${node.slug}`}>
+                          <div className="ad-node__vantages">
+                            {vantages.map((v) => (
+                              <Badge key={v.kind} tone={v.outcome ? probeOutcomeTone(v.outcome) : 'neutral'} dot={!!v.outcome}>
+                                {v.label}: {v.outcome ? probeOutcomeLabel(v.outcome) : 'нет данных'}
+                              </Badge>
+                            ))}
+                          </div>
+                          {hint && <p className="ad-node__diag-hint">{hint}</p>}
+                        </div>
+                      );
+                    })()}
                     <div className="ad-node__foot">
                       <span className="ad-node__checked" title={node.diagnostics?.summary || undefined}>
                         проверен {formatDateTime(node.diagnostics?.checked_at ?? node.health.last_checked, 'нет данных')}

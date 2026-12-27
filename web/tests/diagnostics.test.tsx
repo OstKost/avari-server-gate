@@ -32,6 +32,80 @@ describe('server availability diagnostics', () => {
     expect(isengardTip.textContent).not.toMatch(/ТСПУ|DPI|блокировк|tspu/i);
   });
 
+  it('shows diagnostics & sensor status and per-vantage contributions on the nodes page', async () => {
+    const h = setupHarness();
+    const nowIso = new Date().toISOString();
+    h.engine.setNodeDiagnostics('narsil', {
+      verdict: 'degraded',
+      block_type: 'unknown',
+      summary: 'TCP-порт недоступен только с одной точки проверки; нужна внешняя точка для классификации',
+      confidence: 'low',
+      checked_at: nowIso,
+      stale: false,
+      effective_health: 'healthy',
+      checks: [
+        { vantage: 'control', vantage_kind: 'control', layer: 'tcp', target: 'narsil.example.invalid:28443', outcome: 'timeout', latency_ms: 1500, checked_at: nowIso },
+        { vantage: 'control', vantage_kind: 'control', layer: 'gate', target: 'narsil.example.invalid', outcome: 'ok', latency_ms: 0, checked_at: nowIso },
+      ],
+    });
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/nodes');
+
+    const sensors = await screen.findByTestId('diagnostics-sensors');
+    expect(within(sensors).getByText('Диагностика включена')).toBeInTheDocument();
+    expect(within(sensors).getByText('config.yaml → diagnostics')).toBeInTheDocument();
+    expect(within(sensors).getByText('интервал 120с')).toBeInTheDocument();
+    expect(within(sensors).getByTestId('diagnostics-control-point')).toHaveTextContent('работает');
+    const ru = within(sensors).getByTestId('diagnostics-probe-ru-mts');
+    expect(ru).toHaveTextContent('ru-mts');
+    expect(ru).toHaveTextContent('РФ');
+    expect(ru).toHaveTextContent('работает');
+    expect(ru).toHaveTextContent('последний ответ');
+    const global = within(sensors).getByTestId('diagnostics-probe-global-fra');
+    expect(global).toHaveTextContent('global-fra');
+    expect(global).toHaveTextContent('работает');
+
+    const narsil = await screen.findByTestId('node-narsil');
+    const vantage = within(narsil).getByTestId('node-vantage-narsil');
+    expect(vantage).toHaveTextContent('Контроль: Таймаут');
+    expect(vantage).toHaveTextContent('РФ: нет данных');
+    expect(vantage).toHaveTextContent('Внешняя: нет данных');
+    expect(vantage).toHaveTextContent('Нужна внешняя точка');
+
+    const isengard = screen.getByTestId('node-isengard');
+    expect(within(isengard).getByTestId('node-vantage-isengard')).toHaveTextContent('РФ: Таймаут');
+    expect(within(isengard).getByTestId('node-vantage-isengard')).toHaveTextContent('Внешняя: OK');
+  });
+
+  it('shows a sensor error state with error_class on the nodes page', async () => {
+    const h = setupHarness();
+    const later = new Date(Date.now() + 60_000).toISOString();
+    h.engine.setNodeDiagnostics('mirkwood', {
+      verdict: 'available',
+      block_type: 'none',
+      summary: 'Узел доступен с точек проверки, Gate отвечает',
+      confidence: 'high',
+      checked_at: later,
+      stale: false,
+      effective_health: 'healthy',
+      checks: [
+        { vantage: 'control', vantage_kind: 'control', layer: 'tcp', target: 'mirkwood.example.invalid:28443', outcome: 'ok', latency_ms: 20, checked_at: later },
+        { vantage: 'ru-mts', vantage_kind: 'ru', layer: 'tcp', target: 'mirkwood.example.invalid:28443', outcome: 'ok', latency_ms: 25, checked_at: later },
+        { vantage: 'global-fra', vantage_kind: 'global', layer: 'sensor', target: 'https://global-probe.example.invalid/probe', outcome: 'error', error_class: 'sensor_timeout', checked_at: later },
+      ],
+    });
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/nodes');
+
+    const sensors = await screen.findByTestId('diagnostics-sensors');
+    const global = within(sensors).getByTestId('diagnostics-probe-global-fra');
+    expect(global).toHaveTextContent('ошибка');
+    expect(global).toHaveTextContent('sensor_timeout');
+    expect(global.querySelector('.beacon--red')).not.toBeNull();
+    const ru = within(sensors).getByTestId('diagnostics-probe-ru-mts');
+    expect(ru.querySelector('.beacon--green')).not.toBeNull();
+  });
+
   it('shows detailed admin diagnostics, probe table, history and supports manual recheck', async () => {
     const user = userEvent.setup();
     const h = setupHarness();

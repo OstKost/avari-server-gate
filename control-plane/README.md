@@ -165,8 +165,10 @@ avari-control-plane init --config /etc/avari-control-plane/config.yaml
 - Profiles: `GET/POST /v1/profiles`, `GET /v1/profiles/{id}`, `POST .../rotate|revoke|secret`,
   `GET /v1/operations/{id}`.
 - Admin: registrations list/approve/reject/bootstrap; users list/get/patch/reset-code/revoke-sessions;
-  profiles list; nodes list/get/patch/capabilities; nodes diagnostics `GET /v1/admin/nodes/{id}/diagnostics`
-  и ручной recheck `POST /v1/admin/nodes/{id}/diagnostics/recheck` (детально — `docs/DIAGNOSTICS.md`);
+  profiles list; nodes list/get/patch/capabilities; nodes diagnostics `GET /v1/admin/nodes/{id}/diagnostics`,
+  ручной recheck `POST /v1/admin/nodes/{id}/diagnostics/recheck` и состояние сенсоров
+  `GET /v1/admin/diagnostics` (детально — `docs/DIAGNOSTICS.md`; внешний сенсор —
+  `cmd/avari-probe-sensor`);
   cascades overview/switch; operations; audit.
 - Диагностика недоступности: `block_type` (`ip|dpi|tspu|service|none`) и история проб только
   для админов; пользовательские `/v1/availability` и `/v1/public/topology` отдают только итоговый

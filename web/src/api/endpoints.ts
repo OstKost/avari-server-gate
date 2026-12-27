@@ -21,6 +21,7 @@ import type {
   CascadeSwitchResponse,
   CreateProfileRequest,
   CreateProfileResponse,
+  DiagnosticsStatusResponse,
   LoginRequest,
   MCPAction,
   MCPActionListResponse,
@@ -512,6 +513,12 @@ export class Api {
         method: 'POST',
         idempotency: false,
       })
+      .then((r) => r.data);
+  }
+
+  adminGetDiagnosticsStatus(): Promise<DiagnosticsStatusResponse> {
+    return this.http
+      .request<DiagnosticsStatusResponse>('/v1/admin/diagnostics', { idempotency: false })
       .then((r) => r.data);
   }
 

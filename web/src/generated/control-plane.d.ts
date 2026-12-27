@@ -1152,6 +1152,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Состояние диагностики и внешних probe-сенсоров (только админ)
+         * @description Конфигурация диагностики из `config.yaml` (`enabled`, интервал, таймаут,
+         *     TCP-порты), состояние встроенной control-точки и список настроенных
+         *     `external_probes` с агрегированным статусом по последним снимкам диагностики
+         *     узлов (`ok`/`error`/`unknown`, последний ответ сенсора, `error_class`).
+         *     Токены и пути `token_file` не возвращаются; URL очищается от userinfo, query
+         *     и fragment. Доступно только администратору.
+         */
+        get: operations["adminGetDiagnosticsStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/nodes/{node_id}/capabilities": {
         parameters: {
             query?: never;
@@ -2230,6 +2255,86 @@ export interface components {
             node_id: string;
             diagnostic: components["schemas"]["NodeDiagnostic"];
             history: components["schemas"]["NodeDiagnostic"][];
+        };
+        DiagnosticsTLSProbe: {
+            /** @example hy2 */
+            protocol?: string;
+            /** @example 28443 */
+            port: number;
+        };
+        DiagnosticsControlPoint: {
+            /** @example control */
+            id: string;
+            /** @enum {string} */
+            vantage_kind: "control";
+            /**
+             * @description Состояние встроенной контрольной точки Control Plane по последним
+             *     снимкам диагностики узлов (`ok` — пробы выполняются, `unknown` — данных нет).
+             * @enum {string}
+             */
+            status: "ok" | "error" | "unknown";
+            /** Format: date-time */
+            last_checked_at?: string | null;
+            error_class: string | null;
+            nodes_checked: number;
+        };
+        DiagnosticsExternalProbe: {
+            /** @example ru-mirkwood */
+            id: string;
+            /** @enum {string} */
+            vantage_kind: "ru" | "global";
+            /**
+             * @description URL сенсора без userinfo, query и fragment (без секретов).
+             * @example https://probe.example.invalid/probe
+             */
+            url: string;
+            /** @example probe.example.invalid */
+            host: string;
+            /** @example 2000 */
+            timeout_ms: number;
+            /**
+             * @description `ok` — сенсор отвечал проверками в последнем снимке; `error` — последний
+             *     вызов завершился ошибкой сенсора (`layer=sensor`, `outcome=error`);
+             *     `unknown` — проверок через этот сенсор ещё не было.
+             * @enum {string}
+             */
+            status: "ok" | "error" | "unknown";
+            working: boolean;
+            /** Format: date-time */
+            last_checked_at: string | null;
+            /**
+             * Format: date-time
+             * @description Последний раз, когда сенсор ответил проверками (даже если узел недоступен).
+             */
+            last_ok_at: string | null;
+            /** Format: date-time */
+            last_error_at: string | null;
+            /**
+             * @description Класс последней ошибки сенсора: `sensor_timeout`, `sensor_refused`,
+             *     `token_unavailable`, `sensor_http_401`, `sensor_http_500`,
+             *     `sensor_bad_response`, `sensor_empty` и т.п.
+             * @example sensor_timeout
+             */
+            error_class: string | null;
+            /** @description Число узлов, в последних снимках которых есть результат этого сенсора. */
+            nodes_checked: number;
+        };
+        DiagnosticsStatusResponse: {
+            enabled: boolean;
+            interval_seconds: number;
+            timeout_ms: number;
+            stale_after_seconds: number;
+            notify_cooldown_minutes: number;
+            tcp_ports: number[];
+            tls_probes: components["schemas"]["DiagnosticsTLSProbe"][];
+            control_point: components["schemas"]["DiagnosticsControlPoint"];
+            external_probes: components["schemas"]["DiagnosticsExternalProbe"][];
+            nodes_with_diagnostics: number;
+            total_nodes: number;
+            /** Format: date-time */
+            last_run_at: string | null;
+            /** Format: date-time */
+            generated_at: string;
         };
         DirectAvailability: {
             available: boolean;
@@ -4952,6 +5057,28 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    adminGetDiagnosticsStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Состояние диагностики и сенсоров */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticsStatusResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     adminPutNodeCapabilities: {

@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"avari-control-plane/internal/store"
@@ -84,7 +85,8 @@ func (s *DB) InsertNodeDiagnosticRun(ctx context.Context, r *store.NodeDiagnosti
 func (s *DB) GetNodeDiagnosticNotifyState(ctx context.Context, nodeID string) (*store.NodeDiagnosticNotifyState, error) {
 	var st store.NodeDiagnosticNotifyState
 	var notified int
-	var lastNotified, updated string
+	var lastNotified sql.NullString
+	var updated string
 	err := s.q().QueryRowContext(ctx, `SELECT node_id, state, block_type, notified_down, last_notified_at, updated_at
 		FROM node_diagnostic_notify_state WHERE node_id=?`, nodeID).
 		Scan(&st.NodeID, &st.State, &st.BlockType, &notified, &lastNotified, &updated)
@@ -92,7 +94,9 @@ func (s *DB) GetNodeDiagnosticNotifyState(ctx context.Context, nodeID string) (*
 		return nil, mapErr(err)
 	}
 	st.NotifiedDown = notified == 1
-	st.LastNotifiedAt = parseOptTime(lastNotified)
+	if lastNotified.Valid {
+		st.LastNotifiedAt = parseOptTime(lastNotified.String)
+	}
 	st.UpdatedAt = parseTime(updated)
 	return &st, nil
 }

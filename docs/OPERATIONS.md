@@ -11,6 +11,7 @@
 | `avari-server-gate` | на управляемом узле | `127.0.0.1:9081` | Gate management API и TUI-бэкенд |
 | Hysteria 2 HTTP auth | на узле с Hysteria | `127.0.0.1:8081` по умолчанию | Loopback auth-endpoint Gate для Hysteria 2 |
 | `avari-control-plane` | на Moria/центральном узле | `127.0.0.1:8099` за nginx TLS | Control Plane API |
+| `avari-probe-sensor` | на узле-сенсоре (внешняя/RU точка) | `127.0.0.1:9100` за nginx `POST /probe` | Внешние TCP-пробы для диагностики CP |
 | `avari-server-gate-mcp` | рядом с CP, опционально | `127.0.0.1:9082` по умолчанию | MCP-шлюз за nginx `/mcp` |
 | `avari-bot` | узел с доступом к Telegram | исходящий HTTPS | Telegram-бот, локальный API не слушает |
 
@@ -26,6 +27,10 @@ make package          # linux/amd64 tar.gz + systemd unit
 
 # Control Plane
 cd control-plane && go test ./... && go vet ./...
+
+# Внешний probe-сенсор (корневой модуль)
+go test ./internal/probesensor ./cmd/avari-probe-sensor
+go vet ./internal/probesensor ./cmd/avari-probe-sensor
 
 # MCP-шлюз
 cd mcp && go test ./... && go vet ./...
@@ -58,7 +63,8 @@ python3 scripts/check_docs.py
 | Конфиг системного cascade actuator | `/etc/avari-server-gate/cascade-actuator.json`, `0600`, без секретов |
 | Состояние установки AWG | `/var/lib/avari-server-gate/awg-install-state.json`, `0600` |
 | Конфиг `mita` | `/etc/mita/server_config.json` и авторитетный `/etc/mita/server.conf.pb` |
-| Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key` — `0600`; токены внешних probe-сенсоров — отдельные файлы `0600` (`diagnostics.external_probes[].token_file`) |
+| Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key` — `0600`; токены внешних probe-сенсоров — отдельные файлы `0600` в `/etc/avari-control-plane/probes/` (`diagnostics.external_probes[].token_file`) |
+| Сенсор | бинарь `/usr/local/bin/avari-probe-sensor`, unit `avari-probe-sensor.service`, токен `/etc/avari-probe-sensor/token` (`0600`); наружу — только nginx `location = /probe` |
 | База CP | `/var/lib/avari-control-plane/cp.db` (SQLite WAL) |
 | MCP-шлюз | своего состояния и секретов не хранит |
 
@@ -82,7 +88,8 @@ python3 scripts/check_docs.py
 | Control Plane | `/healthz` (liveness), `/readyz` (проверка БД); health-loop и состояние узлов видны в админ-API |
 | MCP | запрос `POST /mcp` без токена → 401; `/agent/v1/*` снаружи → 404 |
 | Доступность профиля | `GET /v1/profiles/{id}` / availability в CP; не путать `active` профиля с доступностью узла |
-| Диагностика блокировки узла | Админка `GET /v1/admin/nodes/{id}/diagnostics`, ручной recheck `POST .../diagnostics/recheck`; типы `ip`/`dpi`/`tspu`/`service`; пользователи видят только итоговый `health`. Настройка точек — `diagnostics` в `config.yaml`, подробности — [`DIAGNOSTICS.md`](DIAGNOSTICS.md) |
+| Диагностика блокировки узла | Админка `GET /v1/admin/nodes/{id}/diagnostics`, ручной recheck `POST .../diagnostics/recheck`, состояние сенсоров `GET /v1/admin/diagnostics`; типы `ip`/`dpi`/`tspu`/`service`; пользователи видят только итоговый `health`. Настройка точек — `diagnostics` в `config.yaml`, блок «Диагностика и сенсоры» на странице «Узлы и каскады»; подробности и установка сенсора — [`DIAGNOSTICS.md`](DIAGNOSTICS.md) |
+| Внешний probe-сенсор | На узле: `systemctl is-active avari-probe-sensor`, локально `curl http://127.0.0.1:9100/healthz`; через nginx `POST /probe` без токена → 401, с токеном из файла → 200 `{"checks":...}`; в CP — `GET /v1/admin/diagnostics` (`status=ok`, `last_ok_at`, `error_class`) |
 
 `systemctl is-active` недостаточен: сервис может быть запущен со старым конфигом или не принимать клиентов. Для новых протоколов критерий готовности должен включать реальную проверку, а не только флаг установки.
 
