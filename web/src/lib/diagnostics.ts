@@ -1,10 +1,12 @@
-import type { Node, NodeDiagnostic, ProbeCheck } from '../api/types';
+import type { DiagnosticsExternalProbe, Node, NodeDiagnostic, ProbeCheck } from '../api/types';
 import type { Tone } from '../ds/ui';
 
 export type NodeHealthState = Node['health']['state'];
 export type DiagnosticBlockType = NodeDiagnostic['block_type'];
 export type ProbeOutcome = ProbeCheck['outcome'];
 export type ProbeLayer = ProbeCheck['layer'];
+export type VantageKind = ProbeCheck['vantage_kind'];
+export type SensorStatus = DiagnosticsExternalProbe['status'];
 
 /** Итоговый статус доступности для пользователя (без деталей блокировки). */
 export function nodeEffectiveHealth(node: Pick<Node, 'health' | 'diagnostics'>): NodeHealthState {
@@ -163,5 +165,84 @@ export function probeOutcomeTone(outcome: ProbeOutcome): Tone {
       return 'warning';
     default:
       return 'neutral';
+  }
+}
+
+const OUTCOME_SEVERITY: Record<ProbeOutcome, number> = {
+  ok: 0,
+  refused: 1,
+  reset: 2,
+  timeout: 3,
+  blocked: 4,
+  error: 5,
+};
+
+export interface VantageSummary {
+  kind: VantageKind;
+  label: string;
+  outcome: ProbeOutcome | null;
+  count: number;
+}
+
+/** Агрегирует сырые checks по точкам наблюдения (control/ru/global). */
+export function summarizeVantages(checks: ProbeCheck[] | undefined | null): VantageSummary[] {
+  const list = checks ?? [];
+  const kinds: VantageKind[] = ['control', 'ru', 'global'];
+  return kinds.map((kind) => {
+    const rows = list.filter((c) => c.vantage_kind === kind);
+    let outcome: ProbeOutcome | null = null;
+    for (const row of rows) {
+      if (outcome === null || OUTCOME_SEVERITY[row.outcome] > OUTCOME_SEVERITY[outcome]) {
+        outcome = row.outcome;
+      }
+    }
+    return { kind, label: vantageKindLabel(kind), outcome, count: rows.length };
+  });
+}
+
+/** Объясняет degraded/unknown-вердикт: чаще всего не хватает внешней точки. */
+export function diagnosticDegradedExplanation(diagnostic: NodeDiagnostic | undefined | null): string | null {
+  if (!diagnostic) return null;
+  if (diagnostic.verdict === 'degraded' || diagnostic.block_type === 'unknown') {
+    const present = summarizeVantages(diagnostic.checks).filter((v) => v.count > 0);
+    if (present.length === 0) return 'Проверка ещё не запускалась — нет данных с точек наблюдения.';
+    if (present.length < 2) {
+      return 'Нужна внешняя точка: доступна только одна точка проверки, поэтому сбой нельзя классифицировать как ТСПУ или IP-блокировку.';
+    }
+    return diagnostic.summary || 'Частичные сбои без однозначной картины — нужна ручная проверка.';
+  }
+  return null;
+}
+
+export function sensorStatusLabel(status: SensorStatus | undefined | null): string {
+  switch (status) {
+    case 'ok':
+      return 'работает';
+    case 'error':
+      return 'ошибка';
+    default:
+      return 'нет данных';
+  }
+}
+
+export function sensorStatusTone(status: SensorStatus | undefined | null): Tone {
+  switch (status) {
+    case 'ok':
+      return 'success';
+    case 'error':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
+
+export function sensorBeaconClass(status: SensorStatus | undefined | null): string {
+  switch (status) {
+    case 'ok':
+      return 'beacon beacon--green';
+    case 'error':
+      return 'beacon beacon--red';
+    default:
+      return 'beacon beacon--amber';
   }
 }

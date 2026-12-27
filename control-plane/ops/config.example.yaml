@@ -96,15 +96,19 @@ diagnostics:
   tcp_ports: [28443]
   tls_probes: []
   external_probes: []
-  # Пример внешних сенсоров (контракт — docs/DIAGNOSTICS.md):
-  # - id: ru-mts
+  # Пример внешних сенсоров (контракт — docs/DIAGNOSTICS.md). Сенсор
+  # avari-probe-sensor ставится на узле вне РФ (global) и в РФ (ru) и
+  # публикуется существующим nginx HTTPS vhost по POST /probe:
+  # - id: ru-node
   #   vantage_kind: ru
-  #   url: http://127.0.0.1:9100/probe
+  #   url: https://ru-sensor.example.invalid/probe
   #   token_file: /etc/avari-control-plane/probes/ru.token
-  # - id: global-fra
+  #   timeout_ms: 2000
+  # - id: global-node
   #   vantage_kind: global
-  #   url: http://127.0.0.1:9101/probe
+  #   url: https://global-sensor.example.invalid/probe
   #   token_file: /etc/avari-control-plane/probes/global.token
+  #   timeout_ms: 2000
 
 worker:
   poll_interval_ms: 500

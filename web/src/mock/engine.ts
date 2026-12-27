@@ -11,10 +11,12 @@ import type {
   ExitPoolState,
   ExitState,
   ErrorCode,
+  DiagnosticsStatusResponse,
   Node,
   NodeCapability,
   NodeDiagnostic,
   NodeDisplay,
+  ProbeCheck,
   Operation,
   Profile,
   ProfileStatus,
@@ -443,6 +445,7 @@ export class MockControlPlane {
       // Admin: profiles / nodes / cascades / ops / audit
       if (method === 'GET' && path === '/v1/admin/profiles') return this.handleAdminListProfiles(req, ctx);
       if (method === 'GET' && path === '/v1/admin/nodes') return this.handleAdminListNodes(req);
+      if (method === 'GET' && path === '/v1/admin/diagnostics') return this.handleAdminGetDiagnosticsStatus(req);
       m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/diagnostics\/recheck$/);
       if (method === 'POST' && m) return this.handleAdminRecheckNodeDiagnostics(req, ctx, decodeURIComponent(m[1]!));
       m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/diagnostics$/);
@@ -3493,6 +3496,78 @@ export class MockControlPlane {
     const guard = this.adminGuard(req);
     if (!guard.ok) return guard.response;
     return this.json(200, { items: this.state.nodes.map((n) => this.publicNode(n)), next_cursor: null });
+  }
+
+  private handleAdminGetDiagnosticsStatus(req: MockRequest): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const probeConfigs = [
+      { id: 'ru-mts', vantage_kind: 'ru' as const, url: 'https://ru-probe.example.invalid/probe', host: 'ru-probe.example.invalid', timeout_ms: 2000 },
+      { id: 'global-fra', vantage_kind: 'global' as const, url: 'https://global-probe.example.invalid/probe', host: 'global-probe.example.invalid', timeout_ms: 2000 },
+    ];
+    const diags = this.state.nodes
+      .map((n) => this.nodeDiagnostic(n))
+      .filter((d) => !!d.checked_at);
+    const controlChecks: ProbeCheck[] = [];
+    const probeChecks = new Map<string, ProbeCheck[]>();
+    for (const probe of probeConfigs) probeChecks.set(probe.id, []);
+    for (const d of diags) {
+      for (const c of d.checks ?? []) {
+        if (c.vantage_kind === 'control' && (c.layer === 'tcp' || c.layer === 'tls' || c.layer === 'protocol')) {
+          controlChecks.push(c);
+        }
+        const list = probeChecks.get(c.vantage);
+        if (list) list.push(c);
+      }
+    }
+    const controlLast = controlChecks.map((c) => c.checked_at).sort().pop() ?? null;
+    const lastRun = diags.map((d) => d.checked_at).filter((v): v is string => !!v).sort().pop() ?? null;
+    const externalProbes: DiagnosticsStatusResponse['external_probes'] = probeConfigs.map((probe) => {
+      const checks = probeChecks.get(probe.id) ?? [];
+      const events = checks
+        .map((c) => ({
+          at: c.checked_at,
+          ok: !(c.layer === 'sensor' && c.outcome === 'error'),
+          errorClass: c.layer === 'sensor' && c.outcome === 'error' ? c.error_class ?? 'sensor_error' : null,
+        }))
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+      const last = events[events.length - 1];
+      const lastOK = [...events].reverse().find((e) => e.ok)?.at ?? null;
+      const lastError = [...events].reverse().find((e) => !e.ok)?.at ?? null;
+      return {
+        ...probe,
+        status: !last ? 'unknown' : last.ok ? 'ok' : 'error',
+        working: !!last && last.ok,
+        last_checked_at: last?.at ?? null,
+        last_ok_at: lastOK,
+        last_error_at: lastError,
+        error_class: last && !last.ok ? last.errorClass : null,
+        nodes_checked: this.state.nodes.filter((n) => (this.nodeDiagnostic(n).checks ?? []).some((c) => c.vantage === probe.id)).length,
+      };
+    });
+    const body: DiagnosticsStatusResponse = {
+      enabled: true,
+      interval_seconds: 120,
+      timeout_ms: 1500,
+      stale_after_seconds: 600,
+      notify_cooldown_minutes: 60,
+      tcp_ports: [28443],
+      tls_probes: [],
+      control_point: {
+        id: 'control',
+        vantage_kind: 'control',
+        status: controlChecks.length > 0 ? 'ok' : 'unknown',
+        last_checked_at: controlLast,
+        error_class: null,
+        nodes_checked: new Set(this.state.nodes.filter((n) => (this.nodeDiagnostic(n).checks ?? []).some((c) => c.vantage_kind === 'control' && (c.layer === 'tcp' || c.layer === 'tls' || c.layer === 'protocol'))).map((n) => n.node_id)).size,
+      },
+      external_probes: externalProbes,
+      nodes_with_diagnostics: diags.length,
+      total_nodes: this.state.nodes.length,
+      last_run_at: lastRun,
+      generated_at: this.iso(),
+    };
+    return this.json(200, body);
   }
 
   private handleAdminGetNode(req: MockRequest, ctx: { requestId: string }, nodeId: string): MockResponse {

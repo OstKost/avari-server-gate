@@ -537,6 +537,136 @@ func TestSingleControlFailureDoesNotNotify(t *testing.T) {
 	}
 }
 
+func TestAdminDiagnosticsStatusAndSensors(t *testing.T) {
+	e, user, admin := setupAvailabilityEnv(t)
+	e.cfg.Diagnostics.IntervalSeconds = 90
+	e.cfg.Diagnostics.TimeoutMS = 1200
+	tokenFile := filepath.Join(t.TempDir(), "ru.token")
+	if err := os.WriteFile(tokenFile, []byte("EXAMPLE_RU_TOKEN_0123456789\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.cfg.Diagnostics.ExternalProbes = []config.ExternalProbeConfig{
+		{ID: "ru-mts", VantageKind: "ru", URL: "https://user:pass@probe-ru.example.invalid/probe?token=SECRET123", TokenFile: tokenFile, TimeoutMS: 2000},
+		{ID: "global-fra", VantageKind: "global", URL: "https://probe-global.example.invalid/probe"},
+	}
+	// ru-mts responds with a real probe check (node timeout); global-fra itself fails.
+	prober := &fakeDiagnosticProber{checks: []ProbeCheck{
+		{Vantage: "control", VantageKind: "control", Layer: "tcp", Target: "192.0.2.10:28443", Outcome: "ok", CheckedAt: e.now},
+		{Vantage: "ru-mts", VantageKind: "ru", Layer: "tcp", Target: "192.0.2.10:28443", Outcome: "timeout", LatencyMS: 1500, CheckedAt: e.now},
+		{Vantage: "global-fra", VantageKind: "global", Layer: "sensor", Target: "https://probe-global.example.invalid/probe", Outcome: "error", ErrorClass: "sensor_timeout", CheckedAt: e.now},
+	}}
+	e.app.DiagnosticProber = prober
+
+	rec := e.request("GET", "/v1/admin/diagnostics", nil, user.Access, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("user diagnostics status = %d, want 403", rec.Code)
+	}
+	rec = e.request("GET", "/v1/admin/diagnostics", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin diagnostics status = %d: %s", rec.Code, rec.Body.String())
+	}
+	initial := decodeBody(t, rec)
+	if initial["enabled"] != true || initial["interval_seconds"].(float64) != 90 || initial["timeout_ms"].(float64) != 1200 {
+		t.Fatalf("initial diagnostics config = %+v", initial)
+	}
+	if initial["control_point"].(map[string]any)["status"] != "unknown" {
+		t.Fatalf("initial control point = %+v", initial["control_point"])
+	}
+	initialProbes := initial["external_probes"].([]any)
+	if len(initialProbes) != 2 {
+		t.Fatalf("external probes = %+v", initialProbes)
+	}
+	first := initialProbes[0].(map[string]any)
+	if first["id"] != "ru-mts" || first["status"] != "unknown" || first["working"] != false {
+		t.Fatalf("initial probe = %+v", first)
+	}
+	rawInitial := rec.Body.String()
+	for _, forbidden := range []string{"token_file", "SECRET123", "EXAMPLE_RU_TOKEN", "user:pass"} {
+		if strings.Contains(rawInitial, forbidden) {
+			t.Fatalf("diagnostics status leaked %q: %s", forbidden, rawInitial)
+		}
+	}
+
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rec = e.request("GET", "/v1/admin/diagnostics", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin diagnostics status after run = %d: %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody(t, rec)
+	cp := got["control_point"].(map[string]any)
+	if cp["status"] != "ok" || cp["nodes_checked"].(float64) < 1 || cp["last_checked_at"] == nil {
+		t.Fatalf("control point = %+v", cp)
+	}
+	probes := got["external_probes"].([]any)
+	ru := probes[0].(map[string]any)
+	if ru["status"] != "ok" || ru["working"] != true || ru["last_ok_at"] == nil || ru["error_class"] != nil {
+		t.Fatalf("ru probe = %+v", ru)
+	}
+	if ru["url"] != "https://probe-ru.example.invalid/probe" || ru["host"] != "probe-ru.example.invalid" {
+		t.Fatalf("sanitized url/host = %q / %q", ru["url"], ru["host"])
+	}
+	global := probes[1].(map[string]any)
+	if global["status"] != "error" || global["working"] != false || global["error_class"] != "sensor_timeout" || global["last_ok_at"] != nil {
+		t.Fatalf("global probe = %+v", global)
+	}
+	if got["nodes_with_diagnostics"].(float64) != 5 || got["total_nodes"].(float64) != 5 || got["last_run_at"] == nil {
+		t.Fatalf("aggregate counters = %+v", got)
+	}
+	rawAfter := rec.Body.String()
+	if strings.Contains(rawAfter, "token_file") || strings.Contains(rawAfter, "SECRET123") || strings.Contains(rawAfter, "EXAMPLE_RU_TOKEN") {
+		t.Fatalf("diagnostics status leaked secret: %s", rawAfter)
+	}
+
+	// Recovery: the sensor starts answering again, so status becomes ok while
+	// last_error_at still records the previous failure.
+	e.advance(2 * time.Minute)
+	prober.checks = []ProbeCheck{
+		{Vantage: "control", VantageKind: "control", Layer: "tcp", Target: "192.0.2.10:28443", Outcome: "ok", CheckedAt: e.now},
+		{Vantage: "ru-mts", VantageKind: "ru", Layer: "tcp", Target: "192.0.2.10:28443", Outcome: "ok", CheckedAt: e.now},
+		{Vantage: "global-fra", VantageKind: "global", Layer: "tcp", Target: "192.0.2.10:28443", Outcome: "ok", CheckedAt: e.now},
+	}
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rec = e.request("GET", "/v1/admin/diagnostics", nil, admin.Access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin diagnostics status after recovery = %d: %s", rec.Code, rec.Body.String())
+	}
+	recovered := decodeBody(t, rec)["external_probes"].([]any)[1].(map[string]any)
+	if recovered["status"] != "ok" || recovered["working"] != true || recovered["error_class"] != nil || recovered["last_ok_at"] == nil || recovered["last_error_at"] == nil {
+		t.Fatalf("recovered global probe = %+v", recovered)
+	}
+}
+
+func TestExternalProbeFailureClass(t *testing.T) {
+	sensor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer sensor.Close()
+	prober := &NetworkDiagnosticProber{Cfg: config.DiagnosticsConfig{
+		TimeoutMS: 200, TCPPorts: []int{1},
+		ExternalProbes: []config.ExternalProbeConfig{{ID: "ru", VantageKind: "ru", URL: sensor.URL}},
+	}}
+	checks, err := prober.Probe(context.Background(), DiagnosticTarget{NodeID: "n1", Slug: "alpha", IP: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range checks {
+		if c.Vantage == "ru" && c.Layer == "sensor" && c.Outcome == "error" {
+			found = true
+			if c.ErrorClass != "sensor_http_401" {
+				t.Fatalf("error class = %q, want sensor_http_401", c.ErrorClass)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing sensor failure check: %+v", checks)
+	}
+}
+
 func TestNetworkProberRealTCPAndTLSOk(t *testing.T) {
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{selfSignedTLSCert(t)}})
 	if err != nil {

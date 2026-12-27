@@ -9,12 +9,14 @@ import {
   blockTypeLabel,
   blockTypeTone,
   confidenceLabel,
+  diagnosticDegradedExplanation,
   effectiveHealthLabel,
   effectiveHealthTone,
   nodeEffectiveHealth,
   probeLayerLabel,
   probeOutcomeLabel,
   probeOutcomeTone,
+  summarizeVantages,
   vantageKindLabel,
   verdictLabel,
   verdictTone,
@@ -842,6 +844,15 @@ export function AdminMonitoringPage() {
                 {diagnostic?.checked_at && <Chip>проверено {formatDateTime(diagnostic.checked_at, '—')}</Chip>}
               </div>
 
+              {diagnostic && (
+                <div className="ad-node__vantages" data-testid="diagnostic-vantages" style={{ marginBottom: 10 }}>
+                  {summarizeVantages(diagnostic.checks).map((v) => (
+                    <Badge key={v.kind} tone={v.outcome ? probeOutcomeTone(v.outcome) : 'neutral'} dot={!!v.outcome}>
+                      {v.label}: {v.outcome ? probeOutcomeLabel(v.outcome) : 'нет данных'}
+                    </Badge>
+                  ))}
+                </div>
+              )}
               <NoticeBox
                 tone={effective === 'healthy' ? 'success' : diagnostic?.block_type === 'unknown' ? 'warning' : 'danger'}
                 title={blockTypeLabel(diagnostic?.block_type)}
@@ -850,6 +861,11 @@ export function AdminMonitoringPage() {
                 <p style={{ margin: 0 }}>{diagnostic?.summary || 'Проверка ещё не выполнялась.'}</p>
                 <p style={{ margin: '6px 0 0' }}>{blockTypeDescription(diagnostic?.block_type)}</p>
               </NoticeBox>
+              {diagnostic && diagnosticDegradedExplanation(diagnostic) && (
+                <NoticeBox tone="warning" title="Недостаточно точек наблюдения" icon="alert">
+                  {diagnosticDegradedExplanation(diagnostic)}
+                </NoticeBox>
+              )}
 
               <p className="ad-subhead">
                 Probe-проверки <span>{checks.length}</span>

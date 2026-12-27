@@ -1,0 +1,42 @@
+[Unit]
+Description=Avari external TCP probe sensor (Control Plane diagnostics)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=avari-probe-sensor
+Group=avari-probe-sensor
+# Configuration via flags/env only; the Bearer token lives in a 0600 file and
+# is never passed in argv or logged.
+EnvironmentFile=-/etc/avari-probe-sensor/env
+Environment=AVARI_PROBE_LISTEN=127.0.0.1:9100
+Environment=AVARI_PROBE_TOKEN_FILE=/etc/avari-probe-sensor/token
+ExecStart=/usr/local/bin/avari-probe-sensor --listen ${AVARI_PROBE_LISTEN} --token-file ${AVARI_PROBE_TOKEN_FILE}
+Restart=on-failure
+RestartSec=2
+UMask=0077
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallArchitectures=native
+
+ReadOnlyPaths=/etc/avari-probe-sensor
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=avari-probe-sensor
+
+[Install]
+WantedBy=multi-user.target
