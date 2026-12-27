@@ -69,12 +69,24 @@ type UsageEntry struct {
 	UpdatedAt    string `json:"updated_at"`
 }
 
+// MitaStatus mirrors the mita block of Gate GET /v1/status.
+type MitaStatus struct {
+	Installed     bool `json:"installed"`
+	SystemdActive bool `json:"systemd_active"`
+	DaemonRunning bool `json:"daemon_running"`
+	ProxyRunning  bool `json:"proxy_running"`
+	Port          int  `json:"port"`
+	UsersCount    int  `json:"users_count"`
+}
+
 type Server struct {
 	mu          sync.Mutex
 	Credentials map[string]*Credential
 	Operations  map[string]*Operation
 	Cascades    map[string]*Cascade
 	CreateKeys  map[string]string // operation_id -> credential_id
+	// MitaStatus, if set, is included as "mita" in GET /v1/status.
+	MitaStatus *MitaStatus
 
 	FailAll             bool
 	FailStatus          int
@@ -152,7 +164,13 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			"gate_version": "fake-1.1.0", "supported_formats": []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf"},
 		})
 	case r.Method == http.MethodGet && path == "/v1/status":
-		writeJSON(w, 200, map[string]any{"ok": true})
+		resp := map[string]any{"ok": true}
+		s.mu.Lock()
+		if s.MitaStatus != nil {
+			resp["mita"] = s.MitaStatus
+		}
+		s.mu.Unlock()
+		writeJSON(w, 200, resp)
 	case r.Method == http.MethodGet && path == "/v1/usage":
 		s.mu.Lock()
 		gen := s.UsageGeneration

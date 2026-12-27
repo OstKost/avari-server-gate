@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -40,6 +41,32 @@ type DiagnosticTarget struct {
 	IP           string
 	Domain       string
 	Capabilities []store.NodeCapability
+	// SkipTCPPorts перечисляет TCP-порты, которые для этого узла штатно
+	// простаивают (например, Mieru Direct при lazy-idle mita с 0 пользователей)
+	// и не должны проверяться ни control-пробой, ни внешними сенсорами.
+	SkipTCPPorts []int
+}
+
+// MitaStatus — подмножество ответа Gate /v1/status, нужное диагностике для
+// распознавания штатного lazy-idle режима mita (без пользователей прокси не
+// запускается). Секреты и прочие поля статуса сюда не попадают.
+type MitaStatus struct {
+	Installed     bool `json:"installed"`
+	SystemdActive bool `json:"systemd_active"`
+	DaemonRunning bool `json:"daemon_running"`
+	ProxyRunning  bool `json:"proxy_running"`
+	Port          int  `json:"port"`
+	UsersCount    int  `json:"users_count"`
+}
+
+// LazyIdle сообщает, что mita установлена/готова, но прокси штатно не запущен,
+// потому что пользователей ещё нет. При наличии пользователей или запущенном
+// прокси это уже не lazy-idle и порт нужно проверять как обычно.
+func (m MitaStatus) LazyIdle() bool {
+	if m.ProxyRunning || m.UsersCount > 0 {
+		return false
+	}
+	return m.DaemonRunning || (m.Installed && m.SystemdActive)
 }
 
 // DiagnosticProber выполняет активные проверки узла и возвращает сырые результаты.
@@ -71,11 +98,8 @@ func (p *NetworkDiagnosticProber) Probe(ctx context.Context, target DiagnosticTa
 		host = strings.TrimSpace(target.Domain)
 	}
 	checks := []ProbeCheck{}
+	ports := tcpPortsForTarget(p.Cfg.TCPPorts, target.SkipTCPPorts)
 	if host != "" {
-		ports := p.Cfg.TCPPorts
-		if len(ports) == 0 {
-			ports = []int{28443}
-		}
 		for _, port := range ports {
 			if port <= 0 || port > 65535 {
 				continue
@@ -98,8 +122,10 @@ func (p *NetworkDiagnosticProber) Probe(ctx context.Context, target DiagnosticTa
 			checks = append(checks, probeTLS(ctx, timeout, host, sni, tp.Port, tp.Protocol, now))
 		}
 	}
-	for _, ep := range p.Cfg.ExternalProbes {
-		checks = append(checks, p.probeExternal(ctx, ep, target)...)
+	if len(ports) > 0 {
+		for _, ep := range p.Cfg.ExternalProbes {
+			checks = append(checks, p.probeExternal(ctx, ep, target, ports)...)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return checks, err
@@ -114,6 +140,49 @@ func hasProtocolCap(caps []store.NodeCapability, protocol string) bool {
 		}
 	}
 	return false
+}
+
+func hasMieruCapability(caps []store.NodeCapability) bool {
+	return hasProtocolCap(caps, "mieru")
+}
+
+func tcpPortsForTarget(cfgPorts, skipPorts []int) []int {
+	ports := cfgPorts
+	if len(ports) == 0 {
+		ports = []int{28443}
+	}
+	if len(skipPorts) == 0 {
+		return ports
+	}
+	skip := make(map[int]bool, len(skipPorts))
+	for _, port := range skipPorts {
+		if port > 0 {
+			skip[port] = true
+		}
+	}
+	if len(skip) == 0 {
+		return ports
+	}
+	out := make([]int, 0, len(ports))
+	for _, port := range ports {
+		if skip[port] {
+			continue
+		}
+		out = append(out, port)
+	}
+	return out
+}
+
+func portFromTarget(target string) (int, bool) {
+	_, portText, err := net.SplitHostPort(strings.TrimSpace(target))
+	if err != nil {
+		return 0, false
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		return 0, false
+	}
+	return port, true
 }
 
 func probeTCP(ctx context.Context, timeout time.Duration, host string, port int, checkedAt time.Time) ProbeCheck {
@@ -239,7 +308,7 @@ type externalProbeResponse struct {
 	Checks []ProbeCheck `json:"checks"`
 }
 
-func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.ExternalProbeConfig, target DiagnosticTarget) []ProbeCheck {
+func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.ExternalProbeConfig, target DiagnosticTarget, ports []int) []ProbeCheck {
 	timeout := p.timeout()
 	if ep.TimeoutMS > 0 {
 		timeout = time.Duration(ep.TimeoutMS) * time.Millisecond
@@ -265,10 +334,6 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 	protocols := make([]string, 0, len(target.Capabilities))
 	for _, c := range target.Capabilities {
 		protocols = append(protocols, c.Protocol)
-	}
-	ports := p.Cfg.TCPPorts
-	if len(ports) == 0 {
-		ports = []int{28443}
 	}
 	body, _ := json.Marshal(externalProbeRequest{
 		NodeID: target.NodeID, Slug: target.Slug, IP: target.IP, Domain: target.Domain,
@@ -309,13 +374,26 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return fail("sensor_bad_response")
 	}
+	skip := make(map[int]bool, len(target.SkipTCPPorts))
+	for _, port := range target.SkipTCPPorts {
+		if port > 0 {
+			skip[port] = true
+		}
+	}
 	out := make([]ProbeCheck, 0, len(parsed.Checks))
+	filteredSkipped := 0
 	for i, c := range parsed.Checks {
 		if i >= 64 {
 			break
 		}
 		if c.Layer != "tcp" && c.Layer != "tls" && c.Layer != "protocol" {
 			continue
+		}
+		if c.Layer == "tcp" && len(skip) > 0 {
+			if port, ok := portFromTarget(c.Target); ok && skip[port] {
+				filteredSkipped++
+				continue
+			}
 		}
 		switch c.Outcome {
 		case "ok", "timeout", "reset", "refused", "blocked", "error":
@@ -331,6 +409,9 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 		out = append(out, c)
 	}
 	if len(out) == 0 {
+		if filteredSkipped > 0 {
+			return nil
+		}
 		return fail("sensor_empty")
 	}
 	return out
@@ -607,6 +688,33 @@ func (a *App) diagnosticsSummaryFor(ctx context.Context, node store.Node) diagno
 	return a.diagnosticView(node, d)
 }
 
+func (a *App) loadMitaStatus(ctx context.Context, node *store.Node) (*MitaStatus, error) {
+	if a.Gate == nil || a.Cipher == nil {
+		return nil, errors.New("gate client is not configured")
+	}
+	ep, err := a.Endpoint(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	status, err := a.Gate.Status(ctx, ep)
+	if err != nil {
+		return nil, err
+	}
+	rawMita, ok := status["mita"]
+	if !ok || rawMita == nil {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(rawMita)
+	if err != nil {
+		return nil, err
+	}
+	var mita MitaStatus
+	if err := json.Unmarshal(encoded, &mita); err != nil {
+		return nil, err
+	}
+	return &mita, nil
+}
+
 func (a *App) RunNodeDiagnostics(ctx context.Context, nodeID, source string, refreshGate bool) (*store.NodeDiagnostic, error) {
 	if source == "" {
 		source = "manual"
@@ -623,9 +731,26 @@ func (a *App) RunNodeDiagnostics(ctx context.Context, nodeID, source string, ref
 		}
 	}
 	node := nw.Node
+	skipTCPPorts := []int{}
+	mita, merr := a.loadMitaStatus(ctx, &node)
+	if merr != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if hasMieruCapability(nw.Capabilities) {
+			a.Log.Warn("diagnostic mita status unavailable", "error", merr.Error(), "node_id", node.ID)
+		}
+	} else if hasMieruCapability(nw.Capabilities) && mita != nil && mita.LazyIdle() {
+		port := mita.Port
+		if port <= 0 || port > 65535 {
+			port = 28443
+		}
+		skipTCPPorts = append(skipTCPPorts, port)
+	}
 	target := DiagnosticTarget{
 		NodeID: node.ID, Slug: node.Slug, DisplayName: node.DisplayName,
 		IP: node.IP, Domain: node.Domain, Capabilities: nw.Capabilities,
+		SkipTCPPorts: skipTCPPorts,
 	}
 	checks := []ProbeCheck{}
 	if a.DiagnosticProber != nil {
