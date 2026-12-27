@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/config"
+	"avari-control-plane/internal/fakegate"
 	"avari-control-plane/internal/store"
 )
 
@@ -999,5 +1000,329 @@ func TestNetworkProberExternalSensorContract(t *testing.T) {
 	}
 	if !foundSensor {
 		t.Fatalf("missing external sensor checks: %+v", checks)
+	}
+}
+
+func openLocalTCPPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	return listenerPort(t, ln.Addr())
+}
+
+func closedLocalTCPPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listenerPort(t, ln.Addr())
+	_ = ln.Close()
+	return port
+}
+
+func outcomeSensor(t *testing.T, outcome string, requests *[]externalProbeRequest) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req externalProbeRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		*requests = append(*requests, req)
+		checks := make([]map[string]any, 0, len(req.Ports))
+		for _, port := range req.Ports {
+			checks = append(checks, map[string]any{
+				"layer": "tcp", "target": fmt.Sprintf("%s:%d", req.IP, port),
+				"outcome": outcome, "latency_ms": 1,
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"checks": checks})
+	}))
+}
+
+func setDiagnosticNodeIP(t *testing.T, e *testEnv, slug, ip string) {
+	t.Helper()
+	node := e.mustNodeBySlug(slug)
+	node.IP = ip
+	node.UpdatedAt = e.now
+	if err := e.st.UpdateNode(context.Background(), node, node.Revision); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hasTCPPortCheck(checks []ProbeCheck, port int) bool {
+	for _, c := range checks {
+		if c.Layer != "tcp" {
+			continue
+		}
+		if p, ok := portFromTarget(c.Target); ok && p == port {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDiagnosticsIdleMieruSkipsControlAndExternalPort(t *testing.T) {
+	e := newEnv(t)
+	skippedPort := closedLocalTCPPort(t)
+	openPort := openLocalTCPPort(t)
+	var sensorReqs []externalProbeRequest
+	sensor := outcomeSensor(t, "ok", &sensorReqs)
+	defer sensor.Close()
+
+	e.fake.MitaStatus = &fakegate.MitaStatus{
+		Installed: true, SystemdActive: true, DaemonRunning: true,
+		ProxyRunning: false, Port: skippedPort, UsersCount: 0,
+	}
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("mieru", 500))
+	setDiagnosticNodeIP(t, e, "bree", "127.0.0.1")
+	e.cfg.Diagnostics.TimeoutMS = 300
+	e.cfg.Diagnostics.TCPPorts = []int{skippedPort, openPort}
+	e.cfg.Diagnostics.ExternalProbes = []config.ExternalProbeConfig{{
+		ID: "global", VantageKind: "global", URL: sensor.URL, TimeoutMS: 500,
+	}}
+	e.app.DiagnosticProber = NewDefaultDiagnosticProber(e.cfg.Diagnostics)
+
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node := e.mustNodeBySlug("bree")
+	diag, err := e.st.GetNodeDiagnostic(context.Background(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diag.Verdict != "available" || diag.BlockType != "none" {
+		t.Fatalf("idle Mieru diagnosis = %s/%s (%s), want available/none", diag.Verdict, diag.BlockType, diag.Summary)
+	}
+	checks := decodeProbeChecks(diag.ResultsJSON)
+	if hasTCPPortCheck(checks, skippedPort) {
+		t.Fatalf("skipped Mieru port %d must not appear in checks: %+v", skippedPort, checks)
+	}
+	if !hasTCPPortCheck(checks, openPort) {
+		t.Fatalf("other configured port %d must still be probed: %+v", openPort, checks)
+	}
+	if len(sensorReqs) != 1 {
+		t.Fatalf("external sensor requests = %d, want 1", len(sensorReqs))
+	}
+	if len(sensorReqs[0].Ports) != 1 || sensorReqs[0].Ports[0] != openPort {
+		t.Fatalf("external sensor ports = %v, want [%d]", sensorReqs[0].Ports, openPort)
+	}
+}
+
+func TestDiagnosticsIdleMieruDefaultPortSkipsExternalSensorCall(t *testing.T) {
+	e := newEnv(t)
+	var sensorReqs []externalProbeRequest
+	sensor := outcomeSensor(t, "ok", &sensorReqs)
+	defer sensor.Close()
+
+	e.fake.MitaStatus = &fakegate.MitaStatus{
+		Installed: true, SystemdActive: true, DaemonRunning: true,
+		ProxyRunning: false, UsersCount: 0,
+	}
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("mieru", 500))
+	setDiagnosticNodeIP(t, e, "bree", "127.0.0.1")
+	e.cfg.Diagnostics.TimeoutMS = 300
+	e.cfg.Diagnostics.TCPPorts = []int{28443}
+	e.cfg.Diagnostics.ExternalProbes = []config.ExternalProbeConfig{{
+		ID: "global", VantageKind: "global", URL: sensor.URL, TimeoutMS: 500,
+	}}
+	e.app.DiagnosticProber = NewDefaultDiagnosticProber(e.cfg.Diagnostics)
+
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node := e.mustNodeBySlug("bree")
+	diag, err := e.st.GetNodeDiagnostic(context.Background(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diag.Verdict != "available" || diag.BlockType != "none" {
+		t.Fatalf("default-port idle Mieru diagnosis = %s/%s, want available/none", diag.Verdict, diag.BlockType)
+	}
+	checks := decodeProbeChecks(diag.ResultsJSON)
+	if hasTCPPortCheck(checks, 28443) {
+		t.Fatalf("default Mieru port 28443 must not be probed: %+v", checks)
+	}
+	if len(sensorReqs) != 0 {
+		t.Fatalf("external sensor must not be called when no TCP ports remain: %+v", sensorReqs)
+	}
+}
+
+func TestDiagnosticsMieruWithUsersAndStoppedProxyStillFails(t *testing.T) {
+	e := newEnv(t)
+	port := closedLocalTCPPort(t)
+	var sensorReqs []externalProbeRequest
+	sensor := outcomeSensor(t, "refused", &sensorReqs)
+	defer sensor.Close()
+
+	e.fake.MitaStatus = &fakegate.MitaStatus{
+		Installed: true, SystemdActive: true, DaemonRunning: true,
+		ProxyRunning: false, Port: port, UsersCount: 2,
+	}
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("mieru", 500))
+	setDiagnosticNodeIP(t, e, "bree", "127.0.0.1")
+	e.cfg.Diagnostics.TimeoutMS = 300
+	e.cfg.Diagnostics.TCPPorts = []int{port}
+	e.cfg.Diagnostics.ExternalProbes = []config.ExternalProbeConfig{{
+		ID: "global", VantageKind: "global", URL: sensor.URL, TimeoutMS: 500,
+	}}
+	e.app.DiagnosticProber = NewDefaultDiagnosticProber(e.cfg.Diagnostics)
+
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node := e.mustNodeBySlug("bree")
+	diag, err := e.st.GetNodeDiagnostic(context.Background(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diag.Verdict != "degraded" || diag.BlockType != "service" {
+		t.Fatalf("active Mieru with refused port = %s/%s (%s), want degraded/service", diag.Verdict, diag.BlockType, diag.Summary)
+	}
+	checks := decodeProbeChecks(diag.ResultsJSON)
+	if !hasTCPPortCheck(checks, port) {
+		t.Fatalf("active Mieru port %d must be probed: %+v", port, checks)
+	}
+	if len(sensorReqs) != 1 || len(sensorReqs[0].Ports) != 1 || sensorReqs[0].Ports[0] != port {
+		t.Fatalf("external sensor ports = %+v, want [%d]", sensorReqs, port)
+	}
+}
+
+func TestDiagnosticsMieruProxyRunningProbesPort(t *testing.T) {
+	e := newEnv(t)
+	port := openLocalTCPPort(t)
+	var sensorReqs []externalProbeRequest
+	sensor := outcomeSensor(t, "ok", &sensorReqs)
+	defer sensor.Close()
+
+	e.fake.MitaStatus = &fakegate.MitaStatus{
+		Installed: true, SystemdActive: true, DaemonRunning: true,
+		ProxyRunning: true, Port: port, UsersCount: 0,
+	}
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("mieru", 500))
+	setDiagnosticNodeIP(t, e, "bree", "127.0.0.1")
+	e.cfg.Diagnostics.TimeoutMS = 300
+	e.cfg.Diagnostics.TCPPorts = []int{port}
+	e.cfg.Diagnostics.ExternalProbes = []config.ExternalProbeConfig{{
+		ID: "global", VantageKind: "global", URL: sensor.URL, TimeoutMS: 500,
+	}}
+	e.app.DiagnosticProber = NewDefaultDiagnosticProber(e.cfg.Diagnostics)
+
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node := e.mustNodeBySlug("bree")
+	diag, err := e.st.GetNodeDiagnostic(context.Background(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diag.Verdict != "available" || diag.BlockType != "none" {
+		t.Fatalf("running Mieru diagnosis = %s/%s, want available/none", diag.Verdict, diag.BlockType)
+	}
+	checks := decodeProbeChecks(diag.ResultsJSON)
+	if !hasTCPPortCheck(checks, port) {
+		t.Fatalf("running Mieru port %d must be probed: %+v", port, checks)
+	}
+	if len(sensorReqs) != 1 || len(sensorReqs[0].Ports) != 1 || sensorReqs[0].Ports[0] != port {
+		t.Fatalf("external sensor ports = %+v, want [%d]", sensorReqs, port)
+	}
+}
+
+func TestDiagnosticsMitaStatusErrorStillProbes(t *testing.T) {
+	e := newEnv(t)
+	port := closedLocalTCPPort(t)
+	var sensorReqs []externalProbeRequest
+	sensor := outcomeSensor(t, "refused", &sensorReqs)
+	defer sensor.Close()
+
+	e.fake.MitaStatus = &fakegate.MitaStatus{
+		Installed: true, SystemdActive: true, DaemonRunning: true,
+		ProxyRunning: false, Port: port, UsersCount: 0,
+	}
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("mieru", 500))
+	setDiagnosticNodeIP(t, e, "bree", "127.0.0.1")
+	e.cfg.Diagnostics.TimeoutMS = 300
+	e.cfg.Diagnostics.TCPPorts = []int{port}
+	e.cfg.Diagnostics.ExternalProbes = []config.ExternalProbeConfig{{
+		ID: "global", VantageKind: "global", URL: sensor.URL, TimeoutMS: 500,
+	}}
+	e.app.DiagnosticProber = NewDefaultDiagnosticProber(e.cfg.Diagnostics)
+	e.fake.FailAll = true
+
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node := e.mustNodeBySlug("bree")
+	diag, err := e.st.GetNodeDiagnostic(context.Background(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diag.Verdict != "degraded" || diag.BlockType != "service" {
+		t.Fatalf("status-error diagnosis = %s/%s (%s), want degraded/service", diag.Verdict, diag.BlockType, diag.Summary)
+	}
+	checks := decodeProbeChecks(diag.ResultsJSON)
+	if !hasTCPPortCheck(checks, port) {
+		t.Fatalf("status error must preserve probing of %d: %+v", port, checks)
+	}
+	if len(sensorReqs) != 1 || len(sensorReqs[0].Ports) != 1 || sensorReqs[0].Ports[0] != port {
+		t.Fatalf("external sensor ports after status error = %+v, want [%d]", sensorReqs, port)
+	}
+}
+
+func TestDiagnosticsIdleMieruKeepsOtherPortFailureClassification(t *testing.T) {
+	e := newEnv(t)
+	skippedPort := closedLocalTCPPort(t)
+	failedPort := closedLocalTCPPort(t)
+	var sensorReqs []externalProbeRequest
+	sensor := outcomeSensor(t, "refused", &sensorReqs)
+	defer sensor.Close()
+
+	e.fake.MitaStatus = &fakegate.MitaStatus{
+		Installed: true, SystemdActive: true, DaemonRunning: true,
+		ProxyRunning: false, Port: skippedPort, UsersCount: 0,
+	}
+	e.addNode("bree", "Bree", "NL", false, "healthy", capDirect("mieru", 500))
+	setDiagnosticNodeIP(t, e, "bree", "127.0.0.1")
+	e.cfg.Diagnostics.TimeoutMS = 300
+	e.cfg.Diagnostics.TCPPorts = []int{skippedPort, failedPort}
+	e.cfg.Diagnostics.ExternalProbes = []config.ExternalProbeConfig{{
+		ID: "global", VantageKind: "global", URL: sensor.URL, TimeoutMS: 500,
+	}}
+	e.app.DiagnosticProber = NewDefaultDiagnosticProber(e.cfg.Diagnostics)
+
+	if _, err := e.app.RunDiagnosticsOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	node := e.mustNodeBySlug("bree")
+	diag, err := e.st.GetNodeDiagnostic(context.Background(), node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diag.Verdict != "degraded" || diag.BlockType != "service" {
+		t.Fatalf("other port failure with idle Mieru = %s/%s (%s), want degraded/service", diag.Verdict, diag.BlockType, diag.Summary)
+	}
+	checks := decodeProbeChecks(diag.ResultsJSON)
+	if hasTCPPortCheck(checks, skippedPort) {
+		t.Fatalf("idle Mieru port %d must remain skipped: %+v", skippedPort, checks)
+	}
+	if !hasTCPPortCheck(checks, failedPort) {
+		t.Fatalf("other port %d failure must still be reported: %+v", failedPort, checks)
+	}
+	if len(sensorReqs) != 1 || len(sensorReqs[0].Ports) != 1 || sensorReqs[0].Ports[0] != failedPort {
+		t.Fatalf("external sensor ports = %+v, want [%d]", sensorReqs, failedPort)
 	}
 }
