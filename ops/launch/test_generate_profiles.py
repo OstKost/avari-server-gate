@@ -84,7 +84,7 @@ class GenerateProfilesTest(unittest.TestCase):
         self.assertEqual(client_interface["Address"], server_peer["AllowedIPs"])
         self.assertEqual(client_peer["Endpoint"], f"{node['domain']}:{server_interface['ListenPort']}")
         self.assertEqual(item["endpoint"], client_peer["Endpoint"])
-        self.assertEqual(client_peer["AllowedIPs"], "0.0.0.0/0")
+        self.assertEqual(client_peer["AllowedIPs"], "0.0.0.0/0, ::/0")
         self.assertEqual(client_peer["PersistentKeepalive"], "25")
         params = node["awg_params"].keys() - {"PrivateKey"}
         self.assertEqual({key: client_interface[key] for key in params},

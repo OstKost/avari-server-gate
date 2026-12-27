@@ -91,7 +91,7 @@ MTU = 1280
 PublicKey = {node['awg_server_public']}
 PresharedKey = {credential['preshared']}
 Endpoint = {endpoint}
-AllowedIPs = 0.0.0.0/0
+AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 25
 """
     route = "breakglass" if details["mode"] == "breakglass" else details["path"]

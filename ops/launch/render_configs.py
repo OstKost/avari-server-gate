@@ -12,6 +12,7 @@ the first rollout so existing traffic keeps working.
 import argparse, json, os, shutil, sys, uuid
 from pathlib import Path
 from target_cascade import target_cascade
+from awg_guard import render_guard
 
 ROOT = Path.home() / ".config/avari/launch"
 RENDER = ROOT / "render"
@@ -196,6 +197,10 @@ def render_common(node):
     meta = CATALOG[node]
     wan = meta.get("wan", "ens3")
     upstream = sorted(v["interface"] for v in n.get("awg_upstream", {}).values())
+    source = None
+    if n["role"] == "entry":
+        source = target_cascade(SECRETS, node)["awg"]["client_ip"] + "/32" if legacy_mode() else AWG_CASCADE_NETWORK
+    render_guard(write, node, SECRETS, wan, upstream, source, AWG_RU_MARK)
     awg0_out = ", ".join([f'"{wan}"'] + [f'"{iface}"' for iface in upstream])
     post_lines = [f'    oifname "{wan}" ip saddr {{ 10.66.66.0/24, 10.67.0.0/16 }} masquerade']
     for iface in upstream:
@@ -283,196 +288,7 @@ WantedBy=multi-user.target
 
 
 def render_split_loader(node):
-    loader = r'''#!/usr/bin/env python3
-"""Atomically load RU-direct split sets on the entry node."""
-import fcntl, hashlib, ipaddress, json, os, re, subprocess, sys, tempfile
-from datetime import datetime, timezone
-from pathlib import Path
-
-DIR = Path("/var/lib/avari")
-ZONE = DIR / "ru.zone"
-CACHE_META = DIR / "ru.zone.metadata.json"
-STATUS = DIR / "ru-split-status.json"
-FALLBACK = Path("/usr/share/avari-gate/ru.zone")
-ENV = Path("/etc/avari-cascade/split.env")
-URL = "https://www.ipdeny.com/ipblocks/data/aggregated/ru-aggregated.zone"
-NFT = "/usr/sbin/nft"
-ZONE_RE = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$")
-
-
-def valid_zone(path):
-    if not path.is_file():
-        return []
-    lines = []
-    for raw in path.read_text(errors="replace").splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        if not ZONE_RE.match(line):
-            return []
-        try:
-            ipaddress.ip_network(line, strict=False)
-        except ValueError:
-            return []
-        lines.append(line)
-    return lines if len(lines) >= 1000 else []
-
-
-def fetch_zone():
-    DIR.mkdir(parents=True, exist_ok=True)
-    fd, tmpname = tempfile.mkstemp(dir=DIR, prefix="ru.zone.tmp.")
-    os.close(fd)
-    try:
-        if run(["curl", "-fsS", "--retry", "2", "--retry-max-time", "45",
-                "--connect-timeout", "10", "--max-time", "30", "-o", tmpname, URL], 72):
-            nets = valid_zone(Path(tmpname))
-            if nets:
-                data_at = timestamp()
-                os.replace(tmpname, ZONE)
-                write_json(CACHE_META, {"sha256": zone_digest(nets), "data_at": data_at})
-                return nets, "ipdeny", data_at
-    finally:
-        if os.path.exists(tmpname):
-            os.unlink(tmpname)
-    fb = valid_zone(FALLBACK)
-    if fb:
-        print("ru-list: using bundled fallback snapshot", file=sys.stderr)
-        # The bundled asset has no dated provenance. Deployment time is not its age.
-        return fb, "bundled", None
-    old = valid_zone(ZONE)
-    if old:
-        print("ru-list: keeping previous local list", file=sys.stderr)
-        metadata = read_json(CACHE_META)
-        data_at = metadata.get("data_at") if metadata.get("sha256") == zone_digest(old) else None
-        return old, "cache", data_at
-    raise LoadError("list_unavailable")
-
-
-class LoadError(Exception):
-    pass
-
-
-def timestamp():
-    return datetime.now(timezone.utc).isoformat()
-
-
-def zone_digest(nets):
-    return hashlib.sha256("\n".join(nets).encode()).hexdigest()
-
-
-def run(command, timeout):
-    try:
-        result = subprocess.run(command, timeout=timeout, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL)
-        return result.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def read_json(path):
-    try:
-        value = json.loads(path.read_text())
-        return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def write_json(path, value):
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
-    try:
-        with os.fdopen(fd, "w") as out:
-            json.dump(value, out)
-            out.write("\n")
-        os.replace(tmp, path)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
-
-
-def parse_env(path):
-    out = {"EXTRA_RU_NETS": "", "EXTRA_FOREIGN_NETS": ""}
-    if not path.is_file():
-        return out
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        if k in out:
-            try:
-                import shlex
-                parts = shlex.split(v)
-                out[k] = parts[0] if parts else ""
-            except ValueError:
-                out[k] = v.strip('"').strip("'")
-    return out
-
-
-def parse_nets(value):
-    nets = []
-    for token in value.split():
-        try:
-            nets.append(str(ipaddress.ip_network(token, strict=False)))
-        except ValueError:
-            print("ru-list: ignoring invalid network", file=sys.stderr)
-    return nets
-
-
-def chunks(items, n=500):
-    for i in range(0, len(items), n):
-        yield items[i:i+n]
-
-
-def load():
-    if not run([NFT, "list", "table", "inet", "avari_cascade"], 5):
-        raise LoadError("nft_table_unavailable")
-    nets, source, data_at = fetch_zone()
-    env = parse_env(ENV)
-    extra_ru = parse_nets(env["EXTRA_RU_NETS"])
-    extra_foreign = parse_nets(env["EXTRA_FOREIGN_NETS"])
-    lines = [
-        "flush set inet avari_cascade ru_nets",
-        "flush set inet avari_cascade extra_ru_nets",
-        "flush set inet avari_cascade extra_foreign_nets",
-    ]
-    for chunk in chunks(nets):
-        lines.append("add element inet avari_cascade ru_nets { " + ", ".join(chunk) + " }")
-    for chunk in chunks(extra_ru):
-        lines.append("add element inet avari_cascade extra_ru_nets { " + ", ".join(chunk) + " }")
-    for chunk in chunks(extra_foreign):
-        lines.append("add element inet avari_cascade extra_foreign_nets { " + ", ".join(chunk) + " }")
-    fd, tmp = tempfile.mkstemp(dir=DIR, prefix="split.", suffix=".nft")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write("\n".join(lines) + "\n")
-        if not run([NFT, "-f", tmp], 8):
-            raise LoadError("nft_apply_failed")
-    finally:
-        os.unlink(tmp)
-    print(f"ru-list: loaded {len(nets)} RU networks, {len(extra_ru)} extra RU, {len(extra_foreign)} extra foreign")
-    return {"last_applied_at": timestamp(), "data_at": data_at,
-            "source": source, "loaded_prefixes": len(nets)}
-
-
-def main():
-    DIR.mkdir(parents=True, exist_ok=True)
-    with (DIR / "ru-list.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        status = read_json(STATUS)
-        status.update(last_attempt_at=timestamp(), result="error")
-        try:
-            status.update(load(), result="ok", last_error=None)
-        except LoadError as exc:
-            status["last_error"] = str(exc)
-        except (OSError, UnicodeError):
-            status["last_error"] = "io_failed"
-        write_json(STATUS, status)
-        if status["result"] == "error":
-            raise SystemExit("ru-list: " + status["last_error"])
-
-
-if __name__ == "__main__":
-    main()
-'''
+    loader = Path(__file__).with_name("ru_list_load.py").read_text()
     write(node, "/usr/local/sbin/avari-ru-list-load", loader, 0o755)
     unit = '''[Unit]
 Description=Avari RU direct split set loader
@@ -481,7 +297,7 @@ Wants=network-online.target avari-cascade-nftables.service
 
 [Service]
 Type=oneshot
-RemainAfterExit=yes
+RemainAfterExit=no
 TimeoutStartSec=90
 ExecStart=/usr/local/sbin/avari-ru-list-load
 

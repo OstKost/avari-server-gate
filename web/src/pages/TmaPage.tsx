@@ -1,3 +1,4 @@
+import { AwgReimportNotice } from '../components/portal/AwgReimportNotice';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { isApiError } from '../api/errors';
 import { useAuth } from '../auth/AuthContext';
@@ -609,6 +610,7 @@ export function TmaPage() {
                 </NoticeBox>
               )}
 
+              <AwgReimportNotice profiles={activeProfiles} />
               <div>
                 <p className="tma-block-title">
                   Мои ключи <span>{profiles.length}</span>

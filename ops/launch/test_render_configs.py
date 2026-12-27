@@ -257,7 +257,7 @@ class FakeLoaderCommands:
         self.apply = apply
         self.calls = []
 
-    def run(self, command, timeout):
+    def run(self, command, timeout, input_text=None):
         self.calls.append(list(command))
         if command and command[0] == "curl":
             if not self.curl_ok:
@@ -267,7 +267,8 @@ class FakeLoaderCommands:
             return True
         if command == ["/usr/sbin/nft", "list", "table", "inet", "avari_cascade"]:
             return self.table
-        if command[:2] == ["/usr/sbin/nft", "-f"]:
+        if command == ["/usr/sbin/nft", "-f", "-"]:
+            self.input = input_text
             return self.apply
         raise AssertionError(f"unexpected command {command!r}")
 
@@ -402,11 +403,12 @@ class SplitLoaderStatusTest(unittest.TestCase):
 
         mod.ZONE.unlink()
         mod.run = FakeLoaderCommands(curl_ok=False).run
-        with self.assertRaises(SystemExit):
-            mod.main()
+        mod.main()
         unavailable = json.loads((data / "ru-split-status.json").read_text())
+        self.assertEqual(unavailable["result"], "error")
         self.assertEqual(unavailable["last_error"], "list_unavailable")
         self.assertEqual(unavailable["loaded_prefixes"], success["loaded_prefixes"])
+        self.assertEqual(unavailable["last_applied_at"], success["last_applied_at"])
 
     def test_actuator_declares_ru_mark_for_gate_and_launch_routing(self):
         render_dir, _ = self.render("managed")
