@@ -271,6 +271,16 @@ func (c *CascadeController) ProbeAndFailover(ctx context.Context, protocol Casca
 	return c.probeAndFailover(ctx, protocol, "")
 }
 
+func (c *CascadeController) monitorAWGCycle(ctx context.Context) error {
+	return c.withOperationLock(func() error {
+		_, probeErr := c.probeAndFailoverLocked(ctx, CascadeProtocolAmneziaWG, "")
+		if ctx.Err() != nil {
+			return errors.Join(probeErr, ctx.Err())
+		}
+		return errors.Join(probeErr, c.reconcileAWGRoutesLocked(ctx))
+	})
+}
+
 func (c *CascadeController) probeAndFailover(ctx context.Context, protocol CascadeProtocol, operationID string) (*Cascade, error) {
 	if ctx == nil {
 		ctx = context.Background()

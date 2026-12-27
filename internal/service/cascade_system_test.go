@@ -126,6 +126,9 @@ func (f *fakeSystemRunner) runNFT(args []string, stdin string) (string, error) {
 }
 
 func (f *fakeSystemRunner) runIP(args []string) (string, error) {
+	if len(args) > 1 && args[1] == "-N" {
+		args = append([]string{args[0]}, args[2:]...)
+	}
 	if len(args) < 3 || args[0] != "-4" {
 		return "", fmt.Errorf("unexpected ip args %v", args)
 	}
@@ -142,6 +145,17 @@ func (f *fakeSystemRunner) runIP(args []string) (string, error) {
 			}
 			return f.rules[table], nil
 		case "add":
+			if len(args) == 9 && args[3] == "fwmark" && args[5] == "lookup" && args[6] == "main" && args[7] == "pref" {
+				pref, err := strconv.Atoi(args[8])
+				if err != nil {
+					return "", err
+				}
+				if f.rules[pref] != "" {
+					return "", errors.New("RTNETLINK answers: File exists")
+				}
+				f.rules[pref] = fmt.Sprintf("%d:\tfrom all fwmark %s lookup 254", pref, args[4])
+				return "", nil
+			}
 			if len(args) != 9 || args[3] != "from" || args[5] != "lookup" || args[7] != "pref" || args[6] != args[8] {
 				return "", fmt.Errorf("unexpected rule add %v", args)
 			}
@@ -152,7 +166,7 @@ func (f *fakeSystemRunner) runIP(args []string) (string, error) {
 			if f.rules[table] != "" {
 				return "", errors.New("RTNETLINK answers: File exists")
 			}
-			f.rules[table] = fmt.Sprintf("32700:\tfrom %s lookup %d", args[4], table)
+			f.rules[table] = fmt.Sprintf("%d:\tfrom %s lookup %d", table, args[4], table)
 			return "", nil
 		default:
 			return "", fmt.Errorf("unexpected rule command %v", args)
@@ -177,7 +191,7 @@ func (f *fakeSystemRunner) runIP(args []string) (string, error) {
 		}
 		rest := append([]string{}, args[3:tableIndex-1]...)
 		switch args[2] {
-		case "replace":
+		case "add", "replace":
 			if len(rest) >= 2 && rest[0] == "unreachable" && rest[1] == "default" {
 				f.unreachable[table] = true
 				return "", nil

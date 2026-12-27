@@ -40,6 +40,7 @@ type CascadeUIDBinding struct {
 type CascadeAWGBinding struct {
 	PeerCIDR       string            `json:"peer_cidr"`
 	Table          int               `json:"table"`
+	RUMark         *int              `json:"ru_mark,omitempty"`
 	ExitInterfaces map[string]string `json:"exit_interfaces"`
 	ExitTables     map[string]int    `json:"exit_tables"`
 }
@@ -234,6 +235,13 @@ func normalizeAWGBinding(binding *CascadeAWGBinding) (*CascadeAWGBinding, error)
 		ExitInterfaces: make(map[string]string, len(binding.ExitInterfaces)),
 		ExitTables:     make(map[string]int, len(binding.ExitTables)),
 	}
+	if binding.RUMark != nil {
+		if *binding.RUMark != awgRUMark || binding.Table <= 1 {
+			return nil, ErrCascadeSystemConfig
+		}
+		mark := *binding.RUMark
+		out.RUMark = &mark
+	}
 	usedInterfaces := make(map[string]bool, len(binding.ExitInterfaces))
 	usedTables := make(map[int]bool, len(binding.ExitTables))
 	for exitID, iface := range binding.ExitInterfaces {
@@ -339,6 +347,9 @@ func (a *SystemCascadeActuator) ApplyCascadeRoute(ctx context.Context, protocol 
 	case CascadeProtocolHysteria2:
 		return a.applyUID(ctx, cfg.Hy2, targetExit)
 	case CascadeProtocolAmneziaWG:
+		if ctx == nil {
+			ctx = context.Background()
+		}
 		return a.applyAWG(ctx, cfg.AWG, targetExit)
 	default:
 		return ErrCascadeSystemConfig
@@ -356,6 +367,9 @@ func (a *SystemCascadeActuator) ObserveCascadeRoute(ctx context.Context, protoco
 	case CascadeProtocolHysteria2:
 		return a.observeUID(ctx, cfg.Hy2)
 	case CascadeProtocolAmneziaWG:
+		if ctx == nil {
+			ctx = context.Background()
+		}
 		return a.observeAWG(ctx, cfg.AWG)
 	default:
 		return "", ErrCascadeSystemConfig
@@ -407,131 +421,6 @@ func (a *SystemCascadeActuator) observeUID(ctx context.Context, binding *Cascade
 		if uint64(table) == value {
 			return exitID, nil
 		}
-	}
-	return "", ErrCascadeSystemConfig
-}
-
-func (a *SystemCascadeActuator) ruleOutput(ctx context.Context, binding *CascadeAWGBinding) (string, error) {
-	out, err := a.run(ctx, "", a.ipPath(), "-4", "rule", "show", "pref", strconv.Itoa(binding.Table))
-	if err != nil {
-		return "", err
-	}
-	return out, nil
-}
-
-func awgRulePresent(output string, binding *CascadeAWGBinding) bool {
-	fields := strings.Fields(output)
-	peer := binding.PeerCIDR
-	peerHost := strings.TrimSuffix(peer, "/32")
-	for i := 0; i+3 < len(fields); i++ {
-		if fields[i] == "from" && (fields[i+1] == peer || fields[i+1] == peerHost) &&
-			fields[i+2] == "lookup" && fields[i+3] == strconv.Itoa(binding.Table) {
-			return true
-		}
-	}
-	return false
-}
-
-func (a *SystemCascadeActuator) applyAWG(ctx context.Context, binding *CascadeAWGBinding, targetExit string) error {
-	if binding == nil {
-		return ErrCascadeSystemConfig
-	}
-	iface := ""
-	if targetExit != "" {
-		var ok bool
-		iface, ok = binding.ExitInterfaces[targetExit]
-		if !ok {
-			return ErrCascadeSystemConfig
-		}
-	}
-	table := strconv.Itoa(binding.Table)
-	// Establish the fail-closed route before changing the rule or deleting any
-	// active default route. A missing rule cannot point cascade traffic to WAN
-	// because the peer is routed only by this dedicated table.
-	if _, err := a.run(ctx, "", a.ipPath(), "-4", "route", "replace", "unreachable", "default", "table", table, "metric", "1000"); err != nil {
-		return err
-	}
-	ruleOut, ruleErr := a.ruleOutput(ctx, binding)
-	if ruleErr != nil || !awgRulePresent(ruleOut, binding) {
-		_, addErr := a.run(ctx, "", a.ipPath(), "-4", "rule", "add", "from", binding.PeerCIDR, "lookup", table, "pref", table)
-		if addErr != nil {
-			ruleOut, ruleErr = a.ruleOutput(ctx, binding)
-			if ruleErr != nil || !awgRulePresent(ruleOut, binding) {
-				return fmt.Errorf("%w: AWG policy rule is unavailable", ErrCascadeSystemConfig)
-			}
-		}
-	}
-	for _, exitIface := range binding.ExitInterfaces {
-		_, _ = a.run(ctx, "", a.ipPath(), "-4", "route", "del", "default", "dev", exitIface, "table", table, "metric", "100")
-	}
-	if iface != "" {
-		if _, err := a.run(ctx, "", a.ipPath(), "-4", "route", "replace", "default", "dev", iface, "table", table, "metric", "100"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func parseAWGTableRoutes(output string) (map[string]int, bool) {
-	interfaces := make(map[string]int)
-	unreachable := false
-	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) == 0 {
-			continue
-		}
-		if fields[0] == "unreachable" {
-			if len(fields) > 1 && fields[1] == "default" {
-				unreachable = true
-			}
-			continue
-		}
-		if fields[0] != "default" {
-			continue
-		}
-		for i := 0; i+1 < len(fields); i++ {
-			if fields[i] == "dev" {
-				interfaces[fields[i+1]]++
-				break
-			}
-		}
-	}
-	return interfaces, unreachable
-}
-
-func (a *SystemCascadeActuator) observeAWG(ctx context.Context, binding *CascadeAWGBinding) (string, error) {
-	if binding == nil {
-		return "", ErrCascadeSystemConfig
-	}
-	table := strconv.Itoa(binding.Table)
-	ruleOut, err := a.ruleOutput(ctx, binding)
-	if err != nil || !awgRulePresent(ruleOut, binding) {
-		return "", fmt.Errorf("%w: AWG policy rule is not confirmed", ErrCascadeSystemConfig)
-	}
-	routeOut, err := a.run(ctx, "", a.ipPath(), "-4", "route", "show", "table", table)
-	if err != nil {
-		return "", fmt.Errorf("%w: AWG route observation failed", ErrCascadeSystemConfig)
-	}
-	interfaces, unreachable := parseAWGTableRoutes(routeOut)
-	if len(interfaces) == 0 {
-		if unreachable {
-			return "", nil
-		}
-		return "", fmt.Errorf("%w: AWG fail-closed route is not confirmed", ErrCascadeSystemConfig)
-	}
-	if len(interfaces) != 1 {
-		return "", fmt.Errorf("%w: ambiguous AWG default route", ErrCascadeSystemConfig)
-	}
-	for iface, count := range interfaces {
-		if count != 1 {
-			return "", fmt.Errorf("%w: duplicate AWG default route", ErrCascadeSystemConfig)
-		}
-		for exitID, configured := range binding.ExitInterfaces {
-			if configured == iface {
-				return exitID, nil
-			}
-		}
-		return "", fmt.Errorf("%w: unknown AWG exit interface", ErrCascadeSystemConfig)
 	}
 	return "", ErrCascadeSystemConfig
 }
