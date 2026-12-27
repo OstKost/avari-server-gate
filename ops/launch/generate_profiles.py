@@ -1,113 +1,211 @@
 #!/usr/bin/env python3
 """Generate portable launch profiles outside the repository."""
-import json, os, shutil, urllib.parse, hashlib
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import urllib.parse
 from pathlib import Path
+
 from target_cascade import primary_entry, target_cascade
 
-ROOT = Path.home() / ".config/avari/launch"
-OUT = ROOT / "profiles"
-S = json.loads((ROOT / "secrets.json").read_text())
-CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_text())
-ENTRY = primary_entry(S)
-AWG_KEYS = ["Jc","Jmin","Jmax","S1","S2","S3","S4","H1","H2","H3","H4","I1","I2","I3","I4","I5","HeaderProtectionKey","ContentPaddingAddition"]
+CATALOG = Path(__file__).with_name("catalog.json")
+MODES = ("managed", "legacy")
+AWG_KEYS = (
+    "Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4",
+    "I1", "I2", "I3", "I4", "I5", "HeaderProtectionKey", "ContentPaddingAddition",
+)
 
-def awg_lines(params):
-    return "\n".join(f"{k} = {params[k]}" for k in AWG_KEYS if k in params)
 
-def write(sub, name, content, mode=0o600):
-    d = OUT / sub; d.mkdir(parents=True, exist_ok=True)
-    p = d / name; p.write_text(content); os.chmod(p, mode)
-    return p
+def mkdir_private(path):
+    if not path.is_dir():
+        mkdir_private(path.parent)
+        path.mkdir(mode=0o700)
 
-def direct_profile(node):
-    n = S["nodes"][node]; dom = n["domain"]; d = n["direct"]
-    sub = "admin/mithlond" if CATALOG[node].get("admin_only") else "direct"
-    prof = {"server": dom, "server_port": n["ports"]["mieru_direct"], "transport": "TCP",
-            "username": d["mieru_user"], "password": d["mieru_password"]}
-    write(sub, f"mieru-direct-{node}.json", json.dumps(prof, indent=2)+"\n")
-    pw = urllib.parse.quote(d["hy2_password"], safe="")
-    write(sub, f"hy2-direct-{node}.uri", f"hy2://{pw}@{dom}:{n['ports']['hy2_direct']}/?sni={dom}#Hy2%20direct%20{node}\n")
-    write(sub, f"hy2-direct-{node}.yaml", f"server: {dom}:{n['ports']['hy2_direct']}\nauth: {d['hy2_password']}\ntls:\n  sni: {dom}\n  insecure: false\n")
-    wg = d["awg"]; sp = n["awg_params"]; pub = n["awg_server_public"]
+
+def write_private(path, content):
+    mkdir_private(path.parent)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        os.fchmod(file.fileno(), 0o600)
+        file.write(content)
+
+
+def export_profile(out, relative, content, details, protocol, import_format, endpoint):
+    path = out / relative
+    write_private(path, content)
+    return {
+        **details,
+        "id": path.stem,
+        "protocol": protocol,
+        "file": relative,
+        "import": import_format,
+        "endpoint": endpoint,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+
+
+def export_proxies(out, sub, details, domain, mieru, hy2):
+    route = details["path"]
+    node = details["node"]
+    profile = json.dumps({
+        "server": domain,
+        "server_port": mieru["port"],
+        "transport": "TCP",
+        "username": mieru["user"],
+        "password": mieru["password"],
+    }, indent=2) + "\n"
+    endpoint = f"{domain}:{hy2['port']}"
+    hy2_name = f"{sub}/hy2-{route}-{node}"
+    password = urllib.parse.quote(hy2["password"], safe="")
+    uri = f"hy2://{password}@{endpoint}/?sni={domain}#Hy2%20{route}%20{node}\n"
+    write_private(out / f"{hy2_name}.yaml", (
+        f"server: {endpoint}\nauth: {hy2['password']}\ntls:\n"
+        f"  sni: {domain}\n  insecure: false\n"
+    ))
+    return [
+        export_profile(
+            out, f"{sub}/mieru-{route}-{node}.json", profile, details,
+            "mieru", "JSON profile", f"{domain}:{mieru['port']}",
+        ),
+        export_profile(out, f"{hy2_name}.uri", uri, details, "hysteria2", "hy2:// URI", endpoint),
+    ]
+
+
+def export_awg(out, sub, details, node, credential):
+    params = node["awg_params"]
+    awg_lines = "\n".join(f"{key} = {params[key]}" for key in AWG_KEYS if key in params)
+    endpoint = f"{node['domain']}:{node['ports']['awg_direct']}"
     conf = f"""[Interface]
-PrivateKey = {wg['private']}
-Address = {wg['client_ip']}/32
+PrivateKey = {credential['private']}
+Address = {credential['client_ip']}/32
 DNS = 1.1.1.1
 MTU = 1280
-{awg_lines(sp)}
+{awg_lines}
 
 [Peer]
-PublicKey = {pub}
-PresharedKey = {wg['preshared']}
-Endpoint = {dom}:{n['ports']['awg_direct']}
+PublicKey = {node['awg_server_public']}
+PresharedKey = {credential['preshared']}
+Endpoint = {endpoint}
 AllowedIPs = 0.0.0.0/0
 PersistentKeepalive = 25
 """
-    write(sub, f"awg-direct-{node}.conf", conf)
-    items = [
-        {"id": f"mieru-direct-{node}", "protocol": "mieru", "path": "direct", "mode": "direct", "node": node, "exit": node, "file": f"{sub}/mieru-direct-{node}.json", "import": "JSON profile"},
-        {"id": f"hy2-direct-{node}", "protocol": "hysteria2", "path": "direct", "mode": "direct", "node": node, "exit": node, "file": f"{sub}/hy2-direct-{node}.uri", "import": "hy2:// URI"},
-        {"id": f"awg-direct-{node}", "protocol": "amneziawg", "path": "direct", "mode": "direct", "node": node, "exit": node, "file": f"{sub}/awg-direct-{node}.conf", "import": "AmneziaWG .conf"},
-    ]
-    for it in items:
-        it["admin_only"] = bool(CATALOG[node].get("admin_only"))
-    return items
+    route = "breakglass" if details["mode"] == "breakglass" else details["path"]
+    relative = f"{sub}/awg-{route}-{details['node']}.conf"
+    return export_profile(out, relative, conf, details, "amneziawg", "AmneziaWG .conf", endpoint)
 
-def main():
-    if OUT.exists(): shutil.rmtree(OUT)
-    manifest = []
-    for node in S["nodes"]:
-        n = S["nodes"][node]
-        if "awg_params" not in n or "awg_server_public" not in n:
-            print(f"skipping direct profiles for {node}: awg_params missing (run collect_awg.py)")
+
+def build_profiles(out, secrets, catalog, mode):
+    entry = primary_entry(secrets)
+    nodes = secrets["nodes"]
+    profiles = []
+    for name, node in nodes.items():
+        if "awg_params" not in node or "awg_server_public" not in node:
+            if name == entry:
+                raise RuntimeError("Entry AWG parameters missing")
+            print("skipping direct profiles for a node without AWG parameters from collect_awg.py",
+                  file=sys.stderr)
             continue
-        manifest += direct_profile(node)
-    m = S["nodes"][ENTRY]; dom = m["domain"]; target = target_cascade(S, ENTRY)
-    tm = target["mieru"]
-    write("cascade", f"mieru-cascade-{ENTRY}.json", json.dumps({
-        "server": dom, "server_port": tm["port"], "transport": "TCP",
-        "username": tm["user"], "password": tm["password"],
-    }, indent=2)+"\n")
-    th = target["hy2"]
-    pw = urllib.parse.quote(th["password"], safe="")
-    write("cascade", f"hy2-cascade-{ENTRY}.uri", f"hy2://{pw}@{dom}:{th['port']}/?sni={dom}#Hy2%20cascade%20{ENTRY}\n")
-    write("cascade", f"hy2-cascade-{ENTRY}.yaml", f"server: {dom}:{th['port']}\nauth: {th['password']}\ntls:\n  sni: {dom}\n  insecure: false\n")
-    ta = target["awg"]; sp = m["awg_params"]
-    conf = f"""[Interface]
-PrivateKey = {ta['private']}
-Address = {ta['client_ip']}/32
-DNS = 1.1.1.1
-MTU = 1280
-{awg_lines(sp)}
+        direct = node["direct"]
+        ports = node["ports"]
+        admin_only = bool(catalog[name].get("admin_only"))
+        sub = "admin/mithlond" if admin_only else "direct"
+        details = {
+            "path": "direct", "mode": "direct", "node": name, "exit": name, "admin_only": admin_only,
+        }
+        profiles.extend(export_proxies(
+            out, sub, details, node["domain"],
+            {"port": ports["mieru_direct"], "user": direct["mieru_user"], "password": direct["mieru_password"]},
+            {"port": ports["hy2_direct"], "password": direct["hy2_password"]},
+        ))
+        if mode == "managed":
+            sub = "admin/breakglass"
+            details = {**details, "mode": "breakglass", "admin_only": True}
+        profiles.append(export_awg(out, sub, details, node, direct["awg"]))
 
-[Peer]
-PublicKey = {m['awg_server_public']}
-PresharedKey = {ta['preshared']}
-Endpoint = {dom}:{m['ports']['awg_direct']}
-AllowedIPs = 0.0.0.0/0
-PersistentKeepalive = 25
-"""
-    write("cascade", f"awg-cascade-{ENTRY}.conf", conf)
-    manifest += [
-        {"id": f"mieru-cascade-{ENTRY}", "protocol": "mieru", "path": "cascade", "mode": "target", "node": ENTRY, "exit": "pool", "admin_only": False, "file": f"cascade/mieru-cascade-{ENTRY}.json", "import": "JSON profile"},
-        {"id": f"hy2-cascade-{ENTRY}", "protocol": "hysteria2", "path": "cascade", "mode": "target", "node": ENTRY, "exit": "pool", "admin_only": False, "file": f"cascade/hy2-cascade-{ENTRY}.uri", "import": "hy2:// URI"},
-        {"id": f"awg-cascade-{ENTRY}", "protocol": "amneziawg", "path": "cascade", "mode": "target", "node": ENTRY, "exit": "pool", "admin_only": False, "file": f"cascade/awg-cascade-{ENTRY}.conf", "import": "AmneziaWG .conf"},
-    ]
-    meta = []
-    for item in manifest:
-        p = OUT / item["file"]
-        if item["protocol"] == "mieru":
-            d = json.loads(p.read_text()); host = d["server"]; port = d["server_port"]
-        elif item["protocol"] == "hysteria2":
-            hp = p.read_text().strip().split("@", 1)[1].split("/", 1)[0]
-            host, port = hp.rsplit(":", 1); port = int(port)
-        else:
-            ep = [l for l in p.read_text().splitlines() if l.startswith("Endpoint")][0].split("=", 1)[1].strip()
-            host, port = ep.rsplit(":", 1); port = int(port)
-        meta.append({**item, "endpoint": f"{host}:{port}", "sha256": hashlib.sha256(p.read_bytes()).hexdigest()})
-    (ROOT / "profiles-manifest.json").write_text(json.dumps({"cluster": "avari-launch", "generated_at": S["generated_at"], "profiles": meta}, indent=2) + "\n")
-    os.chmod(ROOT / "profiles-manifest.json", 0o600)
-    print(f"generated {len(manifest)} profiles in {OUT}")
+    target = target_cascade(secrets, entry)
+    details = {
+        "path": "cascade", "mode": "target", "node": entry, "exit": "pool", "admin_only": False,
+    }
+    node = nodes[entry]
+    profiles.extend(export_proxies(out, "cascade", details, node["domain"], target["mieru"], target["hy2"]))
+    if mode == "legacy":
+        profiles.append(export_awg(out, "cascade", details, node, target["awg"]))
+    return profiles
+
+
+def publish(root, stage):
+    """Replace the profile tree, then commit it by replacing the manifest."""
+    profiles = root / "profiles"
+    staged_profiles = stage / "profiles"
+    previous = stage / "previous-profiles"
+    if os.path.lexists(profiles):
+        os.replace(profiles, previous)
+    try:
+        os.replace(staged_profiles, profiles)
+        os.replace(stage / "profiles-manifest.json", root / "profiles-manifest.json")
+    except OSError:
+        if not staged_profiles.exists():
+            os.replace(profiles, staged_profiles)
+        if os.path.lexists(previous):
+            os.replace(previous, profiles)
+        raise
+
+
+def generate(root, mode):
+    # Serialize writers for the same root without creating another output file.
+    root_fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(root_fd, fcntl.LOCK_EX)
+        secrets = json.loads((root / "secrets.json").read_text(encoding="utf-8"))
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        stage = Path(tempfile.mkdtemp(prefix=".profiles-", dir=root))
+        published = False
+        try:
+            profiles = build_profiles(stage / "profiles", secrets, catalog, mode)
+            manifest = {
+                "cluster": "avari-launch",
+                "generated_at": secrets["generated_at"],
+                "credential_mode": mode,
+                "profiles": profiles,
+            }
+            write_private(stage / "profiles-manifest.json", json.dumps(manifest, indent=2) + "\n")
+            publish(root, stage)
+            published = True
+        finally:
+            if published or not os.path.lexists(stage / "previous-profiles"):
+                shutil.rmtree(stage, ignore_errors=True)
+            else:
+                print(f"previous profiles preserved in {stage.name}/previous-profiles", file=sys.stderr)
+        return len(profiles)
+    finally:
+        os.close(root_fd)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Generate Avari launch client profiles")
+    parser.add_argument("--root", type=Path, default=Path.home() / ".config/avari/launch",
+                        help="Launch config root (contains secrets.json)")
+    parser.add_argument("--mode", metavar="{managed,legacy}",
+                        default=os.environ.get("AVARI_LAUNCH_CREDENTIAL_MODE", "managed"),
+                        help="managed: export AWG breakglass for admins; legacy: export static AWG clients")
+    args = parser.parse_args(argv)
+    if args.mode not in MODES:
+        parser.error("--mode must be managed or legacy")
+    try:
+        count = generate(args.root, args.mode)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+        # Input values and exception messages may contain credentials.
+        print("profile generation failed; check the launch secrets, collected AWG parameters, and output permissions",
+              file=sys.stderr)
+        return 1
+    print(f"generated {count} profiles ({args.mode})")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
