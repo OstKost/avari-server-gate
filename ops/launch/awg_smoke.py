@@ -60,7 +60,9 @@ def gate(node, path, body=None):
 
 
 CLIENT = r'''
-set -euo pipefail
+set -Eeuo pipefail
+stage=setup
+trap 'printf "AWG_SMOKE_STAGE=%s\n" "$stage" >&2' ERR
 umask 077
 dir=$(mktemp -d /run/avari-test.XXXXXXXX)
 dev="at${dir##*.}"
@@ -83,12 +85,16 @@ trap 'exit 1' HUP TERM INT
 cat > "$dir/$dev.conf"
 ip4=$(awk '$1=="Address"{print $3}' "$dir/$dev.conf")
 mtu=$(awk '$1=="MTU"{print $3}' "$dir/$dev.conf")
+stage=strip
 awg-quick strip "$dir/$dev.conf" > "$dir/stripped"
+stage=namespace
 ip netns add "$ns"
 made_ns=1
 ip link add "$dev" type amneziawg
 made_dev=1
+stage=configure
 awg setconf "$dev" "$dir/stripped"
+stage=namespace
 ip link set "$dev" netns "$ns"
 made_dev=0
 ip -n "$ns" link set lo up
@@ -96,10 +102,18 @@ ip -n "$ns" addr add "$ip4" dev "$dev"
 ip -n "$ns" link set "$dev" mtu "$mtu" up
 ip -n "$ns" route add default dev "$dev"
 # Resolve the test service from outside the isolated IPv4-only namespace.
+stage=dns
 host=$(getent ahostsv4 api4.ipify.org | awk 'NR==1{print $1}')
-ip netns exec "$ns" curl -q --noproxy '*' -4fsS --max-time 12 --retry 1 \
-    --resolve "api4.ipify.org:443:$host" https://api4.ipify.org
+stage=egress
+rc=0
+ip netns exec "$ns" curl -q --noproxy '*' -4fsS --max-time 12 \
+    --resolve "api4.ipify.org:443:$host" https://api4.ipify.org || rc=$?
+stage=handshake
 ip netns exec "$ns" awg show "$dev" latest-handshakes | awk '$2>0{ok=1} END{exit !ok}'
+if (( rc )); then
+    printf "AWG_SMOKE_STAGE=egress\n" >&2
+    exit "$rc"
+fi
 '''
 
 
@@ -107,7 +121,7 @@ def interrupted(*_):
     raise InterruptedError()
 
 
-def smoke(node, route, client):
+def smoke(node, route, client, baseline=False):
     stage = "preflight"
     credential = str(uuid.uuid4())
     path = "credentials/" + credential
@@ -127,10 +141,20 @@ def smoke(node, route, client):
                  protocol="awg", route=route, label="awg-smoke", spec={}))
             stage = "export"
             profile = gate(node, path + "/secret", {"format": "awg_conf"})["payload"]
-            if [x for x in profile.splitlines() if x.startswith("AllowedIPs")] != ["AllowedIPs = 0.0.0.0/0, ::/0"]:
+            allowed = [x for x in profile.splitlines() if x.startswith("AllowedIPs")]
+            if allowed != ["AllowedIPs = 0.0.0.0/0, ::/0"] and not (
+                baseline and allowed == ["AllowedIPs = 0.0.0.0/0"]
+            ):
                 raise ValueError()
-            stage = "netns/handshake"
-            public = remote(client, "bash -c " + shlex.quote(CLIENT), profile.encode())
+            stage = "client SSH or setup"
+            try:
+                public = remote(client, "bash -c " + shlex.quote(CLIENT), profile.encode())
+            except subprocess.CalledProcessError as err:
+                stages = (err.stderr or b"").splitlines()
+                for step in ("setup", "strip", "namespace", "configure", "dns", "handshake", "egress"):
+                    if f"AWG_SMOKE_STAGE={step}".encode() in stages:
+                        stage = "client " + step
+                raise
             stage = "egress"
             if public.strip() != expected.encode():
                 raise ValueError()
@@ -159,6 +183,7 @@ if __name__ == "__main__":
     parser.add_argument("node", choices=CATALOG)
     parser.add_argument("route", choices=("direct", "cascade"))
     parser.add_argument("--client", choices=["moria", *CATALOG], default="moria")
+    parser.add_argument("--baseline", action="store_true", help="accept legacy IPv4-only exports")
     args = parser.parse_args()
     if args.route == "cascade" and CATALOG[args.node]["role"] != "entry":
         parser.error("cascade requires Entry")
@@ -166,4 +191,4 @@ if __name__ == "__main__":
         parser.error("client and server must differ")
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, interrupted)
-    sys.exit(smoke(args.node, args.route, args.client))
+    sys.exit(smoke(args.node, args.route, args.client, args.baseline))
