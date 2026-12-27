@@ -7,6 +7,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify packaged and embedded AmneziaWG installer
+        run: |
+          script=packaging/scripts/install_amneziawg.sh
+          cmp "$script" internal/service/scripts/install_amneziawg.sh
+          bash -n "$script"
+          expected=$(awk '/amneziaWGInstallerSHA256 = "/ {print $3}' internal/service/amneziawg.go | tr -d '"')
+          echo "$expected  $script" | sha256sum --check
       - name: Check documentation links
         run: python3 scripts/check_docs.py
       - name: Check for secrets and public IPs

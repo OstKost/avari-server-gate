@@ -1024,6 +1024,7 @@ var awgParamNames = []string{
 }
 
 type awgServerInfo struct {
+	mtu        int
 	privateKey string
 	publicKey  string
 	listenPort int
@@ -1056,6 +1057,10 @@ func parseAWGServerInfo(content string) (*awgServerInfo, error) {
 		switch key {
 		case "PrivateKey":
 			info.privateKey = value
+		case "MTU":
+			if mtu, err := parseIntStrict(value); err == nil && mtu >= 1280 && mtu <= 1500 {
+				info.mtu = mtu
+			}
 		case "ListenPort":
 			if port, err := parseIntStrict(value); err == nil {
 				info.listenPort = port
@@ -1363,7 +1368,11 @@ func (a *AWGCredentialAdapter) RenderSecret(rec credentialRecord, format Profile
 	b.WriteString("PrivateKey = " + rec.Secret.PrivateKey + "\n")
 	b.WriteString("Address = " + rec.Spec.ClientIP + "/32\n")
 	b.WriteString("DNS = " + a.cfg.AWGDNS + "\n")
-	b.WriteString(fmt.Sprintf("MTU = %d\n", a.cfg.AWGMTU))
+	mtu := info.mtu
+	if mtu == 0 {
+		mtu = a.cfg.AWGMTU
+	}
+	b.WriteString(fmt.Sprintf("MTU = %d\n", mtu))
 	for _, key := range awgParamNames {
 		if val, ok := info.params[key]; ok && val != "" {
 			b.WriteString(key + " = " + val + "\n")

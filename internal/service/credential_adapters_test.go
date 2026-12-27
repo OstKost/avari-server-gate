@@ -329,7 +329,7 @@ func TestAWGAdapterDirectLifecycleRollbackAndProfile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "awg0.conf")
 	serverPriv := base64.StdEncoding.EncodeToString(bytesRepeat(7, 32))
-	initial := "[Interface]\nPrivateKey = " + serverPriv + "\nAddress = 10.66.66.1/24\nListenPort = 51820\nMTU = 1280\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 10\nS2 = 20\n\n[Peer]\n#_Name = legacy\nPublicKey = " + base64.StdEncoding.EncodeToString(bytesRepeat(9, 32)) + "\nPresharedKey = " + base64.StdEncoding.EncodeToString(bytesRepeat(8, 32)) + "\nAllowedIPs = 10.66.66.11/32\n"
+	initial := "[Interface]\nPrivateKey = " + serverPriv + "\nAddress = 10.66.66.1/24\nListenPort = 51820\nMTU = 1360\nJc = 4\nJmin = 40\nJmax = 70\nS1 = 10\nS2 = 20\n\n[Peer]\n#_Name = legacy\nPublicKey = " + base64.StdEncoding.EncodeToString(bytesRepeat(9, 32)) + "\nPresharedKey = " + base64.StdEncoding.EncodeToString(bytesRepeat(8, 32)) + "\nAllowedIPs = 10.66.66.11/32\n"
 	if err := os.WriteFile(path, []byte(initial), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestAWGAdapterDirectLifecycleRollbackAndProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("awg profile: %v", err)
 	}
-	for _, want := range []string{"PrivateKey = " + secret.PrivateKey, "Address = 10.66.66.32/32", "Endpoint = node.example.test:51820", "PresharedKey = " + secret.PresharedKey, "Jc = 4", "\nAllowedIPs = 0.0.0.0/0, ::/0\n"} {
+	for _, want := range []string{"PrivateKey = " + secret.PrivateKey, "Address = 10.66.66.32/32", "Endpoint = node.example.test:51820", "PresharedKey = " + secret.PresharedKey, "Jc = 4", "\nMTU = 1360\n", "\nAllowedIPs = 0.0.0.0/0, ::/0\n"} {
 		if !strings.Contains(profile.Payload, want) {
 			t.Fatalf("awg profile missing %q:\n%s", want, profile.Payload)
 		}
