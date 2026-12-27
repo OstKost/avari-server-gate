@@ -12,6 +12,7 @@ import {
   countryName,
 } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
+import { isUsableHealth } from '../../lib/diagnostics';
 import { PLACEHOLDER_NUM, PLACEHOLDER_TRAFFIC } from '../../lib/placeholders';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import {
@@ -250,7 +251,7 @@ export function KeysView({
   }, [active.length, slide]);
 
   const nodes = useMemo(() => collectAvailabilityNodes(availability), [availability]);
-  const healthyNodes = nodes.filter((n) => n.health === 'healthy').length;
+  const healthyNodes = nodes.filter((n) => isUsableHealth(n.health)).length;
   const linkedTelegram = !!user.telegram?.linked;
   const quota = user.quotas ?? { max_active_profiles: 15, max_per_protocol: 5, active_profiles: profiles.length, profiles_by_protocol: { mieru: 0, hy2: 0, awg: 0 }, source: 'default' };
   const currentSlide = active[slide] ?? active[0] ?? null;

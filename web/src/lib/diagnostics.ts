@@ -13,14 +13,21 @@ export function nodeEffectiveHealth(node: Pick<Node, 'health' | 'diagnostics'>):
   return node.diagnostics?.effective_health ?? node.health.state;
 }
 
+/** Узел можно использовать: полностью здоров или частично доступен (жёлтый). */
+export function isUsableHealth(health: NodeHealthState): boolean {
+  return health === 'healthy' || health === 'degraded';
+}
+
 export function effectiveHealthTone(health: NodeHealthState): Tone {
   if (health === 'healthy') return 'success';
+  if (health === 'degraded') return 'warning';
   if (health === 'unhealthy') return 'danger';
   return 'warning';
 }
 
 export function effectiveHealthLabel(health: NodeHealthState): string {
   if (health === 'healthy') return 'Доступен';
+  if (health === 'degraded') return 'Частично доступен';
   if (health === 'unhealthy') return 'Недоступен';
   return 'Проверка';
 }
@@ -42,7 +49,13 @@ export function blockTypeLabel(blockType: DiagnosticBlockType | undefined | null
   }
 }
 
-export function blockTypeTone(blockType: DiagnosticBlockType | undefined | null): Tone {
+export function blockTypeTone(
+  blockType: DiagnosticBlockType | undefined | null,
+  verdict?: NodeDiagnostic['verdict'] | null,
+): Tone {
+  if (verdict === 'degraded' && blockType && blockType !== 'none' && blockType !== 'unknown') {
+    return 'warning';
+  }
   switch (blockType) {
     case 'none':
       return 'success';
@@ -78,9 +91,9 @@ export function verdictLabel(verdict: NodeDiagnostic['verdict'] | undefined | nu
     case 'available':
       return 'Доступен';
     case 'blocked':
-      return 'Заблокирован';
+      return 'Недоступен';
     case 'degraded':
-      return 'Частично недоступен';
+      return 'Частично доступен';
     default:
       return 'Нет данных';
   }
@@ -209,7 +222,7 @@ export function diagnosticDegradedExplanation(diagnostic: NodeDiagnostic | undef
     if (present.length < 2) {
       return 'Нужна внешняя точка: доступна только одна точка проверки, поэтому сбой нельзя классифицировать как ТСПУ или IP-блокировку.';
     }
-    return diagnostic.summary || 'Частичные сбои без однозначной картины — нужна ручная проверка.';
+    return diagnostic.summary || 'Частичные сбои: узел частично доступен — часть проверок/протоколов/точек не отвечает.';
   }
   return null;
 }

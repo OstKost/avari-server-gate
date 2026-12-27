@@ -2194,11 +2194,12 @@ export interface components {
             country: string;
             /**
              * @description Итоговый статус доступности для пользователя. Учитывает Gate health и
-             *     классификацию сетевых/протокольных проб: заблокированный узел отдаётся
-             *     как `unhealthy` без раскрытия `block_type`.
+             *     классификацию сетевых/протокольных проб: `healthy` — всё доступно,
+             *     `degraded` — частично доступен (жёлтый), `unhealthy` — недоступен (красный,
+             *     только когда Gate и все пробы неуспешны). Детали `block_type` не раскрываются.
              * @enum {string}
              */
-            health: "healthy" | "unhealthy" | "unknown";
+            health: "healthy" | "degraded" | "unhealthy" | "unknown";
             /** Format: date-time */
             last_checked?: string | null;
         };
@@ -2223,12 +2224,20 @@ export interface components {
             checked_at: string;
         };
         NodeDiagnostic: {
-            /** @enum {string} */
+            /**
+             * @description `available` — всё доступно (зелёный); `degraded` — частично доступен
+             *     (жёлтый: часть проверок/протоколов/точек работает, часть нет, включая
+             *     Gate ok при закрытом клиентском порте и tspu/degraded); `blocked` —
+             *     недоступен (красный, только когда Gate недоступен и все пробы неуспешны);
+             *     `unknown` — недостаточно данных.
+             * @enum {string}
+             */
             verdict: "available" | "blocked" | "degraded" | "unknown";
             /**
              * @description `ip` — IP/порт недоступен со всех точек; `dpi` — TCP устанавливается,
              *     но TLS/протокол блокируется; `tspu` — блокировка наблюдается только из РФ;
-             *     `service` — сеть доступна, но Gate/сервис узла не отвечает; `none` — доступен.
+             *     `service` — сеть доступна, но Gate/сервис/клиентский порт узла не отвечает
+             *     (при работающем Gate это частичная доступность `degraded`); `none` — доступен.
              * @enum {string}
              */
             block_type: "none" | "ip" | "dpi" | "tspu" | "service" | "unknown";
@@ -2240,10 +2249,12 @@ export interface components {
             /** @description Последняя проверка старше `diagnostics.stale_after_seconds`. */
             stale: boolean;
             /**
-             * @description Итоговый статус для пользователей (без деталей блокировки).
+             * @description Итоговый статус для пользователей (без деталей блокировки):
+             *     `healthy` (зелёный), `degraded` (жёлтый, частично доступен),
+             *     `unhealthy` (красный, полностью недоступен), `unknown`.
              * @enum {string}
              */
-            effective_health: "healthy" | "unhealthy" | "unknown";
+            effective_health: "healthy" | "degraded" | "unhealthy" | "unknown";
             checks: components["schemas"]["ProbeCheck"][];
             /** Format: uuid */
             run_id?: string;
@@ -2338,6 +2349,7 @@ export interface components {
         };
         DirectAvailability: {
             available: boolean;
+            /** @description true, если доступность обеспечивается только частично доступными (`degraded`) узлами. */
             degraded: boolean;
             reason?: components["schemas"]["AvailabilityReason"] | null;
             nodes: components["schemas"]["NodeDisplay"][];
@@ -2361,8 +2373,12 @@ export interface components {
             display_name: string;
             /** @example NL */
             country: string;
-            /** @enum {string} */
-            node_health: "healthy" | "unhealthy" | "unknown";
+            /**
+             * @description Итоговый статус узла Exit: `degraded` — частично доступен (жёлтый);
+             *     `unhealthy` — полностью недоступен (красный).
+             * @enum {string}
+             */
+            node_health: "healthy" | "degraded" | "unhealthy" | "unknown";
             /** @enum {string} */
             egress_health: "healthy" | "unhealthy" | "unknown";
             active: boolean;
@@ -2545,11 +2561,12 @@ export interface components {
         };
         NodeHealth: {
             /**
-             * @description `unhealthy|unknown` означает недоступность узла; профиль на таком узле
+             * @description `degraded` — частично доступен (жёлтый итоговый статус), `unhealthy|unknown`
+             *     означает недоступность узла; профиль на полностью недоступном узле
              *     отображается как `unavailable` (причина — `last_error_class`).
              * @enum {string}
              */
-            state: "healthy" | "unhealthy" | "unknown";
+            state: "healthy" | "degraded" | "unhealthy" | "unknown";
             gate_reachable: boolean;
             /** Format: date-time */
             last_checked?: string | null;

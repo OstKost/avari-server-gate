@@ -10,15 +10,31 @@ TCP/TLS/протокольные пробы и данные внешних то�
 | `block_type` | Что означает | Типичная картина проб |
 |---|---|---|
 | `none` | Узел доступен | TCP/TLS/протокол `ok`, Gate отвечает |
-| `ip` | IP/порт недоступен со всех точек | TCP `timeout`/`refused`/`reset` на всех vantage |
-| `dpi` | TCP соединяется, но TLS/протокол режется | TCP `ok`, TLS/протокол `reset`/`blocked` |
-| `tspu` | Блокировка ТСПУ на сетях РФ | RU-точка `timeout`/`blocked`, внешняя или контрольная `ok` |
-| `unknown` (`verdict=degraded`) | Сбой только с одной точки / недостаточно данных | Например, TCP `timeout` только с `control`: нельзя отличить блокировку от локального маршрута CP; уведомления не отправляются |
-| `service` | Сеть доступна, но Gate/сервис узла не отвечает | TCP `ok`, Gate `unreachable`; либо Gate `ok`, но клиентские порты закрыты везде |
-| `unknown` | Недостаточно данных / частичные сбои | смешанные результаты без однозначной картины (`verdict=degraded`) |
+| `ip` | IP/порт недоступен со всех точек | TCP `timeout`/`refused`/`reset` на всех vantage; полный `blocked`, только если и Gate недоступен |
+| `dpi` | TCP соединяется, но TLS/протокол режется | TCP `ok`, TLS/протокол `reset`/`blocked`; при работающем Gate/части точек — `degraded` |
+| `tspu` | Блокировка ТСПУ на сетях РФ | RU-точка `timeout`/`blocked`, внешняя или контрольная `ok` — `degraded` (частично доступен) |
+| `service` | Сеть/часть сервисов не отвечает | TCP `ok`, Gate `unreachable`; либо Gate `ok`, но клиентские порты закрыты/отказывают (`refused`) — жёлтый `degraded`, а не полный `blocked` |
+| `unknown` | Недостаточно данных / частичные сбои | сбой только с одной точки (`control`) или смешанные результаты без однозначной картины (`verdict=degraded`) |
 
 Итог классификации: `verdict` (`available|blocked|degraded|unknown`), `block_type`,
 `confidence` (`low|medium|high`), `summary` и `effective_health`.
+
+### Три цвета статусов
+
+| Цвет | `verdict` | `effective_health` | Когда выставляется |
+|---|---|---|---|
+| Зелёный | `available` | `healthy` | Gate отвечает и все сетевые пробы успешны (либо сетевых проб ещё нет, но Gate доступен) |
+| Жёлтый (частично доступен) | `degraded` | `degraded` | Что-то работает, а что-то нет: Gate ok при части/всех неуспешных клиентских портах или протоколах (включая `refused` 28443), часть vantage-точек видит узел, часть нет (`tspu`/`unknown`), смешанные `ok`/`timeout`/`refused`, либо сеть отвечает при недоступном Gate |
+| Красный | `blocked` | `unhealthy` | Не работает ничего: Gate недоступен **и** все сетевые пробы неуспешны (либо проб нет и Gate недоступен) |
+| — | `unknown` | health из Gate | Проверка ещё не запускалась; недостаточно данных |
+
+`effective_health` — единый итоговый статус для пользователя и админки:
+`healthy` → зелёный, `degraded` → жёлтый «Частично доступен», `unhealthy` → красный
+«Недоступен». Частично доступный узел (`degraded`) остаётся пригодным для маршрутизации:
+он учитывается в availability/каскадах/выборе узла как доступный с предупреждением, а не
+исключается из пула, как полностью недоступный (`unhealthy`). В админ-API
+`Node.diagnostics.effective_health`, `NodeDisplay.health` и `NodeHealth.state` содержат
+`degraded`; сырой `Node.health.state` по-прежнему отражает только доступность Gate.
 
 ## Кому что видно
 
@@ -32,9 +48,11 @@ TCP/TLS/протокольные пробы и данные внешних то�
   инспектор/«Детальная проверка», а также подсказка в пульте маршрутов. Видны
   `block_type`, сырые `checks` (vantage, layer, outcome, latency), история и рекомендации.
 - **Пользователь:** только итоговый статус `health` в `/v1/availability` и
-  `/v1/public/topology` (без `block_type`, `checks` и `vantage`). Заблокированный узел
-  отдаётся как `unhealthy`. На схеме «Архитектура» при наведении на сервер показывается
-  минимальная подсказка: имя, итоговый статус и время проверки.
+  `/v1/public/topology` (без `block_type`, `checks` и `vantage`). Полностью недоступный
+  узел отдаётся как `unhealthy`, частично доступный — как `degraded` (жёлтый), полностью
+  рабочий — как `healthy`. На схеме «Архитектура» и в карточках серверов показываются
+  зелёный/жёлтый/красный статусы; при наведении на сервер на схеме — минимальная
+  подсказка: имя, итоговый статус и время проверки.
 
 ## Точки наблюдения
 
@@ -185,8 +203,10 @@ diagnostics:
   синхронно.
 - Смена `verdict`/`block_type` пишется в аудит как `node.diagnostics_changed`; ручной
   запуск — `node.diagnostics_recheck`.
-- Фоновые переходы `up → down` и `down → up` ставят админам (`telegram_bot.allowed_user_ids`)
-  уведомления в Telegram-аутбокс `node_unavailable` / `node_recovered` (доставляет `avari-bot`).
+- Фоновые переходы `up → down` и `down → up` (полный отказ: `blocked`/`unhealthy`) ставят
+  админам (`telegram_bot.allowed_user_ids`) уведомления в Telegram-аутбокс
+  `node_unavailable` / `node_recovered` (доставляет `avari-bot`); переход в жёлтый
+  `degraded` не считается полной аварией и не вызывает тревогу.
   Антиспам: одно событие на переход, `notified_down` и `last_notified_at` хранятся в
   `node_diagnostic_notify_state`; повторные события и флаппинг подавляются окном
   `diagnostics.notify_cooldown_minutes` (по умолчанию 60 минут). Recovery уходит только
@@ -203,13 +223,16 @@ cd control-plane && go test ./...
 cd web && npm test -- diagnostics.test.tsx && npm run build
 ```
 
-Покрыто: чистая классификация IP/DPI/ТСПУ/service/degraded, реальные TCP/TLS-пробы
-через локальный TLS-listener и DPI-reset сразу после TCP-connect, effective health только
-для пользователя, отсутствие `block_type`/probe-деталей в `/v1/availability` и
-`/v1/public/topology`, админский GET/recheck и история, контракт внешнего сенсора и
-`GET /v1/admin/diagnostics` без утечки токенов/`token_file`, сервис сенсора
-(`401` без токена, `healthz`, TCP `ok/refused/timeout`, allowlist портов, `0600`
-токен-файл), Telegram-уведомления `node_unavailable`/`node_recovered` с cooldown и
-подавлением флаппинга и ручного recheck, формат сообщений `avari-bot`, hover-подсказка
-на схеме «Архитектура», блок «Диагностика и сенсоры»/вклад точек на странице узлов,
-детальная админ-панель и mock-сценарий.
+Покрыто: чистая классификация IP/DPI/ТСПУ/service/degraded, включая пограничные
+случаи partial/жёлтый (Gate ok + `refused` со всех точек, смешанные `ok`/`refused` по
+портам, часть vantage-точек видит узел, Gate down при работающих пробах и красный только
+при полном отказе), реальные TCP/TLS-пробы через локальный TLS-listener и DPI-reset сразу
+после TCP-connect, effective health (`degraded` в пользовательской доступности и
+топологии) без утечки `block_type`/probe-деталей, админский GET/recheck и история,
+контракт внешнего сенсора и `GET /v1/admin/diagnostics` без утечки токенов/`token_file`,
+сервис сенсора (`401` без токена, `healthz`, TCP `ok/refused/timeout`, allowlist портов,
+`0600` токен-файл), Telegram-уведомления `node_unavailable`/`node_recovered` только при
+полном отказе с cooldown и подавлением флаппинга и ручного recheck, формат сообщений
+`avari-bot`, жёлтые/зелёные/красные статусы на схеме «Архитектура» и карточках узлов,
+блок «Диагностика и сенсоры»/вклад точек на странице узлов, детальная админ-панель и
+mock-сценарий.

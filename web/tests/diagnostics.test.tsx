@@ -74,7 +74,7 @@ describe('server availability diagnostics', () => {
 
     const isengard = screen.getByTestId('node-isengard');
     expect(within(isengard).getByTestId('node-vantage-isengard')).toHaveTextContent('РФ: Таймаут');
-    expect(within(isengard).getByTestId('node-vantage-isengard')).toHaveTextContent('Внешняя: OK');
+    expect(within(isengard).getByTestId('node-vantage-isengard')).toHaveTextContent('Внешняя: Таймаут');
   });
 
   it('shows a sensor error state with error_class on the nodes page', async () => {
@@ -114,17 +114,16 @@ describe('server availability diagnostics', () => {
     await screen.findByRole('heading', { name: 'Мониторинг кластера' });
 
     const issue = (await screen.findByText('Узел Isengard недоступен')).closest('article') as HTMLElement;
-    expect(within(issue).getByText('ТСПУ (РФ)')).toBeInTheDocument();
+    expect(within(issue).getByText('Блокировка по IP')).toBeInTheDocument();
 
     await user.click(within(issue).getByRole('button', { name: 'Детальная проверка' }));
     const sheet = await screen.findByRole('dialog', { name: 'Isengard · детальная проверка' });
-    expect(within(sheet).getAllByText('ТСПУ (РФ)').length).toBeGreaterThan(0);
-    expect(within(sheet).getAllByText(/TCP недоступен из РФ/).length).toBeGreaterThan(0);
+    expect(within(sheet).getAllByText('Блокировка по IP').length).toBeGreaterThan(0);
+    expect(within(sheet).getAllByText(/IP\/порт недоступен/).length).toBeGreaterThan(0);
     const checks = within(sheet).getByTestId('diagnostic-checks');
     expect(within(checks).getByText('ru-mts')).toBeInTheDocument();
     expect(within(checks).getByText('global-fra')).toBeInTheDocument();
     expect(within(checks).getAllByText('Таймаут').length).toBeGreaterThan(0);
-    expect(within(checks).getAllByText('OK').length).toBeGreaterThan(0);
     const history = within(sheet).getByTestId('diagnostic-history');
     expect(within(history).getAllByRole('row').length).toBeGreaterThan(1);
 
@@ -135,5 +134,94 @@ describe('server availability diagnostics', () => {
     await waitFor(() => {
       expect(within(sheet).getByTestId('diagnostic-history').querySelectorAll('tbody tr').length).toBeGreaterThanOrEqual(2);
     });
+  });
+
+  it('shows partial (yellow) nodes on the Architecture scheme and server cards', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    const nowIso = new Date().toISOString();
+    h.engine.setNodeDiagnostics('bree', {
+      verdict: 'degraded',
+      block_type: 'service',
+      summary: 'Gate доступен, но клиентские TCP-порты не отвечают со всех точек — узел частично доступен',
+      confidence: 'medium',
+      checked_at: nowIso,
+      stale: false,
+      effective_health: 'degraded',
+      checks: [
+        { vantage: 'control', vantage_kind: 'control', layer: 'tcp', target: 'bree.example.invalid:28443', outcome: 'refused', error_class: 'connection_refused', latency_ms: 12, checked_at: nowIso },
+        { vantage: 'global-fra', vantage_kind: 'global', layer: 'tcp', target: 'bree.example.invalid:28443', outcome: 'refused', latency_ms: 22, checked_at: nowIso },
+        { vantage: 'ru-mts', vantage_kind: 'ru', layer: 'tcp', target: 'bree.example.invalid:28443', outcome: 'refused', latency_ms: 18, checked_at: nowIso },
+        { vantage: 'control', vantage_kind: 'control', layer: 'gate', target: 'bree.example.invalid', outcome: 'ok', latency_ms: 0, checked_at: nowIso },
+      ],
+    });
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+    await user.click(screen.getAllByRole('button', { name: 'Архитектура' })[0]!);
+    await screen.findByRole('heading', { name: 'Архитектура' });
+
+    const bree = document.querySelector(`[data-ak-node="direct-${IDS.bree}"]`) as HTMLElement;
+    expect(bree).not.toBeNull();
+    expect(bree.className).toContain('is-warn');
+    fireEvent.mouseEnter(bree);
+    const breeTip = await screen.findByTestId(`server-tip-direct-${IDS.bree}`);
+    expect(breeTip).toHaveTextContent('Частично доступен');
+    // Пользователь видит только итоговый статус, без причины/типа блокировки.
+    expect(breeTip.textContent).not.toMatch(/сервис|порт|refused|service/i);
+
+    const card = (await screen.findByRole('heading', { name: 'Bree' })).closest('article') as HTMLElement;
+    expect(within(card).getByText('Частично доступен')).toBeInTheDocument();
+    expect(card.className).toContain('lk-server--degraded');
+    expect(within(card).getByText(/Узел доступен частично/)).toBeInTheDocument();
+  });
+
+  it('shows partial nodes as warning (not critical) on admin nodes and monitoring pages', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    const nowIso = new Date().toISOString();
+    h.engine.setNodeDiagnostics('angmar', {
+      verdict: 'degraded',
+      block_type: 'service',
+      summary: 'Gate доступен, но клиентские TCP-порты не отвечают со всех точек — узел частично доступен',
+      confidence: 'medium',
+      checked_at: nowIso,
+      stale: false,
+      effective_health: 'degraded',
+      checks: [
+        { vantage: 'control', vantage_kind: 'control', layer: 'tcp', target: 'angmar.example.invalid:28443', outcome: 'refused', error_class: 'connection_refused', latency_ms: 12, checked_at: nowIso },
+        { vantage: 'global-fra', vantage_kind: 'global', layer: 'tcp', target: 'angmar.example.invalid:28443', outcome: 'refused', latency_ms: 22, checked_at: nowIso },
+        { vantage: 'control', vantage_kind: 'control', layer: 'gate', target: 'angmar.example.invalid', outcome: 'ok', latency_ms: 0, checked_at: nowIso },
+      ],
+    });
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/nodes');
+
+    const angmar = await screen.findByTestId('node-angmar');
+    expect(within(angmar).getByText('Частично доступен')).toBeInTheDocument();
+    expect(angmar.className).toContain('ad-node--warning');
+    expect(angmar.className).not.toContain('ad-node--danger');
+
+    await user.click(screen.getByRole('link', { name: /Мониторинг/i }));
+    await screen.findByRole('heading', { name: 'Мониторинг кластера' });
+    const partialIssue = (await screen.findByText('Узел Angmar доступен частично')).closest('article') as HTMLElement;
+    expect(partialIssue).toBeTruthy();
+    expect(within(partialIssue).getByText('Частично доступен')).toBeInTheDocument();
+    expect(screen.queryByText('Узел Angmar недоступен')).toBeNull();
+
+    await user.click(within(partialIssue).getByRole('button', { name: 'Детальная проверка' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Angmar · детальная проверка' });
+    expect(within(sheet).getAllByText('Частично доступен').length).toBeGreaterThan(0);
+    expect(within(sheet).getAllByText(/Пользователи видят: Частично доступен/).length).toBeGreaterThan(0);
+  });
+
+  it('keeps red only for full outage where gate and all probes fail', async () => {
+    const h = setupHarness();
+    await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+    h.renderApp('/admin/monitoring');
+    await screen.findByRole('heading', { name: 'Мониторинг кластера' });
+    const issue = (await screen.findByText('Узел Isengard недоступен')).closest('article') as HTMLElement;
+    expect(within(issue).getByText('Недоступен')).toBeInTheDocument();
+    expect(within(issue).getByText('Блокировка по IP')).toBeInTheDocument();
   });
 });

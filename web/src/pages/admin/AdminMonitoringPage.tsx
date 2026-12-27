@@ -95,7 +95,18 @@ export function AdminMonitoringPage() {
   const unhealthyNodes: NodeIssue[] = useMemo(
     () =>
       nodes
-        .filter((n) => nodeEffectiveHealth(n) === 'unhealthy' || !n.health.gate_reachable)
+        .filter((n) => {
+          const effective = nodeEffectiveHealth(n);
+          return effective === 'unhealthy' || (effective !== 'degraded' && !n.health.gate_reachable);
+        })
+        .map((node) => ({ node, affectedProfiles: profileCountForNode(node.node_id) })),
+    [nodes, profileCountForNode],
+  );
+
+  const partialNodes: NodeIssue[] = useMemo(
+    () =>
+      nodes
+        .filter((n) => nodeEffectiveHealth(n) === 'degraded')
         .map((node) => ({ node, affectedProfiles: profileCountForNode(node.node_id) })),
     [nodes, profileCountForNode],
   );
@@ -131,8 +142,8 @@ export function AdminMonitoringPage() {
       const found = nodes.find((n) => n.node_id === selectedNodeId);
       if (found) return found;
     }
-    return unhealthyNodes[0]?.node ?? (capacityIssues[0] ? capacityIssues[0].node : null) ?? nodes[0] ?? null;
-  }, [capacityIssues, nodes, selectedNodeId, unhealthyNodes]);
+    return unhealthyNodes[0]?.node ?? partialNodes[0]?.node ?? (capacityIssues[0] ? capacityIssues[0].node : null) ?? nodes[0] ?? null;
+  }, [capacityIssues, nodes, selectedNodeId, unhealthyNodes, partialNodes]);
 
   const syncTime = useMemo(() => {
     const latest = nodes
@@ -322,7 +333,7 @@ export function AdminMonitoringPage() {
                           </div>
                           <div className="row row--wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
                             {node.diagnostics?.block_type && node.diagnostics.block_type !== 'unknown' && (
-                              <Badge tone={blockTypeTone(node.diagnostics.block_type)} dot>
+                              <Badge tone={blockTypeTone(node.diagnostics.block_type, node.diagnostics.verdict)} dot>
                                 {blockTypeLabel(node.diagnostics.block_type)}
                               </Badge>
                             )}
@@ -405,7 +416,7 @@ export function AdminMonitoringPage() {
                 <details className="ad-zone ad-zone--warning" open style={{ marginTop: 10 }}>
                   <summary className="ad-zone__head">
                     <span className="ad-zone__title">
-                      <span className="ad-zone__count">{capacityIssues.length + unknownGateCascades.length}</span>
+                      <span className="ad-zone__count">{capacityIssues.length + unknownGateCascades.length + partialNodes.length}</span>
                       Потенциальные проблемы
                     </span>
                     <span className="ad-zone__head-right">
@@ -414,9 +425,89 @@ export function AdminMonitoringPage() {
                     </span>
                   </summary>
                   <div className="ad-zone__body">
-                    {capacityIssues.length === 0 && unknownGateCascades.length === 0 && (
+                    {capacityIssues.length === 0 && unknownGateCascades.length === 0 && partialNodes.length === 0 && (
                       <p className="muted small">Потенциальных проблем нет.</p>
                     )}
+                    {partialNodes.map(({ node, affectedProfiles }) => (
+                      <article
+                        className="ad-issue ad-issue--warning"
+                        key={`partial-${node.node_id}`}
+                        data-server-art={serverArtSlug(node.display_name) ?? undefined}
+                        style={serverArtStyle(node.display_name)}
+                      >
+                        <div className="ad-issue__head">
+                          <div className="ad-issue__identity">
+                            <span className="ad-issue__icon" aria-hidden="true">
+                              <Icon name="alert" />
+                            </span>
+                            <div>
+                              <h2 className="ad-issue__title">Узел {node.display_name} доступен частично</h2>
+                              <p className="ad-issue__consequence">
+                                {node.diagnostics?.summary ??
+                                  'Часть проверок, протоколов или точек наблюдения не отвечает.'}{' '}
+                                {node.health.gate_reachable
+                                  ? 'Gate отвечает, остальная часть сервисов узла работает.'
+                                  : 'Gate недоступен, но часть сетевых проверок проходит.'}
+                                {affectedProfiles > 0
+                                  ? ` ${affectedProfiles} профилей на узле могут работать через доступные протоколы/точки.`
+                                  : ' Профилей на узле нет.'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="row row--wrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                            {node.diagnostics?.block_type && node.diagnostics.block_type !== 'unknown' && (
+                              <Badge tone={blockTypeTone(node.diagnostics.block_type, node.diagnostics.verdict)} dot>
+                                {blockTypeLabel(node.diagnostics.block_type)}
+                              </Badge>
+                            )}
+                            <Badge tone="warning" dot>
+                              Частично доступен
+                            </Badge>
+                          </div>
+                        </div>
+                        <div className="ad-issue__meta">
+                          {affectedProfiles > 0 && <Chip tone="warning">{affectedProfiles} профиля</Chip>}
+                          <Chip>
+                            <CountryFlag code={node.country} variant="xs" />
+                            {countryName(node.country)} · {node.country}
+                          </Chip>
+                          <Chip>{node.capabilities.map((c) => c.protocol.toUpperCase()).join(' · ') || 'нет capabilities'}</Chip>
+                          <Chip>
+                            последняя проверка{' '}
+                            {formatDateTime(node.diagnostics?.checked_at ?? node.health.last_checked, '—')}
+                          </Chip>
+                          {node.diagnostics && (
+                            <Chip>
+                              уверенность: {confidenceLabel(node.diagnostics.confidence)}
+                              {node.diagnostics.stale ? ' · устарела' : ''}
+                            </Chip>
+                          )}
+                        </div>
+                        <div className="ad-issue__actions">
+                          <Btn
+                            variant="secondary"
+                            size="sm"
+                            icon="search"
+                            onClick={() => void openDiagnosticSheet(node)}
+                          >
+                            Детальная проверка
+                          </Btn>
+                          <Btn
+                            variant="primary"
+                            size="sm"
+                            icon="refresh"
+                            busy={recheckBusyId === node.node_id}
+                            disabled={bulkRecheckBusy}
+                            onClick={() => void recheckNode(node)}
+                          >
+                            Повторить проверку
+                          </Btn>
+                          <span className="ad-issue__note">
+                            Рекомендация: {blockTypeDescription(node.diagnostics?.block_type)}
+                          </span>
+                        </div>
+                      </article>
+                    ))}
                     {capacityIssues.map(({ node, protocol, current, max, percent }) => (
                       <article
                         className="ad-issue"
@@ -667,7 +758,7 @@ export function AdminMonitoringPage() {
                     </div>
 
                     <div className="row row--wrap" style={{ gap: 6, marginBottom: 8 }}>
-                      <Badge tone={blockTypeTone(selectedDiagnostic?.block_type)} dot>
+                      <Badge tone={blockTypeTone(selectedDiagnostic?.block_type, selectedDiagnostic?.verdict)} dot>
                         {blockTypeLabel(selectedDiagnostic?.block_type)}
                       </Badge>
                       {selectedDiagnostic && (
@@ -818,9 +909,11 @@ export function AdminMonitoringPage() {
                   <strong>
                     {effective === 'healthy'
                       ? 'Узел отвечает на проверки'
-                      : effective === 'unhealthy'
-                        ? `Узел недоступен: ${blockTypeLabel(diagnostic?.block_type)}`
-                        : 'Состояние узла неизвестно'}
+                      : effective === 'degraded'
+                        ? `Узел частично доступен: ${blockTypeLabel(diagnostic?.block_type)}`
+                        : effective === 'unhealthy'
+                          ? `Узел недоступен: ${blockTypeLabel(diagnostic?.block_type)}`
+                          : 'Состояние узла неизвестно'}
                   </strong>
                   <span>
                     {profileCountForNode(checkNode.node_id)} профилей на узле · Gate: {checkNode.health.gate_reachable ? 'reachable' : 'unreachable'} · класс ошибки:{' '}
@@ -833,7 +926,7 @@ export function AdminMonitoringPage() {
                 <Badge tone={verdictTone(diagnostic?.verdict)} dot>
                   {verdictLabel(diagnostic?.verdict)}
                 </Badge>
-                <Badge tone={blockTypeTone(diagnostic?.block_type)} dot>
+                <Badge tone={blockTypeTone(diagnostic?.block_type, diagnostic?.verdict)} dot>
                   {blockTypeLabel(diagnostic?.block_type)}
                 </Badge>
                 <Badge tone={effectiveHealthTone(effective)}>
@@ -854,7 +947,7 @@ export function AdminMonitoringPage() {
                 </div>
               )}
               <NoticeBox
-                tone={effective === 'healthy' ? 'success' : diagnostic?.block_type === 'unknown' ? 'warning' : 'danger'}
+                tone={effective === 'healthy' ? 'success' : effective === 'degraded' || diagnostic?.block_type === 'unknown' ? 'warning' : 'danger'}
                 title={blockTypeLabel(diagnostic?.block_type)}
                 icon={effective === 'healthy' ? 'shield-check' : 'alert'}
               >
@@ -935,7 +1028,7 @@ export function AdminMonitoringPage() {
                           <tr key={`${run.run_id ?? run.checked_at ?? 'run'}-${idx}`}>
                             <td className="mono xs">{formatDateTime(run.checked_at, '—')}</td>
                             <td>
-                              <Badge tone={blockTypeTone(run.block_type)}>{blockTypeLabel(run.block_type)}</Badge>
+                              <Badge tone={blockTypeTone(run.block_type, run.verdict)}>{blockTypeLabel(run.block_type)}</Badge>
                             </td>
                             <td className="small">{run.source ?? '—'}</td>
                             <td className="small">{run.summary}</td>

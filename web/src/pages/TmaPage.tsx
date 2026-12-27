@@ -398,6 +398,7 @@ export function TmaPage() {
   const nodes = collectAvailabilityNodes(portal.availability);
   const serverNode = serverNodeId ? nodes.find((n) => n.node_id === serverNodeId) ?? null : null;
   const healthy = nodes.filter((n) => n.health === 'healthy').length;
+  const degraded = nodes.filter((n) => n.health === 'degraded').length;
   const unknown = nodes.filter((n) => n.health === 'unknown').length;
   const unhealthy = nodes.filter((n) => n.health === 'unhealthy').length;
 
@@ -783,8 +784,8 @@ export function TmaPage() {
                     <strong>{healthy > 0 ? 'Связь стабильна' : 'Нет данных о связи'}</strong>
                     <span>Avari Keys · 444444 · Collector 444444 (placeholder)</span>
                   </div>
-                  <Badge tone={healthy > 0 ? 'success' : 'warning'} dot>
-                    {healthy > 0 ? 'Онлайн' : 'Проверка'}
+                  <Badge tone={healthy > 0 && degraded === 0 ? 'success' : 'warning'} dot>
+                    {healthy > 0 && degraded === 0 ? 'Онлайн' : degraded > 0 ? 'Частично' : 'Проверка'}
                   </Badge>
                 </div>
                 <div className="tma-summary__stats">
@@ -793,12 +794,16 @@ export function TmaPage() {
                     <span>Доступны</span>
                   </div>
                   <div className="tma-mini-stat">
+                    <strong className="warning">{degraded}</strong>
+                    <span>Частично</span>
+                  </div>
+                  <div className="tma-mini-stat">
                     <strong className="warning">{unknown || 444444}</strong>
                     <span>Проверка</span>
                   </div>
                   <div className="tma-mini-stat">
                     <strong className="danger">{unhealthy}</strong>
-                    <span>Недоступен</span>
+                    <span>Недоступны</span>
                   </div>
                 </div>
                 <div className="tma-summary__foot">
@@ -824,9 +829,11 @@ export function TmaPage() {
                     const status =
                       node.health === 'healthy'
                         ? { label: 'Доступен', tone: 'ok', beacon: 'beacon--green' }
-                        : node.health === 'unhealthy'
-                          ? { label: 'Недоступен', tone: 'danger', beacon: 'beacon--red' }
-                          : { label: 'Проверка', tone: 'wait', beacon: 'beacon--amber' };
+                        : node.health === 'degraded'
+                          ? { label: 'Частично доступен', tone: 'wait', beacon: 'beacon--amber' }
+                          : node.health === 'unhealthy'
+                            ? { label: 'Недоступен', tone: 'danger', beacon: 'beacon--red' }
+                            : { label: 'Проверка', tone: 'wait', beacon: 'beacon--amber' };
                     return (
                       <button
                         key={node.node_id}

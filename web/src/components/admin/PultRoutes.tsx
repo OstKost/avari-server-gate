@@ -3,11 +3,11 @@ import type { CascadeOverviewResponse, CascadeProtocolView, Node, NodeDiagnostic
 import { PROTOCOL_LABELS } from '../../api/types';
 import { CountryFlag, countryName } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
-import { blockTypeLabel, nodeEffectiveHealth } from '../../lib/diagnostics';
+import { blockTypeLabel, isUsableHealth, nodeEffectiveHealth } from '../../lib/diagnostics';
 import markUrl from '../../ds/assets/avari-mark.svg';
 import './pult.css';
 
-export type PultHealth = 'healthy' | 'unhealthy' | 'unknown';
+export type PultHealth = 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
 
 interface PultNode {
   id: string;
@@ -50,6 +50,7 @@ export interface PultModel {
   healthyExits: number;
   healthyDirect: number;
   directAvailable: boolean;
+  directPartial: number;
   gateKnownCount: number;
   gateUnknownCount: number;
   cascadeTone: 'ok' | 'warn' | 'bad';
@@ -58,7 +59,7 @@ export interface PultModel {
   gateTone: 'ok' | 'warn';
   gateLabel: string;
   gateSub: string;
-  directTone: 'ok' | 'bad';
+  directTone: 'ok' | 'warn' | 'bad';
 }
 
 const PROTO_ORDER: Protocol[] = ['awg', 'hy2', 'mieru'];
@@ -74,6 +75,7 @@ const EMPTY_MODEL: PultModel = {
   healthyExits: 0,
   healthyDirect: 0,
   directAvailable: false,
+  directPartial: 0,
   gateKnownCount: 0,
   gateUnknownCount: 0,
   cascadeTone: 'warn',
@@ -88,9 +90,18 @@ const EMPTY_MODEL: PultModel = {
 function nodeHealth(node: Node | undefined): PultHealth {
   if (!node) return 'unknown';
   const effective = nodeEffectiveHealth(node);
+  if (effective === 'degraded') return 'degraded';
   if (effective === 'unhealthy' || !node.health.gate_reachable) return 'unhealthy';
   if (effective === 'healthy') return 'healthy';
   return 'unknown';
+}
+
+function usablePultHealth(health: PultHealth): boolean {
+  return isUsableHealth(health as Parameters<typeof isUsableHealth>[0]);
+}
+
+function healthRank(health: PultHealth): number {
+  return health === 'healthy' ? 0 : health === 'degraded' ? 1 : health === 'unknown' ? 2 : 3;
 }
 
 function toPultNode(node: Node): PultNode {
@@ -149,8 +160,8 @@ export function buildPultModel(nodes: Node[], overview: CascadeOverviewResponse 
   const entries = entryIds
     .map((id) => servers.get(id))
     .filter((x): x is PultNode => !!x)
-    .sort((a, b) => (a.health === 'healthy' ? 0 : 1) - (b.health === 'healthy' ? 0 : 1));
-  const primaryEntry = entries.find((e) => e.health === 'healthy') ?? entries[0] ?? null;
+    .sort((a, b) => healthRank(a.health) - healthRank(b.health));
+  const primaryEntry = entries.find((e) => e.health === 'healthy') ?? entries.find((e) => e.health === 'degraded') ?? entries[0] ?? null;
 
   const exitIds: string[] = [];
   const egressMap = new Map<string, PultHealth>();
@@ -184,7 +195,7 @@ export function buildPultModel(nodes: Node[], overview: CascadeOverviewResponse 
     .filter((x): x is PultExit => !!x)
     .sort((a, b) => {
       if (a.activeProtos.length !== b.activeProtos.length) return b.activeProtos.length - a.activeProtos.length;
-      if (a.health !== b.health) return a.health === 'healthy' ? -1 : 1;
+      if (a.health !== b.health) return healthRank(a.health) - healthRank(b.health);
       return a.name.localeCompare(b.name);
     });
 
@@ -192,8 +203,9 @@ export function buildPultModel(nodes: Node[], overview: CascadeOverviewResponse 
     .filter((n) => n.capabilities.some((c) => c.direct))
     .map((n) => servers.get(n.node_id))
     .filter((x): x is PultNode => !!x);
-  const healthyDirect = direct.filter((d) => d.health === 'healthy').length;
-  const healthyExits = exits.filter((e) => e.health === 'healthy').length;
+  const healthyDirect = direct.filter((d) => usablePultHealth(d.health)).length;
+  const directPartial = direct.filter((d) => d.health === 'degraded').length;
+  const healthyExits = exits.filter((e) => usablePultHealth(e.health)).length;
 
   const gateKnownCount = protocols.filter((p) => p.gateKnown).length;
   const gateUnknownCount = protocols.length - gateKnownCount;
@@ -227,7 +239,7 @@ export function buildPultModel(nodes: Node[], overview: CascadeOverviewResponse 
   const firstReason = protocols.find((p) => p.reason)?.reason ?? null;
   if (protocols.length === 0) cascadeSub = 'ожидаем снимок маршрутов';
   else if (gateUnknownCount > 0) cascadeSub = `${okCount} из ${protocols.length} протоколов · gate_state: unknown`;
-  else if (!primaryEntry || entries.every((e) => e.health !== 'healthy')) cascadeSub = `нет здорового Entry${firstReason ? ' · ' + firstReason : ''}`;
+  else if (!primaryEntry || entries.every((e) => !usablePultHealth(e.health))) cascadeSub = `нет здорового Entry${firstReason ? ' · ' + firstReason : ''}`;
   else if (healthyExits === 0) cascadeSub = `0 из ${exits.length} Exit${firstReason ? ' · ' + firstReason : ''}`;
   else cascadeSub = `${okCount} из ${protocols.length} протоколов · ${healthyExits} из ${exits.length} Exit${anyDegraded ? ' · degraded' : ''}`;
 
@@ -249,6 +261,7 @@ export function buildPultModel(nodes: Node[], overview: CascadeOverviewResponse 
     healthyExits,
     healthyDirect,
     directAvailable: healthyDirect > 0,
+    directPartial,
     gateKnownCount,
     gateUnknownCount,
     cascadeTone,
@@ -257,7 +270,7 @@ export function buildPultModel(nodes: Node[], overview: CascadeOverviewResponse 
     gateTone,
     gateLabel,
     gateSub,
-    directTone: healthyDirect > 0 ? 'ok' : 'bad',
+    directTone: healthyDirect === 0 ? 'bad' : directPartial > 0 ? 'warn' : 'ok',
   };
 }
 
@@ -385,17 +398,19 @@ function edgeStateFor(spec: Omit<EdgeSpec, 'state'>, model: PultModel): EdgeStat
     const id = spec.to.startsWith('cascade-') ? spec.to.slice(8) : '';
     const entry = model.entries.find((e) => e.id === id);
     if (entry && entry.health === 'unhealthy') return 'bad';
-    if (!entry || entry.health === 'unknown') return 'warn';
+    if (!entry || !usablePultHealth(entry.health)) return 'warn';
     if (model.gateUnknownCount > 0) return 'warn';
+    if (entry.health === 'degraded') return 'warn';
     return 'ok';
   }
   const id = spec.to.startsWith('exit-') ? spec.to.slice(5) : '';
   const exit = model.exits.find((e) => e.id === id);
   if (exit && exit.health === 'unhealthy') return 'bad';
-  if (exit && exit.health === 'unknown') return 'warn';
+  if (exit && !usablePultHealth(exit.health)) return 'warn';
   if (model.gateUnknownCount > 0) return 'warn';
-  if (!model.entries.some((e) => e.health === 'healthy')) return 'bad';
+  if (!model.entries.some((e) => usablePultHealth(e.health))) return 'bad';
   if (model.healthyExits === 0) return 'bad';
+  if (exit && exit.health === 'degraded') return 'warn';
   return 'ok';
 }
 
@@ -679,10 +694,19 @@ function esc(s: string): string {
 }
 
 function healthClass(h: PultHealth): string {
-  return h === 'healthy' ? 'ok' : h === 'unhealthy' ? 'bad' : 'unk';
+  return h === 'healthy' ? 'ok' : h === 'degraded' ? 'warn' : h === 'unhealthy' ? 'bad' : 'unk';
 }
 function healthWord(h: PultHealth): string {
-  return h === 'healthy' ? 'Доступен' : h === 'unhealthy' ? 'Недоступен' : 'Неизвестно';
+  return h === 'healthy'
+    ? 'Доступен'
+    : h === 'degraded'
+      ? 'Частично доступен'
+      : h === 'unhealthy'
+        ? 'Недоступен'
+        : 'Неизвестно';
+}
+function nodeHealthClass(h: PultHealth): string {
+  return h === 'unhealthy' ? ' is-bad' : h === 'degraded' ? ' is-warn' : h === 'unknown' ? ' is-unk' : '';
 }
 function protoShort(p: Protocol): string {
   return p === 'awg' ? 'AWG' : p === 'hy2' ? 'HY2' : 'Mieru';
@@ -835,7 +859,7 @@ export function PultRoutes({
     if (activeFocus === 'direct') {
       nodeIds.add('hub');
       model.direct.forEach((n) => {
-        if (n.health === 'healthy') {
+        if (usablePultHealth(n.health)) {
           nodeIds.add(`direct-${n.id}`);
           edgeIds.add(`hub-direct-${n.id}`);
         }
@@ -998,7 +1022,7 @@ export function PultRoutes({
         <>
           <b>Каскад</b>: gate недоступен — активный выход и состояние пула неизвестны.
         </>
-      ) : !model.entries.some((e) => e.health === 'healthy') ? (
+      ) : !model.entries.some((e) => usablePultHealth(e.health)) ? (
         <>
           <b>Каскад</b>: недоступен — нет здорового Entry.
         </>
@@ -1064,7 +1088,7 @@ export function PultRoutes({
               <span className="route-name">Прямой маршрут · Direct</span>
               <span className={`badge st-${model.directTone}`}>
                 <span className={`dot st-${model.directTone}`} />
-                <span>{model.directAvailable ? 'Доступен' : 'Недоступен'}</span>
+                <span>{model.directAvailable ? (model.directTone === 'warn' ? 'Частично доступен' : 'Доступен') : 'Недоступен'}</span>
               </span>
             </span>
             <span className="route-sub">
@@ -1114,7 +1138,7 @@ export function PultRoutes({
               {model.direct.map((n) => (
                 <div
                   key={n.id}
-                  className={`node direct-node${n.health === 'unhealthy' ? ' is-bad' : n.health === 'unknown' ? ' is-unk' : ''}`}
+                  className={`node direct-node${nodeHealthClass(n.health)}`}
                   data-node={`direct-${n.id}`}
                   data-tip-server={`direct-${n.id}`}
                   onMouseEnter={() => showTip(`direct-${n.id}`, `direct-${n.id}`)}
@@ -1155,7 +1179,7 @@ export function PultRoutes({
                 model.entries.map((e) => (
                   <div
                     key={e.id}
-                    className={`node cascade-node${e.health === 'unhealthy' ? ' is-bad' : e.health === 'unknown' ? ' is-unk' : ''}`}
+                    className={`node cascade-node${nodeHealthClass(e.health)}`}
                     data-node={entryKey(e.id)}
                     data-tip-server={entryKey(e.id)}
                     onMouseEnter={() => showTip(entryKey(e.id), entryKey(e.id))}
@@ -1190,7 +1214,7 @@ export function PultRoutes({
                 return (
                   <div
                     key={x.id}
-                    className={`node exit-node${isActive ? ' is-active-exit' : ''}${x.health === 'unhealthy' ? ' is-bad' : x.health === 'unknown' ? ' is-unk' : ''}`}
+                    className={`node exit-node${isActive ? ' is-active-exit' : ''}${nodeHealthClass(x.health)}`}
                     data-node={`exit-${x.id}`}
                     data-tip-server={`exit-${x.id}`}
                     onMouseEnter={() => showTip(`exit-${x.id}`, `exit-${x.id}`)}

@@ -14,6 +14,7 @@ import type {
 } from '../../api/types';
 import { useOperationPolling } from '../../hooks/useOperation';
 import type { Tone } from '../../ds/ui';
+import { isUsableHealth } from '../../lib/diagnostics';
 
 export type KeyTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral';
 
@@ -102,7 +103,7 @@ export function keyServerIssue(
     }
     const entries = cascade.entry_nodes ?? [];
     const entry = entries.find((n) => n.node_id === profile.node.node_id);
-    if (!entry || entry.health !== 'healthy') {
+    if (!entry || !isUsableHealth(entry.health)) {
       return { code: 'ENTRY_UNAVAILABLE', message: `Entry-сервер ${profile.node.display_name} недоступен.` };
     }
     if (!cascade.available) {
@@ -123,7 +124,7 @@ export function keyServerIssue(
       return { code: 'EXIT_UNAVAILABLE', message: 'активный Exit не назначен.' };
     }
     const poolExit = cascade.exit_pool?.exits?.find((e) => e.node_id === exit.node_id);
-    if (exit.egress_health !== 'healthy' || (poolExit && (poolExit.node_health !== 'healthy' || poolExit.egress_health !== 'healthy'))) {
+    if (exit.egress_health !== 'healthy' || (poolExit && (!isUsableHealth(poolExit.node_health) || poolExit.egress_health !== 'healthy'))) {
       return { code: 'EXIT_UNAVAILABLE', message: `Exit-сервер ${exit.display_name} недоступен.` };
     }
     return null;
@@ -137,7 +138,7 @@ export function keyServerIssue(
     };
   }
   const node = (direct.nodes ?? []).find((n) => n.node_id === profile.node.node_id);
-  if (!node || node.health !== 'healthy') {
+  if (!node || !isUsableHealth(node.health)) {
     return { code: 'NODE_UNAVAILABLE', message: `сервер ${profile.node.display_name} недоступен.` };
   }
   return null;
@@ -184,7 +185,7 @@ export interface AvailabilityNodeInfo {
   node_id: string;
   display_name: string;
   country: string;
-  health: 'healthy' | 'unhealthy' | 'unknown';
+  health: 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
   last_checked: string | null;
   roles: string[];
   protocols: Protocol[];
@@ -192,11 +193,18 @@ export interface AvailabilityNodeInfo {
   checks: string[];
 }
 
+function healthRank(health: AvailabilityNodeInfo['health']): number {
+  if (health === 'healthy') return 3;
+  if (health === 'degraded') return 2;
+  if (health === 'unhealthy') return 1;
+  return 0;
+}
+
 /** Сводит узлы из /v1/availability (direct, entry, exit pool) в единый список. */
 export function collectAvailabilityNodes(availability: AvailabilityResponse | null): AvailabilityNodeInfo[] {
   if (!availability) return [];
   const map = new Map<string, AvailabilityNodeInfo>();
-  const touch = (nodeId: string, displayName: string, country: string, health: 'healthy' | 'unhealthy' | 'unknown', lastChecked?: string | null) => {
+  const touch = (nodeId: string, displayName: string, country: string, health: 'healthy' | 'degraded' | 'unhealthy' | 'unknown', lastChecked?: string | null) => {
     let entry = map.get(nodeId);
     if (!entry) {
       entry = {
@@ -211,7 +219,7 @@ export function collectAvailabilityNodes(availability: AvailabilityResponse | nu
         checks: [],
       };
       map.set(nodeId, entry);
-    } else if (entry.health === 'unknown' && health !== 'unknown') {
+    } else if (healthRank(health) > healthRank(entry.health)) {
       entry.health = health;
     }
     if (!entry.last_checked && lastChecked) entry.last_checked = lastChecked;

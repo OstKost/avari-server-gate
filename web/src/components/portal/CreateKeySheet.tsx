@@ -374,7 +374,7 @@ export function CreateKeySheet({
             <option value="">Автоматически (по политике CP)</option>
             {choices.map((n) => (
               <option key={n.node_id} value={n.node_id}>
-                {n.display_name} · {countryName(countryOf(n))} — {n.health === 'healthy' ? 'доступен' : n.health}
+                {n.display_name} · {countryName(countryOf(n))} — {n.health === 'healthy' ? 'доступен' : n.health === 'degraded' ? 'частично доступен' : n.health}
               </option>
             ))}
           </select>
@@ -420,7 +420,7 @@ export function CreateKeySheet({
                       <strong>{n.display_name}</strong>
                       <span>
                         {countryName(countryOf(n))} ·{' '}
-                        {n.health === 'healthy' ? 'доступен' : n.health === 'unhealthy' ? 'недоступен' : 'проверка'}
+                        {n.health === 'healthy' ? 'доступен' : n.health === 'degraded' ? 'частично доступен' : n.health === 'unhealthy' ? 'недоступен' : 'проверка'}
                       </span>
                     </span>
                     <span className="lk-choice__check" aria-hidden="true">

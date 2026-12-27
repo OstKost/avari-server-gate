@@ -155,7 +155,7 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 		if !capFound {
 			return nil, nil, errf(http.StatusConflict, "NO_ELIGIBLE_NODE", "Node does not support requested protocol and route")
 		}
-		if explicit.Node.Health != "healthy" {
+		if !nodeHealthUsable(explicit.Node.Health) {
 			return nil, nil, errf(http.StatusServiceUnavailable, "NODE_UNAVAILABLE", "Node is unavailable")
 		}
 		ok, err := capacityOK(*explicit, chosenCap)
@@ -190,7 +190,7 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 		}
 		var healthy []int
 		for i := range configured {
-			if configured[i].Node.Health == "healthy" {
+			if nodeHealthUsable(configured[i].Node.Health) {
 				healthy = append(healthy, i)
 			}
 		}
@@ -237,7 +237,7 @@ func (a *App) createProfileTx(ctx context.Context, tx store.Store, user *store.U
 			for _, c := range nw.Capabilities {
 				if c.Protocol == req.Protocol && c.CascadeEntry {
 					entryConfigured = true
-					if nw.Node.Health == "healthy" {
+					if nodeHealthUsable(nw.Node.Health) {
 						entries = append(entries, pair{nw, c})
 					}
 					break
@@ -353,7 +353,7 @@ func (a *App) quotaForStore(ctx context.Context, st store.Store, u *store.User) 
 
 func (a *App) hasHealthyExit(nodes []store.NodeWithCapabilities, protocol string, allowAdminOnly, allowExclusive bool) bool {
 	for _, nw := range nodes {
-		if !nw.Node.Enabled || nw.Node.Health != "healthy" || (nw.Node.AdminOnly && !allowAdminOnly) || (nw.Node.BillingExclusive && !allowExclusive) {
+		if !nw.Node.Enabled || !nodeHealthUsable(nw.Node.Health) || (nw.Node.AdminOnly && !allowAdminOnly) || (nw.Node.BillingExclusive && !allowExclusive) {
 			continue
 		}
 		for _, c := range nw.Capabilities {

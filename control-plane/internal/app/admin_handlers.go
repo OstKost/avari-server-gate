@@ -344,7 +344,7 @@ func (a *App) selectBootstrapNode(ctx context.Context, tx store.Store, user *sto
 		for _, c := range nw.Capabilities {
 			if c.Protocol == protocol && c.Direct {
 				configured = append(configured, cand{nw, c})
-				if nw.Node.Health == "healthy" {
+				if nodeHealthUsable(nw.Node.Health) {
 					healthy = append(healthy, cand{nw, c})
 				}
 				break

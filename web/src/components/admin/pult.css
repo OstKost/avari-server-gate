@@ -115,6 +115,8 @@
   .pult .node > .dot { margin-left: auto; }
   .pult .node.is-bad { border-color: rgba(226,119,119,.42); }
   .pult .node.is-bad .name { color: #f0b4b4; }
+  .pult .node.is-warn { border-color: rgba(229,184,92,.45); }
+  .pult .node.is-warn .name { color: #f3d99b; }
   .pult .node.is-unk { border-color: rgba(168,180,183,.3); }
   .pult .node.is-picked { box-shadow: 0 0 20px -12px rgba(217,185,110,.85); border-color: var(--p-gold); }
   .pult .node.is-picked-cascade { box-shadow: 0 0 20px -12px rgba(110,168,196,.85); border-color: var(--p-cascade); }

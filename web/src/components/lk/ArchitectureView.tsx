@@ -7,8 +7,9 @@ import { PROTO_LABEL, PROTO_SHORT } from '../portal/names';
 import { collectAvailabilityNodes } from '../portal/usePortal';
 import { AuroraRoutes } from '../routes/AuroraRoutes';
 
-function nodeStatusBadge(health: 'healthy' | 'unhealthy' | 'unknown') {
+function nodeStatusBadge(health: 'healthy' | 'degraded' | 'unhealthy' | 'unknown') {
   if (health === 'healthy') return <Badge tone="success" dot>Доступен</Badge>;
+  if (health === 'degraded') return <Badge tone="warning" dot>Частично доступен</Badge>;
   if (health === 'unhealthy') return <Badge tone="danger" dot>Недоступен</Badge>;
   return <Badge tone="warning" dot>Проверка</Badge>;
 }
@@ -34,6 +35,7 @@ export function ArchitectureView({
 }) {
   const nodes = useMemo(() => collectAvailabilityNodes(availability), [availability]);
   const healthy = nodes.filter((n) => n.health === 'healthy').length;
+  const degraded = nodes.filter((n) => n.health === 'degraded').length;
   const unhealthy = nodes.filter((n) => n.health === 'unhealthy').length;
   const unknown = nodes.filter((n) => n.health === 'unknown').length;
 
@@ -87,6 +89,12 @@ export function ArchitectureView({
                 </div>
                 <div className="lk-metric">
                   <div className="lk-metric__value warning">
+                    {degraded} <span className="beacon beacon--amber" aria-hidden="true" />
+                  </div>
+                  <span className="lk-metric__label">Частично доступны</span>
+                </div>
+                <div className="lk-metric">
+                  <div className="lk-metric__value warning">
                     {unknown || 444444} <span className="beacon beacon--amber" aria-hidden="true" />
                   </div>
                   <span className="lk-metric__label">На проверке</span>
@@ -95,7 +103,7 @@ export function ArchitectureView({
                   <div className="lk-metric__value danger">
                     {unhealthy} <span className="beacon beacon--red" aria-hidden="true" />
                   </div>
-                  <span className="lk-metric__label">Недоступен</span>
+                  <span className="lk-metric__label">Недоступны</span>
                 </div>
               </div>
 
@@ -122,9 +130,11 @@ export function ArchitectureView({
                     const cls =
                       node.health === 'unhealthy'
                         ? ' lk-server--down'
-                        : node.health === 'unknown'
-                          ? ' lk-server--checking'
-                          : '';
+                        : node.health === 'degraded'
+                          ? ' lk-server--degraded'
+                          : node.health === 'unknown'
+                            ? ' lk-server--checking'
+                            : '';
                     return (
                       <article
                         key={node.node_id}
@@ -167,14 +177,25 @@ export function ArchitectureView({
                             </span>
                           </div>
                         )}
+                        {node.health === 'degraded' && (
+                          <div className="lk-server__reason lk-server__reason--warning">
+                            <Icon name="alert" />
+                            <span>
+                              Узел доступен частично: часть проверок, протоколов или точек наблюдения не отвечает. Ключи не
+                              отзываются автоматически. Последняя проверка — {formatDateTime(node.last_checked, 'нет данных')}.
+                            </span>
+                          </div>
+                        )}
                         <div className="lk-server__foot">
                           <div className="lk-server__checked">
                             <strong>
                               {node.health === 'healthy'
                                 ? 'Проверен'
-                                : node.health === 'unhealthy'
-                                  ? 'Последний ответ'
-                                  : 'Проверка идёт'}{' '}
+                                : node.health === 'degraded'
+                                  ? 'Проверен частично'
+                                  : node.health === 'unhealthy'
+                                    ? 'Последний ответ'
+                                    : 'Проверка идёт'}{' '}
                               {formatDateTime(node.last_checked, '—')}
                             </strong>
                             collector · {node.egress ? `egress: ${node.egress}` : 'health: ' + node.health}
@@ -188,7 +209,7 @@ export function ArchitectureView({
                             </div>
                             <Meter
                               value={44}
-                              tone={node.health === 'unhealthy' ? 'danger' : node.health === 'unknown' ? 'warning' : undefined}
+                              tone={node.health === 'unhealthy' ? 'danger' : node.health === 'degraded' || node.health === 'unknown' ? 'warning' : undefined}
                               label={`Заполненность ${node.display_name} (placeholder 444444)`}
                             />
                           </div>
@@ -255,6 +276,13 @@ export function ArchitectureView({
                 <span className="beacon beacon--green" aria-hidden="true" />
                 <div>
                   <strong>Доступен</strong>Узел отвечает на проверки, ключи работают штатно.
+                </div>
+              </div>
+              <div className="lk-legend-row">
+                <span className="beacon beacon--amber" aria-hidden="true" />
+                <div>
+                  <strong>Частично доступен</strong>Работает только часть проверок, протоколов или точек наблюдения:
+                  например, Gate отвечает, а отдельный клиентский порт закрыт. Ключи не отзываются автоматически.
                 </div>
               </div>
               <div className="lk-legend-row">
