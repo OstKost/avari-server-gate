@@ -274,7 +274,14 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 		NodeID: target.NodeID, Slug: target.Slug, IP: target.IP, Domain: target.Domain,
 		Protocols: protocols, Ports: ports, TimeoutMS: int(timeout / time.Millisecond),
 	})
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	// The sensor performs one TCP dial per port with timeout_ms, so the HTTP
+	// call needs headroom for TLS/network overhead and sequential ports. Without
+	// it every node check timing out at the sensor looks like sensor_timeout.
+	requestTimeout := timeout*time.Duration(max(len(ports), 1)) + 1500*time.Millisecond
+	if requestTimeout > 30*time.Second {
+		requestTimeout = 30 * time.Second
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, ep.URL, bytes.NewReader(body))
 	if err != nil {

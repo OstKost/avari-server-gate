@@ -667,6 +667,44 @@ func TestExternalProbeFailureClass(t *testing.T) {
 	}
 }
 
+func TestExternalProbeResponseGetsGraceForSensorDialTimeout(t *testing.T) {
+	var gotTimeoutMS int
+	sensor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req externalProbeRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		gotTimeoutMS = req.TimeoutMS
+		// Simulate a sensor spending its whole per-probe timeout on the TCP dial
+		// before answering over TLS/HTTP.
+		time.Sleep(250 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"checks":[{"layer":"tcp","target":"192.0.2.10:28443","outcome":"timeout","latency_ms":100,"checked_at":"2026-12-27T00:00:00Z"}]}`))
+	}))
+	defer sensor.Close()
+	prober := &NetworkDiagnosticProber{Cfg: config.DiagnosticsConfig{
+		TimeoutMS: 500, TCPPorts: []int{28443},
+		ExternalProbes: []config.ExternalProbeConfig{{ID: "global", VantageKind: "global", URL: sensor.URL, TimeoutMS: 100}},
+	}}
+	checks, err := prober.Probe(context.Background(), DiagnosticTarget{NodeID: "n1", Slug: "alpha", IP: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotTimeoutMS != 100 {
+		t.Fatalf("sensor timeout_ms = %d, want 100", gotTimeoutMS)
+	}
+	found := false
+	for _, c := range checks {
+		if c.Vantage == "global" {
+			found = true
+			if c.Layer != "tcp" || c.Outcome != "timeout" {
+				t.Fatalf("expected real sensor check after grace, got %+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing external check: %+v", checks)
+	}
+}
+
 func TestNetworkProberRealTCPAndTLSOk(t *testing.T) {
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{selfSignedTLSCert(t)}})
 	if err != nil {
