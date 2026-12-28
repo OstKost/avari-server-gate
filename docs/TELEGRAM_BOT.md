@@ -113,9 +113,10 @@ Systemd unit: [`packaging/avari-bot.service`](../packaging/avari-bot.service).
 и `avatar.jpg`. Бинарь ставится в `/usr/local/bin/avari-bot` (0755 `root:root`).
 Сервис не пишет на диск; `ProtectSystem=strict`, без capabilities.
 
-Текущая площадка бота — **Mithlond**: он одновременно достаёт
-`api.telegram.org` и `cp.avari.dev`. На Bree бот работать не может (нет
-маршрута к CP), на Moria — нет доступа к Telegram API. Рядом с CP на Moria
+Текущая площадка бота — **Dolguldur** (перенесён с Mithlond 2026-12-28):
+он одновременно достаёт `api.telegram.org` и `cp.avari.dev`. С Mithlond
+прямой маршрут к CP недоступен, а временный relay через Rivendell перестал
+работать; на Moria нет доступа к Telegram API. Рядом с CP на Moria
 задан `telegram_bot.allowed_user_ids: [132058094]`; без этого админские
 маршруты `/v1/bot/admin/*` возвращают `403 BOT_ADMIN_FORBIDDEN`.
 
