@@ -4,7 +4,7 @@ import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, NoticeBox, Sheet, The
 import { formatDateTime } from '../../lib/format';
 import { formatTrafficValue, profileTrafficBytes } from '../../lib/billing';
 import { useRouter } from '../../lib/router';
-import { useSecuritySummary } from '../../hooks/useSecuritySummary';
+import { mcpSummaryText, useSecuritySummary } from '../../hooks/useSecuritySummary';
 import { ConfirmDialog } from '../ui';
 import { CascadeModePicker } from '../portal/CascadeModePicker';
 import { canChooseCascadeModeForProfile, currentProfileCascadeMode, profileCascadeModeLabel } from '../../lib/cascadeMode';
@@ -295,11 +295,13 @@ export function ProfileSheet({
   onClose,
   user,
   onLogout,
+  onOpenMcp,
 }: {
   open: boolean;
   onClose: () => void;
   user: MeResponse;
   onLogout: () => void;
+  onOpenMcp?: () => void;
 }) {
   const { navigate } = useRouter();
   const security = useSecuritySummary(open);
@@ -365,9 +367,11 @@ export function ProfileSheet({
           <div className="lk-setting-row__text">
             <strong>MCP-токены</strong>
             <span>
-              {security.mcpActive === null || security.mcpRevoked === null
+              {security.mcpStatus === 'loading'
                 ? 'Загрузка…'
-                : `Активных токенов: ${security.mcpActive} · отозвано: ${security.mcpRevoked}`}
+                : security.mcpStatus === 'error'
+                  ? 'Не удалось загрузить счётчики'
+                  : mcpSummaryText(security.mcpActive ?? 0, security.mcpRevoked ?? 0)}
             </span>
           </div>
           <Btn
@@ -375,7 +379,8 @@ export function ProfileSheet({
             size="sm"
             onClick={() => {
               onClose();
-              if (window.location.pathname !== '/app/agents') navigate('/app/agents');
+              if (onOpenMcp) onOpenMcp();
+              else if (window.location.pathname !== '/app/agents') navigate('/app/agents');
             }}
           >
             Открыть

@@ -6,6 +6,7 @@ import { Badge, Btn, ErrorBanner, Icon, NoticeBox, showToast } from '../../ds/ui
 import { ConfirmDialog } from '../ui';
 import { Link } from '../../lib/router';
 import { PASSKEY_ORIGIN, passkeysAvailableOnHost } from '../../lib/publicUrls';
+import { notifySecurityChanged } from '../../hooks/useSecuritySummary';
 
 export function SecuritySettings({ compact = false }: { compact?: boolean }) {
   const { api, user, refreshMe } = useAuth();
@@ -70,6 +71,7 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
       await registerPasskeyWithApi(api, label.trim() || undefined);
       setLabel('');
       await loadPasskeys();
+      notifySecurityChanged();
       showToast('Passkey добавлен', 'fingerprint');
     } catch (err) {
       setAddError(err);
@@ -87,6 +89,7 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
       showToast(`Passkey «${deleteTarget.label}» удалён`, 'trash');
       setDeleteTarget(null);
       await loadPasskeys();
+      notifySecurityChanged();
     } catch (err) {
       setError(err);
       setDeleteTarget(null);

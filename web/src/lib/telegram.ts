@@ -10,6 +10,7 @@ export interface TelegramWebAppLike {
   ready: () => void;
   expand: () => void;
   openTelegramLink?: (url: string) => void;
+  openLink?: (url: string) => void;
 }
 
 declare global {
@@ -105,6 +106,20 @@ export function openTelegramBotChat(botUsername: string): void {
   try {
     if (wa?.openTelegramLink) {
       wa.openTelegramLink(url);
+      return;
+    }
+  } catch {
+    // fall through to window.open
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/** Открывает внешний HTTPS-адрес внутри Telegram или в новой вкладке браузера. */
+export function openExternalLink(url: string): void {
+  const wa = getTelegramWebApp();
+  try {
+    if (wa?.openLink) {
+      wa.openLink(url);
       return;
     }
   } catch {

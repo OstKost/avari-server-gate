@@ -49,4 +49,30 @@ describe('web Security page: passkeys and Telegram linking', () => {
     expect(unlinkCall.headers['idempotency-key']).toBeTruthy();
     expect(h.engine.state.users.find((u) => u.login === 'demo')!.telegram_user_id).toBeNull();
   });
+
+  it('shows real security summary and refreshes the passkey count after deletion', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    h.engine.seedMcpToken('demo', 'Claude Code');
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+
+    const securitySection = screen.getByText('Безопасность').closest('section') as HTMLElement;
+    await waitFor(() => expect(securitySection).toHaveTextContent('Настроено: 1'));
+    expect(securitySection).toHaveTextContent('Активных токенов: 1 · отозвано: 0');
+    expect(securitySection.textContent).not.toContain('444444');
+    expect(securitySection.textContent).not.toMatch(/lorem/i);
+
+    await user.click(screen.getAllByRole('button', { name: 'Профиль и безопасность' })[0]!);
+    const dialog = await screen.findByRole('dialog', { name: 'Профиль и безопасность' });
+    const passkeyRow = (await within(dialog).findByText('Ноутбук (Touch ID)')).closest('li') as HTMLElement;
+    await user.click(within(passkeyRow).getByRole('button', { name: 'Удалить' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Удалить passkey?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Удалить' }));
+    await waitFor(() => expect(within(dialog).queryByText('Ноутбук (Touch ID)')).not.toBeInTheDocument());
+
+    await user.click(within(dialog).getByRole('button', { name: 'Готово' }));
+    await waitFor(() => expect(securitySection).toHaveTextContent('Не настроены'));
+  });
 });

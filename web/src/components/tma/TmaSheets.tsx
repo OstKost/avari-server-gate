@@ -16,8 +16,9 @@ import {
 } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
 import { formatTrafficValue, profileTrafficBytes } from '../../lib/billing';
-import { Link } from '../../lib/router';
-import { useSecuritySummary } from '../../hooks/useSecuritySummary';
+import { openExternalLink } from '../../lib/telegram';
+import { PASSKEY_ORIGIN } from '../../lib/publicUrls';
+import { passkeySummaryText, useSecuritySummary } from '../../hooks/useSecuritySummary';
 import { ConfirmDialog } from '../ui';
 import { PROTO_LABEL, deviceIcon } from '../portal/names';
 import { activeExitFor, cascadeEntryFor, keyServerIssue, keyServerIssueNote, keyStatusViewFor, type AvailabilityNodeInfo } from '../portal/usePortal';
@@ -459,6 +460,10 @@ export function TmaProfileSheet({
   const letter = (user.login[0] ?? 'A').toUpperCase();
   const tariff = user.role === 'admin' ? 'Администратор' : 'Стандарт';
   const linked = !!user.telegram?.linked;
+  const telegramLabel = user.telegram?.telegram_username
+    ? `@${user.telegram.telegram_username}`
+    : user.telegram?.telegram_user_id ?? 'ID';
+  const webSecurityUrl = `${PASSKEY_ORIGIN}/app/security`;
   return (
     <Sheet
       open={open}
@@ -488,59 +493,30 @@ export function TmaProfileSheet({
       </div>
 
       <div className="tma-setting-group">
-        {linked ? (
-          <button
-            className="tma-setting-row"
-            type="button"
-            onClick={() =>
-              showToast(
-                `Telegram привязан: ${user.telegram?.telegram_username ? `@${user.telegram.telegram_username}` : user.telegram?.telegram_user_id ?? 'ID'}`,
-                'send',
-              )
-            }
-          >
-            <span className="tma-setting-row__icon" aria-hidden="true">
-              <Icon name="send" />
+        <button className="tma-setting-row" type="button" onClick={() => openExternalLink(webSecurityUrl)}>
+          <span className="tma-setting-row__icon" aria-hidden="true">
+            <Icon name="send" />
+          </span>
+          <span className="tma-setting-row__text">
+            <strong>Telegram</strong>
+            <span>
+              {linked ? `${telegramLabel} · управление в веб-кабинете` : 'не привязан · привязка в веб-кабинете'}
             </span>
-            <span className="tma-setting-row__text">
-              <strong>Telegram</strong>
-              <span>
-                {user.telegram?.telegram_username
-                  ? `@${user.telegram.telegram_username}`
-                  : user.telegram?.telegram_user_id ?? 'ID'}{' '}
-                · вход в Mini App и уведомления
-              </span>
-            </span>
-            <Badge tone="success">Привязан</Badge>
-          </button>
-        ) : (
-          <Link to="/start" className="tma-setting-row">
-            <span className="tma-setting-row__icon" aria-hidden="true">
-              <Icon name="send" />
-            </span>
-            <span className="tma-setting-row__text">
-              <strong>Telegram</strong>
-              <span>не привязан · получить код в веб-кабинете</span>
-            </span>
-            <Badge tone="neutral">Не привязан</Badge>
-          </Link>
-        )}
-        <button
-          className="tma-setting-row"
-          type="button"
-          onClick={() => showToast('Управление passkey доступно в веб-кабинете', 'fingerprint')}
-        >
+          </span>
+          <Badge tone={linked ? 'success' : 'neutral'}>{linked ? 'Привязан' : 'Не привязан'}</Badge>
+        </button>
+        <button className="tma-setting-row" type="button" onClick={() => openExternalLink(webSecurityUrl)}>
           <span className="tma-setting-row__icon" aria-hidden="true">
             <Icon name="fingerprint" />
           </span>
           <span className="tma-setting-row__text">
             <strong>Passkey</strong>
             <span>
-              {security.passkeys === null
+              {security.passkeysStatus === 'loading'
                 ? 'Загрузка…'
-                : security.passkeys === 0
-                  ? 'Не настроены · управление в веб-кабинете'
-                  : `Настроено: ${security.passkeys} · управление в веб-кабинете`}
+                : security.passkeysStatus === 'error'
+                  ? 'Не удалось загрузить · управление в веб-кабинете'
+                  : `${passkeySummaryText(security.passkeys ?? 0)} · управление в веб-кабинете`}
             </span>
           </span>
           <Icon name="chevron-right" />

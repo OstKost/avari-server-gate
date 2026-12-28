@@ -25,7 +25,7 @@ import {
 } from '../portal/usePortal';
 import { PROTO_LABEL, PROTO_SHORT, deviceIcon, randomKeyTitleExample } from '../portal/names';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
-import { useSecuritySummary } from '../../hooks/useSecuritySummary';
+import { mcpSummaryText, passkeySummaryText, useSecuritySummary } from '../../hooks/useSecuritySummary';
 import { profileTechnicalName } from '../portal/SecretSheet';
 import type { ProfileStatus } from '../../api/types';
 import { profileCascadeMode, profileCascadeModeLabel } from '../../lib/cascadeMode';
@@ -791,11 +791,11 @@ export function KeysView({
                 <div className="lk-security-row__text">
                   <strong>Passkey</strong>
                   <span>
-                    {security.passkeys === null
+                    {security.passkeysStatus === 'loading'
                       ? 'Загрузка…'
-                      : security.passkeys === 0
-                        ? 'Не настроены · управление в профиле'
-                        : `Настроено: ${security.passkeys} · управление в профиле`}
+                      : security.passkeysStatus === 'error'
+                        ? 'Не удалось загрузить'
+                        : `${passkeySummaryText(security.passkeys ?? 0)} · управление в профиле`}
                   </span>
                 </div>
               </div>
@@ -820,9 +820,11 @@ export function KeysView({
                 <div className="lk-security-row__text">
                   <strong>MCP-токены</strong>
                   <span>
-                    {security.mcpActive === null || security.mcpRevoked === null
+                    {security.mcpStatus === 'loading'
                       ? 'Загрузка…'
-                      : `Активных токенов: ${security.mcpActive} · отозвано: ${security.mcpRevoked}`}
+                      : security.mcpStatus === 'error'
+                        ? 'Не удалось загрузить'
+                        : mcpSummaryText(security.mcpActive ?? 0, security.mcpRevoked ?? 0)}
                   </span>
                 </div>
               </div>

@@ -213,7 +213,7 @@ export function AgentsPage() {
 
             {loadError !== null && <ErrorBanner error={loadError} title="Не удалось загрузить данные:" />}
 
-            <section className="card stack" aria-labelledby="mcp-token-create-title">
+            <section className="card stack" id="mcp-token-section" aria-labelledby="mcp-token-create-title">
               <div className="row row--between row--wrap">
                 <div>
                   <p className="lk-sheet-section-title" id="mcp-token-create-title">
@@ -501,7 +501,17 @@ export function AgentsPage() {
         </div>
       </LkShell>
 
-      <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} user={user} onLogout={handleLogout} />
+      <ProfileSheet
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        user={user}
+        onLogout={handleLogout}
+        onOpenMcp={() =>
+          window.requestAnimationFrame(() =>
+            document.getElementById('mcp-token-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+          )
+        }
+      />
 
       {revokeTarget && (
         <ConfirmDialog

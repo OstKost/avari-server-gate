@@ -8,11 +8,12 @@ interface StubWebApp {
   initData: string;
   ready: ReturnType<typeof vi.fn>;
   expand: ReturnType<typeof vi.fn>;
+  openLink: ReturnType<typeof vi.fn>;
   initDataUnsafe?: never;
 }
 
 function stubTelegram(initData: string): StubWebApp {
-  const webApp: StubWebApp = { initData, ready: vi.fn(), expand: vi.fn() };
+  const webApp: StubWebApp = { initData, ready: vi.fn(), expand: vi.fn(), openLink: vi.fn() };
   // Если код попытается прочитать initDataUnsafe, тест упадёт.
   Object.defineProperty(webApp, 'initDataUnsafe', {
     get() {
@@ -320,5 +321,27 @@ describe('Telegram Mini App MCP entry without extra bottom tabs', () => {
     await waitFor(() => expect(screen.queryByTestId(`tma-mcp-action-${actionId}`)).not.toBeInTheDocument());
     // Нижнее меню не изменилось: по-прежнему 4 вкладки.
     expect(document.querySelectorAll('.tma-tabbar__item')).toHaveLength(4);
+  });
+
+  it('opens web security for Telegram and Passkey and shows real passkey state without placeholders', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    const wa = stubTelegram(buildMockInitData('100000002', 'example_demo_tg'));
+    h.renderApp('/tma');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+
+    const tabbar = screen.getByRole('navigation', { name: 'Основная навигация' });
+    await user.click(within(tabbar).getByRole('button', { name: 'Профиль' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Профиль' });
+    await waitFor(() => expect(dialog).toHaveTextContent('Настроено: 1'));
+    expect(dialog).toHaveTextContent('@example_demo_tg · управление в веб-кабинете');
+    expect(dialog.textContent).not.toContain('444444');
+    expect(dialog.textContent).not.toMatch(/lorem/i);
+    expect(within(dialog).queryByText('Восстановить стартовый URL')).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: /Telegram/ }));
+    expect(wa.openLink).toHaveBeenLastCalledWith('https://cp.avari.dev/app/security');
+    await user.click(within(dialog).getByRole('button', { name: /Passkey/ }));
+    expect(wa.openLink).toHaveBeenLastCalledWith('https://cp.avari.dev/app/security');
   });
 });

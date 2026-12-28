@@ -56,7 +56,7 @@ describe('cabinet keys and traffic', () => {
 
     const securitySection = screen.getByText('Безопасность').closest('section') as HTMLElement;
     await waitFor(() => expect(securitySection).toHaveTextContent('Настроено: 1'));
-    expect(securitySection).toHaveTextContent('Активных токенов: 0 · отозвано: 0');
+    expect(securitySection).toHaveTextContent('Токенов пока нет');
     expect(securitySection.textContent).not.toContain('444444');
     expect(securitySection.textContent).not.toMatch(/lorem/i);
 
@@ -114,7 +114,7 @@ describe('cabinet keys and traffic', () => {
     expect(within(dialog).queryByText('Отображаемое имя')).not.toBeInTheDocument();
     expect(dialog.textContent).not.toContain('444444');
     expect(dialog.textContent).not.toMatch(/lorem/i);
-    await waitFor(() => expect(dialog).toHaveTextContent('Активных токенов: 0 · отозвано: 0'));
+    await waitFor(() => expect(dialog).toHaveTextContent('Токенов пока нет'));
     await user.click(within(dialog).getByRole('button', { name: 'Открыть' }));
     await waitFor(() => expect(window.location.pathname).toBe('/app/agents'));
   });
