@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EXAMPLE_PASSWORDS, ORIGIN, setupHarness } from './helpers';
@@ -163,8 +163,14 @@ describe('mock CP: AWG cascade mode contract', () => {
 
 describe('AWG cascade mode UI in cabinet and TMA', () => {
   it('defaults create to split, sends chosen full, displays mode, and rotates with current mode by default', async () => {
-    const user = userEvent.setup();
-    const h = setupHarness();
+    vi.useFakeTimers();
+    vi.stubGlobal('jest', { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const h = setupHarness({ now: () => Date.now(), applyDelayMs: 50 });
     await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
     h.renderApp('/app');
     await screen.findByText('Ноутбук');

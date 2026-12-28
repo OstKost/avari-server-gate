@@ -19,6 +19,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - name: Check OKF bundle
+        run: make check-okf
+      - name: Test Control Plane with race detector
+        working-directory: control-plane
+        run: go test -race -count=1 ./...
       - run: go vet ./...
       - name: Dependency vulnerability scan
         run: |

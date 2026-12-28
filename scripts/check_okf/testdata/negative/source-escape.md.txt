@@ -1,0 +1,9 @@
+---
+type: Metric
+sources:
+  - resource: ../../outside.md
+---
+
+# Definition
+
+The source escapes the bundle root.

@@ -1,0 +1,8 @@
+---
+type: Metric
+---
+
+# Definition
+
+This link escapes the bundle: [outside](../../outside.md).
+This root link escapes too: [root escape](/../outside.md).

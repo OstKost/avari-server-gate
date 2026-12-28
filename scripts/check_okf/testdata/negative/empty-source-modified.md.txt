@@ -1,0 +1,10 @@
+---
+type: Metric
+sources:
+  - resource: /index.md
+    last_modified: ""
+---
+
+# Definition
+
+Empty source last_modified timestamp.

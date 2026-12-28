@@ -1,0 +1,10 @@
+---
+type: Metric
+sources:
+  - resource: /index.md
+    usage_window: { to: "2026-06-30T00:00:00Z" }
+---
+
+# Definition
+
+Incomplete source usage_window.

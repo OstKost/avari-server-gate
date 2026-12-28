@@ -1,0 +1,7 @@
+---
+type: Metric
+title: Unterminated
+
+# Definition
+
+No closing frontmatter delimiter.

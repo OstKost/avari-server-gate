@@ -1,0 +1,7 @@
+---
+type: 42
+---
+
+# Definition
+
+The type is not a string.

@@ -1,0 +1,8 @@
+---
+type: ""
+title: Empty type
+---
+
+# Definition
+
+The type is empty.

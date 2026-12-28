@@ -1,0 +1,8 @@
+---
+type: Metric
+stale_after: "2026-02-30"
+---
+
+# Definition
+
+The date is not a real calendar date.

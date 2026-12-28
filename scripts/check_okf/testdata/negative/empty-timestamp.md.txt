@@ -1,0 +1,8 @@
+---
+type: Metric
+stale_after: ""
+---
+
+# Definition
+
+Empty stale_after timestamp.

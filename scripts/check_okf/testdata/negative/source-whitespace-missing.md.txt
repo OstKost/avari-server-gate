@@ -1,0 +1,9 @@
+---
+type: Metric
+sources:
+  - resource: "./missing source.md"
+---
+
+# Definition
+
+Source path with whitespace points to a missing file.

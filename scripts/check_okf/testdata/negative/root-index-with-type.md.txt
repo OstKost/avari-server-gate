@@ -1,0 +1,10 @@
+---
+okf_version: "0.3"
+title: Root index with type
+description: Root index must not define type.
+type: Index
+---
+
+# Concepts
+
+* [Orders](concepts/orders.md) - Orders metric.

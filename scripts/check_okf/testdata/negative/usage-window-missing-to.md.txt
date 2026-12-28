@@ -1,0 +1,8 @@
+---
+type: Metric
+usage_window: { from: "2026-06-01T00:00:00Z" }
+---
+
+# Definition
+
+Incomplete usage_window.

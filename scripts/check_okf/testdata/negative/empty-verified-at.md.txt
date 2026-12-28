@@ -1,0 +1,8 @@
+---
+type: Metric
+verified: { by: "human:tester", at: "" }
+---
+
+# Definition
+
+Empty verified.at timestamp.

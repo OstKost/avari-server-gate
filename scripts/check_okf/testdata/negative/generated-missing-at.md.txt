@@ -1,0 +1,8 @@
+---
+type: Metric
+generated: { by: reference_agent/test-model }
+---
+
+# Definition
+
+Generated metadata without at.

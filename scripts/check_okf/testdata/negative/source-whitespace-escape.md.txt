@@ -1,0 +1,9 @@
+---
+type: Metric
+sources:
+  - resource: "../../outside source.md"
+---
+
+# Definition
+
+Source path with whitespace escapes the bundle root.

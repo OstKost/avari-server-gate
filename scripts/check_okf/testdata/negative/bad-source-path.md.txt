@@ -1,0 +1,10 @@
+---
+type: Metric
+sources:
+  - id: missing
+    resource: ../missing.md
+---
+
+# Definition
+
+The source points to a missing file.

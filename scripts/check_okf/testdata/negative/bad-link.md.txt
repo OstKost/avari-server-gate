@@ -1,0 +1,7 @@
+---
+type: Metric
+---
+
+# Definition
+
+This links to [a missing concept](missing.md).

@@ -1,0 +1,8 @@
+---
+type: Metric
+generated: { by: reference_agent/test-model, at: "2026-06-20 10:00:00" }
+---
+
+# Definition
+
+The generated timestamp has no RFC 3339 offset.

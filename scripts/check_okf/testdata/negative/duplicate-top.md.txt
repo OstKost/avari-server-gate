@@ -1,0 +1,9 @@
+---
+type: Metric
+title: First title
+title: Duplicate title
+---
+
+# Definition
+
+Duplicate top-level keys.

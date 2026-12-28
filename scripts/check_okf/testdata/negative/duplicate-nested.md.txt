@@ -1,0 +1,10 @@
+---
+type: Metric
+sources:
+  - resource: /index.md
+    resource: /log.md
+---
+
+# Definition
+
+Duplicate nested key.

@@ -1,0 +1,7 @@
+---
+title: Missing type
+---
+
+# Definition
+
+The type key is absent.

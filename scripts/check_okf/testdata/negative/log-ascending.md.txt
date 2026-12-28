@@ -1,0 +1,7 @@
+# Update Log
+
+## 2026-06-15
+* **Initialization**: Created.
+
+## 2026-06-30
+* **Update**: Added a concept.
