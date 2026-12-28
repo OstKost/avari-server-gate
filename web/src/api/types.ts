@@ -192,6 +192,10 @@ export interface TelegramBotLoginStartResponse {
   expires_at: string;
 }
 
+export interface AvailabilityNotificationsSettings {
+  enabled: boolean;
+}
+
 export type TelegramBotLoginExchangeResponse = SessionResponse | { status: 'pending' };
 
 // ---- MCP agents ----

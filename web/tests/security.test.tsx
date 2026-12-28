@@ -50,6 +50,23 @@ describe('web Security page: passkeys and Telegram linking', () => {
     expect(h.engine.state.users.find((u) => u.login === 'demo')!.telegram_user_id).toBeNull();
   });
 
+  it('toggles availability notifications for a linked Telegram account', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
+    h.renderApp('/app/security');
+    await screen.findByRole('heading', { name: 'Безопасность аккаунта' });
+    await screen.findByText('Включены: сообщения о недоступности и восстановлении серверов.');
+    h.mockFetch.calls.length = 0;
+    await user.click(screen.getByRole('button', { name: 'Отключить' }));
+    await screen.findByText('Отключены: сообщения о доступности серверов не отправляются.');
+    const patchCall = h.mockFetch.calls.find((c) => c.path === '/v1/me/availability-notifications')!;
+    expect(patchCall.method).toBe('PATCH');
+    expect(JSON.parse(patchCall.body!)).toEqual({ enabled: false });
+    await user.click(screen.getByRole('button', { name: 'Включить' }));
+    await screen.findByText('Включены: сообщения о недоступности и восстановлении серверов.');
+  });
+
   it('shows real security summary and refreshes the passkey count after deletion', async () => {
     const user = userEvent.setup();
     const h = setupHarness();

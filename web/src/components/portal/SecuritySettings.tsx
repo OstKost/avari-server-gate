@@ -29,6 +29,9 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
   const [unlinkOpen, setUnlinkOpen] = useState(false);
   const [unlinkBusy, setUnlinkBusy] = useState(false);
   const [unlinkError, setUnlinkError] = useState<unknown>(null);
+  const [availabilityEnabled, setAvailabilityEnabled] = useState<boolean | null>(null);
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<unknown>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -63,6 +66,41 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
   useEffect(() => {
     if (user?.telegram?.linked) setDeepLink(null);
   }, [user?.telegram?.linked]);
+
+  useEffect(() => {
+    if (!user?.telegram?.linked) {
+      setAvailabilityEnabled(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getAvailabilityNotifications()
+      .then((res) => {
+        if (!cancelled && mountedRef.current) setAvailabilityEnabled(res.enabled);
+      })
+      .catch((err) => {
+        if (!cancelled && mountedRef.current) setAvailabilityError(err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, user?.telegram?.linked]);
+
+  const handleToggleAvailability = async () => {
+    if (availabilityEnabled === null) return;
+    setAvailabilityError(null);
+    setAvailabilityBusy(true);
+    try {
+      const res = await api.updateAvailabilityNotifications(!availabilityEnabled);
+      if (!mountedRef.current) return;
+      setAvailabilityEnabled(res.enabled);
+      showToast(res.enabled ? 'Уведомления о доступности включены' : 'Уведомления о доступности отключены', 'bell');
+    } catch (err) {
+      if (mountedRef.current) setAvailabilityError(err);
+    } finally {
+      if (mountedRef.current) setAvailabilityBusy(false);
+    }
+  };
 
   const handleAddPasskey = async () => {
     setAddError(null);
@@ -234,6 +272,30 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
                 Отвязать Telegram
               </Btn>
             </div>
+            <div className="lk-setting-row">
+              <span className="lk-setting-row__icon" aria-hidden="true">
+                <Icon name="bell" />
+              </span>
+              <div className="lk-setting-row__text">
+                <strong>Уведомления о доступности серверов</strong>
+                <span>
+                  {availabilityEnabled === null
+                    ? 'Загружаем настройку…'
+                    : availabilityEnabled
+                      ? 'Включены: сообщения о недоступности и восстановлении серверов.'
+                      : 'Отключены: сообщения о доступности серверов не отправляются.'}
+                </span>
+              </div>
+              <Btn
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleToggleAvailability()}
+                busy={availabilityBusy}
+                disabled={availabilityEnabled === null}
+              >
+                {availabilityEnabled ? 'Отключить' : 'Включить'}
+              </Btn>
+            </div>
           </div>
         ) : (
           <p className="muted small">
@@ -285,6 +347,7 @@ export function SecuritySettings({ compact = false }: { compact?: boolean }) {
             </div>
           </div>
         )}
+        {availabilityError !== null && <ErrorBanner error={availabilityError} title="Не удалось изменить уведомления:" />}
         {unlinkError !== null && <ErrorBanner error={unlinkError} title="Не удалось отвязать Telegram:" />}
         {!compact && (
           <p className="muted small" style={{ margin: 0 }}>

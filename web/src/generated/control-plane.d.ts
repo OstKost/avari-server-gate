@@ -434,6 +434,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/availability-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Настройка уведомлений о доступности серверов в Telegram
+         * @description Доступно active-пользователю. По умолчанию уведомления включены.
+         */
+        get: operations["getMyAvailabilityNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Включить или отключить уведомления о доступности серверов
+         * @description Отключённый пользователь не получает пользовательские уведомления о падении и восстановлении узлов.
+         */
+        patch: operations["updateMyAvailabilityNotifications"];
+        trace?: never;
+    };
     "/v1/me/registration": {
         parameters: {
             query?: never;
@@ -1426,6 +1450,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bot/availability/notifications/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Забрать следующее пользовательское уведомление о доступности
+         * @description Служебный Bot API с ключом бота. Возвращает `item: null`, если очередь пуста.
+         *     Payload содержит только безопасные для пользователя поля: имя сервера, код страны,
+         *     обобщённую причину и агрегированную статистику; `block_type`, summary и детали
+         *     проб не передаются. `affected_profiles` > 0 разрешает кнопки статистики.
+         */
+        post: operations["claimBotAvailabilityNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bot/availability/notifications/{notification_id}/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подтвердить доставку пользовательского уведомления */
+        post: operations["ackBotAvailabilityNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bot/availability/notifications/{notification_id}/failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вернуть пользовательское уведомление в очередь после ошибки */
+        post: operations["failBotAvailabilityNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bot/availability/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Сохранить голос «работает / не работает» для статистики
+         * @description Принимается только от затронутого получателя соответствующего уведомления.
+         *     Голос не меняет статус узла и влияет только на агрегированную статистику.
+         */
+        post: operations["submitBotAvailabilityFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -1956,6 +2058,21 @@ export interface components {
             title: string;
             body: string;
             href: string;
+        };
+        AvailabilityNotificationsSettings: {
+            enabled: boolean;
+        };
+        AvailabilityFeedbackRequest: {
+            event_id: string;
+            /** @enum {string} */
+            kind: "node_unavailable" | "node_recovered";
+            /** @enum {string} */
+            vote: "works" | "not_works";
+        };
+        AvailabilityFeedbackResponse: {
+            recorded: boolean;
+            works: number;
+            not_works: number;
         };
         NotificationListResponse: {
             items: components["schemas"]["NotificationItem"][];
@@ -3861,6 +3978,55 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    getMyAvailabilityNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Текущее значение настройки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityNotificationsSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateMyAvailabilityNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvailabilityNotificationsSettings"];
+            };
+        };
+        responses: {
+            /** @description Настройка обновлена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityNotificationsSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     getMyRegistration: {
         parameters: {
             query?: never;
@@ -5740,6 +5906,117 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    claimBotAvailabilityNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Уведомление или null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    ackBotAvailabilityNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Доставлено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    failBotAvailabilityNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ошибка учтена */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    submitBotAvailabilityFeedback: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
+                 *     проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
+                 * @example 132058094
+                 */
+                "X-Telegram-User-Id": components["parameters"]["TelegramUserIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvailabilityFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Голос учтён; возвращена агрегированная статистика события */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityFeedbackResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Пользователь не получал это уведомление или не был затронут (`FEEDBACK_NOT_ALLOWED`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     adminListAudit: {

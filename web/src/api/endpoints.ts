@@ -75,6 +75,7 @@ import type {
   TelegramLinkCodeResponse,
   TelegramLinkResponse,
   UserListResponse,
+  AvailabilityNotificationsSettings,
 } from './types';
 
 export type Channel = 'telegram_bot' | 'admin';
@@ -246,6 +247,22 @@ export class Api {
     return this.http
       .request<void>('/v1/me/telegram', { method: 'DELETE', idempotency: true })
       .then(() => undefined);
+  }
+
+  getAvailabilityNotifications(): Promise<AvailabilityNotificationsSettings> {
+    return this.http
+      .request<AvailabilityNotificationsSettings>('/v1/me/availability-notifications')
+      .then((r) => r.data);
+  }
+
+  updateAvailabilityNotifications(enabled: boolean): Promise<AvailabilityNotificationsSettings> {
+    return this.http
+      .request<AvailabilityNotificationsSettings>('/v1/me/availability-notifications', {
+        method: 'PATCH',
+        body: { enabled },
+        idempotency: false,
+      })
+      .then((r) => r.data);
   }
 
   // ---- Account ----

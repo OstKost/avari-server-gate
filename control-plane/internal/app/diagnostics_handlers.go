@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"avari-control-plane/internal/store"
 )
@@ -88,9 +89,15 @@ func (a *App) writeNodeDiagnostics(w http.ResponseWriter, r *http.Request, node 
 	} else {
 		diagView = a.diagnosticView(*node, diag)
 	}
+	works, notWorks, _ := a.Store.AvailabilityFeedbackCountsForNodeSince(ctx, node.ID, a.now().Add(-availabilityFeedbackWindow))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"node_id":    node.ID,
 		"diagnostic": diagView,
 		"history":    history,
+		"feedback": map[string]any{
+			"works":       works,
+			"not_works":   notWorks,
+			"window_days": int(availabilityFeedbackWindow / (24 * time.Hour)),
+		},
 	})
 }

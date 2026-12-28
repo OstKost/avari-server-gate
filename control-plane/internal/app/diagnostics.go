@@ -808,9 +808,10 @@ func (a *App) RunNodeDiagnostics(ctx context.Context, nodeID, source string, ref
 	return diag, nil
 }
 
-// maybeNotifyNodeDiagnostics отправляет админам уведомление о переходе узла в
-// недоступность/восстановление, но не чаще cooldown и не повторяет одно и то же
-// состояние. Recovery отправляется только если об outage реально уведомили.
+// maybeNotifyNodeDiagnostics отправляет админам и пользователям уведомление о
+// переходе узла в недоступность/восстановление, но не чаще cooldown и не
+// повторяет одно и то же состояние. Recovery пользователям отправляется только
+// если для outage было создано событие.
 func (a *App) maybeNotifyNodeDiagnostics(ctx context.Context, node store.Node, diag *store.NodeDiagnostic, now time.Time) {
 	if diag == nil {
 		return
@@ -870,15 +871,27 @@ func (a *App) maybeNotifyNodeDiagnostics(ctx context.Context, node store.Node, d
 		next.NotifiedDown = false
 	}
 	if notifyKind != "" {
+		var event *store.AvailabilityEvent
+		userQueued := 0
+		switch notifyKind {
+		case adminNotifNodeUnavailable:
+			event, userQueued = a.enqueueUserAvailabilityOutage(ctx, node, diag, now)
+		case adminNotifNodeRecovered:
+			event, userQueued = a.enqueueUserAvailabilityRecovery(ctx, node, now)
+		}
 		payload := map[string]any{
 			"node_id": node.ID, "slug": node.Slug, "display_name": node.DisplayName,
 			"country": node.Country, "verdict": diag.Verdict, "block_type": diag.BlockType,
 			"summary": diag.Summary, "confidence": diag.Confidence,
 			"checked_at": fmtTS(diag.CheckedAt),
 		}
-		if a.enqueueAdminNotification(ctx, adminNotificationInput{
+		if event != nil {
+			payload["event_id"] = event.ID
+		}
+		adminQueued := a.enqueueAdminNotification(ctx, adminNotificationInput{
 			Kind: notifyKind, Payload: payload, TTL: defaultAdminNotificationLifetime,
-		}) {
+		})
+		if adminQueued || userQueued > 0 {
 			notifiedAt := now
 			next.LastNotifiedAt = &notifiedAt
 			if notifyKind == adminNotifNodeUnavailable {

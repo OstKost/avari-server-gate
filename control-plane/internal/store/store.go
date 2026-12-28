@@ -103,6 +103,23 @@ type Store interface {
 	FailAdminNotification(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
 	ResolvePendingRecoveryRequests(ctx context.Context, userID string, now time.Time) error
 
+	// User Telegram availability notifications and feedback statistics
+	CreateAvailabilityEvent(ctx context.Context, e *AvailabilityEvent) error
+	GetOpenAvailabilityEvent(ctx context.Context, nodeID string) (*AvailabilityEvent, error)
+	MarkAvailabilityEventRecovered(ctx context.Context, id string, now time.Time) (bool, error)
+	CreateTelegramUserNotification(ctx context.Context, n *TelegramUserNotification) error
+	ClaimTelegramUserNotification(ctx context.Context, now time.Time, lease time.Duration) (*TelegramUserNotification, error)
+	AckTelegramUserNotification(ctx context.Context, id string, now time.Time) (bool, error)
+	FailTelegramUserNotification(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
+	GetTelegramUserNotificationForFeedback(ctx context.Context, eventID, kind, userID string) (*TelegramUserNotification, error)
+	UpsertAvailabilityFeedback(ctx context.Context, eventID, userID, kind, vote string, now time.Time) error
+	AvailabilityFeedbackCounts(ctx context.Context, eventID, kind string) (works, notWorks int, err error)
+	AvailabilityFeedbackCountsForNodeSince(ctx context.Context, nodeID string, since time.Time) (works, notWorks int, err error)
+	ListAvailabilityNotificationRecipients(ctx context.Context) ([]AvailabilityRecipient, error)
+	GetAvailabilityNotificationsEnabled(ctx context.Context, userID string) (bool, error)
+	SetAvailabilityNotificationsEnabled(ctx context.Context, userID string, enabled bool, now time.Time) error
+	ListNotificationProfiles(ctx context.Context) ([]Profile, error)
+
 	// Telegram bot deep-link login
 	CreateTelegramBotLogin(ctx context.Context, req *TelegramBotLogin) error
 	GetTelegramBotLoginByTokenHash(ctx context.Context, hash string) (*TelegramBotLogin, error)

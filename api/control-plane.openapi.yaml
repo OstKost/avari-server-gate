@@ -825,6 +825,52 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /v1/me/availability-notifications:
+    get:
+      tags: [Account]
+      summary: Настройка уведомлений о доступности серверов в Telegram
+      description: Доступно active-пользователю. По умолчанию уведомления включены.
+      operationId: getMyAvailabilityNotifications
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Текущее значение настройки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityNotificationsSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      tags: [Account]
+      summary: Включить или отключить уведомления о доступности серверов
+      description: Отключённый пользователь не получает пользовательские уведомления о падении и восстановлении узлов.
+      operationId: updateMyAvailabilityNotifications
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailabilityNotificationsSettings'
+      responses:
+        '200':
+          description: Настройка обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityNotificationsSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /v1/me/registration:
     get:
       tags: [Account]
@@ -2609,6 +2655,108 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /v1/bot/availability/notifications/claim:
+    post:
+      tags: [Bot]
+      summary: Забрать следующее пользовательское уведомление о доступности
+      description: |
+        Служебный Bot API с ключом бота. Возвращает `item: null`, если очередь пуста.
+        Payload содержит только безопасные для пользователя поля: имя сервера, код страны,
+        обобщённую причину и агрегированную статистику; `block_type`, summary и детали
+        проб не передаются. `affected_profiles` > 0 разрешает кнопки статистики.
+      operationId: claimBotAvailabilityNotification
+      security:
+        - botApiKey: []
+      responses:
+        '200':
+          description: Уведомление или null
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/bot/availability/notifications/{notification_id}/sent:
+    post:
+      tags: [Bot]
+      summary: Подтвердить доставку пользовательского уведомления
+      operationId: ackBotAvailabilityNotification
+      security:
+        - botApiKey: []
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Доставлено
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/bot/availability/notifications/{notification_id}/failed:
+    post:
+      tags: [Bot]
+      summary: Вернуть пользовательское уведомление в очередь после ошибки
+      operationId: failBotAvailabilityNotification
+      security:
+        - botApiKey: []
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Ошибка учтена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/bot/availability/feedback:
+    post:
+      tags: [Bot]
+      summary: Сохранить голос «работает / не работает» для статистики
+      description: |
+        Принимается только от затронутого получателя соответствующего уведомления.
+        Голос не меняет статус узла и влияет только на агрегированную статистику.
+      operationId: submitBotAvailabilityFeedback
+      security:
+        - botApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TelegramUserIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailabilityFeedbackRequest'
+      responses:
+        '200':
+          description: Голос учтён; возвращена агрегированная статистика события
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityFeedbackResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Пользователь не получал это уведомление или не был затронут (`FEEDBACK_NOT_ALLOWED`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /v1/admin/audit:
     get:
       tags: [AdminAudit]
@@ -3835,6 +3983,40 @@ components:
           type: string
         href:
           type: string
+    AvailabilityNotificationsSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+    AvailabilityFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [event_id, kind, vote]
+      properties:
+        event_id:
+          type: string
+          minLength: 8
+          maxLength: 64
+        kind:
+          type: string
+          enum: [node_unavailable, node_recovered]
+        vote:
+          type: string
+          enum: [works, not_works]
+    AvailabilityFeedbackResponse:
+      type: object
+      required: [recorded, works, not_works]
+      properties:
+        recorded:
+          type: boolean
+        works:
+          type: integer
+          minimum: 0
+        not_works:
+          type: integer
+          minimum: 0
     NotificationListResponse:
       type: object
       required: [items, total]

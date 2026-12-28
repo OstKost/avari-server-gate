@@ -395,6 +395,53 @@ type AdminNotification struct {
 	SentAt              *time.Time
 }
 
+// AvailabilityEvent — эпизод недоступности узла для пользовательских
+// уведомлений. Связывает сообщение о падении, кнопки статистики и сообщение
+// о восстановлении.
+type AvailabilityEvent struct {
+	ID          string
+	NodeID      string
+	NodeSlug    string
+	DisplayName string
+	Country     string
+	BlockType   string
+	Status      string // open|recovered
+	StartedAt   time.Time
+	RecoveredAt *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// TelegramUserNotification — пользовательское уведомление о доступности,
+// которое забирает avari-bot. Кнопки статистики доступны только при
+// AffectedProfiles > 0.
+type TelegramUserNotification struct {
+	ID                  string
+	EventID             string
+	UserID              string
+	RecipientTelegramID string
+	Kind                string // node_unavailable|node_recovered
+	AffectedProfiles    int
+	PayloadJSON         string
+	Status              string // pending|claimed|sent|failed
+	Attempts            int
+	ClaimedAt           *time.Time
+	LeaseUntil          *time.Time
+	CreatedAt           time.Time
+	ExpiresAt           time.Time
+	SentAt              *time.Time
+}
+
+// AvailabilityRecipient — active-пользователь с привязанным Telegram,
+// которому разрешены уведомления о доступности.
+type AvailabilityRecipient struct {
+	UserID         string
+	Login          string
+	Role           string
+	BillingRole    string
+	TelegramUserID string
+}
+
 type ProfileFilter struct {
 	UserID   string
 	Protocol string

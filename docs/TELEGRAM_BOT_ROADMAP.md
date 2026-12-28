@@ -30,6 +30,13 @@
   `/v1/bot/telegram/login/claim|cancel`, миграция `0002_telegram_bot_login`,
   inline-кнопки «Подтвердить вход»/«Отмена» в боте, кнопка «Войти через
   Telegram» на `/login`.
+- Пользовательские Telegram-уведомления о доступности и восстановлении
+  серверов: всем active-пользователям с привязанным Telegram, безопасная
+  причина без `block_type`, признак затронутых профилей (direct и cascade),
+  inline-кнопки статистики только затронутым, агрегат в сообщениях и
+  админской диагностике, переключатель в Web ЛК. События:
+  `availability_events`, `telegram_user_notifications`,
+  `availability_feedback`, `user_notification_settings` (миграция `0016`).
 
 Не реализовано (этот план):
 

@@ -22,16 +22,17 @@ import (
 )
 
 const (
-	defaultAPIBase             = "https://api.telegram.org"
-	defaultMenuButtonText      = "Открыть Avari Keys"
-	defaultPollTimeoutSeconds  = 25
-	defaultMaxUpdateAgeSeconds = 600
-	defaultLoaderDelayMS       = 700
-	defaultRecoveryPollSeconds = 30
-	defaultStepUpPollSeconds   = 1
-	maxConfigBytes             = 64 << 10
-	maxTokenBytes              = 4096
-	maxAvatarBytes             = 5 << 20
+	defaultAPIBase                 = "https://api.telegram.org"
+	defaultMenuButtonText          = "Открыть Avari Keys"
+	defaultPollTimeoutSeconds      = 25
+	defaultMaxUpdateAgeSeconds     = 600
+	defaultLoaderDelayMS           = 700
+	defaultRecoveryPollSeconds     = 30
+	defaultStepUpPollSeconds       = 1
+	defaultAvailabilityPollSeconds = 5
+	maxConfigBytes                 = 64 << 10
+	maxTokenBytes                  = 4096
+	maxAvatarBytes                 = 5 << 20
 )
 
 var tokenPattern = regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,}$`)
@@ -39,26 +40,28 @@ var tokenPattern = regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,}$`)
 // Config is the JSON configuration for avari-bot. It never contains the Bot
 // Token itself; TokenFile points to a separate 0600 file.
 type Config struct {
-	TokenFile           string         `json:"token_file"`
-	StartURL            string         `json:"start_url"`
-	FallbackStartURL    string         `json:"fallback_start_url,omitempty"`
-	WebLKURL            string         `json:"web_lk_url,omitempty"`
-	MenuButtonText      string         `json:"menu_button_text,omitempty"`
-	APIBase             string         `json:"api_base,omitempty"`
-	ControlPlaneURL     string         `json:"control_plane_url,omitempty"`
-	Admin               *AdminConfig   `json:"admin,omitempty"`
-	PollTimeoutSeconds  int            `json:"poll_timeout_seconds,omitempty"`
-	MaxUpdateAgeSeconds int            `json:"max_update_age_seconds,omitempty"`
-	LoaderDelayMS       int            `json:"loader_delay_ms,omitempty"`
-	RecoveryPollSeconds int            `json:"recovery_poll_interval_seconds,omitempty"`
-	StepUpPollSeconds   int            `json:"step_up_poll_interval_seconds,omitempty"`
-	Profile             *ProfileConfig `json:"profile,omitempty"`
+	TokenFile               string         `json:"token_file"`
+	StartURL                string         `json:"start_url"`
+	FallbackStartURL        string         `json:"fallback_start_url,omitempty"`
+	WebLKURL                string         `json:"web_lk_url,omitempty"`
+	MenuButtonText          string         `json:"menu_button_text,omitempty"`
+	APIBase                 string         `json:"api_base,omitempty"`
+	ControlPlaneURL         string         `json:"control_plane_url,omitempty"`
+	Admin                   *AdminConfig   `json:"admin,omitempty"`
+	PollTimeoutSeconds      int            `json:"poll_timeout_seconds,omitempty"`
+	MaxUpdateAgeSeconds     int            `json:"max_update_age_seconds,omitempty"`
+	LoaderDelayMS           int            `json:"loader_delay_ms,omitempty"`
+	RecoveryPollSeconds     int            `json:"recovery_poll_interval_seconds,omitempty"`
+	StepUpPollSeconds       int            `json:"step_up_poll_interval_seconds,omitempty"`
+	AvailabilityPollSeconds int            `json:"availability_poll_interval_seconds,omitempty"`
+	Profile                 *ProfileConfig `json:"profile,omitempty"`
 
-	pollTimeout  time.Duration
-	maxUpdateAge time.Duration
-	loaderDelay  time.Duration
-	recoveryPoll time.Duration
-	stepUpPoll   time.Duration
+	pollTimeout      time.Duration
+	maxUpdateAge     time.Duration
+	loaderDelay      time.Duration
+	recoveryPoll     time.Duration
+	stepUpPoll       time.Duration
+	availabilityPoll time.Duration
 }
 
 // AdminConfig enables administrator-only commands in the bot. The same
@@ -194,6 +197,13 @@ func (c *Config) normalize() error {
 		return errors.New("step_up_poll_interval_seconds must be between 1 and 60")
 	}
 	c.stepUpPoll = time.Duration(c.StepUpPollSeconds) * time.Second
+	if c.AvailabilityPollSeconds == 0 {
+		c.AvailabilityPollSeconds = defaultAvailabilityPollSeconds
+	}
+	if c.AvailabilityPollSeconds < 1 || c.AvailabilityPollSeconds > 60 {
+		return errors.New("availability_poll_interval_seconds must be between 1 and 60")
+	}
+	c.availabilityPoll = time.Duration(c.AvailabilityPollSeconds) * time.Second
 	if c.Profile != nil {
 		if err := c.Profile.normalize(); err != nil {
 			return err

@@ -75,6 +75,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	if b.controlPlaneURL != "" && b.controlPlaneKey != "" {
 		go b.runRecoveryLoop(ctx)
 		go b.runStepUpLoop(ctx)
+		go b.runAvailabilityLoop(ctx)
 	}
 	b.logger.Printf("avari-bot started username=@%s start_url=%s", me.Username, b.cfg.StartURL)
 

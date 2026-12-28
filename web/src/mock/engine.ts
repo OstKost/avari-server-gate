@@ -179,6 +179,7 @@ export class MockControlPlane {
   private readonly applyDelayMs: number;
   private readonly allowedOrigins: string[];
   private readonly idempotency = new Map<string, { bodyHash: string; response: MockResponse }>();
+  private readonly availabilityNotificationsDisabled = new Set<string>();
   private readonly failures = new Map<string, MockFailure>();
   private readonly diagnosticHistory = new Map<string, NodeDiagnostic[]>();
   private readonly mcpTokens = new Map<
@@ -405,6 +406,8 @@ export class MockControlPlane {
       }
       if (method === 'POST' && path === '/v1/me/telegram/link-code') return this.handleCreateTelegramLinkCode(req, ctx);
       if (method === 'DELETE' && path === '/v1/me/telegram') return this.handleUnlinkTelegram(req, ctx);
+      if (method === 'GET' && path === '/v1/me/availability-notifications') return this.handleGetAvailabilityNotifications(req, ctx);
+      if (method === 'PATCH' && path === '/v1/me/availability-notifications') return this.handleUpdateAvailabilityNotifications(req, ctx);
       if (method === 'GET' && path === '/v1/me/mcp/tokens') return this.handleListMcpTokens(req, ctx);
       if (method === 'POST' && path === '/v1/me/mcp/tokens') return this.handleCreateMcpToken(req, ctx);
       let mm = path.match(/^\/v1\/me\/mcp\/tokens\/([^/]+)$/);
@@ -2276,6 +2279,29 @@ export class MockControlPlane {
     this.state.codes.push({ code, purpose: 'telegram_link', user_id: auth.user.user_id, expires_at: expiresAt, used: false });
     this.addAudit({ user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role }, 'telegram.link_code', { type: 'user', id: auth.user.user_id }, 'success', ctx.requestId);
     return this.json(201, { code, expires_at: this.iso(expiresAt) }, { 'Cache-Control': 'no-store' });
+  }
+
+  private handleGetAvailabilityNotifications(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    return this.json(200, { enabled: !this.availabilityNotificationsDisabled.has(auth.user.user_id) });
+  }
+
+  private handleUpdateAvailabilityNotifications(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    if (!isRecord(ctx.body) || typeof ctx.body.enabled !== 'boolean') {
+      return this.error(400, 'VALIDATION_ERROR', 'enabled is required', { requestId: ctx.requestId });
+    }
+    const enabled = ctx.body.enabled;
+    if (enabled) this.availabilityNotificationsDisabled.delete(auth.user.user_id);
+    else this.availabilityNotificationsDisabled.add(auth.user.user_id);
+    this.addAudit({ user_id: auth.user.user_id, login: auth.user.login, role: auth.user.role }, 'availability_notifications.updated', { type: 'user', id: auth.user.user_id }, 'success', ctx.requestId);
+    return this.json(200, { enabled });
   }
 
   private handleUnlinkTelegram(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }): MockResponse {
