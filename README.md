@@ -38,27 +38,29 @@ Qeli и TrustTunnel **пока не реализованы**. Запланиро
 # Gate
 make build            # нативный бинарник dist/avari-server-gate
 make package          # linux/amd64 tar.gz + systemd unit
-make test             # go test -race ./...
+make test             # go test -race -count=1 ./...
 make vet
 
+# Все Go-команды с версией из VERSION
+make sync-version     # обновить сгенерированные версии и web package/lock из VERSION
+make build-all        # Gate, CP, MCP, bot, probe
+make fmt-check        # проверка форматирования всех модулей (ошибка gofmt роняет проверку)
+
 # Control Plane
-cd control-plane && go test ./... && go vet ./...
+make cp-build
+cd control-plane && go test -race -count=1 ./... && go vet ./...
 
 # MCP-шлюз (опционально)
 make mcp-build
 make mcp-test
 make mcp-vet
 
-# Документация
+# Документация и согласованность репозитория
 python3 scripts/check_docs.py
+make check-repo
 ```
 
-Релизная сборка Gate:
-
-```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags="-s -w -buildid=" -o dist/avari-server-gate ./cmd/avari-server-gate
-```
+Версия проекта хранится в `VERSION`. `make sync-version` детерминированно обновляет сгенерированные файлы `internal/buildinfo/version.go` в каждом Go-модуле и версии в `web/package.json`/`package-lock.json`; Makefile передаёт её в Go-команды через `-X`, а `make check-repo` проверяет дрейф и значения по умолчанию для `go run`. Релизная сборка Gate выполняется через `make package`.
 
 ## Быстрый старт Gate
 

@@ -21,10 +21,12 @@ type MockMitaController struct {
 	lastReplacedCfg string
 }
 
-func (m *MockMitaController) IsInstalled() bool                               { return m.installed }
-func (m *MockMitaController) GetVersion() (string, error)                     { return m.version, nil }
-func (m *MockMitaController) IsSystemdActive() bool                           { return m.systemdActive }
-func (m *MockMitaController) GetMitaStatus() (bool, bool, error)              { return m.daemonRunning, m.proxyRunning, nil }
+func (m *MockMitaController) IsInstalled() bool           { return m.installed }
+func (m *MockMitaController) GetVersion() (string, error) { return m.version, nil }
+func (m *MockMitaController) IsSystemdActive() bool       { return m.systemdActive }
+func (m *MockMitaController) GetMitaStatus() (bool, bool, error) {
+	return m.daemonRunning, m.proxyRunning, nil
+}
 func (m *MockMitaController) ReplaceConfig(p string) error {
 	if m.failReplace {
 		return os.ErrPermission

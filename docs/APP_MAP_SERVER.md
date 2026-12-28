@@ -59,7 +59,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
 | `control-plane/internal/app/billing*.go` | Баланс, дневные списания, пополнения, реквизиты, usage poller, биллинг-API |
 | `control-plane/internal/store/` | Доменные типы и интерфейс Store; SQLite WAL в `store/sqlite` |
-| `control-plane/migrations/` | Встроенные миграции `0001_init` … `0013_node_diagnostic_notifications` |
+| `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0016_user_availability_notifications.sql` |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов |
 | `api/control-plane.openapi.yaml` | Контракт CP, MCP и Bot API |
 | `control-plane/README.md`, `docs/MCP.md`, `docs/TELEGRAM_BOT.md` | Актуальные описания CP, MCP и бота |
@@ -92,17 +92,21 @@ Gate API слушает только loopback и требует Bearer-токе�
 
 ```bash
 make build            # нативный бинарник
+make sync-version     # сгенерированные версии Go и web package/lock из VERSION
+make build-all        # Gate, CP, MCP, bot, probe с VERSION через -ldflags
 make package          # linux/amd64 + tar.gz
-make test             # go test -race ./...
+make fmt-check        # gofmt для всех Go-модулей (ошибка gofmt роняет проверку)
+make test             # go test -race -count=1 ./...
 make vet
+make check-repo       # VERSION, web-метаданные, Makefile и миграции
 python3 scripts/check_docs.py
 ```
 
 Дополнительно:
 
 ```bash
-cd control-plane && go test ./... && go vet ./...
-cd mcp && go test ./... && go vet ./...
+cd control-plane && go test -race -count=1 ./... && go vet ./...
+cd mcp && go test -race -count=1 ./... && go vet ./...
 python3 test/live_pty_test.py   # PTY 80x24
 ```
 

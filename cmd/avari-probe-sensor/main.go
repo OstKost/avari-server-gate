@@ -16,10 +16,11 @@ import (
 	"syscall"
 	"time"
 
+	"avari-server-gate/internal/buildinfo"
 	"avari-server-gate/internal/probesensor"
 )
 
-var version = "3.5.0"
+var version = buildinfo.Default
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

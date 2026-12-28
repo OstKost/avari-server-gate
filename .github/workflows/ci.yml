@@ -3,10 +3,114 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  test:
+  gate:
+    name: Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Check Go formatting
+        run: |
+          set -eu
+          out="$(gofmt -l cmd internal scripts)"
+          if [ -n "$out" ]; then
+            echo "$out"
+            exit 1
+          fi
+      - name: Vet Gate
+        run: go vet ./...
+      - name: Test Gate with race detector
+        run: go test -race -count=1 ./...
+      - name: Dependency vulnerability scan
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./... || echo "::warning::govulncheck reported potential vulnerabilities"
+      - name: Build all components and package Gate
+        run: |
+          make build-all
+          make package
+  control-plane:
+    name: CP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: control-plane/go.mod
+          cache-dependency-path: control-plane/go.sum
+      - name: Check Go formatting
+        run: |
+          set -eu
+          out="$(cd control-plane && gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "$out"
+            exit 1
+          fi
+      - name: Vet Control Plane
+        run: cd control-plane && go vet ./...
+      - name: Test Control Plane with race detector
+        run: cd control-plane && go test -race -count=1 ./...
+      - name: Build Control Plane
+        run: make cp-build
+  mcp:
+    name: MCP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mcp/go.mod
+          cache-dependency-path: mcp/go.mod
+      - name: Check Go formatting
+        run: |
+          set -eu
+          out="$(cd mcp && gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "$out"
+            exit 1
+          fi
+      - name: Vet MCP gateway
+        run: cd mcp && go vet ./...
+      - name: Test MCP gateway with race detector
+        run: cd mcp && go test -race -count=1 ./...
+      - name: Build MCP gateway
+        run: make mcp-build
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+  docs-secrets:
+    name: Docs/Secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
       - name: Verify packaged and embedded AmneziaWG installer
         run: |
           bash -n packaging/scripts/install_amneziawg.sh
@@ -15,19 +119,9 @@ jobs:
         run: python3 scripts/check_docs.py
       - name: Check for secrets and public IPs
         run: python3 scripts/check_no_secrets.py
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
       - name: Check OKF bundle
         run: make check-okf
-      - name: Test Control Plane with race detector
-        working-directory: control-plane
-        run: go test -race -count=1 ./...
-      - run: go vet ./...
-      - name: Dependency vulnerability scan
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./... || echo "::warning::govulncheck reported potential vulnerabilities"
-      - run: go test -race ./...
-      - run: make package
+      - name: Check repository metadata consistency
+        run: make check-repo
+      - name: Check Go formatting
+        run: make fmt-check

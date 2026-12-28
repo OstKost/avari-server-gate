@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"avari-server-gate/internal/domain"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"avari-server-gate/internal/domain"
 )
 
 func (m Model) startWizard() (tea.Model, tea.Cmd) {

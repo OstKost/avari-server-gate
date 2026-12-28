@@ -379,10 +379,9 @@ func GenerateRandomPassword(length int) string {
 		b[i] = all[idx.Int64()]
 	}
 	for i := len(b) - 1; i > 0; i-- {
-		jBig, _ := rand.Int(rand.Reader, big.NewInt(int64(i + 1)))
+		jBig, _ := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
 		j := int(jBig.Int64())
 		b[i], b[j] = b[j], b[i]
 	}
 	return string(b)
 }
-

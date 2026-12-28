@@ -13,9 +13,13 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"avari-mcp/internal/buildinfo"
 )
 
 const maxResponseBytes = 2 << 20
+
+var clientVersion = buildinfo.Default
 
 // APIError is a safe error returned by the Control Plane agent API.
 type APIError struct {
@@ -69,7 +73,7 @@ func (c *Client) Do(ctx context.Context, method, path, bearer string, in any) ([
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "avari-server-gate-mcp/3.5.0")
+	req.Header.Set("User-Agent", "avari-server-gate-mcp/"+clientVersion)
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

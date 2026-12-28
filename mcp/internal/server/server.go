@@ -16,15 +16,17 @@ import (
 	"strings"
 	"time"
 
+	"avari-mcp/internal/buildinfo"
 	"avari-mcp/internal/cpclient"
 	"avari-mcp/internal/tools"
 )
 
 const (
 	serverName     = "avari-mcp"
-	serverVersion  = "3.5.0"
 	defaultMaxBody = 256 << 10
 )
+
+var serverVersion = buildinfo.Default
 
 var supportedVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 

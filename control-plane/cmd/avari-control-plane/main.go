@@ -23,13 +23,14 @@ import (
 
 	"avari-control-plane/internal/app"
 	"avari-control-plane/internal/auth"
+	"avari-control-plane/internal/buildinfo"
 	"avari-control-plane/internal/config"
 	"avari-control-plane/internal/cpsec"
 	"avari-control-plane/internal/store"
 	"avari-control-plane/internal/store/sqlite"
 )
 
-const version = "3.5.0"
+var version = buildinfo.Default
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

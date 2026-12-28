@@ -10,4 +10,6 @@ sources:
 
 POST /mcp принимает JSON-RPC. Шлюз передаёт авторизацию во внутренний /agent/v1/ CP без собственной БД. CP проверяет токен при каждом запросе. Создание профиля через заявку требует подтверждения владельца в Web.
 
+Версия MCP задаётся из `VERSION` при сборке через `-X`: `main.version`, `avari-mcp/internal/server.serverVersion` для `serverInfo` и `avari-mcp/internal/cpclient.clientVersion` для User-Agent. Значения по умолчанию для `go run` инициализируются из сгенерированного `mcp/internal/buildinfo/version.go` (`buildinfo.Default`) и проверяются `make check-repo`; обновление — `make sync-version`.
+
 См. [Доступ и выдача секретов](../architecture/security.md).

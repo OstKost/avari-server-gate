@@ -13,10 +13,11 @@ import (
 	"syscall"
 	"time"
 
+	"avari-server-gate/internal/buildinfo"
 	"avari-server-gate/internal/telegrambot"
 )
 
-var version = "3.5.0"
+var version = buildinfo.Default
 
 func main() {
 	if len(os.Args) < 2 {

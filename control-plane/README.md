@@ -15,8 +15,8 @@
 ```
 control-plane/
   cmd/avari-control-plane/   CLI: serve, migrate, admin add, node seed/set-token, keys reencrypt, init
-  migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`):
-                             0001_init … 0010_step_up, 0011_billing
+  migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`;
+                             канонический упорядоченный список ниже)
   internal/config/           YAML-конфиг + env overlays (без секретов в конфиге)
   internal/cpsec/            AES-256-GCM токенов Gate (key_id, AAD node_id+token_version), Argon2id, коды/хэши
   internal/auth/             JWT HS256, проверка Telegram initData HMAC-SHA256, WebAuthn verify (ES256/EdDSA)
@@ -37,20 +37,34 @@ control-plane/
                                  актуальные контракты — api/*.openapi.yaml)
 ```
 
+Канонический упорядоченный список встроенных SQL-миграций (сверяется с `migrations/` через `make check-repo`):
+
+<!-- migrations:start -->
+0001_init.sql, 0002_telegram_bot_login.sql, 0003_telegram_recovery_outbox.sql,
+0004_telegram_admin_notifications.sql, 0005_telegram_first_visit_notifications.sql,
+0006_mcp_agent.sql, 0007_mcp_usage_stats.sql, 0008_mcp_notifications.sql,
+0009_profile_technical_name.sql, 0010_step_up.sql, 0011_billing.sql,
+0012_node_diagnostics.sql, 0013_node_diagnostic_notifications.sql,
+0014_node_country_codes.sql, 0015_availability.sql,
+0016_user_availability_notifications.sql
+<!-- migrations:end -->
+
 MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/) и описан в [`docs/MCP.md`](../docs/MCP.md); реализация в CP не хранит секреты MCP-токенов в открытом виде.
 
 ## Модель данных и статусы
 
 SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
-`0013_node_diagnostic_notifications.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`0016_user_availability_notifications.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
 `refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
 (`telegram_bot_login_requests`, `telegram_recovery_outbox`, `telegram_admin_notifications`,
-`mcp_tokens`, `mcp_actions`, а также биллинг/трафик (`billing_settings`, `billing_accounts`,
+`mcp_tokens`, `mcp_actions`), биллинг/трафик (`billing_settings`, `billing_accounts`,
 `billing_transactions`, `billing_plans`, `billing_estimates`, `billing_payment_notices`,
-`usage_counter_state`, `usage_daily`, `usage_node_status`, а также диагностика узлов
-`node_diagnostics`, `node_diagnostic_runs`, `node_diagnostic_notify_state`).
+`usage_counter_state`, `usage_daily`, `usage_node_status`), диагностика узлов
+(`node_diagnostics`, `node_diagnostic_runs`, `node_diagnostic_notify_state`), доступность и
+уведомления (`availability_history`, `availability_events`, `telegram_user_notifications`,
+`availability_feedback`, `user_notification_settings`).
 
 - Профиль: `provisioning → active|failed`; `active → unavailable|rotation_pending|revocation_pending`;
   `unavailable → active|rotation_pending|revocation_pending`; `rotation_pending → active|failed`;

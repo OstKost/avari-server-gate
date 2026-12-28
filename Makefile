@@ -1,38 +1,85 @@
 GO ?= go
-VERSION ?= dev
-.PHONY: build test vet package mcp-build mcp-test mcp-vet check-secrets check-okf check
+GOFMT ?= gofmt
+VERSION ?= $(shell cat VERSION)
+LDFLAGS_GATE := -X main.Version=$(VERSION)
+LDFLAGS_CP := -X main.version=$(VERSION)
+LDFLAGS_BOT := -X main.version=$(VERSION)
+LDFLAGS_PROBE := -X main.version=$(VERSION)
+LDFLAGS_MCP := -X main.version=$(VERSION) -X avari-mcp/internal/server.serverVersion=$(VERSION) -X avari-mcp/internal/cpclient.clientVersion=$(VERSION)
+.PHONY: build build-all cp-build bot-build probe-build mcp-build package fmt fmt-check test vet \
+	sync-version check-repo check-secrets check-okf check
+
 build:
-	CGO_ENABLED=0 $(GO) build -trimpath -o dist/avari-server-gate ./cmd/avari-server-gate
+	mkdir -p dist
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS_GATE)" -o dist/avari-server-gate ./cmd/avari-server-gate
+
+cp-build:
+	mkdir -p dist
+	cd control-plane && CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS_CP)" -o ../dist/avari-control-plane ./cmd/avari-control-plane
+
+bot-build:
+	mkdir -p dist
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS_BOT)" -o dist/avari-bot ./cmd/avari-bot
+
+probe-build:
+	mkdir -p dist
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS_PROBE)" -o dist/avari-probe-sensor ./cmd/avari-probe-sensor
+
+mcp-build:
+	mkdir -p dist
+	cd mcp && CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS_MCP)" -o ../dist/avari-server-gate-mcp ./cmd/avari-server-gate-mcp
+
+build-all: build cp-build mcp-build bot-build probe-build
+
+fmt:
+	$(GOFMT) -w cmd internal scripts
+	cd control-plane && $(GOFMT) -w .
+	cd mcp && $(GOFMT) -w .
+
+fmt-check:
+	@set -eu; \
+	out="$$($(GOFMT) -l cmd internal scripts)"; \
+	if [ -n "$$out" ]; then echo "Go files need gofmt (root):"; echo "$$out"; exit 1; fi
+	@set -eu; \
+	out="$$(cd control-plane && $(GOFMT) -l .)"; \
+	if [ -n "$$out" ]; then echo "Go files need gofmt (control-plane):"; echo "$$out"; exit 1; fi
+	@set -eu; \
+	out="$$(cd mcp && $(GOFMT) -l .)"; \
+	if [ -n "$$out" ]; then echo "Go files need gofmt (mcp):"; echo "$$out"; exit 1; fi
 
 test:
-	$(GO) test -race ./...
+	$(GO) test -race -count=1 ./...
 
 vet:
 	$(GO) vet ./...
 
-check-secrets:
-	python3 scripts/check_no_secrets.py
+sync-version:
+	python3 scripts/sync_version.py
+
+check-repo:
+	python3 scripts/sync_version.py --check
+	$(GO) test -count=1 ./scripts/check_repo
+	$(GO) run ./scripts/check_repo
 
 package:
 	mkdir -p dist
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w -buildid= -X main.Version=$(VERSION)" -o dist/avari-server-gate ./cmd/avari-server-gate
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w -buildid= $(LDFLAGS_GATE)" -o dist/avari-server-gate ./cmd/avari-server-gate
 	tar -czf dist/avari-server-gate-linux-amd64.tar.gz -C dist avari-server-gate -C ../packaging avari-server-gate.service README.md
 
-mcp-build:
-	mkdir -p dist
-	cd mcp && CGO_ENABLED=0 $(GO) build -trimpath -o ../dist/avari-server-gate-mcp ./cmd/avari-server-gate-mcp
-
 mcp-test:
-	cd mcp && $(GO) test -race ./...
+	cd mcp && $(GO) test -race -count=1 ./...
 
 mcp-vet:
 	cd mcp && $(GO) vet ./...
+
+check-secrets:
+	python3 scripts/check_no_secrets.py
 
 check-okf:
 	$(GO) test -count=1 ./scripts/check_okf
 	$(GO) run ./scripts/check_okf docs/okf
 
-check: check-okf
+check: check-okf check-repo fmt-check
 	$(GO) test -race -count=1 ./...
 	$(GO) vet ./...
 	cd mcp && $(GO) test -race -count=1 ./...

@@ -17,11 +17,12 @@ import (
 	"syscall"
 	"time"
 
+	"avari-mcp/internal/buildinfo"
 	"avari-mcp/internal/cpclient"
 	"avari-mcp/internal/server"
 )
 
-const version = "3.5.0"
+var version = buildinfo.Default
 
 type statusWriter struct {
 	http.ResponseWriter

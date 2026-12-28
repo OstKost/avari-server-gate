@@ -300,7 +300,7 @@ func TestConfigIntegrity_StaleJSONWithModifiedNative(t *testing.T) {
 	// 4. Stale JSON revision passed to SaveConfig must be rejected with ErrConflict
 	staleRev := (&RawConfig{rawMap: map[string]any{
 		"portBindings": []any{map[string]any{"port": float64(28443), "protocol": "TCP"}},
-		"users": []any{map[string]any{"name": "stale_old_user@mieru.io", "hashedPassword": "stale_hash"}},
+		"users":        []any{map[string]any{"name": "stale_old_user@mieru.io", "hashedPassword": "stale_hash"}},
 	}}).Revision()
 
 	candidate := loaded.Clone()
@@ -517,4 +517,3 @@ func TestGenerateQRAndRandomPassword(t *testing.T) {
 		t.Errorf("expected multi-line QR code")
 	}
 }
-

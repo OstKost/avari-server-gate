@@ -12,11 +12,11 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/term"
-	"github.com/skip2/go-qrcode"
 	"avari-server-gate/internal/domain"
 	"avari-server-gate/internal/service"
 	apihttp "avari-server-gate/internal/transport/http"
+	"github.com/skip2/go-qrcode"
+	"golang.org/x/term"
 )
 
 func runUser(args []string) {

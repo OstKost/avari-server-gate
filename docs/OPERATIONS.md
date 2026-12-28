@@ -21,28 +21,34 @@
 
 ```bash
 # Gate (корневой Go-модуль)
-go test -race ./...
+go test -race -count=1 ./...
 go vet ./...
 make package          # linux/amd64 tar.gz + systemd unit
 
 # Control Plane
-cd control-plane && go test ./... && go vet ./...
+make cp-build
+cd control-plane && go test -race -count=1 ./... && go vet ./...
 
 # Внешний probe-сенсор (корневой модуль)
-go test ./internal/probesensor ./cmd/avari-probe-sensor
+make probe-build
+go test -race -count=1 ./internal/probesensor ./cmd/avari-probe-sensor
 go vet ./internal/probesensor ./cmd/avari-probe-sensor
 
 # MCP-шлюз
-cd mcp && go test ./... && go vet ./...
+make mcp-build
+cd mcp && go test -race -count=1 ./... && go vet ./...
 
 # Web (если менялся интерфейс)
 cd web && npm test && npm run build
 ```
 
-Проверка документации выполняется из корня:
+Проверка документации и согласованности выполняется из корня:
 
 ```bash
+make sync-version     # обновить сгенерированные версии из VERSION
+make fmt-check        # gofmt всех модулей; ошибка gofmt роняет проверку
 python3 scripts/check_docs.py
+make check-repo
 ```
 
 ## Установка и обновление: общие правила

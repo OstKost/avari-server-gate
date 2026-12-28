@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/term"
 
+	"avari-server-gate/internal/buildinfo"
 	"avari-server-gate/internal/domain"
 	"avari-server-gate/internal/service"
 	apihttp "avari-server-gate/internal/transport/http"
@@ -28,7 +29,7 @@ import (
 )
 
 var (
-	Version   = "3.5.0"
+	Version   = buildinfo.Default
 	Commit    = "dev"
 	BuildTime = time.Now().UTC().Format(time.RFC3339)
 )

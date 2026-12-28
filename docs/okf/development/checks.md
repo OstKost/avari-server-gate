@@ -8,7 +8,17 @@ sources:
 ---
 # Матрица изменений
 
-Для Gate проверь HTTP и CLI, файлы и откат. Для CP проверь миграции, транзакции и повторную доставку. Для MCP проверь авторизацию и форму JSON-RPC. Для Web проверь типы, Vitest и сборку. При изменении API проверь обе стороны и генерацию. Полный запуск из корня через make check.
+Для Gate проверь HTTP и CLI, файлы и откат. Для CP проверь миграции, транзакции и повторную доставку. Для MCP проверь авторизацию и форму JSON-RPC. Для Web проверь типы, Vitest и сборку. При изменении API проверь обе стороны и генерацию. Полный запуск из корня через `make check`.
+
+| Область | Обязательные проверки | Что проверить дополнительно |
+|---|---|---|
+| Версия и сборка | `make sync-version`, `make check-repo`, `make fmt-check`, `make build-all`, `make package` | Единый `VERSION`; `sync-version` детерминированно обновляет сгенерированные `internal/buildinfo/version.go` в каждом Go-модуле и `web/package.json`/lock; `-X` задаёт версии Gate, CP, MCP (включая `serverVersion` и `clientVersion`), bot и probe; значения по умолчанию для `go run` — `buildinfo.Default`, дрейф ловится `check-repo`; `fmt-check` падает при ошибке gofmt |
+| Gate | `go test -race -count=1 ./...`, `go vet ./...` | HTTP/CLI, файлы, права, backup и откат |
+| Control Plane | `cd control-plane && go test -race -count=1 ./... && go vet ./...` | Миграции, транзакции, lease и повторная доставка; канонический упорядоченный список в `control-plane/README.md` между маркерами `migrations:start/end` точно совпадает с `control-plane/migrations` через 0016 по составу и порядку (missing/extra/duplicates), последняя миграция указана в `docs/APP_MAP_SERVER.md` |
+| MCP | `cd mcp && go test -race -count=1 ./... && go vet ./...` | Авторизация, JSON-RPC, версия в `serverInfo` и User-Agent из общего `VERSION`/`buildinfo.Default` |
+| Web | `cd web && npm ci && npm run typecheck && npm test && npm run build` | Совпадение версии `package.json` и lock; не ослаблять ожидания |
+| Документация, секреты, установщик, OKF | `python3 scripts/check_docs.py`, `python3 scripts/check_no_secrets.py`, `bash -n packaging/scripts/install_amneziawg.sh && scripts/awg-installer/test_reproducible.sh`, `make check-okf`, `make check-repo` | Новые проверки сопровождай негативными сценариями (red→green), без skip |
+| CI | Jobs Gate, CP, MCP, Web, Docs/Secrets в `.github/workflows/ci.yml` | Кеши Go/npm, правильные `go.mod`/lock и версии инструментов; проверки не слабее локального `make check` |
 
 См. [Перенос границы модуля](../playbooks/refactor.md).
 

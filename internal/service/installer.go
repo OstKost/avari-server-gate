@@ -23,11 +23,11 @@ const (
 )
 
 var (
-	ErrUnsupportedOS        = errors.New("unsupported operating system or architecture")
-	ErrChecksumMismatch     = errors.New("deb package checksum verification failed")
-	ErrUnsupportedVersion   = errors.New("installed mita version is unsupported; automatic replacement is rejected")
-	ErrAlreadyInstalled     = errors.New("mita is already installed with expected version")
-	ErrInstallationFailed   = errors.New("package installation failed")
+	ErrUnsupportedOS      = errors.New("unsupported operating system or architecture")
+	ErrChecksumMismatch   = errors.New("deb package checksum verification failed")
+	ErrUnsupportedVersion = errors.New("installed mita version is unsupported; automatic replacement is rejected")
+	ErrAlreadyInstalled   = errors.New("mita is already installed with expected version")
+	ErrInstallationFailed = errors.New("package installation failed")
 )
 
 type InstallerService struct {
@@ -43,12 +43,12 @@ func NewInstallerService(controller MitaController) *InstallerService {
 // PreflightCheck validates that the machine is Linux x86_64, systemd present, and user is root
 func (s *InstallerService) PreflightCheck() (map[string]any, error) {
 	res := map[string]any{
-		"os":       runtime.GOOS,
-		"arch":     runtime.GOARCH,
-		"is_root":  os.Geteuid() == 0,
-		"systemd":  false,
-		"distro":   "unknown",
-		"version":  "unknown",
+		"os":      runtime.GOOS,
+		"arch":    runtime.GOARCH,
+		"is_root": os.Geteuid() == 0,
+		"systemd": false,
+		"distro":  "unknown",
+		"version": "unknown",
 	}
 
 	if runtime.GOOS != "linux" {
