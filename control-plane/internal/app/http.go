@@ -62,6 +62,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("POST /v1/bot/message-actions/{action_id}/failed", a.handleBotMessageActionFailed)
 
 	mux.HandleFunc("GET /v1/me", a.handleGetMe)
+	mux.HandleFunc("GET /v1/me/notifications", a.handleGetMyNotifications)
 	mux.HandleFunc("GET /v1/me/registration", a.handleGetMyRegistration)
 	mux.HandleFunc("GET /v1/me/billing", a.handleGetMyBilling)
 	mux.HandleFunc("GET /v1/me/billing/explanation", a.handleGetMyBillingExplanation)
@@ -107,6 +108,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /agent/v1/admin/nodes", a.handleAgentAdminNodes)
 	mux.HandleFunc("GET /agent/v1/admin/operations", a.handleAgentAdminOperations)
 
+	mux.HandleFunc("GET /v1/admin/notifications", a.handleGetAdminNotifications)
 	mux.HandleFunc("GET /v1/admin/registrations", a.handleAdminListRegistrations)
 	mux.HandleFunc("POST /v1/admin/registrations/{registration_id}/approve", a.handleAdminApproveRegistration)
 	mux.HandleFunc("POST /v1/admin/registrations/{registration_id}/bootstrap", a.handleAdminBootstrapRegistration)

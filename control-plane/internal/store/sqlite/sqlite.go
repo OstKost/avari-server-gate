@@ -357,6 +357,12 @@ func (s *DB) CountUsers(ctx context.Context) (int, error) {
 	return n, err
 }
 
+func likePattern(query string) string {
+	q := strings.ToLower(strings.TrimSpace(query))
+	q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
+	return "%" + q + "%"
+}
+
 func (s *DB) ListUsers(ctx context.Context, f store.UserFilter) ([]store.User, string, error) {
 	if f.Limit <= 0 || f.Limit > 100 {
 		f.Limit = 20
@@ -370,6 +376,11 @@ func (s *DB) ListUsers(ctx context.Context, f store.UserFilter) ([]store.User, s
 	if f.Status != "" {
 		where = append(where, "status = ?")
 		args = append(args, f.Status)
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		pattern := likePattern(q)
+		where = append(where, `(LOWER(login) LIKE ? ESCAPE '\' OR LOWER(COALESCE(telegram_username,'')) LIKE ? ESCAPE '\' OR COALESCE(telegram_user_id,'') LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\')`)
+		args = append(args, pattern, pattern, pattern, pattern)
 	}
 	if f.Cursor != "" {
 		where = append(where, "id > ?")
@@ -429,7 +440,7 @@ func (s *DB) GetRegistrationByUserID(ctx context.Context, userID string) (*store
 	return r, mapErr(err)
 }
 
-func (s *DB) ListRegistrations(ctx context.Context, status, cursor string, limit int) ([]store.Registration, string, error) {
+func (s *DB) ListRegistrations(ctx context.Context, status, query, cursor string, limit int) ([]store.Registration, string, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
@@ -438,6 +449,11 @@ func (s *DB) ListRegistrations(ctx context.Context, status, cursor string, limit
 	if status != "" {
 		where = append(where, "status = ?")
 		args = append(args, status)
+	}
+	if q := strings.TrimSpace(query); q != "" {
+		pattern := likePattern(q)
+		where = append(where, `(LOWER(login) LIKE ? ESCAPE '\' OR LOWER(COALESCE(note,'')) LIKE ? ESCAPE '\' OR LOWER(COALESCE(telegram_username,'')) LIKE ? ESCAPE '\' OR COALESCE(telegram_user_id,'') LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\' OR LOWER(COALESCE(reason,'')) LIKE ? ESCAPE '\')`)
+		args = append(args, pattern, pattern, pattern, pattern, pattern, pattern)
 	}
 	if cursor != "" {
 		where = append(where, "id > ?")

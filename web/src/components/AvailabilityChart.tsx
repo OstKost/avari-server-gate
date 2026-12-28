@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import type { AvailabilityHistory } from '../api/types';
+import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
+
+import './availabilityChart.css';
 
 const series = [
-  ['healthy', 'Доступны', '#21ad78'],
-  ['degraded', 'Частично', '#e7ac28'],
-  ['unhealthy', 'Недоступны', '#e75454'],
+  { key: 'healthy', label: 'Доступны', color: 'var(--color-status-success)' },
+  { key: 'degraded', label: 'Частично', color: 'var(--color-status-warning)', dash: '6 3' },
+  { key: 'unhealthy', label: 'Недоступны', color: 'var(--color-status-danger)', dash: '2 3' },
+  { key: 'unknown', label: 'Нет статуса', color: 'var(--color-status-info)', dash: '8 3 2 3' },
 ] as const;
 
 const clock = (slot: number) => new Date(slot * 1000).toLocaleTimeString('ru-RU', {
@@ -19,24 +23,85 @@ const date = (slot: number) => new Date(slot * 1000).toLocaleDateString('ru-RU',
 const periods = [[1, '24 часа'], [7, '7 дней'], [30, '30 дней']] as const;
 type Days = typeof periods[number][0];
 
-export function AvailabilityChart() {
+function smoothSamples(samples: (number | undefined)[]): (number | undefined)[] {
+  return samples.map((current, index) => {
+    if (current === undefined) return undefined;
+    let weighted = 6 * current;
+    let weight = 6;
+    // Keep each side of a missing observation visually separate.
+    for (const direction of [-1, 1]) {
+      const neighbor = samples[index + direction];
+      if (neighbor === undefined) continue;
+      weighted += 4 * neighbor;
+      weight += 4;
+      const next = samples[index + 2 * direction];
+      if (next === undefined) continue;
+      weighted += next;
+      weight += 1;
+    }
+    return weighted / weight;
+  });
+}
+
+function smoothPath(samples: (number | undefined)[]): string {
+  const commands: string[] = [];
+  const tangent = (index: number, current: number): number => {
+    const before = samples[index - 1];
+    const after = samples[index + 1];
+    if (before === undefined) return after === undefined ? 0 : after - current;
+    if (after === undefined) return current - before;
+    const riseBefore = current - before;
+    const riseAfter = after - current;
+    // The harmonic mean limits slopes between samples and flattens local extrema.
+    return riseBefore * riseAfter > 0 ? 2 * riseBefore * riseAfter / (riseBefore + riseAfter) : 0;
+  };
+  const rounded = (value: number) => Math.round(value * 1000) / 1000;
+
+  samples.forEach((current, index) => {
+    if (current === undefined) return;
+    const before = samples[index - 1];
+    if (before === undefined) {
+      commands.push(`M${index} ${rounded(current)}`);
+      // A round cap shows a single sample even when both neighbors are missing.
+      if (samples[index + 1] === undefined) commands.push(`L${index} ${rounded(current)}`);
+      return;
+    }
+    const startSlope = tangent(index - 1, before);
+    const endSlope = tangent(index, current);
+    if (startSlope === current - before && endSlope === startSlope) {
+      commands.push(`L${index} ${rounded(current)}`);
+      return;
+    }
+    const startY = rounded(before + startSlope / 3);
+    const endY = rounded(current - endSlope / 3);
+    commands.push(`C${rounded(index - 2 / 3)} ${startY} ${rounded(index - 1 / 3)} ${endY} ${index} ${rounded(current)}`);
+  });
+  return commands.join('');
+}
+
+export function AvailabilityChart({ padding = 16 }: { padding?: number } = {}) {
   const [days, setDays] = useState<Days>(1);
+  const { groupRef, indicatorRef } = useSlidingIndicator(String(days));
   return (
-    <section className="card" style={{ padding: 16, minWidth: 0 }} aria-label="Доступность серверов">
+    <section className="card" style={{ padding, minWidth: 0 }} aria-label="Доступность серверов">
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <strong>Доступность серверов</strong>
-        <div role="group" aria-label="Период графика" style={{ display: 'flex', gap: 4 }}>
+        <div ref={groupRef} className="segmented segmented--xs has-sliding-indicator" role="group" aria-label="Период графика">
+          <span ref={indicatorRef} className="ui-indicator" aria-hidden="true" />
           {periods.map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={days === value} onClick={() => setDays(value)}
-              style={{ borderRadius: 8, padding: '8px 10px', cursor: 'pointer', fontSize: 13,
-                border: days === value ? '1px solid currentColor' : '1px solid transparent',
-                background: days === value ? '#21ad7826' : 'transparent', color: 'inherit' }}>
+            <button
+              key={value}
+              type="button"
+              className="segmented__item"
+              aria-pressed={days === value}
+              onClick={() => setDays(value)}
+            >
               {label}
             </button>
           ))}
         </div>
       </div>
-      <div className="muted small">Замеры каждые 15 минут</div>
+      <div className="muted small">Сглаженные линии · замеры каждые 15 минут</div>
       <HistoryPlot key={days} days={days} />
     </section>
   );
@@ -71,28 +136,29 @@ function HistoryPlot({ days }: { days: Days }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [api, days]);
 
-  const { slots, bySlot, paths, max } = useMemo(() => {
-    const bySlot = new Map(history?.items.map(p => [p.slot, p]));
+  const { slots, bySlot, lines, ticks, max } = useMemo(() => {
+    const bySlot = new Map(history?.items.map(point => [point.slot, point]));
     const slots = Array.from({ length: count }, (_, i) => (history?.slot ?? 0) - (last - i) * 900);
-    const max = Math.max(1, ...Array.from(bySlot.values(), p => p.healthy + p.degraded + p.unhealthy + p.unknown));
-    // One SVG path per status keeps all 2,880 monthly samples without thousands of DOM nodes.
-    const paths = series.map(() => '');
-    slots.forEach((slot, i) => {
-      const p = bySlot.get(slot);
-      if (!p) return;
-      let y = max;
-      series.forEach(([key], j) => {
-        y -= p[key];
-        if (p[key]) paths[j] += `M${i} ${y}h${days === 1 ? 0.85 : 1}v${p[key]}H${i}Z`;
+    const points = Array.from(bySlot.values());
+    const peak = points.reduce((highest, point) => Math.max(highest, ...series.map(({ key }) => point[key])), 1);
+    const step = Math.ceil(peak / 4);
+    const max = Math.ceil(peak / step) * step;
+    const ticks = Array.from({ length: max / step + 1 }, (_, index) => max - index * step);
+    const lines = series
+      .filter(({ key }) => key !== 'unknown' || points.some(point => point.unknown > 0))
+      .map(line => {
+        const samples = slots.map(slot => {
+          const point = bySlot.get(slot);
+          return point ? max - point[line.key] : undefined;
+        });
+        const positions = smoothSamples(samples);
+        return { ...line, positions, path: smoothPath(positions), dash: 'dash' in line ? line.dash : undefined };
       });
-    });
-    return { slots, bySlot, paths, max };
-  }, [history, count, last, days]);
+    return { slots, bySlot, lines, ticks, max };
+  }, [history, count, last]);
   const point = bySlot.get(slots[selected]);
   const timestamp = (days === 1 ? '' : date(slots[selected]) + ' ') + clock(slots[selected]);
-  const summary = point
-    ? series.map(([key, label]) => label + ' ' + point[key]).join(', ') + (point.unknown ? ', нет статуса ' + point.unknown : '')
-    : 'Нет замера';
+  const summary = point ? lines.map(({ key, label }) => `${label} ${point[key]}`).join(', ') : 'Нет замера';
 
   return (
     <>
@@ -101,30 +167,57 @@ function HistoryPlot({ days }: { days: Days }) {
         <p>Ожидаем первый замер</p>
       ) : (
         <>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBlock: 12, fontSize: 13 }}>
+          <div className="availability-chart__legend">
             <b>{timestamp}</b>
-            {series.map(([key, label, color]) => (
-              <span key={key}><span style={{ color }}>●</span> {label} <b>{point?.[key] ?? '—'}</b></span>
+            {lines.map(({ key, label, color, dash }) => (
+              <span key={key} className="availability-chart__series">
+                <svg width="20" height="10" aria-hidden="true">
+                  <line x1="1" x2="19" y1="5" y2="5" stroke={color} strokeWidth="2" strokeDasharray={dash} />
+                </svg>
+                {label} <b>{point?.[key] ?? '—'}</b>
+              </span>
             ))}
-            {!point ? <span>Нет замера</span> : point.unknown > 0 && <span>Нет статуса {point.unknown}</span>}
+            {!point && <span>Нет замера</span>}
           </div>
-          <div style={{ position: 'relative', display: 'flex', height: 110, gap: 1, borderBottom: '1px solid #8886' }}
-            onPointerMove={event => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              setSelected(Math.max(0, Math.min(last, Math.floor(count * (event.clientX - rect.left) / rect.width))));
-            }}>
-            <svg width="100%" height="100%" viewBox={`0 0 ${count} ${max}`} preserveAspectRatio="none" aria-hidden="true">
-              {series.map(([key, , color], i) => <path key={key} fill={color} d={paths[i]} />)}
-            </svg>
-            <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${100 * (selected + 0.5) / count}%`,
-              borderLeft: '1px solid currentColor', pointerEvents: 'none' }} />
-            <input type="range" min={0} max={last} value={selected} aria-label="Время замера"
-              aria-valuetext={timestamp + ', ' + summary}
-              onChange={e => setSelected(e.target.valueAsNumber)}
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', margin: 0, opacity: 0, cursor: 'crosshair' }} />
-          </div>
-          <div className="muted small" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-            {[0, count / 4, count / 2, count * 3 / 4, last].map(i => <span key={i}>{days === 1 ? clock(slots[i]) : date(slots[i])}</span>)}
+          <div className="availability-chart__axes">
+            <div className="availability-chart__y-axis muted" aria-hidden="true">
+              {ticks.map(tick => <span key={tick} style={{ top: `${100 * (1 - tick / max)}%` }}>{tick}</span>)}
+            </div>
+            <div
+              className="availability-chart__plot"
+              onPointerMove={event => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const index = Math.round(last * (event.clientX - rect.left) / rect.width);
+                setSelected(Math.max(0, Math.min(last, index)));
+              }}
+            >
+              <svg width="100%" height="100%" viewBox={`0 0 ${last} ${max}`} preserveAspectRatio="none" aria-hidden="true">
+                {ticks.map(tick => (
+                  <line key={tick} x1={0} x2={last} y1={max - tick} y2={max - tick}
+                    stroke="var(--color-border-default)" vectorEffect="non-scaling-stroke" />
+                ))}
+                {lines.map(({ key, color, dash, path }) => (
+                  <path key={key} data-status={key} d={path} fill="none" stroke={color} strokeWidth="2"
+                    strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                ))}
+              </svg>
+              <div className="availability-chart__cursor" style={{ left: `${100 * selected / last}%` }} aria-hidden="true">
+                {lines.map(({ key, color, positions }) => {
+                  const position = positions[selected];
+                  if (position === undefined || position === max) return null;
+                  return <span key={key} style={{ top: `${100 * position / max}%`, backgroundColor: color }} />;
+                })}
+              </div>
+              <input type="range" min={0} max={last} value={selected} aria-label="Время замера"
+                aria-valuetext={`${timestamp}, ${summary}`}
+                onChange={event => setSelected(event.target.valueAsNumber)} />
+            </div>
+            <div className="availability-chart__x-axis muted small" aria-hidden="true">
+              {[0, 0.25, 0.5, 0.75, 1].map(fraction => {
+                const slot = slots[Math.round(last * fraction)];
+                return <span key={fraction}>{days === 1 ? clock(slot) : date(slot)}</span>;
+              })}
+            </div>
           </div>
         </>
       )}

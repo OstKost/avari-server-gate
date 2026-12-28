@@ -1,3 +1,4 @@
+import { AnimatedAnswer } from '../ds/disclosure';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../components/ui';
 import { CompareSlider } from '../components/landing/CompareSlider';
@@ -239,11 +240,11 @@ const SURFACES = [
     title: 'Ключи, архитектура и оплата на одном экране.',
     items: [
       'Активное подключение, фильтры и карточки ключей',
-      'Архитектура: метрики, Entry → Exit и серверы',
+      'Маршруты: схема подключения и доступность серверов',
       'Профиль и безопасность: passkey, Telegram, MCP',
       'Оплата, лимиты тарифа и история платежей',
     ],
-    preview: ['Ключи · Архитектура · Оплата', 'Ноутбук · работает · каскад', 'Mirkwood → Bree · здоров', 'Профиль и безопасность'],
+    preview: ['Ключи · Маршруты · Оплата', 'Ноутбук · работает · каскад', 'Mirkwood → Bree · здоров', 'Профиль и безопасность'],
   },
   {
     id: 'tma',
@@ -376,9 +377,7 @@ function FAQ() {
               {question}
               <b aria-hidden="true">{expanded ? '−' : '+'}</b>
             </button>
-            {expanded && (
-              <p id={`faq-answer-${i}`}>{answer}</p>
-            )}
+            <AnimatedAnswer id={`faq-answer-${i}`} expanded={expanded}>{answer}</AnimatedAnswer>
           </article>
         );
       })}

@@ -1,3 +1,4 @@
+import { AnimatedDetails } from '../../ds/disclosure';
 import { useEffect, useState } from 'react';
 import type { AvailabilityResponse, CascadeMode, MeResponse, Profile, Protocol, SecretResponse } from '../../api/types';
 import {
@@ -237,7 +238,7 @@ export function TmaKeySheet({
           {(profile.status === 'unavailable' || serverIssue) && 'Узел недоступен — ключ не отзывается автоматически.'}
         </NoticeBox>
 
-        <details className="tma-formats">
+        <AnimatedDetails className="tma-formats">
           <summary>
             Форматы и действия по протоколам
             <Icon name="chevron-down" />
@@ -273,7 +274,7 @@ export function TmaKeySheet({
               один и тот же URI.
             </p>
           </div>
-        </details>
+        </AnimatedDetails>
 
         <div className="row row--wrap">
           <Btn

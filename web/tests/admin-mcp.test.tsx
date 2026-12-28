@@ -25,10 +25,12 @@ describe('admin MCP page: keys control and usage statistics', () => {
     expect(row).toHaveTextContent('7');
 
     // Фильтр по статусу скрывает отозванные (пока все активные).
-    await user.selectOptions(screen.getByLabelText('Фильтр по статусу токена'), 'revoked');
+    await user.click(screen.getByRole('combobox', { name: 'Фильтр по статусу токена' }));
+    await user.click(screen.getByRole('option', { name: 'отозванные' }));
     expect(screen.queryByTestId(`admin-mcp-token-${tokenId}`)).not.toBeInTheDocument();
     expect(screen.getByText('По фильтру токенов нет.')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Фильтр по статусу токена'), '');
+    await user.click(screen.getByRole('combobox', { name: 'Фильтр по статусу токена' }));
+    await user.click(screen.getByRole('option', { name: 'Все' }));
 
     // Поиск по логину.
     await user.type(screen.getByLabelText('Поиск по MCP-токенам'), 'demo');

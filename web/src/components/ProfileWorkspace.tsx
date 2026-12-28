@@ -1,3 +1,4 @@
+import { Dropdown } from '../ds/Dropdown';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Api } from '../api/endpoints';
 import { isApiError } from '../api/errors';
@@ -457,10 +458,10 @@ export function ProfileWorkspace({
 
             <div className="form-grid">
               <Field label="Узел" htmlFor="create-node" hint="Mithlond доступен только администраторам и не показывается обычным пользователям.">
-                <select
+                <Dropdown
                   id="create-node"
                   value={nodeId}
-                  onChange={(e) => setNodeId(e.target.value)}
+                  onValueChange={setNodeId}
                   disabled={nodeChoices.length === 0}
                 >
                   <option value="">Автоматически (по политике CP)</option>
@@ -469,7 +470,7 @@ export function ProfileWorkspace({
                       {n.display_name} ({n.country})
                     </option>
                   ))}
-                </select>
+                </Dropdown>
               </Field>
               <Field label="Название профиля" htmlFor="create-label">
                 <input

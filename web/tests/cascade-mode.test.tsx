@@ -267,9 +267,11 @@ describe('AWG cascade mode UI in cabinet and TMA', () => {
     expect(within(sheet).queryByTestId('cascade-mode-field')).not.toBeInTheDocument();
     await user.click(within(sheet).getByRole('button', { name: 'Каскад' }));
     expect(within(sheet).getByTestId('cascade-mode-field')).toBeInTheDocument();
-    await user.selectOptions(within(sheet).getByLabelText('Протокол'), 'hy2');
+    await user.click(within(sheet).getByLabelText('Протокол'));
+    await user.click(screen.getByRole('option', { name: /Hysteria 2/i }));
     expect(within(sheet).queryByTestId('cascade-mode-field')).not.toBeInTheDocument();
-    await user.selectOptions(within(sheet).getByLabelText('Протокол'), 'awg');
+    await user.click(within(sheet).getByLabelText('Протокол'));
+    await user.click(screen.getByRole('option', { name: /AmneziaWG/i }));
     await user.click(within(sheet).getByRole('button', { name: 'Прямой' }));
     expect(within(sheet).queryByTestId('cascade-mode-field')).not.toBeInTheDocument();
   });
@@ -302,6 +304,7 @@ describe('AWG cascade mode UI in cabinet and TMA', () => {
     });
     await hAdmin.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
     hAdmin.renderApp('/admin/cascades');
+    await user.click(await screen.findByTestId('cascade-awg'));
     const modes = await screen.findByTestId('awg-cascade-modes');
     expect(modes).toHaveTextContent('Раздельный: 1');
     expect(modes).toHaveTextContent('Полный: 1');

@@ -1,3 +1,4 @@
+import { AnimatedDetails } from '../ds/disclosure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { useStepUp } from '../auth/StepUpContext';
@@ -283,12 +284,12 @@ export function AgentsPage() {
                     Скопировать промпт для агента
                   </Btn>
                 </div>
-                <details className="mcp-guide-details">
+                <AnimatedDetails className="mcp-guide-details">
                   <summary>Показать текст промпта</summary>
                   <pre className="mcp-guide-prompt" data-testid="mcp-agent-prompt-preview">
                     {prompt}
                   </pre>
-                </details>
+                </AnimatedDetails>
               </div>
 
               {created && (

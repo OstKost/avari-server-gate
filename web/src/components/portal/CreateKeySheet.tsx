@@ -1,3 +1,4 @@
+import { Dropdown } from '../../ds/Dropdown';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type {
   AvailabilityResponse,
@@ -261,25 +262,22 @@ export function CreateKeySheet({
             <label className="field__label" htmlFor="create-key-protocol">
               Протокол
             </label>
-            <div className="select-wrap">
-              <select
-                className="select"
-                id="create-key-protocol"
-                name="protocol"
-                value={protocol}
-                onChange={(e) => handleProtocolChange(e.target.value as Protocol)}
-              >
-                {PROTO_LIST.map((p) => {
-                  const ok = protocolAvailable(availability, p);
-                  const full = protoFull(p);
-                  return (
-                    <option key={p} value={p} disabled={full}>
-                      {PROTO_LABEL[p]} — {PROTO_SHORT[p]} ({full ? 'лимит исчерпан' : ok ? 'доступен' : 'нет доступа'})
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
+            <Dropdown
+              id="create-key-protocol"
+              name="protocol"
+              value={protocol}
+              onValueChange={(value) => handleProtocolChange(value as Protocol)}
+            >
+              {PROTO_LIST.map((p) => {
+                const ok = protocolAvailable(availability, p);
+                const full = protoFull(p);
+                return (
+                  <option key={p} value={p} disabled={full}>
+                    {PROTO_LABEL[p]} — {PROTO_SHORT[p]} ({full ? 'лимит исчерпан' : ok ? 'доступен' : 'нет доступа'})
+                  </option>
+                );
+              })}
+            </Dropdown>
             <p className="field__hint">Доступность протокола приходит из GET /v1/availability.</p>
           </div>
           <div className="field">

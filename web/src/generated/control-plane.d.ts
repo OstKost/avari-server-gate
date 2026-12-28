@@ -412,6 +412,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Активные уведомления личного кабинета
+         * @description Лёгкая агрегация текущих событий пользователя из существующих данных:
+         *     низкий баланс, отправленное сообщение о пополнении, ожидающие заявки
+         *     MCP-агентов и недоступные профили. Секретов не содержит.
+         */
+        get: operations["getMyNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/registration": {
         parameters: {
             query?: never;
@@ -869,6 +891,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Счётчики навигации и активные уведомления админ-контура
+         * @description Лёгкая агрегация существующих очередей: pending-заявки, открытые операции,
+         *     новые сообщения о пополнении и проблемные узлы. `counters` используется для
+         *     бейджей сайдбара, `items` — для колокольчика.
+         */
+        get: operations["adminNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/registrations": {
         parameters: {
             query?: never;
@@ -1085,7 +1129,7 @@ export interface paths {
          * @description Возвращает метаданные узлов и capabilities (`direct`, `cascade_entry`,
          *     `cascade_exit`, `split_enabled`, `admin_only`, `enabled`), health/last_checked,
          *     `diagnostics` (последняя классификация DPI/ТСПУ/IP и probe-checks, только админ),
-         *     а также `gate_exit_id` (mapping на `exit_id` Gate; пустое значение означает
+         *     настроенный IP сервера (`ip`), а также `gate_exit_id` (mapping на `exit_id` Gate; пустое значение означает
          *     fallback на `slug`). Внутренние адреса/токены Gate и секреты не возвращаются;
          *     в `diagnostics.checks` допустимы только клиентские endpoint-цели проб (IP/домен:порт).
          */
@@ -1874,6 +1918,30 @@ export interface components {
             csrf_token: string;
             user: components["schemas"]["User"];
         };
+        NotificationItem: {
+            id: string;
+            kind: string;
+            /** @enum {string} */
+            tone: "info" | "warning" | "danger";
+            title: string;
+            body: string;
+            href: string;
+        };
+        NotificationListResponse: {
+            items: components["schemas"]["NotificationItem"][];
+            total: number;
+        };
+        AdminNotificationCounters: {
+            pending_registrations: number;
+            pending_operations: number;
+            new_billing_notices: number;
+            problem_nodes: number;
+        };
+        AdminNotificationsResponse: {
+            items: components["schemas"]["NotificationItem"][];
+            total: number;
+            counters: components["schemas"]["AdminNotificationCounters"];
+        };
         MeResponse: components["schemas"]["User"] & {
             /**
              * Format: date-time
@@ -2657,6 +2725,11 @@ export interface components {
             /** @example NL */
             country: string;
             /**
+             * @description IP сервера из конфигурации узла. Null, если адрес не задан.
+             * @example 192.0.2.10
+             */
+            ip?: string | null;
+            /**
              * @description Mapping узла CP на `exit_id` в Gate cascade API (`api/openapi.yaml`).
              *     Значение по умолчанию берётся из `nodes.yaml`/seed; пустая строка означает
              *     fallback на `slug` узла.
@@ -3054,6 +3127,8 @@ export interface components {
         CursorParam: string;
         /** @description Размер страницы (1..100, по умолчанию 20). */
         LimitParam: number;
+        /** @description Поиск по подстроке (регистронезависимый) в основных полях раздела. */
+        QueryParam: string;
         /**
          * @description Числовой Telegram user.id из апдейта Telegram. Передаётся ботом и
          *     проверяется CP: для админских маршрутов — по `telegram_bot.allowed_user_ids`.
@@ -3728,6 +3803,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getMyNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список активных уведомлений */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListResponse"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -4571,6 +4668,28 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    adminNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Уведомления и счётчики */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNotificationsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     adminListRegistrations: {
         parameters: {
             query?: {
@@ -4578,6 +4697,8 @@ export interface operations {
                 cursor?: components["parameters"]["CursorParam"];
                 /** @description Размер страницы (1..100, по умолчанию 20). */
                 limit?: components["parameters"]["LimitParam"];
+                /** @description Поиск по подстроке (регистронезависимый) в основных полях раздела. */
+                q?: components["parameters"]["QueryParam"];
                 status?: "pending" | "approved" | "rejected";
             };
             header?: never;
@@ -4823,6 +4944,8 @@ export interface operations {
                 cursor?: components["parameters"]["CursorParam"];
                 /** @description Размер страницы (1..100, по умолчанию 20). */
                 limit?: components["parameters"]["LimitParam"];
+                /** @description Поиск по подстроке (регистронезависимый) в основных полях раздела. */
+                q?: components["parameters"]["QueryParam"];
                 role?: "user" | "admin";
                 status?: components["schemas"]["UserStatus"];
             };
@@ -5051,6 +5174,8 @@ export interface operations {
                 cursor?: components["parameters"]["CursorParam"];
                 /** @description Размер страницы (1..100, по умолчанию 20). */
                 limit?: components["parameters"]["LimitParam"];
+                /** @description Поиск по подстроке (регистронезависимый) в основных полях раздела. */
+                q?: components["parameters"]["QueryParam"];
             };
             header?: never;
             path?: never;
@@ -5359,6 +5484,8 @@ export interface operations {
                 cursor?: components["parameters"]["CursorParam"];
                 /** @description Размер страницы (1..100, по умолчанию 20). */
                 limit?: components["parameters"]["LimitParam"];
+                /** @description Поиск по подстроке (регистронезависимый) в основных полях раздела. */
+                q?: components["parameters"]["QueryParam"];
                 status?: components["schemas"]["OperationStatus"];
                 /** @description Фильтр по `actor_id` (инициатору операции). */
                 user_id?: string;
@@ -5592,6 +5719,8 @@ export interface operations {
                 cursor?: components["parameters"]["CursorParam"];
                 /** @description Размер страницы (1..100, по умолчанию 20). */
                 limit?: components["parameters"]["LimitParam"];
+                /** @description Поиск по подстроке (регистронезависимый) в основных полях раздела. */
+                q?: components["parameters"]["QueryParam"];
                 actor_id?: string;
                 action?: string;
                 from?: string;

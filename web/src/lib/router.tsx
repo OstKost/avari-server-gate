@@ -2,27 +2,31 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 interface RouterValue {
   path: string;
+  search: string;
   navigate: (to: string, options?: { replace?: boolean }) => void;
 }
 
 const RouterContext = createContext<RouterValue | null>(null);
 
 export function RouterProvider({ children }: { children: ReactNode }) {
-  const [path, setPath] = useState<string>(() => (typeof window !== 'undefined' ? window.location.pathname : '/'));
+  const initial = typeof window !== 'undefined'
+    ? { path: window.location.pathname, search: window.location.search }
+    : { path: '/', search: '' };
+  const [location, setLocation] = useState(initial);
   useEffect(() => {
-    const onPop = () => setPath(window.location.pathname);
+    const onPop = () => setLocation({ path: window.location.pathname, search: window.location.search });
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const navigate = useCallback((to: string, options: { replace?: boolean } = {}) => {
     if (typeof window === 'undefined') return;
     if (to === window.location.pathname + window.location.search) {
-      setPath(window.location.pathname);
+      setLocation({ path: window.location.pathname, search: window.location.search });
       return;
     }
     if (options.replace) window.history.replaceState({}, '', to);
     else window.history.pushState({}, '', to);
-    setPath(window.location.pathname);
+    setLocation({ path: window.location.pathname, search: window.location.search });
     if (typeof window.scrollTo === 'function') {
       try {
         window.scrollTo(0, 0);
@@ -31,7 +35,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       }
     }
   }, []);
-  const value = useMemo(() => ({ path, navigate }), [path, navigate]);
+  const value = useMemo(() => ({ path: location.path, search: location.search, navigate }), [location.path, location.search, navigate]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }
 

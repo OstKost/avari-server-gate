@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { screen, within } from '@testing-library/react';
 import { EXAMPLE_PASSWORDS, IDS, setupHarness } from './helpers';
 
@@ -76,6 +77,7 @@ describe('admin cascade RU split status', () => {
       await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
       h.renderApp('/admin/cascades');
 
+      await userEvent.setup().click(await screen.findByTestId('cascade-awg'));
       const entry = await screen.findByTestId(`awg-split-entry-${IDS.mirkwood}`);
       expect(entry.querySelector('.badge')).toHaveTextContent(item.state);
       expect(entry).toHaveTextContent('настройка split: включён');
@@ -88,9 +90,7 @@ describe('admin cascade RU split status', () => {
       if (item.state === 'stale') expect(entry).toHaveTextContent(/возраст списка: 3 дн/);
       if (item.source === 'bundled') expect(entry).toHaveTextContent('возраст списка: неизвестен');
 
-      // Only AWG cascade card exposes split diagnostics.
-      const mieru = screen.getByTestId('cascade-mieru');
-      expect(within(mieru).queryByTestId('awg-split-status')).toBeNull();
+      expect(within(await screen.findByRole('dialog')).getByTestId('awg-split-status')).toBeInTheDocument();
     });
   }
 
@@ -110,6 +110,7 @@ describe('admin cascade RU split status', () => {
     await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
     h.renderApp('/admin/cascades');
 
+    await userEvent.setup().click(await screen.findByTestId('cascade-awg'));
     const entry = await screen.findByTestId(`awg-split-entry-${IDS.mirkwood}`);
     expect(entry).toHaveTextContent('unknown');
     expect(entry).toHaveTextContent('настройка split: включён');

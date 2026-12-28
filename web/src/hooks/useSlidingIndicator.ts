@@ -54,13 +54,15 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLDivElement>(acti
     [activeKey, group],
   );
 
+  const updateRef = useRef(update);
   useLayoutEffect(() => {
+    updateRef.current = update;
     update(true);
   }, [update]);
 
   useEffect(() => {
     if (!group) return;
-    const remeasure = () => update(false);
+    const remeasure = () => updateRef.current(false);
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(remeasure) : null;
     ro?.observe(group);
     window.addEventListener('resize', remeasure);
@@ -77,7 +79,7 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLDivElement>(acti
       ro?.disconnect();
       window.removeEventListener('resize', remeasure);
     };
-  }, [group, update]);
+  }, [group]);
 
   return { groupRef, indicatorRef };
 }

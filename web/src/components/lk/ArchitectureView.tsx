@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
+import { AnimatedDetails } from '../../ds/disclosure';
 import type { AvailabilityResponse, Protocol } from '../../api/types';
-import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, Meter, NoticeBox, countryName } from '../../ds/ui';
+import { Badge, Btn, CountryFlag, ErrorBanner, Icon, Meter, countryName } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import { PROTO_LABEL, PROTO_SHORT } from '../portal/names';
 import { collectAvailabilityNodes } from '../portal/usePortal';
 import { AuroraRoutes } from '../routes/AuroraRoutes';
+import { AvailabilityChart } from '../AvailabilityChart';
 
 function nodeStatusBadge(health: 'healthy' | 'degraded' | 'unhealthy' | 'unknown') {
   if (health === 'healthy') return <Badge tone="success" dot>Доступен</Badge>;
@@ -48,271 +50,260 @@ export function ArchitectureView({
   const cascadeProtocols = availability?.protocols ?? [];
 
   return (
-    <section className="lk-view" data-view="architecture" data-title="Архитектура" aria-labelledby="lk-arch-title">
-      <div className="lk-grid">
-        <div className="lk-feed">
-          <header className="lk-page-head">
-            <div>
-              <p className="eyebrow">Инфраструктура</p>
-              <h1 id="lk-arch-title">Архитектура</h1>
-              <p>
-                Живая схема маршрутов AvariKeys и серверы кластера. Наведите на Компьютер или Телефон, чтобы увидеть
-                свой путь и что происходит с трафиком на каждом этапе.
-              </p>
-            </div>
-            <div className="lk-page-head__actions">
-              <span className="live-dot">
-                <span className="beacon beacon--green" />
-                {availability ? `Обновлено ${formatDateTime(availability.generated_at)}` : 'Нет данных'}
-              </span>
-              <Btn variant="secondary" size="sm" icon="refresh" onClick={onRefresh} busy={refreshing}>
-                Проверить
-              </Btn>
-            </div>
-          </header>
+    <section className="lk-view" data-view="architecture" data-title="Маршруты" aria-labelledby="lk-arch-title">
+      <div className="lk-feed lk-routes">
+        <header className="lk-page-head">
+          <div>
+            <h1 id="lk-arch-title">Маршруты</h1>
+            <p>
+              Посмотрите, как проходит подключение и какие серверы доступны. Выберите компьютер или телефон,
+              чтобы подсветить путь на схеме.
+            </p>
+          </div>
+          <div className="lk-page-head__actions">
+            <span className="live-dot">
+              <span className="beacon beacon--green" />
+              {availability ? `Обновлено ${formatDateTime(availability.generated_at)}` : 'Нет данных'}
+            </span>
+            <Btn variant="secondary" size="sm" icon="refresh" onClick={onRefresh} busy={refreshing}>
+              Проверить
+            </Btn>
+          </div>
+        </header>
 
-          {error !== null && error !== undefined && <ErrorBanner error={error} title="Не удалось загрузить доступность:" />}
-          {!availability && !error && <p className="muted">Загружаем данные о доступности…</p>}
+        {error !== null && error !== undefined && <ErrorBanner error={error} title="Не удалось загрузить доступность:" />}
+        {!availability && !error && <p className="muted">Загружаем данные о доступности…</p>}
+        {!availability && <AvailabilityChart padding={18} />}
 
-          {availability && (
-            <>
-              <div className="lk-metrics">
-                <div className="lk-metric">
-                  <div className="lk-metric__value">{nodes.length || 444444}</div>
-                  <span className="lk-metric__label">Всего серверов</span>
-                </div>
-                <div className="lk-metric">
-                  <div className="lk-metric__value success">
-                    {healthy} <span className="beacon beacon--green" aria-hidden="true" />
+        {availability && (
+          <>
+            <section aria-label="Схема маршрутов">
+              <AuroraRoutes availability={availability} surface="app" />
+            </section>
+
+            <section className="lk-routes__status-group" aria-labelledby="lk-routes-status">
+              <div className="card lk-routes__status">
+                <h2 className="rail-title" id="lk-routes-status">Состояние серверов и протоколов</h2>
+                <div className="lk-metrics">
+                  <div className="lk-metric">
+                    <div className="lk-metric__value">{nodes.length}</div>
+                    <span className="lk-metric__label">Всего серверов</span>
                   </div>
-                  <span className="lk-metric__label">Доступны</span>
-                </div>
-                <div className="lk-metric">
-                  <div className="lk-metric__value warning">
-                    {degraded} <span className="beacon beacon--amber" aria-hidden="true" />
-                  </div>
-                  <span className="lk-metric__label">Частично доступны</span>
-                </div>
-                <div className="lk-metric">
-                  <div className="lk-metric__value warning">
-                    {unknown || 444444} <span className="beacon beacon--amber" aria-hidden="true" />
-                  </div>
-                  <span className="lk-metric__label">На проверке</span>
-                </div>
-                <div className="lk-metric">
-                  <div className="lk-metric__value danger">
-                    {unhealthy} <span className="beacon beacon--red" aria-hidden="true" />
-                  </div>
-                  <span className="lk-metric__label">Недоступны</span>
-                </div>
-              </div>
-
-              <section className="card lk-aurora-card" aria-label="Схема маршрутов">
-                <AuroraRoutes availability={availability} surface="app" />
-              </section>
-
-              <section aria-labelledby="lk-servers-title">
-                <div className="lk-section-head">
-                  <h2 id="lk-servers-title">
-                    Серверы <span className="count count--soft">{nodes.length}</span>
-                  </h2>
-                  <Chip>Данные на {formatDateTime(availability.generated_at)}</Chip>
-                </div>
-
-                <div className="lk-servers">
-                  {nodes.length === 0 && (
-                    <div className="empty">
-                      <Icon name="server" />
-                      <strong>Нет данных об узлах</strong>
+                  <div className="lk-metric">
+                    <div className="lk-metric__value success">
+                      {healthy} <span className="beacon beacon--green" aria-hidden="true" />
                     </div>
-                  )}
-                  {nodes.map((node) => {
-                    const cls =
-                      node.health === 'unhealthy'
-                        ? ' lk-server--down'
-                        : node.health === 'degraded'
-                          ? ' lk-server--degraded'
-                          : node.health === 'unknown'
-                            ? ' lk-server--checking'
-                            : '';
+                    <span className="lk-metric__label">Доступны</span>
+                  </div>
+                  <div className="lk-metric">
+                    <div className="lk-metric__value warning">
+                      {degraded} <span className="beacon beacon--amber" aria-hidden="true" />
+                    </div>
+                    <span className="lk-metric__label">Частично доступны</span>
+                  </div>
+                  <div className="lk-metric">
+                    <div className="lk-metric__value warning">
+                      {unknown} <span className="beacon beacon--amber" aria-hidden="true" />
+                    </div>
+                    <span className="lk-metric__label">На проверке</span>
+                  </div>
+                  <div className="lk-metric">
+                    <div className="lk-metric__value danger">
+                      {unhealthy} <span className="beacon beacon--red" aria-hidden="true" />
+                    </div>
+                    <span className="lk-metric__label">Недоступны</span>
+                  </div>
+                </div>
+                <h3 className="lk-routes__subhead">Каскады по протоколам</h3>
+                <div className="lk-proto-list">
+                  {cascadeProtocols.length === 0 && <p className="muted small">Нет данных о каскадах.</p>}
+                  {cascadeProtocols.map((pa) => {
+                    const c = pa.cascade;
+                    const tone =
+                      c.gate_state === 'unknown'
+                        ? 'warning'
+                        : c.available
+                          ? c.degraded
+                            ? 'warning'
+                            : 'success'
+                          : 'danger';
+                    const label =
+                      c.gate_state === 'unknown'
+                        ? 'gate неизвестен'
+                        : c.available
+                          ? c.degraded
+                            ? '1 Exit'
+                            : 'Работает'
+                          : 'Недоступно';
                     return (
-                      <article
-                        key={node.node_id}
-                        className={`card lk-server${cls}`}
-                        data-server-art={serverArtSlug(node.display_name) ?? undefined}
-                        style={serverArtStyle(node.display_name)}
-                      >
-                        <div className="lk-server__head">
-                          <div className="lk-server__id">
-                            <span className="lk-server__cc" aria-hidden="true">
-                              <CountryFlag code={node.country} variant="lg" />
-                            </span>
-                            <div>
-                              <h3 className="lk-server__name">{node.display_name}</h3>
-                              <div className="lk-server__country">
-                                {countryName(node.country)} · {rolesText(node.roles)}
-                              </div>
-                            </div>
-                          </div>
-                          {nodeStatusBadge(node.health)}
+                      <div key={pa.protocol} className="lk-proto-row">
+                        <div className="lk-proto-row__text">
+                          <strong>{PROTO_LABEL[pa.protocol]}</strong>
+                          <span>
+                            {c.gate_state === 'unknown'
+                              ? 'состояние неизвестно'
+                              : c.active_exit
+                                ? `${c.entry_nodes[0]?.display_name ?? 'Entry'} → ${c.active_exit.display_name}`
+                                : pa.direct.available
+                                  ? 'прямой маршрут доступен'
+                                  : 'нет доступного маршрута'}
+                          </span>
                         </div>
-                        <div className="chip-row">
-                          {node.protocols.map((p) => (
-                            <span key={p} className={`chip${p === primaryProtocol ? ' chip--gold' : ''}`}>
-                              {PROTO_SHORT[p]}
-                            </span>
-                          ))}
-                          {node.roles.map((r) => (
-                            <span key={r} className="chip">
-                              {r}
-                            </span>
-                          ))}
-                        </div>
-                        {node.health === 'unhealthy' && (
-                          <div className="lk-server__reason">
-                            <Icon name="alert" />
-                            <span>
-                              Узел не отвечает на проверки. Ключи на нём не отзываются автоматически. Последняя проверка —{' '}
-                              {formatDateTime(node.last_checked, 'нет данных')}.
-                            </span>
-                          </div>
-                        )}
-                        {node.health === 'degraded' && (
-                          <div className="lk-server__reason lk-server__reason--warning">
-                            <Icon name="alert" />
-                            <span>
-                              Узел доступен частично: часть проверок, протоколов или точек наблюдения не отвечает. Ключи не
-                              отзываются автоматически. Последняя проверка — {formatDateTime(node.last_checked, 'нет данных')}.
-                            </span>
-                          </div>
-                        )}
-                        <div className="lk-server__foot">
-                          <div className="lk-server__checked">
-                            <strong>
-                              {node.health === 'healthy'
-                                ? 'Проверен'
-                                : node.health === 'degraded'
-                                  ? 'Проверен частично'
-                                  : node.health === 'unhealthy'
-                                    ? 'Последний ответ'
-                                    : 'Проверка идёт'}{' '}
-                              {formatDateTime(node.last_checked, '—')}
-                            </strong>
-                            collector · {node.egress ? `egress: ${node.egress}` : 'health: ' + node.health}
-                          </div>
-                          <div className="lk-capacity">
-                            <div className="lk-capacity__head">
-                              <span>Ёмкость</span>
-                              <strong>
-                                444444 / 444444 · {PROTO_LABEL[node.protocols[0] ?? 'awg']}
-                              </strong>
-                            </div>
-                            <Meter
-                              value={44}
-                              tone={node.health === 'unhealthy' ? 'danger' : node.health === 'degraded' || node.health === 'unknown' ? 'warning' : undefined}
-                              label={`Заполненность ${node.display_name} (placeholder 444444)`}
-                            />
-                          </div>
-                        </div>
-                      </article>
+                        <Badge tone={tone} dot>
+                          {label}
+                        </Badge>
+                      </div>
                     );
                   })}
                 </div>
-              </section>
-            </>
-          )}
-        </div>
-
-        <aside className="lk-rail" aria-label="Сводка по архитектуре">
-          <section className="card">
-            <h2 className="rail-title">Каскады по протоколам</h2>
-            <div className="lk-proto-list">
-              {cascadeProtocols.length === 0 && <p className="muted small">Нет данных о каскадах.</p>}
-              {cascadeProtocols.map((pa) => {
-                const c = pa.cascade;
-                const tone =
-                  c.gate_state === 'unknown'
-                    ? 'warning'
-                    : c.available
-                      ? c.degraded
-                        ? 'warning'
-                        : 'success'
-                      : 'danger';
-                const label =
-                  c.gate_state === 'unknown'
-                    ? 'gate неизвестен'
-                    : c.available
-                      ? c.degraded
-                        ? '1 Exit'
-                        : 'Работает'
-                      : 'Недоступно';
-                return (
-                  <div key={pa.protocol} className="lk-proto-row">
-                    <div className="lk-proto-row__text">
-                      <strong>{PROTO_LABEL[pa.protocol]}</strong>
-                      <span>
-                        {c.gate_state === 'unknown'
-                          ? 'состояние неизвестно'
-                          : c.active_exit
-                            ? `${c.entry_nodes[0]?.display_name ?? 'Entry'} → ${c.active_exit.display_name}`
-                            : pa.direct.available
-                              ? 'прямой маршрут доступен'
-                              : 'нет доступного маршрута'}
-                      </span>
+                <AnimatedDetails className="lk-routes__legend">
+                  <summary>Как читать статусы <Icon name="chevron-down" /></summary>
+                  <div className="lk-rail-legend">
+                    <div className="lk-legend-row">
+                      <span className="beacon beacon--green" aria-hidden="true" />
+                      <div>
+                        <strong>Доступен</strong>Узел отвечает на проверки, ключи работают штатно.
+                      </div>
                     </div>
-                    <Badge tone={tone} dot>
-                      {label}
-                    </Badge>
+                    <div className="lk-legend-row">
+                      <span className="beacon beacon--amber" aria-hidden="true" />
+                      <div>
+                        <strong>Частично доступен</strong>Работает только часть проверок, протоколов или точек наблюдения:
+                        например, Gate отвечает, а отдельный клиентский порт закрыт. Ключи не отзываются автоматически.
+                      </div>
+                    </div>
+                    <div className="lk-legend-row">
+                      <span className="beacon beacon--amber" aria-hidden="true" />
+                      <div>
+                        <strong>Проверка</strong>Идёт очередная проверка или узел отвечает медленно. Данные могут быть
+                        неполными.
+                      </div>
+                    </div>
+                    <div className="lk-legend-row">
+                      <span className="beacon beacon--red" aria-hidden="true" />
+                      <div>
+                        <strong>Недоступен</strong>Узел не отвечает. Ключи не отзываются автоматически — дождитесь
+                        восстановления.
+                      </div>
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                </AnimatedDetails>
+              </div>
+              <AvailabilityChart padding={18} />
+            </section>
 
-          <section className="card">
-            <h2 className="rail-title">Как читать статусы</h2>
-            <div className="lk-rail-legend">
-              <div className="lk-legend-row">
-                <span className="beacon beacon--green" aria-hidden="true" />
-                <div>
-                  <strong>Доступен</strong>Узел отвечает на проверки, ключи работают штатно.
-                </div>
+            <section aria-labelledby="lk-servers-title">
+              <div className="lk-section-head">
+                <h2 id="lk-servers-title">
+                  Серверы <span className="count count--soft">{nodes.length}</span>
+                </h2>
+                <Btn variant="secondary" size="sm" icon="plus" onClick={() => onOpenCreate('')}>
+                  Создать ключ
+                </Btn>
               </div>
-              <div className="lk-legend-row">
-                <span className="beacon beacon--amber" aria-hidden="true" />
-                <div>
-                  <strong>Частично доступен</strong>Работает только часть проверок, протоколов или точек наблюдения:
-                  например, Gate отвечает, а отдельный клиентский порт закрыт. Ключи не отзываются автоматически.
-                </div>
-              </div>
-              <div className="lk-legend-row">
-                <span className="beacon beacon--amber" aria-hidden="true" />
-                <div>
-                  <strong>Проверка</strong>Идёт очередная проверка или узел отвечает медленно. Данные могут быть
-                  неполными.
-                </div>
-              </div>
-              <div className="lk-legend-row">
-                <span className="beacon beacon--red" aria-hidden="true" />
-                <div>
-                  <strong>Недоступен</strong>Узел не отвечает. Ключи не отзываются автоматически — дождитесь
-                  восстановления.
-                </div>
-              </div>
-            </div>
-          </section>
 
-          <section className="card">
-            <h2 className="rail-title">Нужен другой сервер?</h2>
-            <NoticeBox tone="gold">
-              Если узел помечен «Недоступен», можно создать ключ на другом доступном сервере — он заработает сразу
-              после настройки.
-            </NoticeBox>
-            <Btn variant="secondary" size="sm" block className="lk-rail__cta" icon="plus" onClick={() => onOpenCreate('')}>
-              Создать ключ
-            </Btn>
-          </section>
-        </aside>
+              <div className="lk-servers">
+                {nodes.length === 0 && (
+                  <div className="empty">
+                    <Icon name="server" />
+                    <strong>Нет данных об узлах</strong>
+                  </div>
+                )}
+                {nodes.map((node) => {
+                  const cls =
+                    node.health === 'unhealthy'
+                      ? ' lk-server--down'
+                      : node.health === 'degraded'
+                        ? ' lk-server--degraded'
+                        : node.health === 'unknown'
+                          ? ' lk-server--checking'
+                          : '';
+                  return (
+                    <article
+                      key={node.node_id}
+                      className={`card lk-server${cls}`}
+                      data-server-art={serverArtSlug(node.display_name) ?? undefined}
+                      style={serverArtStyle(node.display_name)}
+                    >
+                      <div className="lk-server__head">
+                        <div className="lk-server__id">
+                          <span className="lk-server__cc" aria-hidden="true">
+                            <CountryFlag code={node.country} variant="lg" />
+                          </span>
+                          <div>
+                            <h3 className="lk-server__name">{node.display_name}</h3>
+                            <div className="lk-server__country">
+                              {countryName(node.country)} · {rolesText(node.roles)}
+                            </div>
+                          </div>
+                        </div>
+                        {nodeStatusBadge(node.health)}
+                      </div>
+                      <div className="chip-row">
+                        {node.protocols.map((p) => (
+                          <span key={p} className={`chip${p === primaryProtocol ? ' chip--gold' : ''}`}>
+                            {PROTO_SHORT[p]}
+                          </span>
+                        ))}
+                        {node.roles.map((r) => (
+                          <span key={r} className="chip">
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                      {node.health === 'unhealthy' && (
+                        <div className="lk-server__reason">
+                          <Icon name="alert" />
+                          <span>
+                            Узел не отвечает на проверки. Ключи на нём не отзываются автоматически. Последняя проверка —{' '}
+                            {formatDateTime(node.last_checked, 'нет данных')}.
+                          </span>
+                        </div>
+                      )}
+                      {node.health === 'degraded' && (
+                        <div className="lk-server__reason lk-server__reason--warning">
+                          <Icon name="alert" />
+                          <span>
+                            Узел доступен частично: часть проверок, протоколов или точек наблюдения не отвечает. Ключи не
+                            отзываются автоматически. Последняя проверка — {formatDateTime(node.last_checked, 'нет данных')}.
+                          </span>
+                        </div>
+                      )}
+                      <div className="lk-server__foot">
+                        <div className="lk-server__checked">
+                          <strong>
+                            {node.health === 'healthy'
+                              ? 'Проверен'
+                              : node.health === 'degraded'
+                                ? 'Проверен частично'
+                                : node.health === 'unhealthy'
+                                  ? 'Последний ответ'
+                                  : 'Проверка идёт'}{' '}
+                            {formatDateTime(node.last_checked, '—')}
+                          </strong>
+                          collector · {node.egress ? `egress: ${node.egress}` : 'health: ' + node.health}
+                        </div>
+                        <div className="lk-capacity">
+                          <div className="lk-capacity__head">
+                            <span>Ёмкость</span>
+                            <strong>
+                              444444 / 444444 · {PROTO_LABEL[node.protocols[0] ?? 'awg']}
+                            </strong>
+                          </div>
+                          <Meter
+                            value={44}
+                            tone={node.health === 'unhealthy' ? 'danger' : node.health === 'degraded' || node.health === 'unknown' ? 'warning' : undefined}
+                            label={`Заполненность ${node.display_name} (placeholder 444444)`}
+                          />
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        )}
       </div>
     </section>
   );

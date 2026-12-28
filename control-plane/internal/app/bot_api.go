@@ -134,7 +134,7 @@ func (a *App) handleBotAdminListRegistrations(w http.ResponseWriter, r *http.Req
 		return
 	}
 	ctx := r.Context()
-	items, _, err := a.Store.ListRegistrations(ctx, "pending", "", botAdminRequestsLimit)
+	items, _, err := a.Store.ListRegistrations(ctx, "pending", "", "", botAdminRequestsLimit)
 	if err != nil {
 		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
 		return

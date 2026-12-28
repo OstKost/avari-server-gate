@@ -1,3 +1,5 @@
+import { Dropdown } from '../../ds/Dropdown';
+import { AnimatedDetails } from '../../ds/disclosure';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isApiError } from '../../api/errors';
 import type {
@@ -17,7 +19,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
 import { OperationProgress } from '../../components/OperationProgress';
 import { ConfirmDialog, ErrorBanner, Spinner, EmptyState } from '../../components/ui';
-import { Badge, Btn, Chip, CountryFlag, Icon, Meter, NoticeBox, Sheet, countryName } from '../../ds/ui';
+import { Badge, Btn, Chip, CountryFlag, Icon, Meter, NoticeBox, Sheet, copyToClipboard, countryName } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { useOperationPolling } from '../../hooks/useOperation';
 import { formatDateTime } from '../../lib/format';
@@ -66,6 +68,185 @@ function nodeHealthView(node: Node): { label: string; tone: 'success' | 'danger'
   if (effective === 'unhealthy' || !node.health.gate_reachable) return { label: 'Недоступен', tone: 'danger' };
   if (effective === 'healthy') return { label: 'Здоров', tone: 'success' };
   return { label: 'Проверка', tone: 'warning' };
+}
+
+function nodeCapacityPercent(capability: NodeCapability) {
+  return capability.max_credentials
+    ? Math.round(((capability.current_credentials ?? 0) / capability.max_credentials) * 100)
+    : 0;
+}
+
+function NodeStatus({ node }: { node: Node }) {
+  const health = nodeHealthView(node);
+  const diagnostic = node.diagnostics;
+  return (
+    <span className="ad-node-status">
+      <Badge tone={health.tone} dot>{health.label}</Badge>
+      {diagnostic && diagnostic.block_type !== 'none' && diagnostic.block_type !== 'unknown' && (
+        <Badge tone={blockTypeTone(diagnostic.block_type, diagnostic.verdict)}>
+          {blockTypeLabel(diagnostic.block_type)}
+        </Badge>
+      )}
+      {!node.enabled && <Badge>Выключен</Badge>}
+    </span>
+  );
+}
+
+function NodeCard({ node, onOpen }: { node: Node; onOpen: () => void }) {
+  const health = nodeHealthView(node);
+  const capacityWarning = node.capabilities.find(
+    (capability) => nodeCapacityPercent(capability) >= (capability.capacity_warning_percent ?? 80),
+  );
+  return (
+    <button
+      type="button"
+      className={`card ad-node ad-node-link${health.tone === 'success' ? '' : ` ad-node--${health.tone}`}`}
+      data-testid={`node-${node.slug}`}
+      data-server-art={serverArtSlug(node.display_name) ?? undefined}
+      style={serverArtStyle(node.display_name)}
+      aria-haspopup="dialog"
+      aria-label={`Открыть узел ${node.display_name}`}
+      onClick={onOpen}
+    >
+      <span className="ad-node-link__main">
+        <span className="ad-node__id">
+          <span className="ad-node__cc" aria-hidden="true"><CountryFlag code={node.country} /></span>
+          <span className="ad-node-link__identity">
+            <strong className="ad-node__name">{node.display_name}</strong>
+            <span className="ad-node__country">{countryName(node.country)}</span>
+          </span>
+        </span>
+        <Icon name="chevron-right" className="ad-node-link__arrow" />
+      </span>
+      <span className="ad-node-link__address mono" title={node.ip || undefined}>{node.ip || 'IP не задан'}</span>
+      <NodeStatus node={node} />
+      <span className="ad-node-status">
+        {node.capabilities.map((capability) => <Chip key={capability.protocol}>{capability.protocol.toUpperCase()}</Chip>)}
+        {capacityWarning && (
+          <Chip tone="warning">
+            {capacityWarning.protocol.toUpperCase()} {nodeCapacityPercent(capacityWarning)}% ≥ {capacityWarning.capacity_warning_percent ?? 80}%
+          </Chip>
+        )}
+      </span>
+    </button>
+  );
+}
+
+function NodeDetails({
+  node,
+  busy,
+  onClose,
+  onEdit,
+  onEditCapabilities,
+}: {
+  node: Node;
+  busy: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+  onEditCapabilities: () => void;
+}) {
+  const ip = node.ip;
+  const diagnostic = node.diagnostics;
+  const lastChecked = diagnostic?.checked_at ?? node.health.last_checked;
+  const vantages = diagnostic ? summarizeVantages(diagnostic.checks) : [];
+  const hint = diagnostic ? diagnosticDegradedExplanation(diagnostic) : null;
+  return (
+    <Sheet
+      open
+      variant="right"
+      title={node.display_name}
+      subtitle={countryName(node.country)}
+      onClose={onClose}
+      footer={
+        <div className="ad-node-details__actions">
+          <Btn size="sm" variant="secondary" disabled={busy} onClick={onEdit}>Изменить</Btn>
+          <Btn size="sm" variant="secondary" disabled={busy} onClick={onEditCapabilities}>Capabilities</Btn>
+        </div>
+      }
+    >
+      <div className="ad-node-details">
+        <NodeStatus node={node} />
+        {(node.admin_only || node.billing_exclusive || (node.monthly_cost_lmt ?? 0) > 0) && (
+          <div className="ad-node-status">
+            {node.admin_only && <Badge tone="info">admin_only</Badge>}
+            {node.billing_exclusive && <Badge tone="gold">эксклюзив</Badge>}
+            {(node.monthly_cost_lmt ?? 0) > 0 && !node.billing_exclusive && <Badge>{node.monthly_cost_lmt} Ł/мес</Badge>}
+          </div>
+        )}
+        <div className="ad-node-details__address">
+          <div>
+            <div className="small muted">IP сервера</div>
+            <span className="mono">{ip || 'Не задан'}</span>
+          </div>
+          {ip && (
+            <Btn size="sm" variant="secondary" icon="copy" onClick={() => void copyToClipboard(ip, 'IP скопирован')}>
+              Копировать
+            </Btn>
+          )}
+        </div>
+
+        <section className="ad-node-details__section">
+          <h3>Протоколы и ёмкость</h3>
+          {node.capabilities.length === 0 && <p className="small muted">Протоколы не настроены.</p>}
+          {node.capabilities.map((capability) => {
+            const percent = nodeCapacityPercent(capability);
+            const roles = [
+              ['Direct', capability.direct],
+              ['Cascade Entry', capability.cascade_entry],
+              ['Cascade Exit', capability.cascade_exit],
+              ['Split', capability.split_enabled],
+            ] as const;
+            return (
+              <div key={capability.protocol} className="ad-node-details__protocol">
+                <div className="ad-node__meter-head">
+                  <strong>{PROTOCOL_LABELS[capability.protocol]}</strong>
+                  <span className="mono">
+                    {capability.current_credentials ?? 0} / {capability.max_credentials ?? '—'}
+                    {capability.max_credentials ? ` · ${percent}%` : ''}
+                  </span>
+                </div>
+                {capability.max_credentials && (
+                  <Meter
+                    value={Math.min(percent, 100)}
+                    tone={percent >= (capability.capacity_warning_percent ?? 80) ? 'warning' : undefined}
+                    label={`Заполненность ${PROTOCOL_LABELS[capability.protocol]}`}
+                  />
+                )}
+                <div className="ad-node-status">
+                  {roles.map(([role, enabled]) => (
+                    <Badge key={role} tone={enabled ? 'success' : 'neutral'}>
+                      {role} · {enabled ? 'да' : 'нет'}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        <section className="ad-node-details__section">
+          <h3>Диагностика</h3>
+          {diagnostic && (
+            <div className="ad-node__diagnostics" data-testid={`node-vantage-${node.slug}`}>
+              <div className="ad-node__vantages">
+                {vantages.map((vantage) => (
+                  <Badge key={vantage.kind} tone={vantage.outcome ? probeOutcomeTone(vantage.outcome) : 'neutral'} dot={!!vantage.outcome}>
+                    {vantage.label}: {vantage.outcome ? probeOutcomeLabel(vantage.outcome) : 'нет данных'}
+                  </Badge>
+                ))}
+              </div>
+              {hint && <p className="ad-node__diag-hint">{hint}</p>}
+            </div>
+          )}
+          <p className="small muted">
+            Проверен {formatDateTime(lastChecked, 'нет данных')}
+            {node.health.last_error_class && ` · ${node.health.last_error_class}`}
+          </p>
+          {node.diagnostics?.summary && <p className="small muted">{node.diagnostics.summary}</p>}
+        </section>
+      </div>
+    </Sheet>
+  );
 }
 
 function splitStateTone(state: AWGSplitStatus['state']): 'success' | 'warning' | 'danger' | 'neutral' {
@@ -150,13 +331,58 @@ function SplitStatusPanel({ view }: { view: CascadeProtocolView }) {
   );
 }
 
-function ProtocolCascadeCard({
+function CascadeOverviewCard({ view, onOpen }: { view: CascadeProtocolView; onOpen: () => void }) {
+  const unknown = view.gate_state === 'unknown';
+  const activeExit = unknown ? null : view.active_exit;
+  const status = unknown
+    ? { tone: 'warning', label: 'Состояние неизвестно' } as const
+    : !view.available
+      ? { tone: 'danger', label: 'Недоступен' } as const
+      : view.degraded
+        ? { tone: 'warning', label: 'Ограниченная доступность' } as const
+        : { tone: 'success', label: 'Доступен' } as const;
+
+  return (
+    <button
+      type="button"
+      className="card ad-cascade ad-cascade-link"
+      data-testid={`cascade-${view.protocol}`}
+      data-server-art={serverArtSlug(activeExit?.display_name) ?? undefined}
+      style={serverArtStyle(activeExit?.display_name)}
+      aria-haspopup="dialog"
+      aria-label={`Открыть каскад ${PROTOCOL_LABELS[view.protocol]}`}
+      onClick={onOpen}
+    >
+      <span className="ad-node-link__main">
+        <strong className="ad-node__name">{PROTOCOL_LABELS[view.protocol]}</strong>
+        <Icon name="chevron-right" className="ad-node-link__arrow" />
+      </span>
+      <span className="ad-node-status"><Badge tone={status.tone} dot>{status.label}</Badge></span>
+      {!unknown && (
+        <>
+          <span className="cascade-active-line small">
+            {activeExit ? <>Активный Exit: <strong>{activeExit.display_name} ({activeExit.country})</strong></> : 'Активный Exit не выбран'}
+          </span>
+          <span className="small muted">
+            Доступно Exit: {view.exit_pool.healthy_count} из {view.exit_pool.exits.length}
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
+
+function ProtocolCascadeDetails({
   view,
+  open,
+  onClose,
   onSwitch,
   busy,
   awgModes,
 }: {
   view: CascadeProtocolView;
+  open: boolean;
+  onClose: () => void;
   onSwitch: (targetNodeId: string, reason: string) => void;
   busy: boolean;
   awgModes?: { supported: boolean; split: number; full: number };
@@ -172,146 +398,132 @@ function ProtocolCascadeCard({
 
   const canSwitch = view.gate_state === 'known' && healthyExits.length > 0 && !!target && !busy;
 
-  const activeExitName = view.active_exit?.display_name ?? null;
   return (
-    <article
-      className="card ad-cascade"
-      data-testid={`cascade-${view.protocol}`}
-      data-server-art={serverArtSlug(activeExitName) ?? undefined}
-      style={serverArtStyle(activeExitName)}
-    >
-      <div className="ad-cascade__head">
-        <h3>{PROTOCOL_LABELS[view.protocol]}</h3>
-        <Badge tone={view.gate_state === 'known' ? 'success' : 'warning'} dot>
-          gate: {view.gate_state === 'known' ? 'known' : 'unknown'}
-        </Badge>
-      </div>
-
-      {view.gate_state === 'unknown' ? (
-        <>
-          <NoticeBox tone="warning" title="Каскад: состояние неизвестно" icon="shield-alert">
-            Gate недоступен — активный Exit и здоровье пула неизвестны. Показано без выдуманного состояния; ручной switch
-            недоступен до восстановления связи.
-          </NoticeBox>
-          <div className="ad-cascade__pool">
-            {view.exit_pool.exits.map((exit) => (
-              <div className="ad-pool-row" key={exit.node_id}>
-                <span className="ad-pool-row__name">
-                  <span className="beacon beacon--muted" aria-hidden="true" />
-                  <CountryFlag code={exit.country} variant="xs" />
-                  {exit.display_name}
-                </span>
-                <Badge tone="neutral">{formatDateTime(exit.last_checked, '444444')}</Badge>
-              </div>
-            ))}
-          </div>
-          <div className="ad-cascade__actions">
-            <span className="chip chip--warning">Switch недоступен</span>
-            <span className="small muted">Ожидаем ответ Gate (gate_state = unknown)</span>
-          </div>
-        </>
-      ) : (
-        <>
-          <div
-            className={`ad-cascade__active${view.available && !view.degraded ? '' : ''}`}
-            style={!view.available ? { borderColor: 'var(--color-status-danger-border)', background: 'var(--color-status-danger-soft)' } : undefined}
-          >
-            <div className="cascade-active-line ad-cascade__active-text" style={{ display: 'grid', gap: 2 }}>
-              <small>Активный Exit: </small>
-              {view.active_exit ? (
-                <strong>
-                  {view.active_exit.display_name} ({view.active_exit.country})
-                </strong>
-              ) : (
-                <strong>Активный Exit не выбран</strong>
-              )}
-              {view.active_exit && (
-                <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                  <Badge tone={view.active_exit.source === 'manual' ? 'info' : 'neutral'}>
-                    {view.active_exit.source === 'manual' ? 'manual' : 'gate_failover'}
-                  </Badge>
-                  <span className="muted small">egress: {view.active_exit.egress_health}</span>
-                </span>
-              )}
+    <Sheet open={open} variant="right" title={PROTOCOL_LABELS[view.protocol]} eyebrow="Каскад" onClose={onClose}>
+      <div className="ad-cascade-details">
+        {view.gate_state === 'unknown' ? (
+          <>
+            <NoticeBox tone="warning" title="Каскад: состояние неизвестно" icon="shield-alert">
+              Gate недоступен — активный Exit и здоровье пула неизвестны. Показано без выдуманного состояния; ручной switch
+              недоступен до восстановления связи.
+            </NoticeBox>
+            <div className="ad-cascade__pool">
+              {view.exit_pool.exits.map((exit) => (
+                <div className="ad-pool-row" key={exit.node_id}>
+                  <span className="ad-pool-row__name">
+                    <span className="beacon beacon--muted" aria-hidden="true" />
+                    <CountryFlag code={exit.country} variant="xs" />
+                    {exit.display_name}
+                  </span>
+                  <Badge tone="neutral">{formatDateTime(exit.last_checked, 'нет данных')}</Badge>
+                </div>
+              ))}
             </div>
-            <Badge tone={view.available ? (view.degraded ? 'warning' : 'success') : 'danger'} dot>
-              {view.available ? (view.degraded ? 'degraded' : 'доступен') : 'недоступен'}
-            </Badge>
-          </div>
-
-          <div className="row row--wrap small muted" style={{ gap: '4px 12px' }}>
-            <span>
-              здоровых: {view.exit_pool.healthy_count} / всего: {view.exit_pool.exits.length}
-            </span>
-            <span>owner: {view.failover_policy.owner}</span>
-            <span>probe {view.failover_policy.probe_interval_seconds}с</span>
-            <span>fail threshold {view.failover_policy.failure_threshold}</span>
-            <span>success threshold {view.failover_policy.success_threshold}</span>
-            <span>cooldown {view.failover_policy.cooldown_seconds}с</span>
-            <span>auto_failback: {String(view.failover_policy.auto_failback)}</span>
-            <span>наблюдение: {formatDateTime(view.exit_pool.observed_at, 'нет данных')}</span>
-          </div>
-
-          {view.degraded && view.reason?.code === 'SINGLE_EXIT_NO_RESERVE' && (
-            <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен" icon="alert">
-              В пуле один здоровый Exit. Каскад работает в degraded-режиме; клиентские профили не меняются при
-              switch/failover.
-            </NoticeBox>
-          )}
-          {!view.available && (
-            <NoticeBox tone="danger" title="Каскад недоступен" icon="alert">
-              {view.reason?.message ?? 'Нет здорового Entry или Exit'} ({view.reason?.code ?? 'CASCADE_UNAVAILABLE'})
-            </NoticeBox>
-          )}
-
-          <div className="ad-cascade__pool">
-            {view.exit_pool.exits.map((exit) => (
-              <div className="ad-pool-row" key={exit.node_id}>
-                <span className="ad-pool-row__name">
-                  <span
-                    className={`beacon ${exit.node_health === 'healthy' && exit.egress_health === 'healthy' ? 'beacon--green' : exit.node_health === 'unhealthy' ? 'beacon--red' : 'beacon--amber'}`}
-                    aria-hidden="true"
-                  />
-                  <CountryFlag code={exit.country} variant="xs" />
-                  {exit.display_name}
-                  {exit.active ? ' · активный' : ' · резерв'}
-                </span>
-                <span className="row" style={{ gap: 6 }}>
-                  <Badge
-                    tone={
-                      exit.node_health === 'healthy' && exit.egress_health === 'healthy'
-                        ? 'success'
-                        : exit.node_health === 'unhealthy'
-                          ? 'danger'
-                          : 'warning'
-                    }
-                  >
-                    {exit.node_health === 'healthy' && exit.egress_health === 'healthy'
-                      ? 'Здоров'
-                      : exit.node_health === 'degraded'
-                        ? 'Частично доступен'
-                        : exit.node_health === 'unhealthy'
-                          ? 'Недоступен'
-                          : 'Проверка'}
-                  </Badge>
-                  <span className="mono xs muted">{formatDateTime(exit.last_checked, '—')}</span>
-                </span>
+            <div className="ad-cascade__actions">
+              <span className="chip chip--warning">Switch недоступен</span>
+              <span className="small muted">Ожидаем ответ Gate (gate_state = unknown)</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div
+              className="ad-cascade__active"
+              style={!view.available ? { borderColor: 'var(--color-status-danger-border)', background: 'var(--color-status-danger-soft)' } : undefined}
+            >
+              <div className="cascade-active-line ad-cascade__active-text" style={{ display: 'grid', gap: 2 }}>
+                <small>Активный Exit: </small>
+                {view.active_exit ? (
+                  <strong>
+                    {view.active_exit.display_name} ({view.active_exit.country})
+                  </strong>
+                ) : (
+                  <strong>Активный Exit не выбран</strong>
+                )}
+                {view.active_exit && (
+                  <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <Badge tone={view.active_exit.source === 'manual' ? 'info' : 'neutral'}>
+                      {view.active_exit.source === 'manual' ? 'manual' : 'gate_failover'}
+                    </Badge>
+                    <span className="muted small">egress: {view.active_exit.egress_health}</span>
+                  </span>
+                )}
               </div>
-            ))}
-          </div>
+              <Badge tone={view.available ? (view.degraded ? 'warning' : 'success') : 'danger'} dot>
+                {view.available ? (view.degraded ? 'degraded' : 'доступен') : 'недоступен'}
+              </Badge>
+            </div>
 
-          <div className="ad-cascade__actions" style={{ display: 'grid', gap: 7 }}>
-            <div className="form-row">
-              <div className="field">
-                <label className="field__label" htmlFor={`switch-target-${view.protocol}`}>
-                  Целевой Exit
-                </label>
-                <div className="select-wrap">
-                  <select
-                    className="select"
+            <div className="row row--wrap small muted" style={{ gap: '4px 12px' }}>
+              <span>
+                здоровых: {view.exit_pool.healthy_count} / всего: {view.exit_pool.exits.length}
+              </span>
+              <span>owner: {view.failover_policy.owner}</span>
+              <span>probe {view.failover_policy.probe_interval_seconds}с</span>
+              <span>fail threshold {view.failover_policy.failure_threshold}</span>
+              <span>success threshold {view.failover_policy.success_threshold}</span>
+              <span>cooldown {view.failover_policy.cooldown_seconds}с</span>
+              <span>auto_failback: {String(view.failover_policy.auto_failback)}</span>
+              <span>наблюдение: {formatDateTime(view.exit_pool.observed_at, 'нет данных')}</span>
+            </div>
+
+            {view.degraded && view.reason?.code === 'SINGLE_EXIT_NO_RESERVE' && (
+              <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен" icon="alert">
+                В пуле один здоровый Exit. Каскад работает в degraded-режиме; клиентские профили не меняются при
+                switch/failover.
+              </NoticeBox>
+            )}
+            {!view.available && (
+              <NoticeBox tone="danger" title="Каскад недоступен" icon="alert">
+                {view.reason?.message ?? 'Нет здорового Entry или Exit'} ({view.reason?.code ?? 'CASCADE_UNAVAILABLE'})
+              </NoticeBox>
+            )}
+
+            <div className="ad-cascade__pool">
+              {view.exit_pool.exits.map((exit) => (
+                <div className="ad-pool-row" key={exit.node_id}>
+                  <span className="ad-pool-row__name">
+                    <span
+                      className={`beacon ${exit.node_health === 'healthy' && exit.egress_health === 'healthy' ? 'beacon--green' : exit.node_health === 'unhealthy' ? 'beacon--red' : 'beacon--amber'}`}
+                      aria-hidden="true"
+                    />
+                    <CountryFlag code={exit.country} variant="xs" />
+                    {exit.display_name}
+                    {exit.active ? ' · активный' : ' · резерв'}
+                  </span>
+                  <span className="row" style={{ gap: 6 }}>
+                    <Badge
+                      tone={
+                        exit.node_health === 'healthy' && exit.egress_health === 'healthy'
+                          ? 'success'
+                          : exit.node_health === 'unhealthy'
+                            ? 'danger'
+                            : 'warning'
+                      }
+                    >
+                      {exit.node_health === 'healthy' && exit.egress_health === 'healthy'
+                        ? 'Здоров'
+                        : exit.node_health === 'degraded'
+                          ? 'Частично доступен'
+                          : exit.node_health === 'unhealthy'
+                            ? 'Недоступен'
+                            : 'Проверка'}
+                    </Badge>
+                    <span className="mono xs muted">{formatDateTime(exit.last_checked, '—')}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="ad-cascade__actions" style={{ display: 'grid', gap: 7 }}>
+              <div className="form-row">
+                <div className="field">
+                  <label className="field__label" htmlFor={`switch-target-${view.protocol}`}>
+                    Целевой Exit
+                  </label>
+                  <Dropdown
                     id={`switch-target-${view.protocol}`}
                     value={target}
-                    onChange={(e) => setTarget(e.target.value)}
+                    onValueChange={setTarget}
                     disabled={view.gate_state !== 'known'}
                   >
                     {healthyExits.length === 0 && <option value="">Нет здоровых Exit</option>}
@@ -321,61 +533,61 @@ function ProtocolCascadeCard({
                         {exit.node_id === view.active_exit?.node_id ? ' — текущий' : ''}
                       </option>
                     ))}
-                  </select>
+                  </Dropdown>
+                </div>
+                <div className="field">
+                  <label className="field__label" htmlFor={`switch-reason-${view.protocol}`}>
+                    Причина (необязательно)
+                  </label>
+                  <input
+                    className="input"
+                    id={`switch-reason-${view.protocol}`}
+                    type="text"
+                    maxLength={500}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
                 </div>
               </div>
-              <div className="field">
-                <label className="field__label" htmlFor={`switch-reason-${view.protocol}`}>
-                  Причина (необязательно)
-                </label>
-                <input
-                  className="input"
-                  id={`switch-reason-${view.protocol}`}
-                  type="text"
-                  maxLength={500}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
+              <div className="row row--wrap">
+                <button
+                  className="btn btn--primary btn--sm"
+                  type="button"
+                  disabled={!canSwitch}
+                  onClick={() => onSwitch(target, reason.trim())}
+                >
+                  <Icon name="swap" className="icon--sm" />
+                  Переключить Exit
+                </button>
+                <span className="small muted">
+                  Пул: {view.exit_pool.healthy_count} из {view.exit_pool.exits.length} доступны · revision {view.revision}
+                </span>
               </div>
             </div>
-            <div className="row row--wrap">
-              <button
-                className="btn btn--primary btn--sm"
-                type="button"
-                disabled={!canSwitch}
-                onClick={() => onSwitch(target, reason.trim())}
-              >
-                <Icon name="swap" className="icon--sm" />
-                Переключить Exit
-              </button>
-              <span className="small muted">
-                Пул: {view.exit_pool.healthy_count} из {view.exit_pool.exits.length} доступны · revision {view.revision}
-              </span>
+          </>
+        )}
+        {view.protocol === 'awg' && awgModes && (
+          <div className="stack stack--sm" data-testid="awg-cascade-modes">
+            <div className="row row--between">
+              <strong className="small">Режимы AWG-каскада</strong>
+              <Badge tone={awgModes.supported ? 'success' : 'neutral'} dot>
+                {awgModes.supported ? 'выбор доступен' : 'legacy split'}
+              </Badge>
             </div>
+            <div className="row row--wrap" style={{ gap: 6 }}>
+              <Chip>Раздельный: {awgModes.split}</Chip>
+              <Chip>Полный: {awgModes.full}</Chip>
+            </div>
+            <span className="small muted">
+              {awgModes.supported
+                ? 'Пользователи могут выбрать раздельный или полный режим для AWG-каскада.'
+                : 'Gate не подтвердил возможность выбора режима; новые профили используют раздельный (split).'}
+            </span>
           </div>
-        </>
-      )}
-      {view.protocol === 'awg' && awgModes && (
-        <div className="stack stack--sm" data-testid="awg-cascade-modes">
-          <div className="row row--between">
-            <strong className="small">Режимы AWG-каскада</strong>
-            <Badge tone={awgModes.supported ? 'success' : 'neutral'} dot>
-              {awgModes.supported ? 'выбор доступен' : 'legacy split'}
-            </Badge>
-          </div>
-          <div className="row row--wrap" style={{ gap: 6 }}>
-            <Chip>Раздельный: {awgModes.split}</Chip>
-            <Chip>Полный: {awgModes.full}</Chip>
-          </div>
-          <span className="small muted">
-            {awgModes.supported
-              ? 'Пользователи могут выбрать раздельный или полный режим для AWG-каскада.'
-              : 'Gate не подтвердил возможность выбора режима; новые профили используют раздельный (split).'}
-          </span>
-        </div>
-      )}
-      <SplitStatusPanel view={view} />
-    </article>
+        )}
+        <SplitStatusPanel view={view} />
+      </div>
+    </Sheet>
   );
 }
 
@@ -471,6 +683,8 @@ export function AdminInfraPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [resultNotice, setResultNotice] = useState<string | null>(null);
 
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const selectedNode = nodes.find((node) => node.node_id === selectedNodeId);
   const [editTarget, setEditTarget] = useState<Node | null>(null);
   const [editName, setEditName] = useState('');
   const [editCountry, setEditCountry] = useState('');
@@ -484,6 +698,7 @@ export function AdminInfraPage() {
     hy2: capToForm(undefined),
     awg: capToForm(undefined),
   }));
+  const [selectedProtocol, setSelectedProtocol] = useState<Protocol | null>(null);
   const [confirmSwitch, setConfirmSwitch] = useState<{ view: CascadeProtocolView; targetId: string; reason: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -512,6 +727,7 @@ export function AdminInfraPage() {
   }, [load]);
 
   const protocolViews = useMemo(() => cascades?.protocols ?? [], [cascades]);
+  const selectedCascade = protocolViews.find((view) => view.protocol === selectedProtocol);
   const awgModeCounts = useMemo(() => {
     const counts = { split: 0, full: 0 };
     for (const profile of profiles) {
@@ -614,6 +830,7 @@ export function AdminInfraPage() {
   const handleConfirmSwitch = () => {
     if (!confirmSwitch) return;
     const { view, targetId, reason } = confirmSwitch;
+    setSelectedProtocol(null);
     setConfirmSwitch(null);
     setResultNotice(null);
     switchOp.reset();
@@ -690,226 +907,68 @@ export function AdminInfraPage() {
           ) : (
             <EmptyState>Нет данных о диагностике и сенсорах.</EmptyState>
           )}
-          <div className="ad-section-head">
-            <h2>
-              Узлы <span className="count count--soft">{nodes.length}</span>
-            </h2>
-            <span className="small muted">Клиентские ключи не показываются · адреса скрыты</span>
-          </div>
-          {nodes.length === 0 ? (
-            <EmptyState>Узлы не найдены.</EmptyState>
-          ) : (
-            <div className="ad-node-grid">
-              {nodes.map((node) => {
-                const hv = nodeHealthView(node);
-                const maxPercent = Math.max(
-                  0,
-                  ...node.capabilities.map((c) =>
-                    c.max_credentials ? Math.round(((c.current_credentials ?? 0) / c.max_credentials) * 100) : 0,
-                  ),
-                );
-                const warningCaps = node.capabilities
-                  .map((c) => ({
-                    c,
-                    percent: c.max_credentials ? Math.round(((c.current_credentials ?? 0) / c.max_credentials) * 100) : 0,
-                  }))
-                  .filter(({ c, percent }) => percent >= (c.capacity_warning_percent ?? 80));
-                const primaryCap = warningCaps[0] ?? null;
-                const capShown = primaryCap?.c ?? node.capabilities[0];
-                const capPercent = primaryCap?.percent ?? maxPercent;
-                return (
-                  <article
-                    key={node.node_id}
-                    className={`card ad-node${
-                      nodeEffectiveHealth(node) === 'degraded'
-                        ? ' ad-node--warning'
-                        : nodeEffectiveHealth(node) === 'unhealthy' || !node.health.gate_reachable
-                          ? ' ad-node--danger'
-                          : nodeEffectiveHealth(node) === 'unknown'
-                            ? ' ad-node--warning'
-                            : ''
-                    }`}
-                    data-testid={`node-${node.slug}`}
-                    data-server-art={serverArtSlug(node.display_name) ?? undefined}
-                    style={serverArtStyle(node.display_name)}
-                  >
-                    <div className="ad-node__head">
-                      <div className="ad-node__id">
-                        <span className="ad-node__cc" aria-hidden="true">
-                          <CountryFlag code={node.country} variant="lg" />
-                        </span>
-                        <div>
-                          <h3 className="ad-node__name">{node.display_name}</h3>
-                          <div className="ad-node__country">
-                            {countryName(node.country)} · {countryName(node.country) !== node.country ? `${node.country}` : ''} ·{' '}
-                            {node.capabilities
-                              .flatMap((c) => [
-                                c.cascade_entry ? 'Entry' : '',
-                                c.cascade_exit ? 'Exit' : '',
-                                c.direct ? 'Direct' : '',
-                              ])
-                              .filter(Boolean)
-                              .filter((v, i, a) => a.indexOf(v) === i)
-                              .join(' и ') || 'нет ролей'}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="row row--wrap" style={{ gap: 5 }}>
-                        <Badge tone={hv.tone} dot>
-                          {hv.label}
-                        </Badge>
-                        {node.diagnostics && node.diagnostics.block_type !== 'none' && node.diagnostics.block_type !== 'unknown' && (
-                          <Badge tone={blockTypeTone(node.diagnostics.block_type, node.diagnostics.verdict)} dot>
-                            {blockTypeLabel(node.diagnostics.block_type)}
-                          </Badge>
-                        )}
-                        {node.admin_only && <Badge tone="info">admin_only</Badge>}
-                        {node.billing_exclusive && <Badge tone="gold">эксклюзив</Badge>}
-                        {(node.monthly_cost_lmt ?? 0) > 0 && !node.billing_exclusive && <Badge tone="neutral">{node.monthly_cost_lmt} Ł/мес</Badge>}
-                        {!node.enabled && <Badge tone="neutral">disabled</Badge>}
-                      </div>
-                    </div>
-                    <div className="chip-row">
-                      {node.capabilities.map((c, i) => (
-                        <span key={c.protocol} className={`chip${i === 0 ? ' chip--gold' : ''}`}>
-                          {c.protocol.toUpperCase()}
-                        </span>
-                      ))}
-                      {primaryCap && <span className="chip chip--warning">{capPercent}% ≥ 80%</span>}
-                    </div>
-                    {node.capabilities.length === 0 ? (
-                      <p className="muted small">Capabilities не заданы.</p>
-                    ) : (
-                      <>
-                        {capShown && (
-                          <div className="ad-node__meter">
-                            <div className="ad-node__meter-head">
-                              <span>Ёмкость {capShown.protocol.toUpperCase()}</span>
-                              <strong>
-                                {capShown.current_credentials ?? 0} / {capShown.max_credentials ?? 444444} · {capPercent}%
-                              </strong>
-                            </div>
-                            <Meter
-                              value={capPercent}
-                              tone={capPercent >= (capShown.capacity_warning_percent ?? 80) ? 'warning' : undefined}
-                              label={`Заполненность ${node.display_name} ${capShown.protocol}`}
-                            />
-                          </div>
-                        )}
-                        <div className="ad-node__caps">
-                          {node.capabilities.map((c) => (
-                            <div key={c.protocol} style={{ display: 'grid', gap: 4, paddingTop: 6 }}>
-                              <div className="row row--between">
-                                <strong className="small">{PROTOCOL_LABELS[c.protocol]}</strong>
-                                <span className="mono xs muted">
-                                  {c.current_credentials ?? 0} / {c.max_credentials ?? 444444}
-                                </span>
-                              </div>
-                              <div className="ad-cap-row">
-                                <span className="ad-cap-row__label">
-                                  <Icon name={c.direct ? 'check' : 'close'} />
-                                  Direct
-                                </span>
-                                <span className={`ad-cap-row__value${c.direct ? '' : ' muted'}`}>
-                                  {c.direct ? 'включён' : 'нет'}
-                                </span>
-                              </div>
-                              <div className="ad-cap-row">
-                                <span className="ad-cap-row__label">
-                                  <Icon name={c.cascade_entry ? 'check' : 'close'} />
-                                  Cascade Entry
-                                </span>
-                                <span className={`ad-cap-row__value${c.cascade_entry ? '' : ' muted'}`}>
-                                  {c.cascade_entry ? 'включён' : 'нет'}
-                                </span>
-                              </div>
-                              <div className="ad-cap-row">
-                                <span className="ad-cap-row__label">
-                                  <Icon name={c.cascade_exit ? 'check' : 'close'} />
-                                  Cascade Exit
-                                </span>
-                                <span className={`ad-cap-row__value${c.cascade_exit ? '' : ' muted'}`}>
-                                  {c.cascade_exit ? 'включён' : 'нет'}
-                                </span>
-                              </div>
-                              <div className="ad-cap-row">
-                                <span className="ad-cap-row__label">
-                                  <Icon name={c.split_enabled ? 'check' : 'close'} />
-                                  Split
-                                </span>
-                                <span className={`ad-cap-row__value${c.split_enabled ? '' : ' muted'}`}>
-                                  {c.split_enabled ? 'включён' : 'нет'}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                    {node.diagnostics && (() => {
-                      const vantages = summarizeVantages(node.diagnostics.checks);
-                      const hint = diagnosticDegradedExplanation(node.diagnostics);
-                      return (
-                        <div className="ad-node__diagnostics" data-testid={`node-vantage-${node.slug}`}>
-                          <div className="ad-node__vantages">
-                            {vantages.map((v) => (
-                              <Badge key={v.kind} tone={v.outcome ? probeOutcomeTone(v.outcome) : 'neutral'} dot={!!v.outcome}>
-                                {v.label}: {v.outcome ? probeOutcomeLabel(v.outcome) : 'нет данных'}
-                              </Badge>
-                            ))}
-                          </div>
-                          {hint && <p className="ad-node__diag-hint">{hint}</p>}
-                        </div>
-                      );
-                    })()}
-                    <div className="ad-node__foot">
-                      <span className="ad-node__checked" title={node.diagnostics?.summary || undefined}>
-                        проверен {formatDateTime(node.diagnostics?.checked_at ?? node.health.last_checked, 'нет данных')}
-                        {node.diagnostics?.block_type && node.diagnostics.block_type !== 'none'
-                          ? ` · ${blockTypeLabel(node.diagnostics.block_type)}`
-                          : node.health.last_error_class
-                            ? ` · ${node.health.last_error_class}`
-                            : ''}
-                      </span>
-                      <span className="row" style={{ gap: 6 }}>
-                        <Btn size="sm" variant="secondary" onClick={() => openEdit(node)} disabled={action.busy}>
-                          Изменить
-                        </Btn>
-                        <Btn size="sm" variant="ghost" onClick={() => openCaps(node)} disabled={action.busy}>
-                          Capabilities
-                        </Btn>
-                      </span>
-                    </div>
-                  </article>
-                );
-              })}
+          <AnimatedDetails className="ad-nodes" open>
+            <summary className="ad-nodes__summary">
+              <h2>Узлы <span className="count count--soft">{nodes.length}</span></h2>
+              <Icon name="chevron-down" />
+            </summary>
+            <div>
+              {nodes.length === 0 ? (
+                <EmptyState>Узлы не найдены.</EmptyState>
+              ) : (
+                <div className="ad-node-grid">
+                  {nodes.map((node) => <NodeCard key={node.node_id} node={node} onOpen={() => setSelectedNodeId(node.node_id)} />)}
+                </div>
+              )}
             </div>
-          )}
+          </AnimatedDetails>
 
-          <div className="ad-section-head">
-            <h2>
-              Каскады по протоколам <span className="count count--soft">{protocolViews.length}</span>
-            </h2>
-            <span className="small muted">
-              Ручной switch недоступен при <code>gate_state = unknown</code>
-            </span>
-          </div>
-          {protocolViews.length === 0 ? (
-            <EmptyState>Нет данных о каскадах.</EmptyState>
-          ) : (
-            <div className="ad-cascade-grid">
-              {protocolViews.map((view) => (
-                <ProtocolCascadeCard
-                  key={view.protocol}
-                  view={view}
-                  busy={action.busy}
-                  awgModes={view.protocol === 'awg' ? { supported: awgModesSupported, ...awgModeCounts } : undefined}
-                  onSwitch={(targetId, reason) => setConfirmSwitch({ view, targetId, reason })}
-                />
-              ))}
+          <AnimatedDetails className="ad-nodes" open>
+            <summary className="ad-nodes__summary">
+              <h2>Каскады по протоколам <span className="count count--soft">{protocolViews.length}</span></h2>
+              <Icon name="chevron-down" />
+            </summary>
+            <div>
+              {protocolViews.length === 0 ? (
+                <EmptyState>Нет данных о каскадах.</EmptyState>
+              ) : (
+                <div className="ad-cascade-grid">
+                  {protocolViews.map((view) => (
+                    <CascadeOverviewCard key={view.protocol} view={view} onOpen={() => setSelectedProtocol(view.protocol)} />
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+          </AnimatedDetails>
         </>
+      )}
+
+      {selectedCascade && (
+        <ProtocolCascadeDetails
+          key={selectedCascade.protocol}
+          view={selectedCascade}
+          open={!confirmSwitch}
+          onClose={() => setSelectedProtocol(null)}
+          busy={action.busy}
+          awgModes={selectedCascade.protocol === 'awg' ? { supported: awgModesSupported, ...awgModeCounts } : undefined}
+          onSwitch={(targetId, reason) => setConfirmSwitch({ view: selectedCascade, targetId, reason })}
+        />
+      )}
+
+      {selectedNode && (
+        <NodeDetails
+          node={selectedNode}
+          busy={action.busy}
+          onClose={() => setSelectedNodeId(null)}
+          onEdit={() => {
+            setSelectedNodeId(null);
+            openEdit(selectedNode);
+          }}
+          onEditCapabilities={() => {
+            setSelectedNodeId(null);
+            openCaps(selectedNode);
+          }}
+        />
       )}
 
       {editTarget && (

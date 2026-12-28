@@ -5,13 +5,20 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorBanner, Spinner, EmptyState } from '../../components/ui';
 import { Badge, Btn, Icon } from '../../ds/ui';
 import { formatDateTime, shortId } from '../../lib/format';
+import { useRouter } from '../../lib/router';
 
 export function AdminAuditPage() {
   const { api } = useAuth();
+  const { search: locationSearch } = useRouter();
+  const urlQuery = new URLSearchParams(locationSearch).get('q') ?? '';
   const [items, setItems] = useState<AuditEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [actionFilter, setActionFilter] = useState('');
+  const [actionFilter, setActionFilter] = useState(urlQuery);
+
+  useEffect(() => {
+    if (urlQuery) setActionFilter(urlQuery);
+  }, [urlQuery]);
 
   const load = useCallback(async () => {
     setError(null);

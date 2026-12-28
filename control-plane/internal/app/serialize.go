@@ -290,6 +290,7 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 		"slug":              nw.Node.Slug,
 		"display_name":      nw.Node.DisplayName,
 		"country":           nw.Node.Country,
+		"ip":                nilIfEmpty(nw.Node.IP),
 		"gate_exit_id":      nw.Node.GateExitID,
 		"enabled":           nw.Node.Enabled,
 		"admin_only":        nw.Node.AdminOnly,

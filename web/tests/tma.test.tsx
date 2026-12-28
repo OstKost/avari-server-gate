@@ -229,7 +229,8 @@ describe('Telegram Mini App (/tma)', () => {
     await user.type(titleInput, 'Телефон');
     expect(preview.textContent).toMatch(/-d-ph\d{2}$/);
 
-    await user.selectOptions(within(dialog).getByLabelText('Протокол'), 'hy2');
+    await user.click(within(dialog).getByLabelText('Протокол'));
+    await user.click(screen.getByRole('option', { name: /Hysteria 2/i }));
     expect(preview.textContent).toContain('-hy2-d-');
     expect(preview.textContent).toMatch(/-d-ph\d{2}$/);
 

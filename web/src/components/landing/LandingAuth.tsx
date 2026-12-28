@@ -1,3 +1,4 @@
+import { AnimatedDetails } from '../../ds/disclosure';
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { Btn, DsField, ErrorBanner, NoticeBox } from '../../ds/ui';
@@ -351,7 +352,7 @@ export function LandingAuth({
                 placeholder="Например: доступ для личного ноутбука"
               />
             </DsField>
-            <details className="landing-auth__more">
+            <AnimatedDetails className="landing-auth__more">
               <summary>Telegram и контакты (необязательно)</summary>
               <div className="landing-auth__row landing-auth__more-body">
                 <DsField
@@ -382,7 +383,7 @@ export function LandingAuth({
                   />
                 </DsField>
               </div>
-            </details>
+            </AnimatedDetails>
             {regError !== null && <ErrorBanner error={regError} title="Регистрация не выполнена:" />}
             <Btn type="submit" block busy={regBusy}>
               Отправить заявку

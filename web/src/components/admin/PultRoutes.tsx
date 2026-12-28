@@ -278,11 +278,11 @@ export function buildPultModel(nodes: Node[], overview: CascadeOverviewResponse 
 /* Geometry & animation                                               */
 /* ------------------------------------------------------------------ */
 
-const ACTIVE_OFFSETS = [0, 0.18, 0.36, 0.54, 0.72, 0.9];
-const IDLE_OFFSETS = [0, 0.5];
+const ACTIVE_OFFSETS = [0, 0.25, 0.5, 0.75];
+const IDLE_OFFSETS = [0.5];
 const ACTIVE_DUR = 2.4;
 const IDLE_DUR = 4.2;
-const MAX_DOTS = 6;
+const MAX_DOTS = ACTIVE_OFFSETS.length;
 
 type Side = 'left' | 'right';
 type EdgeState = 'ok' | 'warn' | 'bad';
@@ -295,7 +295,6 @@ interface EdgeSpec {
   ff: number;
   ts: Side;
   tf: number;
-  lane: number;
   kind: 'direct' | 'cascade' | 'exit';
   state: EdgeState;
 }
@@ -330,42 +329,10 @@ function num(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-function roundedPolyline(pts: Array<{ x: number; y: number }>, radius: number): string {
-  if (pts.length < 2) return '';
-  let d = `M ${num(pts[0].x)} ${num(pts[0].y)}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const prev = pts[i - 1];
-    const cur = pts[i];
-    const next = pts[i + 1];
-    const v1x = cur.x - prev.x;
-    const v1y = cur.y - prev.y;
-    const v2x = next.x - cur.x;
-    const v2y = next.y - cur.y;
-    const l1 = Math.hypot(v1x, v1y);
-    const l2 = Math.hypot(v2x, v2y);
-    if (l1 < 0.5) continue;
-    if (l2 < 0.5) {
-      d += ` L ${num(cur.x)} ${num(cur.y)}`;
-      continue;
-    }
-    const rr = Math.min(radius, l1 / 2, l2 / 2);
-    const ax = cur.x - (v1x / l1) * rr;
-    const ay = cur.y - (v1y / l1) * rr;
-    const bx = cur.x + (v2x / l2) * rr;
-    const by = cur.y + (v2y / l2) * rr;
-    d += ` L ${num(ax)} ${num(ay)} Q ${num(cur.x)} ${num(cur.y)} ${num(bx)} ${num(by)}`;
-  }
-  const last = pts[pts.length - 1];
-  return `${d} L ${num(last.x)} ${num(last.y)}`;
-}
-
-function orthoD(p1: { x: number; y: number }, p2: { x: number; y: number }, lane: number): string {
-  if (Math.abs(p1.y - p2.y) < 0.8) return `M ${num(p1.x)} ${num(p1.y)} L ${num(p2.x)} ${num(p2.y)}`;
-  const spanX = Math.abs(p2.x - p1.x);
-  const maxOff = Math.max(0, spanX / 2 - 16);
-  const off = Math.max(-maxOff, Math.min(maxOff, lane * 7));
-  const midX = (p1.x + p2.x) / 2 + off;
-  return roundedPolyline([p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2], 10);
+function edgeCurve(p1: { x: number; y: number }, p2: { x: number; y: number }): string {
+  // Common control-point fractions keep ordered ports in the same order across the gap.
+  const span = p2.x - p1.x;
+  return `M ${num(p1.x)} ${num(p1.y)} C ${num(p1.x + span * 0.42)} ${num(p1.y)}, ${num(p2.x - span * 0.42)} ${num(p2.y)}, ${num(p2.x)} ${num(p2.y)}`;
 }
 
 function anchor(el: Element, scene: Element, side: Side, frac: number): { x: number; y: number } {
@@ -419,7 +386,7 @@ function buildEdgeSpecs(model: PultModel): EdgeSpec[] {
   const directNodes = model.direct;
   directNodes.forEach((n, i) => {
     const total = directNodes.length;
-    const frac = total > 1 ? 0.2 + 0.6 * (i / (total - 1)) : 0.5;
+    const frac = total > 1 ? 0.12 + 0.76 * (i / (total - 1)) : 0.5;
     const raw = {
       id: `hub-direct-${n.id}`,
       from: 'hub',
@@ -428,8 +395,6 @@ function buildEdgeSpecs(model: PultModel): EdgeSpec[] {
       ff: frac,
       ts: 'right' as Side,
       tf: 0.5,
-      // Слева: lane растёт вместе с i — дорожки не пересекаются.
-      lane: i - (total - 1) / 2,
       kind: 'direct' as const,
     };
     specs.push({ ...raw, state: edgeStateFor(raw, model) });
@@ -438,7 +403,7 @@ function buildEdgeSpecs(model: PultModel): EdgeSpec[] {
   const entries = model.entries;
   entries.forEach((e, i) => {
     const total = entries.length;
-    const frac = total > 1 ? 0.28 + 0.44 * (i / (total - 1)) : 0.5;
+    const frac = total > 1 ? 0.14 + 0.72 * (i / (total - 1)) : 0.5;
     const raw = {
       id: `hub-cascade-${e.id}`,
       from: 'hub',
@@ -447,8 +412,6 @@ function buildEdgeSpecs(model: PultModel): EdgeSpec[] {
       ff: frac,
       ts: 'left' as Side,
       tf: 0.5,
-      // Справа: lane убывает с i, чтобы веер не пересекался.
-      lane: (total - 1) / 2 - i,
       kind: 'cascade' as const,
     };
     specs.push({ ...raw, state: edgeStateFor(raw, model) });
@@ -462,7 +425,7 @@ function buildEdgeSpecs(model: PultModel): EdgeSpec[] {
   if (primaryKey) {
     branches.forEach((b, i) => {
       const total = branches.length;
-      const frac = total > 1 ? 0.22 + 0.56 * (i / (total - 1)) : 0.5;
+      const frac = total > 1 ? 0.14 + 0.72 * (i / (total - 1)) : 0.5;
       const raw = {
         id: b.id,
         from: primaryKey,
@@ -471,8 +434,6 @@ function buildEdgeSpecs(model: PultModel): EdgeSpec[] {
         ff: frac,
         ts: 'left' as Side,
         tf: 0.5,
-        // Слева -> направо: lane убывает с i, дорожки не пересекаются.
-        lane: (total - 1) / 2 - i,
         kind: 'exit' as const,
       };
       specs.push({ ...raw, state: edgeStateFor(raw, model) });
@@ -487,15 +448,16 @@ function createEdges(svg: SVGSVGElement, specs: EdgeSpec[]): EdgeRuntime[] {
   return specs.map((spec, index) => {
     const g = document.createElementNS(S, 'g');
     g.setAttribute('class', 'edge-group');
+    g.setAttribute('data-edge', spec.id);
     const path = document.createElementNS(S, 'path');
     path.setAttribute('class', `flow-path${spec.state !== 'ok' ? ` state-${spec.state}` : ''}`);
     g.appendChild(path);
     const pstart = document.createElementNS(S, 'circle');
-    pstart.setAttribute('r', '2.4');
+    pstart.setAttribute('r', '1.8');
     pstart.setAttribute('class', `port-dot${spec.state !== 'ok' ? ` state-${spec.state}` : ''}`);
     g.appendChild(pstart);
     const pend = document.createElementNS(S, 'circle');
-    pend.setAttribute('r', '2.4');
+    pend.setAttribute('r', '1.8');
     pend.setAttribute('class', `port-dot${spec.state !== 'ok' ? ` state-${spec.state}` : ''}`);
     g.appendChild(pend);
     const circles: SVGCircleElement[] = [];
@@ -597,7 +559,7 @@ function layoutEdges(flow: FlowState): void {
     if (!fromEl || !toEl) return;
     const p1 = anchor(fromEl, flow.scene, edge.spec.fs, edge.spec.ff);
     const p2 = anchor(toEl, flow.scene, edge.spec.ts, edge.spec.tf);
-    edge.path.setAttribute('d', orthoD(p1, p2, edge.spec.lane));
+    edge.path.setAttribute('d', edgeCurve(p1, p2));
     edge.pstart.setAttribute('cx', String(num(p1.x)));
     edge.pstart.setAttribute('cy', String(num(p1.y)));
     edge.pend.setAttribute('cx', String(num(p2.x)));
@@ -616,7 +578,6 @@ function setEdgeActive(edge: EdgeRuntime, active: boolean): void {
   if (active) {
     edge.path.style.stroke = edge.activeColor;
     edge.path.style.opacity = '0.95';
-    edge.path.style.strokeDasharray = 'none';
     edge.pstart.style.fill = edge.activeColor;
     edge.pend.style.fill = edge.activeColor;
     edge.mode = 'active';
@@ -624,7 +585,6 @@ function setEdgeActive(edge: EdgeRuntime, active: boolean): void {
   } else {
     edge.path.style.stroke = '';
     edge.path.style.opacity = '';
-    edge.path.style.strokeDasharray = '';
     edge.pstart.style.fill = '';
     edge.pend.style.fill = '';
     if (edge.mode === 'active' || edge.mode === 'draining') {
@@ -635,7 +595,7 @@ function setEdgeActive(edge: EdgeRuntime, active: boolean): void {
 }
 
 function applyDotStyle(edge: EdgeRuntime, dense: boolean, from: number, to: number): void {
-  const r = dense ? '3.6' : '2.1';
+  const r = dense ? '3.1' : '1.6';
   const fill = dense ? edge.activeColor : '#8fc7d8';
   const opacity = dense ? '1' : '0.62';
   for (let i = from; i < to; i++) {
@@ -706,7 +666,7 @@ function healthWord(h: PultHealth): string {
         : 'Неизвестно';
 }
 function nodeHealthClass(h: PultHealth): string {
-  return h === 'unhealthy' ? ' is-bad' : h === 'degraded' ? ' is-warn' : h === 'unknown' ? ' is-unk' : '';
+  return ` is-${healthClass(h)}`;
 }
 function protoShort(p: Protocol): string {
   return p === 'awg' ? 'AWG' : p === 'hy2' ? 'HY2' : 'Mieru';
@@ -784,6 +744,8 @@ function badgeClass(tone: string): string {
   return tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : tone === 'warn' ? 'warn' : 'unk';
 }
 
+type RouteFocus = 'cascade' | 'direct' | 'gate';
+
 export function PultRoutes({
   nodes,
   cascades,
@@ -799,8 +761,8 @@ export function PultRoutes({
   const tipRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<FlowState | null>(null);
 
-  const [hoverFocus, setHoverFocus] = useState<'cascade' | 'direct' | null>(null);
-  const [pinnedFocus, setPinnedFocus] = useState<'cascade' | 'direct' | null>(null);
+  const [hoverFocus, setHoverFocus] = useState<RouteFocus | null>(null);
+  const [pinnedFocus, setPinnedFocus] = useState<RouteFocus | null>(null);
   const activeFocus = hoverFocus ?? pinnedFocus;
 
   const [tip, setTip] = useState<{ key: string; nodeId: string } | null>(null);
@@ -855,8 +817,32 @@ export function PultRoutes({
     if (!flow || !scene) return;
     const nodeIds = new Set<string>();
     const edgeIds = new Set<string>();
+    const selectEdge = (spec: EdgeSpec) => {
+      nodeIds.add(spec.from);
+      nodeIds.add(spec.to);
+      edgeIds.add(spec.id);
+    };
     let picked: string | null = null;
-    if (activeFocus === 'direct') {
+    if (tip) {
+      picked = tip.nodeId;
+      nodeIds.add(picked);
+      const incoming = new Map(flow.edges.map(({ spec }) => [spec.to, spec]));
+      for (let edge = incoming.get(picked); edge; edge = incoming.get(edge.from)) {
+        selectEdge(edge);
+      }
+      if (picked === primaryKey && model.gateUnknownCount === 0) {
+        const activeExits = new Set(model.exits.filter((exit) => exit.activeProtos.length).map((exit) => `exit-${exit.id}`));
+        flow.edges.forEach(({ spec }) => {
+          if (spec.from === picked && activeExits.has(spec.to)) selectEdge(spec);
+        });
+      }
+    } else if (activeFocus === 'gate') {
+      picked = 'hub';
+      nodeIds.add('hub');
+      flow.edges.forEach(({ spec }) => {
+        if (spec.from === 'hub') selectEdge(spec);
+      });
+    } else if (activeFocus === 'direct') {
       nodeIds.add('hub');
       model.direct.forEach((n) => {
         if (usablePultHealth(n.health)) {
@@ -884,15 +870,19 @@ export function PultRoutes({
     scene.querySelectorAll<HTMLElement>('[data-node]').forEach((el) => {
       const id = el.dataset.node ?? '';
       el.classList.toggle('is-route', nodeIds.has(id));
-      el.classList.toggle('is-picked', id === picked && activeFocus === 'direct');
-      el.classList.toggle('is-picked-cascade', id === picked && activeFocus === 'cascade');
+      const direct = tip ? id.startsWith('direct-') : activeFocus === 'direct';
+      el.classList.toggle('is-picked', id === picked && direct);
+      el.classList.toggle('is-picked-cascade', id === picked && !direct);
     });
-    scene.classList.toggle('has-focus', !!activeFocus);
+    scene.querySelector('.hub-panel')?.classList.toggle('is-route', nodeIds.has('hub'));
+    scene.classList.toggle('has-focus', !!(tip || activeFocus));
     flow.edges.forEach((edge) => {
-      setEdgeActive(edge, edgeIds.has(edge.spec.id));
+      const active = edgeIds.has(edge.spec.id);
+      edge.path.parentElement?.classList.toggle('is-muted', !!(tip || activeFocus) && !active);
+      setEdgeActive(edge, active);
       if (!flow.canAnimate && typeof edge.path.getTotalLength === 'function') positionStatic(edge);
     });
-  }, [activeFocus, model, primaryKey]);
+  }, [activeFocus, model, primaryKey, tip]);
 
   // Position admin tooltip next to hovered node. Пишем координаты напрямую в DOM,
   // чтобы каждый ховер не вызывал лишний ререндер и не пересоздавал ResizeObserver.
@@ -1003,7 +993,15 @@ export function PultRoutes({
     setTip((prev) => (prev && prev.key === key ? null : prev));
   };
 
-  const focusProps = (kind: 'cascade' | 'direct') => ({
+  const serverFocusProps = (key: string) => ({
+    tabIndex: 0,
+    onMouseEnter: () => showTip(key, key),
+    onMouseLeave: () => hideTip(key),
+    onFocus: () => showTip(key, key),
+    onBlur: () => hideTip(key),
+  });
+
+  const focusProps = (kind: RouteFocus) => ({
     onMouseEnter: () => setHoverFocus(kind),
     onMouseLeave: () => setHoverFocus((prev) => (prev === kind ? null : prev)),
     onFocus: () => setHoverFocus(kind),
@@ -1041,10 +1039,11 @@ export function PultRoutes({
           .
         </>
       )
+    ) : activeFocus === 'gate' ? (
+      <><b>Gate</b> · {model.gateSub}</>
     ) : (
       <>
-        Наведите на <b>сводку маршрута</b> — подсветится путь и побегут точки. Наведите на <b>сервер</b> — доступность,
-        протоколы и идентификатор.
+        Наведите на <b>сводку маршрута</b> или <b>сервер</b>, чтобы подсветить связи.
       </>
     );
 
@@ -1096,7 +1095,13 @@ export function PultRoutes({
             </span>
           </button>
 
-          <div className="route route--static">
+          <button
+            type="button"
+            className={`route${activeFocus === 'gate' ? ' is-focus' : ''}`}
+            data-focus="gate"
+            aria-pressed={activeFocus === 'gate'}
+            {...focusProps('gate')}
+          >
             <span className="route-top">
               <span className="route-name">Gate</span>
               <span className={`badge st-${model.gateTone}`}>
@@ -1105,7 +1110,7 @@ export function PultRoutes({
               </span>
             </span>
             <span className="route-sub">{model.gateSub}</span>
-          </div>
+          </button>
         </div>
 
         <div className="scene-scroll">
@@ -1141,8 +1146,7 @@ export function PultRoutes({
                   className={`node direct-node${nodeHealthClass(n.health)}`}
                   data-node={`direct-${n.id}`}
                   data-tip-server={`direct-${n.id}`}
-                  onMouseEnter={() => showTip(`direct-${n.id}`, `direct-${n.id}`)}
-                  onMouseLeave={() => hideTip(`direct-${n.id}`)}
+                  {...serverFocusProps(`direct-${n.id}`)}
                 >
                   <span className="flag" aria-hidden="true">
                     <CountryFlag code={n.country} variant="sm" />
@@ -1155,7 +1159,7 @@ export function PultRoutes({
             </div>
 
             <div className="hub" data-node="hub">
-              <div className={`hub-panel${activeFocus ? ' is-route' : ''}`}>
+              <div className="hub-panel">
                 <span className="hub-logo">
                   <img className="mark" src={markUrl} alt="" />
                 </span>
@@ -1182,8 +1186,7 @@ export function PultRoutes({
                     className={`node cascade-node${nodeHealthClass(e.health)}`}
                     data-node={entryKey(e.id)}
                     data-tip-server={entryKey(e.id)}
-                    onMouseEnter={() => showTip(entryKey(e.id), entryKey(e.id))}
-                    onMouseLeave={() => hideTip(entryKey(e.id))}
+                    {...serverFocusProps(entryKey(e.id))}
                   >
                     <span className="flag" aria-hidden="true">
                       <CountryFlag code={e.country} variant="sm" />
@@ -1217,8 +1220,7 @@ export function PultRoutes({
                     className={`node exit-node${isActive ? ' is-active-exit' : ''}${nodeHealthClass(x.health)}`}
                     data-node={`exit-${x.id}`}
                     data-tip-server={`exit-${x.id}`}
-                    onMouseEnter={() => showTip(`exit-${x.id}`, `exit-${x.id}`)}
-                    onMouseLeave={() => hideTip(`exit-${x.id}`)}
+                    {...serverFocusProps(`exit-${x.id}`)}
                   >
                     <span className="flag" aria-hidden="true">
                       <CountryFlag code={x.country} variant="sm" />

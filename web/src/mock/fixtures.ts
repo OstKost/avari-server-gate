@@ -26,6 +26,7 @@ export interface MockCapability {
 
 export interface MockNode {
   node_id: string;
+  ip?: string;
   billing_exclusive?: boolean;
   monthly_cost_lmt?: number;
   slug: string;
@@ -281,6 +282,7 @@ export function createInitialState(nowIso: string): MockState {
       node_id: IDS.bree,
       slug: 'bree',
       display_name: 'Bree',
+      ip: '192.0.2.10',
       country: 'DE',
       enabled: true,
       admin_only: false,

@@ -408,6 +408,7 @@ type OperationFilter struct {
 	Status string
 	UserID string
 	Type   string
+	Query  string
 	Cursor string
 	Limit  int
 }
@@ -415,6 +416,7 @@ type OperationFilter struct {
 type AuditFilter struct {
 	ActorID string
 	Action  string
+	Query   string
 	From    *time.Time
 	To      *time.Time
 	Cursor  string
@@ -424,6 +426,7 @@ type AuditFilter struct {
 type UserFilter struct {
 	Role   string
 	Status string
+	Query  string
 	Cursor string
 	Limit  int
 }

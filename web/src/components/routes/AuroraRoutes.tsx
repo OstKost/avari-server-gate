@@ -204,6 +204,7 @@ interface EdgeSpec {
   ts: Side;
   tf: number;
   route: EdgeRoute;
+  railPosition?: number;
   kind: EdgeKind;
 }
 
@@ -247,19 +248,14 @@ function num(v: number): number {
 }
 
 function bezierD(p1: Point, p2: Point, fromSide: Side): string {
-  const vertical = fromSide === 'top' || fromSide === 'bottom';
-  if (vertical) {
-    if (Math.abs(p1.x - p2.x) < 0.8) return `M ${num(p1.x)} ${num(p1.y)} L ${num(p2.x)} ${num(p2.y)}`;
-    const dy = Math.max(18, Math.abs(p2.y - p1.y) * 0.5);
-    const sy = fromSide === 'bottom' ? 1 : -1;
-    const ty = p2.y > p1.y ? -1 : 1;
-    return `M ${num(p1.x)} ${num(p1.y)} C ${num(p1.x)} ${num(p1.y + sy * dy)}, ${num(p2.x)} ${num(p2.y + ty * dy)}, ${num(p2.x)} ${num(p2.y)}`;
+  const start = `M ${num(p1.x)} ${num(p1.y)}`;
+  const end = `${num(p2.x)} ${num(p2.y)}`;
+  if (fromSide === 'top' || fromSide === 'bottom') {
+    const bend = (p2.y - p1.y) * 0.42;
+    return `${start} C ${num(p1.x)} ${num(p1.y + bend)}, ${num(p2.x)} ${num(p2.y - bend)}, ${end}`;
   }
-  if (Math.abs(p1.y - p2.y) < 0.8) return `M ${num(p1.x)} ${num(p1.y)} L ${num(p2.x)} ${num(p2.y)}`;
-  const dx = Math.max(16, Math.abs(p2.x - p1.x) * 0.45);
-  const sx = fromSide === 'left' ? -1 : 1;
-  const tx = p2.x > p1.x ? -1 : 1;
-  return `M ${num(p1.x)} ${num(p1.y)} C ${num(p1.x + sx * dx)} ${num(p1.y)}, ${num(p2.x + tx * dx)} ${num(p2.y)}, ${num(p2.x)} ${num(p2.y)}`;
+  const bend = (p2.x - p1.x) * 0.42;
+  return `${start} C ${num(p1.x + bend)} ${num(p1.y)}, ${num(p2.x - bend)} ${num(p2.y)}, ${end}`;
 }
 
 function roundedPolyline(pts: Point[], radius: number): string {
@@ -315,19 +311,21 @@ function buildEdgeSpecs(model: AuroraModel, compact: boolean): EdgeSpec[] {
   direct.forEach((node, i) => {
     const n = direct.length;
     if (compact) {
+      const position = n > 1 ? i / (n - 1) : 0.5;
       specs.push({
         id: `app-direct-${node.id}`,
         from: 'app',
         to: `direct-${node.id}`,
         fs: 'left',
-        ff: 0.85,
+        ff: 0.84 - 0.64 * position,
+        railPosition: position,
         ts: 'left',
         tf: 0.5,
         route: 'mobile-direct',
         kind: 'direct',
       });
     } else {
-      const frac = n > 1 ? 0.18 + 0.64 * (i / (n - 1)) : 0.5;
+      const frac = n > 1 ? 0.12 + 0.76 * (i / (n - 1)) : 0.5;
       specs.push({
         id: `app-direct-${node.id}`,
         from: 'app',
@@ -352,19 +350,21 @@ function buildEdgeSpecs(model: AuroraModel, compact: boolean): EdgeSpec[] {
   branches.forEach((branch, i) => {
     const n = branches.length;
     if (compact) {
+      const position = n > 1 ? i / (n - 1) : 0.5;
       specs.push({
         id: branch.id,
         from: 'cascade',
         to: branch.key,
         fs: 'right',
-        ff: 0.5,
+        ff: 0.84 - 0.64 * position,
+        railPosition: position,
         ts: 'right',
         tf: 0.5,
         route: 'mobile-branch',
         kind: 'exit',
       });
     } else {
-      const frac = n > 1 ? 0.22 + 0.56 * (i / (n - 1)) : 0.5;
+      const frac = n > 1 ? 0.14 + 0.72 * (i / (n - 1)) : 0.5;
       specs.push({
         id: branch.id,
         from: 'cascade',
@@ -386,11 +386,11 @@ function buildEdgeSpecs(model: AuroraModel, compact: boolean): EdgeSpec[] {
 /* Dots animation (undertone-clone logic)                             */
 /* ------------------------------------------------------------------ */
 
-const ACTIVE_OFFSETS = [0, 0.18, 0.36, 0.54, 0.72, 0.9];
-const IDLE_OFFSETS = [0, 0.5];
+const ACTIVE_OFFSETS = [0, 0.25, 0.5, 0.75];
+const IDLE_OFFSETS = [0.5];
 const ACTIVE_DUR = 2.4;
 const IDLE_DUR = 4.2;
-const MAX_DOTS = 6;
+const MAX_DOTS = ACTIVE_OFFSETS.length;
 
 function seedDots(offsets: number[], dur: number, index: number): Array<{ p: number }> {
   return offsets.map((offset) => ({ p: (offset + (index * 0.35) / dur) % 1 }));
@@ -406,6 +406,7 @@ function createEdges(svg: SVGSVGElement, specs: EdgeSpec[]): EdgeRuntime[] {
   return specs.map((spec, index) => {
     const g = document.createElementNS(S, 'g');
     g.setAttribute('class', 'ak-edge-group');
+    g.setAttribute('data-edge', spec.id);
     const path = document.createElementNS(S, 'path');
     path.setAttribute('class', 'ak-flow-path');
     g.appendChild(path);
@@ -485,10 +486,11 @@ function layoutEdges(flow: FlowState): void {
     const p2 = anchor(toEl, flow.scene, edge.spec.ts, edge.spec.tf);
     let d: string;
     if (edge.spec.route === 'mobile-direct') {
-      const rail = 10;
+      // Near destinations use the inner lanes; farther destinations bend outside them.
+      const rail = 18 - 12 * (edge.spec.railPosition ?? 0.5);
       d = roundedPolyline([p1, { x: rail, y: p1.y }, { x: rail, y: p2.y }, p2], 8);
     } else if (edge.spec.route === 'mobile-branch') {
-      const rail = w - 10;
+      const rail = w - 18 + 12 * (edge.spec.railPosition ?? 0.5);
       d = roundedPolyline([p1, { x: rail, y: p1.y }, { x: rail, y: p2.y }, p2], 8);
     } else {
       d = bezierD(p1, p2, edge.spec.fs);
@@ -795,6 +797,7 @@ export function AuroraRoutes({
 
   const [containerCompact, setContainerCompact] = useState(false);
   const compact = forceCompact || containerCompact;
+  const showBackdrop = surface !== 'app';
 
   const [hover, setHover] = useState<AuroraUser | null>(null);
   const [pinned, setPinned] = useState<AuroraUser | null>(null);
@@ -921,7 +924,7 @@ export function AuroraRoutes({
   // Parallax background.
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene || prefersReducedMotion()) return;
+    if (!showBackdrop || !scene || prefersReducedMotion()) return;
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
       const r = scene.getBoundingClientRect();
@@ -941,7 +944,7 @@ export function AuroraRoutes({
       scene.removeEventListener('pointermove', onMove);
       scene.removeEventListener('pointerleave', onLeave);
     };
-  }, []);
+  }, [showBackdrop]);
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -1150,21 +1153,23 @@ export function AuroraRoutes({
           data-loading={!model.loaded ? 'true' : 'false'}
           onClick={onSceneClick}
         >
-          <div className="ak-plx" aria-hidden="true">
-            <div className="ak-plx-glow ak-plx-glow--1" />
-            <div className="ak-plx-glow ak-plx-glow--2" />
-            <svg className="ak-plx-layer ak-plx-layer--far" viewBox="0 0 1000 460" preserveAspectRatio="none">
-              {makeStars(32, 1, 0.8, 0.8)}
-            </svg>
-            <svg className="ak-plx-layer ak-plx-layer--mid" viewBox="0 0 1000 460" preserveAspectRatio="none">
-              {makeStars(18, 2, 1.2, 0.95)}
-            </svg>
-            <svg className="ak-plx-layer ak-plx-layer--near" viewBox="0 0 1000 460" preserveAspectRatio="none">
-              {makeStars(9, 3, 1.9, 1)}
-            </svg>
-            <span className="ak-plx-arc ak-plx-arc--1" />
-            <span className="ak-plx-arc ak-plx-arc--2" />
-          </div>
+          {showBackdrop && (
+            <div className="ak-plx" aria-hidden="true">
+              <div className="ak-plx-glow ak-plx-glow--1" />
+              <div className="ak-plx-glow ak-plx-glow--2" />
+              <svg className="ak-plx-layer ak-plx-layer--far" viewBox="0 0 1000 460" preserveAspectRatio="none">
+                {makeStars(32, 1, 0.8, 0.8)}
+              </svg>
+              <svg className="ak-plx-layer ak-plx-layer--mid" viewBox="0 0 1000 460" preserveAspectRatio="none">
+                {makeStars(18, 2, 1.2, 0.95)}
+              </svg>
+              <svg className="ak-plx-layer ak-plx-layer--near" viewBox="0 0 1000 460" preserveAspectRatio="none">
+                {makeStars(9, 3, 1.9, 1)}
+              </svg>
+              <span className="ak-plx-arc ak-plx-arc--1" />
+              <span className="ak-plx-arc ak-plx-arc--2" />
+            </div>
+          )}
           <svg className="ak-edge-layer" ref={svgRef} aria-hidden="true" />
 
           <div className="ak-users">

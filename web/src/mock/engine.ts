@@ -393,6 +393,7 @@ export class MockControlPlane {
 
       // Account
       if (method === 'GET' && path === '/v1/me') return this.handleGetMe(req, ctx);
+      if (method === 'GET' && path === '/v1/me/notifications') return this.handleGetMyNotifications(req, ctx);
       if (method === 'GET' && path === '/v1/me/registration') return this.handleGetMyRegistration(req, ctx);
       if (method === 'POST' && path === '/v1/me/visits') return this.handleRecordVisit(req, ctx);
       if (method === 'GET' && path === '/v1/me/passkeys') return this.handleListPasskeys(req, ctx);
@@ -449,6 +450,7 @@ export class MockControlPlane {
       if (method === 'GET' && m) return this.handleGetOperation(req, ctx, decodeURIComponent(m[1]!));
 
       // Admin: registrations
+      if (method === 'GET' && path === '/v1/admin/notifications') return this.handleAdminNotifications(req, ctx);
       if (method === 'GET' && path === '/v1/admin/registrations') return this.handleAdminListRegistrations(req, ctx);
       m = path.match(/^\/v1\/admin\/registrations\/([^/]+)\/approve$/);
       if (method === 'POST' && m) return this.handleAdminApproveRegistration(req, ctx, decodeURIComponent(m[1]!));
@@ -469,7 +471,7 @@ export class MockControlPlane {
 
       // Admin: profiles / nodes / cascades / ops / audit
       if (method === 'GET' && path === '/v1/admin/profiles') return this.handleAdminListProfiles(req, ctx);
-      if (method === 'GET' && path === '/v1/admin/nodes') return this.handleAdminListNodes(req);
+      if (method === 'GET' && path === '/v1/admin/nodes') return this.handleAdminListNodes(req, ctx);
       if (method === 'GET' && path === '/v1/admin/diagnostics') return this.handleAdminGetDiagnosticsStatus(req);
       m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/diagnostics\/recheck$/);
       if (method === 'POST' && m) return this.handleAdminRecheckNodeDiagnostics(req, ctx, decodeURIComponent(m[1]!));
@@ -1288,6 +1290,7 @@ export class MockControlPlane {
       slug: node.slug,
       display_name: node.display_name,
       country: node.country,
+      ip: node.ip ?? null,
       enabled: node.enabled,
       admin_only: node.admin_only,
       billing_exclusive: !!node.billing_exclusive,
@@ -3208,8 +3211,10 @@ export class MockControlPlane {
     const guard = this.adminGuard(req);
     if (!guard.ok) return guard.response;
     const status = ctx.query.get('status');
+    const q = (ctx.query.get('q') ?? '').trim().toLowerCase();
     const items = this.state.registrations
       .filter((r) => !status || r.status === status)
+      .filter((r) => !q || [r.login, r.note ?? '', r.telegram_username ?? '', r.telegram_user_id ?? '', r.registration_id, r.reason ?? '', r.status].join(' ').toLowerCase().includes(q))
       .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))
       .map((r) => ({ ...this.publicRegistration(r), bootstrap: this.publicBootstrap(r) }));
     return this.json(200, { items, next_cursor: null });
@@ -3423,8 +3428,10 @@ export class MockControlPlane {
     if (!guard.ok) return guard.response;
     const role = ctx.query.get('role');
     const status = ctx.query.get('status');
+    const q = (ctx.query.get('q') ?? '').trim().toLowerCase();
     const items = this.state.users
       .filter((u) => (!role || u.role === role) && (!status || u.status === status))
+      .filter((u) => !q || [u.login, u.user_id, u.telegram_username ?? '', u.telegram_user_id ?? ''].join(' ').toLowerCase().includes(q))
       .map((u) => this.adminUser(u));
     return this.json(200, { items, next_cursor: null });
   }
@@ -3575,10 +3582,14 @@ export class MockControlPlane {
   // Admin: nodes & cascades
   // ---------------------------------------------------------------------------
 
-  private handleAdminListNodes(req: MockRequest): MockResponse {
+  private handleAdminListNodes(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {
     const guard = this.adminGuard(req);
     if (!guard.ok) return guard.response;
-    return this.json(200, { items: this.state.nodes.map((n) => this.publicNode(n)), next_cursor: null });
+    const q = (ctx.query.get('q') ?? '').trim().toLowerCase();
+    const items = this.state.nodes
+      .map((n) => this.publicNode(n))
+      .filter((n) => !q || [n.node_id, n.slug, n.display_name, n.country, n.ip ?? '', n.gate_exit_id ?? ''].join(' ').toLowerCase().includes(q));
+    return this.json(200, { items, next_cursor: null });
   }
 
   private handleAdminGetDiagnosticsStatus(req: MockRequest): MockResponse {
@@ -3982,8 +3993,10 @@ export class MockControlPlane {
     const status = ctx.query.get('status');
     const userId = ctx.query.get('user_id');
     const type = ctx.query.get('type');
+    const q = (ctx.query.get('q') ?? '').trim().toLowerCase();
     const items = this.state.operations
       .filter((op) => (!status || op.status === status) && (!userId || op.user_id === userId) && (!type || op.type === type))
+      .filter((op) => !q || [op.operation_id, op.type, op.status, op.user_id ?? '', op.profile_id ?? '', op.node_id ?? '', op.protocol ?? '', op.error?.code ?? '', op.error?.message ?? ''].join(' ').toLowerCase().includes(q))
       .slice()
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((op) => this.publicOperation(op));
@@ -4102,11 +4115,115 @@ export class MockControlPlane {
     if (!guard.ok) return guard.response;
     const actorId = ctx.query.get('actor_id');
     const action = ctx.query.get('action');
+    const q = (ctx.query.get('q') ?? '').trim().toLowerCase();
     const items = this.state.audit
       .filter((e) => (!actorId || e.actor.user_id === actorId) && (!action || e.action === action))
+      .filter((e) => !q || [e.audit_id, e.action, e.actor.user_id, e.actor.login ?? '', e.target.type, e.target.id, e.operation_id ?? '', e.request_id, e.result].join(' ').toLowerCase().includes(q))
       .slice()
       .sort((a, b) => b.at.localeCompare(a.at));
     return this.json(200, { items, next_cursor: null });
+  }
+
+  private handleGetMyNotifications(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    const denied = this.requireApproved(auth.user);
+    if (denied) return denied;
+    const user = auth.user;
+    const b = this.billingState();
+    const role = user.billing_role ?? 'standard';
+    const activePlan = role === 'standard' || role === 'premium';
+    const balance = b.balances[user.user_id] ?? 0;
+    const lowBalance = activePlan && (balance <= 0 || Math.floor(balance / 10) <= 7);
+    const items: Array<{ id: string; kind: string; tone: 'info' | 'warning' | 'danger'; title: string; body: string; href: string }> = [];
+    if (lowBalance) {
+      items.push({
+        id: 'billing_low_balance', kind: 'billing', tone: 'warning',
+        title: 'Пора пополнить баланс',
+        body: balance <= 0 ? 'Баланс исчерпан или отрицательный — пополните кошелёк.' : 'Пополните баланс, чтобы ежедневное списание продолжало работать.',
+        href: '/app#billing',
+      });
+    }
+    if (b.notices.some((n) => n.user_id === user.user_id && n.status === 'new')) {
+      items.push({
+        id: 'billing_notice_pending', kind: 'billing', tone: 'info',
+        title: 'Сообщение о пополнении отправлено',
+        body: 'Администратор проверит перевод и пополнит баланс.',
+        href: '/app#billing',
+      });
+    }
+    this.expireMcpActions({ userId: user.user_id });
+    const pendingActions = Array.from(this.mcpActions.values()).filter((a) => a.user_id === user.user_id && a.status === 'pending').length;
+    if (pendingActions > 0) {
+      items.push({
+        id: 'mcp_actions_pending', kind: 'mcp', tone: 'warning',
+        title: 'Заявки AI-агентов ждут решения',
+        body: `${pendingActions} заявок ждут вашего подтверждения.`,
+        href: '/app/agents',
+      });
+    }
+    const unavailableProfiles = this.state.profiles.filter((p) => p.user_id === user.user_id && this.effectiveStatus(p) === 'unavailable').length;
+    if (unavailableProfiles > 0) {
+      items.push({
+        id: 'profiles_unavailable', kind: 'profile', tone: 'danger',
+        title: 'Есть недоступные ключи',
+        body: `${unavailableProfiles} ключей сейчас недоступны.`,
+        href: '/app#keys',
+      });
+    }
+    return this.json(200, { items, total: items.length }, { 'Cache-Control': 'no-store' });
+  }
+
+  private handleAdminNotifications(req: MockRequest, _ctx: { requestId: string }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const pendingRegs = this.state.registrations.filter((r) => r.status === 'pending').length;
+    const pendingOps = this.state.operations.filter((op) => op.status === 'pending' || op.status === 'dispatched').length;
+    const newNotices = this.billingState().notices.filter((n) => n.status === 'new').length;
+    const problemNodes = this.state.nodes.filter((n) => {
+      if (!n.enabled) return false;
+      const health = this.nodeEffectiveHealth(n);
+      return health === 'unhealthy' || health === 'degraded';
+    }).length;
+    const items: Array<{ id: string; kind: string; tone: 'info' | 'warning' | 'danger'; title: string; body: string; href: string }> = [];
+    if (pendingRegs > 0) {
+      items.push({
+        id: 'admin_registrations_pending', kind: 'registration', tone: 'warning',
+        title: 'Заявки ждут решения', body: `${pendingRegs} заявок ждут подтверждения.`,
+        href: '/admin/registrations',
+      });
+    }
+    if (pendingOps > 0) {
+      items.push({
+        id: 'admin_operations_pending', kind: 'operation', tone: 'info',
+        title: 'Операции в работе', body: `${pendingOps} операций ожидают применения.`,
+        href: '/admin/operations',
+      });
+    }
+    if (newNotices > 0) {
+      items.push({
+        id: 'admin_billing_notices', kind: 'billing', tone: 'warning',
+        title: 'Новые сообщения о пополнении', body: `${newNotices} сообщений ждут проверки.`,
+        href: '/admin/billing',
+      });
+    }
+    if (problemNodes > 0) {
+      items.push({
+        id: 'admin_nodes_problem', kind: 'node', tone: 'danger',
+        title: 'Проблемные узлы', body: `${problemNodes} узлов недоступны или деградированы.`,
+        href: '/admin/nodes',
+      });
+    }
+    return this.json(200, {
+      items,
+      total: items.length,
+      counters: {
+        pending_registrations: pendingRegs,
+        pending_operations: pendingOps,
+        new_billing_notices: newNotices,
+        problem_nodes: problemNodes,
+      },
+    }, { 'Cache-Control': 'no-store' });
   }
 }
 

@@ -26,7 +26,7 @@ func (a *App) handleAdminListRegistrations(w http.ResponseWriter, r *http.Reques
 		a.writeError(w, r, badRequest("invalid status"))
 		return
 	}
-	items, next, err := a.Store.ListRegistrations(r.Context(), status, q.Get("cursor"), parseLimit(q.Get("limit"), 20))
+	items, next, err := a.Store.ListRegistrations(r.Context(), status, q.Get("q"), q.Get("cursor"), parseLimit(q.Get("limit"), 20))
 	if err != nil {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
@@ -394,7 +394,7 @@ func (a *App) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, badRequest("invalid filter"))
 		return
 	}
-	items, next, err := a.Store.ListUsers(r.Context(), store.UserFilter{Role: role, Status: status, Cursor: q.Get("cursor"), Limit: parseLimit(q.Get("limit"), 20)})
+	items, next, err := a.Store.ListUsers(r.Context(), store.UserFilter{Role: role, Status: status, Query: q.Get("q"), Cursor: q.Get("cursor"), Limit: parseLimit(q.Get("limit"), 20)})
 	if err != nil {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
@@ -657,10 +657,20 @@ func (a *App) handleAdminListNodes(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errf(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
+	needle := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	items := make([]map[string]any, 0, len(nodes))
 	for _, nw := range nodes {
+		if needle != "" {
+			haystack := strings.ToLower(strings.Join([]string{
+				nw.Node.ID, nw.Node.Slug, nw.Node.DisplayName, nw.Node.Country, nw.Node.IP, nw.Node.GateExitID,
+			}, " "))
+			if !strings.Contains(haystack, needle) {
+				continue
+			}
+		}
 		items = append(items, a.nodeJSON(r.Context(), nw))
 	}
+	setNoStore(w)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": nil})
 }
 
@@ -677,6 +687,7 @@ func (a *App) handleAdminGetNode(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, r, errNotFound("NODE_NOT_FOUND"))
 		return
 	}
+	setNoStore(w)
 	writeJSON(w, http.StatusOK, a.nodeJSON(r.Context(), *nw))
 }
 
@@ -903,7 +914,7 @@ func (a *App) handleAdminListOperations(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	q := r.URL.Query()
-	f := store.OperationFilter{Status: q.Get("status"), UserID: q.Get("user_id"), Type: q.Get("type"), Cursor: q.Get("cursor"), Limit: parseLimit(q.Get("limit"), 20)}
+	f := store.OperationFilter{Status: q.Get("status"), UserID: q.Get("user_id"), Type: q.Get("type"), Query: q.Get("q"), Cursor: q.Get("cursor"), Limit: parseLimit(q.Get("limit"), 20)}
 	if f.Status != "" && !validOperationStatus(f.Status) || f.Type != "" && !validOperationType(f.Type) {
 		a.writeError(w, r, badRequest("invalid filter"))
 		return
@@ -945,7 +956,7 @@ func (a *App) handleAdminListAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f := store.AuditFilter{ActorID: q.Get("actor_id"), Action: q.Get("action"), Cursor: q.Get("cursor"), Limit: parseLimit(q.Get("limit"), 20)}
+	f := store.AuditFilter{ActorID: q.Get("actor_id"), Action: q.Get("action"), Query: q.Get("q"), Cursor: q.Get("cursor"), Limit: parseLimit(q.Get("limit"), 20)}
 	if s := q.Get("from"); s != "" {
 		t, err := time.Parse(time.RFC3339, s)
 		if err != nil {

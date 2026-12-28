@@ -6,6 +6,7 @@ import { Badge, Btn, Chip, Icon, NoticeBox } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { formatDateTime } from '../../lib/format';
+import { useRouter } from '../../lib/router';
 import type { BootstrapProvisioning, RegistrationRequest } from '../../api/types';
 
 const BOOTSTRAP_LABELS: Record<string, string> = {
@@ -32,10 +33,19 @@ function statusView(reg: RegistrationRequest): { label: string; tone: 'warning' 
 
 export function AdminRegistrationsPage() {
   const { api } = useAuth();
+  const { search: locationSearch } = useRouter();
+  const urlQuery = new URLSearchParams(locationSearch).get('q') ?? '';
   const action = useAdminAction();
-  const [filter, setFilter] = useState<RegFilter>('pending');
+  const [filter, setFilter] = useState<RegFilter>(urlQuery ? 'all' : 'pending');
   const filterIndicator = useSlidingIndicator<HTMLDivElement>(filter);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(urlQuery);
+
+  useEffect(() => {
+    if (urlQuery) {
+      setSearch(urlQuery);
+      setFilter('all');
+    }
+  }, [urlQuery]);
   const [all, setAll] = useState<RegistrationRequest[]>([]);
   const [bootstrapById, setBootstrapById] = useState<Record<string, BootstrapProvisioning>>({});
   const [loading, setLoading] = useState(true);

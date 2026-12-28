@@ -1,3 +1,4 @@
+import { Dropdown } from '../../ds/Dropdown';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { MCPAdminOverview, MCPAdminToken } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -137,19 +138,19 @@ export function AdminMcpPage() {
 
       <div className="toolbar">
         <div className="row row--wrap">
-          <label className="inline-field">
+          <div className="inline-field">
             <span>Статус токена:</span>
-            <select
+            <Dropdown
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+              onValueChange={(value) => setStatusFilter(value as StatusFilter)}
               aria-label="Фильтр по статусу токена"
             >
               <option value="">Все</option>
               <option value="active">активные</option>
               <option value="revoked">отозванные</option>
               <option value="expired">истёкшие</option>
-            </select>
-          </label>
+            </Dropdown>
+          </div>
           <span className="muted small">
             Показано {visibleItems.length} из {items.length}
           </span>

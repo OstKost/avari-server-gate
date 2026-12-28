@@ -211,6 +211,11 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.lk-api--error {
+  border-color: var(--color-status-danger-border);
+  background: var(--color-status-danger-soft);
+  color: var(--color-status-danger);
+}
 .lk-api__dot {
   width: 7px;
   height: 7px;
@@ -218,6 +223,57 @@
   background: var(--color-status-success);
   animation: beacon-green 2.4s ease-in-out infinite;
 }
+.lk-refresh { width: 40px; height: 40px; min-height: 40px; border-radius: 12px; }
+.lk-notif { position: relative; }
+.lk-notif-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(70vh, 460px);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 16px;
+  background: var(--color-surface-raised);
+  box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.65);
+}
+.lk-notif-panel__head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 8px; }
+.lk-notif-panel__head strong { font-size: 13px; }
+.lk-notif-panel__refresh {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.lk-notif-panel__refresh:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.lk-notif-panel__state { padding: 12px 6px; color: var(--color-text-muted); font-size: 12.5px; }
+.lk-notif-panel__list { display: grid; gap: 6px; }
+.lk-notif-item {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid var(--color-border-subtle);
+  border-left-width: 3px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--color-surface-default) 72%, transparent);
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.lk-notif-item:hover { background: var(--color-surface-hover); }
+.lk-notif-item strong { font-size: 12.5px; }
+.lk-notif-item span { color: var(--color-text-muted); font-size: 11.5px; line-height: 1.4; }
+.lk-notif-item--info { border-left-color: var(--color-status-info); }
+.lk-notif-item--warning { border-left-color: var(--color-status-warning); }
+.lk-notif-item--danger { border-left-color: var(--color-status-danger); }
 .lk-bell { position: relative; width: 40px; height: 40px; min-height: 40px; border-radius: 12px; }
 .lk-bell .count {
   position: absolute;
@@ -1067,11 +1123,13 @@
     height: 100dvh;
     z-index: 45;
     transform: translateX(-104%);
+    visibility: hidden;
+    transition: transform var(--duration-slow) var(--ease-standard), visibility 0s linear var(--duration-slow);
     background: var(--color-bg-subtle);
     box-shadow: 24px 0 70px -30px rgba(0, 0, 0, 0.75);
     border-right: 1px solid var(--color-border-default);
   }
-  .lk-sidebar.is-open { transform: translateX(0); }
+  .lk-sidebar.is-open { transform: translateX(0); visibility: visible; transition-delay: 0s; }
   .lk-sidebar-scrim.is-open { opacity: 1; visibility: visible; transition-delay: 0s; }
   .lk-topbar__menu { display: inline-flex; }
   .lk-brand-mobile { display: inline-flex; }
@@ -1140,6 +1198,7 @@
 }
 @media (max-width: 420px) {
   .lk-bell { display: none; }
+  .lk-topbar__right:has(.admin-area-link) .lk-api { display: none; }
   .lk-hero__meta { gap: 6px; }
   .lk-hero__meta-item { padding: 8px 9px; gap: 7px; }
   .lk-hero__meta-item small { font-size: 8.5px; }
@@ -1148,3 +1207,31 @@
   .lk-capacity { width: 100%; }
   .lk-details-meta, .lk-meta-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Routes page ---------- */
+.lk-routes .lk-page-head h1 { margin-top: 0; }
+.lk-routes__status-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.lk-routes .card.lk-routes__status {
+  padding: 18px;
+  gap: 12px;
+}
+.lk-routes__status .rail-title { margin: 0; }
+.lk-routes__subhead { font-size: 14px; }
+.lk-routes__status .lk-proto-list { gap: 10px; }
+.lk-routes__status .lk-proto-row { flex-wrap: wrap; }
+.lk-routes__legend { border-top: 1px solid var(--color-border-subtle); }
+.lk-routes__legend summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.lk-routes__legend summary::-webkit-details-marker { display: none; }
+.lk-routes__legend summary .icon { width: 16px; height: 16px; }
+.lk-routes__legend[open] summary .icon { transform: rotate(180deg); }
+.lk-routes__legend .lk-rail-legend { padding-top: 12px; }

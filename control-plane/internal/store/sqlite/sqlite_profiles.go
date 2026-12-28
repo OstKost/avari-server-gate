@@ -380,6 +380,11 @@ func (s *DB) ListOperations(ctx context.Context, f store.OperationFilter) ([]sto
 		where = append(where, "type=?")
 		args = append(args, f.Type)
 	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		pattern := likePattern(q)
+		where = append(where, `(LOWER(id) LIKE ? ESCAPE '\' OR LOWER(type) LIKE ? ESCAPE '\' OR LOWER(COALESCE(actor_id,'')) LIKE ? ESCAPE '\' OR LOWER(COALESCE(profile_id,'')) LIKE ? ESCAPE '\' OR LOWER(COALESCE(node_id,'')) LIKE ? ESCAPE '\' OR LOWER(COALESCE(protocol,'')) LIKE ? ESCAPE '\' OR LOWER(COALESCE(error_code,'')) LIKE ? ESCAPE '\' OR LOWER(COALESCE(error_message,'')) LIKE ? ESCAPE '\')`)
+		args = append(args, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern)
+	}
 	if f.Cursor != "" {
 		where = append(where, "id < ?")
 		args = append(args, f.Cursor)
@@ -407,6 +412,12 @@ func (s *DB) ListOperations(ctx context.Context, f store.OperationFilter) ([]sto
 		next = out[len(out)-1].ID
 	}
 	return out, next, nil
+}
+
+func (s *DB) CountPendingOperations(ctx context.Context) (int, error) {
+	var n int
+	err := s.q().QueryRowContext(ctx, `SELECT COUNT(1) FROM operations WHERE state IN ('pending','dispatched')`).Scan(&n)
+	return n, err
 }
 
 func (s *DB) HasPendingOperation(ctx context.Context, profileID string) (bool, error) {
@@ -527,6 +538,11 @@ func (s *DB) ListAudit(ctx context.Context, f store.AuditFilter) ([]store.AuditE
 	if f.Action != "" {
 		where = append(where, "action LIKE ?")
 		args = append(args, f.Action+"%")
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		pattern := likePattern(q)
+		where = append(where, `(LOWER(action) LIKE ? ESCAPE '\' OR LOWER(COALESCE(actor_login,'')) LIKE ? ESCAPE '\' OR LOWER(target_type) LIKE ? ESCAPE '\' OR LOWER(target_id) LIKE ? ESCAPE '\' OR LOWER(COALESCE(operation_id,'')) LIKE ? ESCAPE '\' OR LOWER(request_id) LIKE ? ESCAPE '\' OR LOWER(id) LIKE ? ESCAPE '\')`)
+		args = append(args, pattern, pattern, pattern, pattern, pattern, pattern, pattern)
 	}
 	if f.From != nil {
 		where = append(where, "at >= ?")

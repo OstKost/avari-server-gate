@@ -1,3 +1,4 @@
+import { AnimatedDetails } from '../../ds/disclosure';
 import { AvailabilityChart } from '../../components/AvailabilityChart';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
@@ -301,10 +302,10 @@ export function AdminMonitoringPage() {
           </div>
 
           <AvailabilityChart />
-          <div className="ad-main-grid">
+          <div className="ad-main-grid" style={{ marginTop: 18 }}>
             <div className="ad-col">
               <section aria-label="Зоны мониторинга">
-                <details className="ad-zone ad-zone--critical" open>
+                <AnimatedDetails className="ad-zone ad-zone--critical" open>
                   <summary className="ad-zone__head">
                     <span className="ad-zone__title">
                       <span className="ad-zone__count">{totalIssues}</span>
@@ -423,9 +424,9 @@ export function AdminMonitoringPage() {
                       </article>
                     ))}
                   </div>
-                </details>
+                </AnimatedDetails>
 
-                <details className="ad-zone ad-zone--warning" open style={{ marginTop: 10 }}>
+                <AnimatedDetails className="ad-zone ad-zone--warning" open style={{ marginTop: 10 }}>
                   <summary className="ad-zone__head">
                     <span className="ad-zone__title">
                       <span className="ad-zone__count">{capacityIssues.length + unknownGateCascades.length + partialNodes.length}</span>
@@ -600,9 +601,9 @@ export function AdminMonitoringPage() {
                       </article>
                     ))}
                   </div>
-                </details>
+                </AnimatedDetails>
 
-                <details className="ad-zone ad-zone--healthy" open style={{ marginTop: 10 }}>
+                <AnimatedDetails className="ad-zone ad-zone--healthy" open style={{ marginTop: 10 }}>
                   <summary className="ad-zone__head">
                     <span className="ad-zone__title">
                       <span className="ad-zone__count">{healthyNodes.length}</span>
@@ -648,7 +649,7 @@ export function AdminMonitoringPage() {
                       <Chip>Полный: {awgModeCounts.full}</Chip>
                     </div>
                   </div>
-                </details>
+                </AnimatedDetails>
               </section>
 
               <section className="card ad-card" aria-labelledby="ad-ops-title">

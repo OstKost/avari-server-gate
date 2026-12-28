@@ -409,8 +409,15 @@ func TestAdminNodeRenameKeepsCredentialAndRBAC(t *testing.T) {
 		t.Fatalf("missing node update audit: %v", e.auditActions())
 	}
 	containsSecretLeak(e, "EXAMPLE_FAKE_GATE_TOKEN_bree")
-	// админ видит узлы без внутренних адресов/токенов
+	setDiagnosticNodeIP(t, e, "bree", "192.0.2.10")
 	rec = e.request("GET", "/v1/admin/nodes", nil, admin.Access, nil)
+	if rec.Code != 200 {
+		t.Fatalf("admin nodes: %d %s", rec.Code, rec.Body.String())
+	}
+	items := decodeBody(t, rec)["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["ip"] != "192.0.2.10" {
+		t.Fatalf("admin nodes missing configured IP: %s", rec.Body.String())
+	}
 	body := rec.Body.String()
 	for _, forbidden := range []string{"gate_token", "EXAMPLE_FAKE_GATE_TOKEN", "127.0.0.1", "ssh_host"} {
 		if strings.Contains(body, forbidden) {

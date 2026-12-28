@@ -1,6 +1,7 @@
 import type { HttpClient, HttpResponse } from './http';
 import type {
   AdminConfirmRequest,
+  AdminNotificationsResponse,
   AdminProfileListResponse,
   AdminBillingOverview,
   AdminUser,
@@ -38,6 +39,7 @@ import type {
   NodeDiagnosticsResponse,
   NodeListResponse,
   NodeUpdateRequest,
+  NotificationListResponse,
   Operation,
   OperationAcceptedResponse,
   OperationListResponse,
@@ -254,6 +256,14 @@ export class Api {
     return this.http.request<MyRegistrationResponse>('/v1/me/registration').then((r) => r.data);
   }
 
+  getMyNotifications(): Promise<NotificationListResponse> {
+    return this.http.request<NotificationListResponse>('/v1/me/notifications').then((r) => r.data);
+  }
+
+  getAdminNotifications(): Promise<AdminNotificationsResponse> {
+    return this.http.request<AdminNotificationsResponse>('/v1/admin/notifications').then((r) => r.data);
+  }
+
   // ---- MCP agents ----
   listMcpTokens(): Promise<MCPTokenListResponse> {
     return this.http.request<MCPTokenListResponse>('/v1/me/mcp/tokens').then((r) => r.data);
@@ -365,7 +375,7 @@ export class Api {
   }
 
   // ---- Admin: registrations ----
-  adminListRegistrations(params: { cursor?: string; limit?: number; status?: string } = {}): Promise<RegistrationListResponse> {
+  adminListRegistrations(params: { cursor?: string; limit?: number; status?: string; q?: string } = {}): Promise<RegistrationListResponse> {
     return this.http.request<RegistrationListResponse>('/v1/admin/registrations', { query: params }).then((r) => r.data);
   }
 
@@ -397,7 +407,7 @@ export class Api {
   }
 
   // ---- Admin: users ----
-  adminListUsers(params: { cursor?: string; limit?: number; role?: string; status?: string } = {}): Promise<UserListResponse> {
+  adminListUsers(params: { cursor?: string; limit?: number; role?: string; status?: string; q?: string } = {}): Promise<UserListResponse> {
     return this.http.request<UserListResponse>('/v1/admin/users', { query: params }).then((r) => r.data);
   }
 
@@ -498,7 +508,7 @@ export class Api {
     return this.http.request<AdminProfileListResponse>('/v1/admin/profiles', { query: params }).then((r) => r.data);
   }
 
-  adminListNodes(params: { cursor?: string; limit?: number } = {}): Promise<NodeListResponse> {
+  adminListNodes(params: { cursor?: string; limit?: number; q?: string } = {}): Promise<NodeListResponse> {
     return this.http.request<NodeListResponse>('/v1/admin/nodes', { query: params }).then((r) => r.data);
   }
 
@@ -561,11 +571,11 @@ export class Api {
       .then((r) => r.data);
   }
 
-  adminListOperations(params: { cursor?: string; limit?: number; status?: string; user_id?: string; type?: string } = {}): Promise<OperationListResponse> {
+  adminListOperations(params: { cursor?: string; limit?: number; status?: string; user_id?: string; type?: string; q?: string } = {}): Promise<OperationListResponse> {
     return this.http.request<OperationListResponse>('/v1/admin/operations', { query: params }).then((r) => r.data);
   }
 
-  adminListAudit(params: { cursor?: string; limit?: number; actor_id?: string; action?: string } = {}): Promise<AuditListResponse> {
+  adminListAudit(params: { cursor?: string; limit?: number; actor_id?: string; action?: string; q?: string } = {}): Promise<AuditListResponse> {
     return this.http.request<AuditListResponse>('/v1/admin/audit', { query: params }).then((r) => r.data);
   }
 

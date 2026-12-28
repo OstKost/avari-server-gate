@@ -46,8 +46,8 @@ describe('cabinet server art', () => {
     expect((within(dialog).getByLabelText('Сервер') as HTMLSelectElement).value).toBe(IDS.bree);
 
     await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
-    await user.click(screen.getAllByRole('button', { name: 'Архитектура' })[0]!);
-    await screen.findByRole('heading', { name: 'Архитектура' });
+    await user.click(screen.getAllByRole('button', { name: 'Маршруты' })[0]!);
+    await screen.findByRole('heading', { name: 'Маршруты' });
     const mirkwoodCard = screen.getByRole('heading', { name: 'Mirkwood' }).closest('article') as HTMLElement;
     expect(mirkwoodCard).toHaveAttribute('data-server-art', 'mirkwood');
     expect(mirkwoodCard.style.getPropertyValue('--server-art')).toContain('mirkwood');

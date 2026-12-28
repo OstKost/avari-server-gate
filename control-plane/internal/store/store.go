@@ -29,7 +29,7 @@ type Store interface {
 	// Registration requests
 	GetRegistration(ctx context.Context, id string) (*Registration, error)
 	GetRegistrationByUserID(ctx context.Context, userID string) (*Registration, error)
-	ListRegistrations(ctx context.Context, status, cursor string, limit int) ([]Registration, string, error)
+	ListRegistrations(ctx context.Context, status, query, cursor string, limit int) ([]Registration, string, error)
 	CountPendingRegistrations(ctx context.Context) (int, error)
 	DecideRegistration(ctx context.Context, id string, approve bool, reason, adminID string, now time.Time) (*Registration, error)
 	UpdateRegistrationBootstrap(ctx context.Context, id, status, profileID, operationID, reason string, now time.Time) error
@@ -155,6 +155,7 @@ type Store interface {
 	CreateOperation(ctx context.Context, op *Operation) error
 	GetOperation(ctx context.Context, id string) (*Operation, error)
 	ListOperations(ctx context.Context, f OperationFilter) ([]Operation, string, error)
+	CountPendingOperations(ctx context.Context) (int, error)
 	HasPendingOperation(ctx context.Context, profileID string) (bool, error)
 	ClaimOperations(ctx context.Context, owner string, now time.Time, lease time.Duration, limit int) ([]Operation, error)
 	UpdateOperation(ctx context.Context, op *Operation) error

@@ -1,8 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type {
+  AdminNotificationsResponse,
+  AdminUser,
+  AuditEvent,
+  Node as ApiNode,
+  Operation,
+  RegistrationRequest,
+} from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Link, useRouter } from '../lib/router';
 import { AppLayout } from './AppLayout';
+import { AdminAreaLink, AdminAreaNav } from './AdminAreaNav';
 import { useBodyClass } from '../hooks/useBodyClass';
+import { shortId } from '../lib/format';
 import {
   Badge,
   Btn,
@@ -10,8 +20,8 @@ import {
   Icon,
   NoticeBox,
   Sheet,
+  Spinner,
   ThemeSwitch,
-  showToast,
 } from '../ds/ui';
 import markUrl from '../ds/assets/avari-mark.svg';
 
@@ -20,8 +30,15 @@ interface NavItem {
   to: string;
   label: string;
   icon: string;
-  count?: string;
   matches: (path: string) => boolean;
+}
+
+interface SearchResults {
+  users: AdminUser[];
+  registrations: RegistrationRequest[];
+  operations: Operation[];
+  audit: AuditEvent[];
+  nodes: ApiNode[];
 }
 
 const CONTOUR_NAV: NavItem[] = [
@@ -44,7 +61,6 @@ const CONTOUR_NAV: NavItem[] = [
     to: '/admin/registrations',
     label: 'Заявки',
     icon: 'inbox',
-    count: '444444',
     matches: (p) => p === '/admin/registrations',
   },
   {
@@ -83,7 +99,6 @@ const SERVICE_NAV: NavItem[] = [
     to: '/admin/operations',
     label: 'Операции',
     icon: 'terminal',
-    count: '444444',
     matches: (p) => p === '/admin/operations',
   },
   {
@@ -112,15 +127,128 @@ export function AdminLayout({
 }) {
   useBodyClass('ad-body');
   const { path, navigate } = useRouter();
-  const { user, logout } = useAuth();
+  const { api, user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const letter = (user?.login?.[0] ?? 'A').toUpperCase();
+  const [notifications, setNotifications] = useState<AdminNotificationsResponse | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState<unknown>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<unknown>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  const loadNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    setNotifError(null);
+    try {
+      setNotifications(await api.getAdminNotifications());
+    } catch (err) {
+      setNotifError(err);
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications, path]);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults(null);
+      setSearchError(null);
+      setSearchLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearchLoading(true);
+      setSearchError(null);
+      try {
+        const [users, registrations, operations, audit, nodes] = await Promise.all([
+          api.adminListUsers({ q, limit: 5 }),
+          api.adminListRegistrations({ q, limit: 5 }),
+          api.adminListOperations({ q, limit: 5 }),
+          api.adminListAudit({ q, limit: 5 }),
+          api.adminListNodes({ q }),
+        ]);
+        if (cancelled) return;
+        setSearchResults({
+          users: users.items.slice(0, 5),
+          registrations: registrations.items.slice(0, 5),
+          operations: operations.items.slice(0, 5),
+          audit: audit.items.slice(0, 5),
+          nodes: nodes.items.slice(0, 5),
+        });
+        setSearchOpen(true);
+      } catch (err) {
+        if (!cancelled) {
+          setSearchError(err);
+          setSearchOpen(true);
+        }
+      } finally {
+        if (!cancelled) setSearchLoading(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [api, searchQuery]);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+      if (searchRef.current && target && !searchRef.current.contains(target)) setSearchOpen(false);
+      if (notifRef.current && target && !notifRef.current.contains(target)) setNotifOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSearchOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   const go = (to: string) => {
     setMenuOpen(false);
+    setSearchOpen(false);
+    setNotifOpen(false);
     navigate(to);
   };
+
+  const openNotification = (href: string) => {
+    setNotifOpen(false);
+    navigate(href);
+  };
+
+  const counters = notifications?.counters;
+  const navCount = (key: string): number => {
+    if (key === 'registrations') return counters?.pending_registrations ?? 0;
+    if (key === 'operations') return counters?.pending_operations ?? 0;
+    return 0;
+  };
+  const notifCount = notifications?.total ?? 0;
+  const searchTotal = searchResults
+    ? searchResults.users.length +
+      searchResults.registrations.length +
+      searchResults.operations.length +
+      searchResults.audit.length +
+      searchResults.nodes.length
+    : 0;
 
   const handleLogout = () => {
     setProfileOpen(false);
@@ -153,6 +281,8 @@ export function AdminLayout({
           </span>
         </a>
 
+        {user?.role === 'admin' && <AdminAreaNav current="admin" onNavigate={() => setMenuOpen(false)} />}
+
         <div className="ad-group">
           <p className="ad-group__label">Контур</p>
           <nav className="ad-nav" aria-label="Разделы админ-панели">
@@ -172,7 +302,7 @@ export function AdminLayout({
                 >
                   <Icon name={item.icon} />
                   <span>{item.label}</span>
-                  {item.count && <span className="count">{item.count}</span>}
+                  {navCount(item.key) > 0 && <span className="count">{navCount(item.key)}</span>}
                 </a>
               );
             })}
@@ -198,7 +328,7 @@ export function AdminLayout({
                 >
                   <Icon name={item.icon} />
                   <span>{item.label}</span>
-                  {item.count && <span className="chip">{item.count}</span>}
+                  {navCount(item.key) > 0 && <span className="chip">{navCount(item.key)}</span>}
                 </a>
               );
             })}
@@ -249,11 +379,8 @@ export function AdminLayout({
             </div>
             <div className="ad-topbar__spacer" />
             <div className="ad-topbar__actions">
-              <div className="ad-api" title="Активный API-узел и состояние связи">
-                <span className="ad-api__dot" aria-hidden="true" />
-                <span className="ad-api__status">API · Avari Server Gate · стабильно</span>
-              </div>
-              <div className="ad-search" role="search">
+              {user?.role === 'admin' && <AdminAreaLink current="admin" />}
+              <div className="ad-search" role="search" ref={searchRef}>
                 <Icon name="search" />
                 <label className="sr-only" htmlFor="ad-global-search">
                   Поиск по кластеру
@@ -264,24 +391,172 @@ export function AdminLayout({
                   type="search"
                   placeholder="Поиск по кластеру"
                   autoComplete="off"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(e.target.value.trim().length >= 2);
+                  }}
+                  onFocus={() => {
+                    if (searchQuery.trim().length >= 2) setSearchOpen(true);
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      showToast('Глобальный поиск по кластеру: lorem ipsum 444444 (API поиска не реализован)', 'search');
+                    if (e.key === 'Escape') {
+                      setSearchOpen(false);
+                      e.currentTarget.blur();
                     }
                   }}
                 />
+                {searchOpen && searchQuery.trim().length >= 2 && (
+                  <div className="ad-search-panel" role="dialog" aria-label="Результаты поиска">
+                    {searchLoading && (
+                      <div className="ad-search-panel__state">
+                        <Spinner label="Ищем…" />
+                      </div>
+                    )}
+                    {!searchLoading && searchError !== null && (
+                      <div className="ad-search-panel__state">Не удалось выполнить поиск. Попробуйте ещё раз.</div>
+                    )}
+                    {!searchLoading && searchError === null && searchResults && searchTotal === 0 && (
+                      <div className="ad-search-panel__state">Ничего не найдено по запросу «{searchQuery.trim()}».</div>
+                    )}
+                    {!searchLoading && searchError === null && searchResults && searchTotal > 0 && (
+                      <div className="ad-search-panel__groups">
+                        {searchResults.users.length > 0 && (
+                          <div className="ad-search-group">
+                            <div className="ad-search-group__title">Пользователи</div>
+                            {searchResults.users.map((u) => (
+                              <button
+                                key={u.user_id}
+                                type="button"
+                                className="ad-search-result"
+                                onClick={() => go(`/admin/users?q=${encodeURIComponent(u.login)}`)}
+                              >
+                                <strong>{u.login}</strong>
+                                <span>{u.role} · {u.status}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {searchResults.registrations.length > 0 && (
+                          <div className="ad-search-group">
+                            <div className="ad-search-group__title">Заявки</div>
+                            {searchResults.registrations.map((r) => (
+                              <button
+                                key={r.registration_id}
+                                type="button"
+                                className="ad-search-result"
+                                onClick={() => go(`/admin/registrations?q=${encodeURIComponent(r.login)}`)}
+                              >
+                                <strong>{r.login}</strong>
+                                <span>{r.status}{r.note ? ` · ${r.note}` : ''}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {searchResults.operations.length > 0 && (
+                          <div className="ad-search-group">
+                            <div className="ad-search-group__title">Операции</div>
+                            {searchResults.operations.map((op) => (
+                              <button
+                                key={op.operation_id}
+                                type="button"
+                                className="ad-search-result"
+                                onClick={() => go(`/admin/operations?q=${encodeURIComponent(op.operation_id)}`)}
+                              >
+                                <strong>{shortId(op.operation_id, 10)} · {op.type}</strong>
+                                <span>{op.status}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {searchResults.audit.length > 0 && (
+                          <div className="ad-search-group">
+                            <div className="ad-search-group__title">Аудит</div>
+                            {searchResults.audit.map((e) => (
+                              <button
+                                key={e.audit_id}
+                                type="button"
+                                className="ad-search-result"
+                                onClick={() => go(`/admin/audit?q=${encodeURIComponent(e.action)}`)}
+                              >
+                                <strong>{e.action}</strong>
+                                <span>{e.actor.login ?? shortId(e.actor.user_id)} · {e.target.type}:{e.target.id}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {searchResults.nodes.length > 0 && (
+                          <div className="ad-search-group">
+                            <div className="ad-search-group__title">Узлы</div>
+                            {searchResults.nodes.map((n) => (
+                              <button
+                                key={n.node_id}
+                                type="button"
+                                className="ad-search-result"
+                                onClick={() => go('/admin/nodes')}
+                              >
+                                <strong>{n.display_name}</strong>
+                                <span>{n.country} · {n.slug}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <button
-                className="btn btn--icon btn--ghost ad-icon-btn"
-                type="button"
-                aria-label="Уведомления: 444444"
-                onClick={() => showToast('Уведомления: lorem ipsum 444444 (API ленты уведомлений нет)', 'bell')}
-              >
-                <Icon name="bell" />
-                <span className="count" aria-hidden="true">
-                  444
-                </span>
-              </button>
+              <div className="ad-notif" ref={notifRef}>
+                <button
+                  className="btn btn--icon btn--ghost ad-icon-btn"
+                  type="button"
+                  aria-label={notifCount > 0 ? `Уведомления: ${notifCount}` : 'Уведомления'}
+                  aria-expanded={notifOpen}
+                  onClick={() => {
+                    const next = !notifOpen;
+                    setNotifOpen(next);
+                    if (next) void loadNotifications();
+                  }}
+                >
+                  <Icon name="bell" />
+                  {notifCount > 0 && (
+                    <span className="count" aria-hidden="true">
+                      {notifCount}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <div className="ad-notif-panel" role="dialog" aria-label="Уведомления">
+                    <div className="ad-notif-panel__head">
+                      <strong>Уведомления</strong>
+                      <button type="button" className="ad-notif-panel__refresh" onClick={() => void loadNotifications()} aria-label="Обновить уведомления">
+                        <Icon name="refresh" className="icon--sm" />
+                      </button>
+                    </div>
+                    {notifLoading && !notifications ? (
+                      <div className="ad-notif-panel__state">Загружаем…</div>
+                    ) : notifError !== null && !notifications ? (
+                      <div className="ad-notif-panel__state">Не удалось загрузить уведомления.</div>
+                    ) : !notifications || notifications.items.length === 0 ? (
+                      <div className="ad-notif-panel__state">Нет новых уведомлений.</div>
+                    ) : (
+                      <div className="ad-notif-panel__list">
+                        {notifications.items.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`ad-notif-item ad-notif-item--${item.tone}`}
+                            onClick={() => openNotification(item.href)}
+                          >
+                            <strong>{item.title}</strong>
+                            <span>{item.body}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
               <button className="ad-admin-btn" type="button" onClick={() => setProfileOpen(true)} aria-label="Профиль администратора">
                 <span className="avatar" aria-hidden="true">
                   {letter}
@@ -344,16 +619,6 @@ export function AdminLayout({
         <div className="ad-setting-list">
           <div className="ad-setting-row">
             <span className="ad-setting-row__icon" aria-hidden="true">
-              <Icon name="server" />
-            </span>
-            <div className="ad-setting-row__text">
-              <strong>Активный API-узел</strong>
-              <span>API · Avari Server Gate · связь стабильна</span>
-            </div>
-            <Badge tone="success">online</Badge>
-          </div>
-          <div className="ad-setting-row">
-            <span className="ad-setting-row__icon" aria-hidden="true">
               <Icon name="shield-check" />
             </span>
             <div className="ad-setting-row__text">
@@ -378,10 +643,6 @@ export function AdminLayout({
           </p>
           <ThemeSwitch block />
         </div>
-        <Link to="/app" className="btn btn--secondary btn--block" onClick={() => setProfileOpen(false)}>
-          <Icon name="user" className="icon--sm" />
-          Открыть личный кабинет
-        </Link>
         <NoticeBox tone="gold" icon="shield-check">
           Админ-контур и личный кабинет разделены. Пользователь с ролью <code>user</code> не видит админ-разделы и не
           отправляет запросы к <code>/admin/*</code>.

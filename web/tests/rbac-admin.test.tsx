@@ -9,7 +9,7 @@ describe('RBAC: role=user cannot see or access admin screens', () => {
     await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
     const view = h.renderApp('/app');
     await screen.findByRole('heading', { name: 'Мои профили' });
-    expect(screen.queryByRole('link', { name: 'Админ-панель' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Кабинет и администрирование' })).not.toBeInTheDocument();
     view.unmount();
 
     h.mockFetch.calls.length = 0;
@@ -21,6 +21,22 @@ describe('RBAC: role=user cannot see or access admin screens', () => {
     expect(h.mockFetch.calls.filter((c) => c.path.startsWith('/v1/admin/'))).toHaveLength(0);
     expect(screen.queryByRole('heading', { name: 'Пользователи и роли' })).not.toBeInTheDocument();
   });
+});
+
+it('lets an admin switch between the cabinet and monitoring from either sidebar', async () => {
+  const user = userEvent.setup();
+  const h = setupHarness();
+  await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
+  h.renderApp('/app');
+
+  const areaNav = () => within(screen.getByRole('navigation', { name: 'Кабинет и администрирование' }));
+  await screen.findByRole('heading', { name: 'Мои профили' });
+  expect(areaNav().getByRole('link', { name: 'Кабинет' })).toHaveAttribute('aria-current', 'true');
+  await user.click(areaNav().getByRole('link', { name: 'Админка' }));
+  await screen.findByRole('heading', { name: 'Мониторинг кластера' });
+  expect(areaNav().getByRole('link', { name: 'Админка' })).toHaveAttribute('aria-current', 'true');
+  await user.click(areaNav().getByRole('link', { name: 'Кабинет' }));
+  await screen.findByRole('heading', { name: 'Мои профили' });
 });
 
 describe('admin registrations: approve/reject with reason, step-up, confirm, idempotency', () => {
@@ -272,7 +288,14 @@ describe('admin users: reset code one-time display, session revoke, role/quota e
     await screen.findByRole('heading', { name: 'Пользователи и роли' });
     const demoCard = await screen.findByTestId('user-demo');
 
-    await user.click(within(demoCard).getByRole('button', { name: 'Код восстановления' }));
+    demoCard.focus();
+    await user.keyboard('{Enter}');
+    const demoDetails = await screen.findByRole('dialog', { name: 'demo' });
+    expect(within(demoDetails).getByText(/example_demo_tg/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(demoCard).toHaveFocus();
+    await user.click(demoCard);
+    await user.click(within(await screen.findByRole('dialog', { name: 'demo' })).getByRole('button', { name: 'Код восстановления' }));
     const confirmDialog = await screen.findByRole('dialog', { name: /Выдать код восстановления demo/ });
     await user.click(within(confirmDialog).getByRole('button', { name: 'Выдать код' }));
     const codeDialog = await screen.findByRole('dialog', { name: 'Одноразовый код восстановления' });
@@ -285,7 +308,8 @@ describe('admin users: reset code one-time display, session revoke, role/quota e
 
     // Изменение квоты (до сброса пароля, который увеличивает revision пользователя)
     h.mockFetch.calls.length = 0;
-    await user.click(within(demoCard).getByRole('button', { name: 'Изменить' }));
+    await user.click(demoCard);
+    await user.click(within(await screen.findByRole('dialog', { name: 'demo' })).getByRole('button', { name: 'Изменить' }));
     const editDialog = await screen.findByRole('dialog', { name: 'Изменить пользователя demo' });
     const maxActive = within(editDialog).getByLabelText('Лимит активных профилей (override)');
     await user.clear(maxActive);
@@ -320,7 +344,8 @@ describe('admin users: reset code one-time display, session revoke, role/quota e
       headers: { origin: ORIGIN },
       body: { login: 'demo', password: 'EXAMPLE_RESET_PASS_123' },
     });
-    await user.click(within(screen.getByTestId('user-demo')).getByRole('button', { name: 'Отозвать сессии' }));
+    await user.click(screen.getByTestId('user-demo'));
+    await user.click(within(await screen.findByRole('dialog', { name: 'demo' })).getByRole('button', { name: 'Отозвать сессии' }));
     const revokeDialog = await screen.findByRole('dialog', { name: /Отозвать все сессии demo/ });
     await user.click(within(revokeDialog).getByRole('button', { name: 'Отозвать сессии' }));
     await screen.findByText(/Сессии demo отозваны: 1/);
@@ -339,11 +364,29 @@ describe('admin nodes: rename without changing credential_id, capabilities PUT',
     const angmarCard = screen.getByTestId('node-angmar');
     // 410/500 = 82% → предупреждение о ёмкости
     expect(within(angmarCard).getByText(/82% ≥ 80%/)).toBeInTheDocument();
-    // Mithlond помечен admin_only
-    expect(within(screen.getByTestId('node-mithlond')).getByText('admin_only')).toBeInTheDocument();
+    expect(breeCard).toHaveTextContent('192.0.2.10');
+    expect(angmarCard).toHaveTextContent('IP не задан');
+
+    const nodesSection = breeCard.closest('details')!;
+    const summary = nodesSection.querySelector('summary')!;
+    await user.click(summary);
+    expect(nodesSection).not.toHaveAttribute('open');
+    await user.click(summary);
+    expect(nodesSection).toHaveAttribute('open');
+
+    breeCard.focus();
+    await user.keyboard('{Enter}');
+    const breeDetails = await screen.findByRole('dialog', { name: 'Bree' });
+    expect(within(breeDetails).getByText('192.0.2.10')).toBeInTheDocument();
+    await user.click(within(breeDetails).getByRole('button', { name: 'Копировать' }));
+    expect(await navigator.clipboard.readText()).toBe('192.0.2.10');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Bree' })).not.toBeInTheDocument();
+    expect(breeCard).toHaveFocus();
 
     h.mockFetch.calls.length = 0;
-    await user.click(within(breeCard).getByRole('button', { name: 'Изменить' }));
+    await user.click(breeCard);
+    await user.click(within(await screen.findByRole('dialog', { name: 'Bree' })).getByRole('button', { name: 'Изменить' }));
     const editDialog = await screen.findByRole('dialog', { name: 'Изменить узел Bree' });
     const nameInput = within(editDialog).getByLabelText('Отображаемое имя');
     await user.clear(nameInput);
@@ -365,7 +408,8 @@ describe('admin nodes: rename without changing credential_id, capabilities PUT',
     expect(await screen.findByTestId('node-bree')).toHaveTextContent('Bree-West');
 
     // Capabilities: отключаем awg у Angmar
-    await user.click(within(screen.getByTestId('node-angmar')).getByRole('button', { name: 'Capabilities' }));
+    await user.click(screen.getByTestId('node-angmar'));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Angmar' })).getByRole('button', { name: 'Capabilities' }));
     const capDialog = await screen.findByRole('dialog', { name: 'Capabilities: Angmar' });
     const awgEnabled = within(capDialog).getByLabelText('awg включён');
     expect(awgEnabled).toBeChecked();
@@ -399,10 +443,12 @@ describe('admin cascades: gate unknown, manual switch with confirm, operations &
     await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
     h.renderApp('/admin/cascades');
     await screen.findByRole('heading', { name: 'Каскады и активный Exit' });
-    expect(await screen.findAllByText('Каскад: состояние неизвестно')).toHaveLength(3);
-    expect(screen.queryAllByRole('button', { name: 'Переключить Exit' })).toHaveLength(0);
-    expect(screen.getAllByText(/gate: unknown/)).toHaveLength(3);
+    expect(await screen.findAllByText('Состояние неизвестно')).toHaveLength(3);
     expect(screen.queryByText(/Активный Exit:/)).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByTestId('cascade-awg'));
+    const details = await screen.findByRole('dialog');
+    expect(details).toHaveTextContent('Каскад: состояние неизвестно');
+    expect(within(details).queryByRole('button', { name: 'Переключить Exit' })).not.toBeInTheDocument();
   });
 
   it('switches active Exit for one protocol (202 + polling), keeps other protocols/profiles intact, logs audit', async () => {
@@ -413,17 +459,31 @@ describe('admin cascades: gate unknown, manual switch with confirm, operations &
     h.renderApp('/admin/cascades');
     await screen.findByRole('heading', { name: 'Каскады и активный Exit' });
     const mieruCard = await screen.findByTestId('cascade-mieru');
-    expect(mieruCard).toHaveTextContent('здоровых: 2 / всего: 2');
+    expect(mieruCard).toHaveTextContent('Доступно Exit: 2 из 2');
     expect(mieruCard).toHaveTextContent('Активный Exit: Bree (DE)');
-    expect(mieruCard).toHaveTextContent('owner: gate');
-    expect(mieruCard).toHaveTextContent('auto_failback: false');
-    expect(mieruCard).not.toHaveTextContent('1 Exit — резервный Exit недоступен');
+    expect(screen.queryByLabelText('Целевой Exit')).not.toBeInTheDocument();
+    await user.click(mieruCard);
+    const details = await screen.findByRole('dialog', { name: 'Mieru' });
+    expect(details).toHaveTextContent('owner: gate');
+    expect(details).toHaveTextContent('auto_failback: false');
+    expect(details).not.toHaveTextContent('1 Exit — резервный Exit недоступен');
 
-    const select = within(mieruCard).getByLabelText('Целевой Exit') as HTMLSelectElement;
-    await user.selectOptions(select, IDS.isengard);
-    await user.type(within(mieruCard).getByLabelText('Причина (необязательно)'), 'Плановое обслуживание');
+    const exitDropdown = within(details).getByRole('combobox', { name: 'Целевой Exit' });
+    exitDropdown.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(within(details).getByRole('option', { name: /Isengard/ })).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Escape}');
+    expect(exitDropdown).toHaveAttribute('aria-expanded', 'false');
+    expect(details).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(exitDropdown).toHaveTextContent('Isengard');
+    await user.type(within(details).getByLabelText('Причина (необязательно)'), 'Плановое обслуживание');
     h.mockFetch.calls.length = 0;
-    await user.click(within(mieruCard).getByRole('button', { name: 'Переключить Exit' }));
+    await user.click(within(details).getByRole('button', { name: 'Переключить Exit' }));
+    await user.keyboard('{Escape}');
+    const resumed = await screen.findByRole('dialog', { name: 'Mieru' });
+    expect(within(resumed).getByLabelText('Причина (необязательно)')).toHaveValue('Плановое обслуживание');
+    await user.click(within(resumed).getByRole('button', { name: 'Переключить Exit' }));
 
     const confirm = await screen.findByRole('dialog', { name: 'Переключить Exit для Mieru?' });
     expect(confirm).toHaveTextContent('Маршрут изменится для всех пользователей протокола');
@@ -458,7 +518,9 @@ describe('admin cascades: gate unknown, manual switch with confirm, operations &
       },
       { timeout: 4000 },
     );
-    expect(within(screen.getByTestId('cascade-mieru')).getByText('manual')).toBeInTheDocument();
+    await user.click(screen.getByTestId('cascade-mieru'));
+    expect(within(await screen.findByRole('dialog', { name: 'Mieru' })).getByText('manual')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     // Другие протоколы не изменились
     expect(h.engine.state.cascades.hy2.active_node_id).toBe(IDS.bree);
     expect(h.engine.state.cascades.awg.active_node_id).toBe(IDS.bree);

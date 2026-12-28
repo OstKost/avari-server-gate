@@ -1,3 +1,4 @@
+import { Dropdown } from '../../ds/Dropdown';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AdminBillingOverview, AdminUser, Node } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -494,12 +495,12 @@ export function AdminBillingPage() {
                 Тариф
               </label>
               <div className="row row--wrap" style={{ gap: 8 }}>
-                <div className="select-wrap" style={{ flex: '1 1 180px' }}>
-                  <select className="select" id="billing-target-role" value={targetRole} onChange={(e) => setTargetRole(e.target.value as typeof targetRole)}>
+                <div style={{ flex: '1 1 180px' }}>
+                  <Dropdown id="billing-target-role" value={targetRole} onValueChange={(value) => setTargetRole(value as typeof targetRole)}>
                     <option value="standard">Стандарт</option>
                     <option value="premium">Премиум</option>
                     <option value="exclusive">Эксклюзив (без списаний)</option>
-                  </select>
+                  </Dropdown>
                 </div>
                 <Btn size="sm" variant="secondary" busy={action.busy} onClick={saveRole}>
                   Сохранить тариф

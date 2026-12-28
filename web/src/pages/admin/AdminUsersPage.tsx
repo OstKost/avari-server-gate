@@ -1,10 +1,12 @@
+import { Dropdown } from '../../ds/Dropdown';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ConfirmDialog, ErrorBanner, Spinner, EmptyState } from '../../components/ui';
 import { Badge, Btn, Chip, Icon, NoticeBox, Sheet } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
-import { formatDateTime, shortId } from '../../lib/format';
+import { formatDateTime } from '../../lib/format';
+import { useRouter } from '../../lib/router';
 import type { AdminUser, RecoveryCodeResponse } from '../../api/types';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -21,15 +23,113 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'neutral
   return 'neutral';
 }
 
+function UserStatus({ user }: { user: AdminUser }) {
+  return (
+    <span className="ad-node-status">
+      <Badge tone={user.role === 'admin' ? 'gold' : 'neutral'}>{user.role}</Badge>
+      <Badge tone={statusTone(user.status)} dot>{STATUS_LABELS[user.status] ?? user.status}</Badge>
+    </span>
+  );
+}
+
+function UserDetails({
+  user: u,
+  busy,
+  onClose,
+  onEdit,
+  onRecovery,
+  onRevoke,
+}: {
+  user: AdminUser;
+  busy: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+  onRecovery: () => void;
+  onRevoke: () => void;
+}) {
+  return (
+    <Sheet
+      open
+      title={u.login}
+      eyebrow="Пользователь"
+      variant="right"
+      onClose={onClose}
+      footer={
+        <div className="ad-node-details__actions">
+          <Btn size="sm" variant="secondary" icon="sliders" onClick={onEdit} disabled={busy}>Изменить</Btn>
+          <Btn size="sm" variant="ghost" icon="key" onClick={onRecovery} disabled={busy}>Код восстановления</Btn>
+          <Btn size="sm" variant="ghost" icon="logout" onClick={onRevoke} disabled={busy}>Отозвать сессии</Btn>
+        </div>
+      }
+    >
+      <div className="ad-node-details ad-user-details">
+        <UserStatus user={u} />
+        <p className="small muted">
+          ID <code>{u.user_id}</code> · ревизия {u.revision}
+        </p>
+        <dl className="meta-grid">
+          <div>
+            <dt>Telegram</dt>
+            <dd>
+              {u.telegram?.linked
+                ? `${u.telegram.telegram_user_id}${u.telegram.telegram_username ? ` (@${u.telegram.telegram_username})` : ''}`
+                : 'не привязан'}
+            </dd>
+          </div>
+          <div>
+            <dt>Активные профили</dt>
+            <dd>{u.active_profiles}</dd>
+          </div>
+          <div>
+            <dt>Passkeys</dt>
+            <dd>{u.passkeys_count ?? 0}</dd>
+          </div>
+          <div>
+            <dt>Сессии</dt>
+            <dd>{u.session_count}</dd>
+          </div>
+          <div>
+            <dt>Квота</dt>
+            <dd>
+              {u.quotas?.active_profiles ?? 0}/{u.quotas?.max_active_profiles ?? '—'} · до{' '}
+              {u.quotas?.max_per_protocol ?? '—'} на протокол
+              {u.quota_override ? ' (override)' : ''}
+            </dd>
+          </div>
+          <div>
+            <dt>Последний вход</dt>
+            <dd>{formatDateTime(u.last_login_at, 'нет данных')}</dd>
+          </div>
+        </dl>
+        {u.quota_override && (
+          <div>
+            <Chip tone="warning">
+              Ручная квота: {u.quota_override.max_active_profiles ?? '—'} / {u.quota_override.max_per_protocol ?? '—'}
+            </Chip>
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 export function AdminUsersPage() {
   const { api } = useAuth();
+  const { search: locationSearch } = useRouter();
+  const urlQuery = new URLSearchParams(locationSearch).get('q') ?? '';
   const action = useAdminAction();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(urlQuery);
+
+  useEffect(() => {
+    if (urlQuery) setSearch(urlQuery);
+  }, [urlQuery]);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const selectedUser = users.find((user) => user.user_id === selectedUserId);
   const [editTarget, setEditTarget] = useState<AdminUser | null>(null);
   const [editRole, setEditRole] = useState<'user' | 'admin'>('user');
   const [editBillingRole, setEditBillingRole] = useState<'standard' | 'premium' | 'exclusive'>('standard');
@@ -183,26 +283,26 @@ export function AdminUsersPage() {
         </div>
       </div>
 
-      <div className="toolbar">
+      <div className="toolbar ad-user-filters">
         <div className="row row--wrap">
-          <label className="inline-field">
+          <div className="inline-field">
             <span>Роль:</span>
-            <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Фильтр по роли">
+            <Dropdown value={roleFilter} onValueChange={setRoleFilter} aria-label="Фильтр по роли">
               <option value="">Все</option>
               <option value="user">user</option>
               <option value="admin">admin</option>
-            </select>
-          </label>
-          <label className="inline-field">
+            </Dropdown>
+          </div>
+          <div className="inline-field">
             <span>Статус:</span>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Фильтр по статусу">
+            <Dropdown value={statusFilter} onValueChange={setStatusFilter} aria-label="Фильтр по статусу">
               <option value="">Все</option>
               <option value="active">активен</option>
               <option value="pending_approval">ожидает одобрения</option>
               <option value="rejected">отклонён</option>
               <option value="suspended">приостановлен</option>
-            </select>
-          </label>
+            </Dropdown>
+          </div>
         </div>
         <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 320 }}>
           <Icon
@@ -232,85 +332,50 @@ export function AdminUsersPage() {
       ) : (
         <div className="ad-node-grid">
           {visibleUsers.map((u) => (
-            <article key={u.user_id} className="card ad-node ad-user-card" data-testid={`user-${u.login}`}>
-              <div className="ad-node__head">
-                <div className="ad-node__id">
-                  <span className="avatar" aria-hidden="true">
-                    {(u.login[0] ?? 'U').toUpperCase()}
-                  </span>
-                  <div>
-                    <h3 className="ad-node__name">{u.login}</h3>
-                    <div className="ad-node__country">
-                      user_id <code>{shortId(u.user_id, 12)}</code> · revision {u.revision}
-                    </div>
-                  </div>
-                </div>
-                <div className="row row--wrap" style={{ gap: 5 }}>
-                  <Badge tone={u.role === 'admin' ? 'gold' : 'neutral'}>{u.role}</Badge>
-                  <Badge tone={statusTone(u.status)} dot>
-                    {STATUS_LABELS[u.status] ?? u.status}
-                  </Badge>
-                </div>
-              </div>
-
-              <div className="meta-grid">
-                <div>
-                  <dt>Telegram</dt>
-                  <dd>
-                    {u.telegram?.linked
-                      ? `${u.telegram.telegram_user_id}${u.telegram.telegram_username ? ` (@${u.telegram.telegram_username})` : ''}`
-                      : 'не привязан'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Активные профили</dt>
-                  <dd>{u.active_profiles}</dd>
-                </div>
-                <div>
-                  <dt>Passkeys</dt>
-                  <dd>{u.passkeys_count ?? 0}</dd>
-                </div>
-                <div>
-                  <dt>Сессии</dt>
-                  <dd>{u.session_count}</dd>
-                </div>
-                <div>
-                  <dt>Квота</dt>
-                  <dd>
-                    {u.quotas?.active_profiles ?? 0}/{u.quotas?.max_active_profiles ?? '—'} · до{' '}
-                    {u.quotas?.max_per_protocol ?? '—'} на протокол
-                    {u.quota_override ? ' (override)' : ''}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Последний вход</dt>
-                  <dd>{formatDateTime(u.last_login_at, 'нет данных')}</dd>
-                </div>
-              </div>
-
-              <div className="ad-node__foot">
-                <span className="ad-node__checked">
-                  {u.quota_override && (
-                    <Chip tone="warning">
-                      override: {u.quota_override.max_active_profiles ?? '—'} / {u.quota_override.max_per_protocol ?? '—'}
-                    </Chip>
-                  )}
+            <button
+              key={u.user_id}
+              type="button"
+              className="card ad-node ad-node-link ad-user-card"
+              data-testid={`user-${u.login}`}
+              aria-label={`Открыть пользователя ${u.login}`}
+              aria-haspopup="dialog"
+              onClick={() => setSelectedUserId(u.user_id)}
+            >
+              <span className="ad-node-link__main">
+                <span className="ad-node__id">
+                  <span className="avatar" aria-hidden="true">{(u.login[0] ?? 'U').toUpperCase()}</span>
+                  <strong className="ad-node__name">{u.login}</strong>
                 </span>
-                <div className="profile-actions">
-                  <Btn size="sm" variant="secondary" icon="sliders" onClick={() => openEdit(u)} disabled={action.busy}>
-                    Изменить
-                  </Btn>
-                  <Btn size="sm" variant="ghost" icon="key" onClick={() => setResetTarget(u)} disabled={action.busy}>
-                    Код восстановления
-                  </Btn>
-                  <Btn size="sm" variant="ghost" icon="logout" onClick={() => setRevokeTarget(u)} disabled={action.busy}>
-                    Отозвать сессии
-                  </Btn>
-                </div>
-              </div>
-            </article>
+                <Icon name="chevron-right" className="ad-node-link__arrow" />
+              </span>
+              <UserStatus user={u} />
+              <span className="ad-user-card__counts small muted">
+                <span>Профили <strong>{u.quotas?.active_profiles ?? u.active_profiles}/{u.quotas?.max_active_profiles ?? '—'}</strong></span>
+                <span>Сессии <strong>{u.session_count}</strong></span>
+              </span>
+            </button>
           ))}
         </div>
+      )}
+
+      {selectedUser && (
+        <UserDetails
+          user={selectedUser}
+          busy={action.busy}
+          onClose={() => setSelectedUserId(null)}
+          onEdit={() => {
+            setSelectedUserId(null);
+            openEdit(selectedUser);
+          }}
+          onRecovery={() => {
+            setSelectedUserId(null);
+            setResetTarget(selectedUser);
+          }}
+          onRevoke={() => {
+            setSelectedUserId(null);
+            setRevokeTarget(selectedUser);
+          }}
+        />
       )}
 
       {editTarget && (
@@ -338,47 +403,39 @@ export function AdminUsersPage() {
               <label className="field__label" htmlFor="edit-role">
                 Роль
               </label>
-              <div className="select-wrap">
-                <select
-                  className="select"
-                  id="edit-role"
-                  value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as 'user' | 'admin')}
-                >
-                  <option value="user">user</option>
-                  <option value="admin">admin</option>
-                </select>
-              </div>
+              <Dropdown
+                id="edit-role"
+                value={editRole}
+                onValueChange={(value) => setEditRole(value as 'user' | 'admin')}
+              >
+                <option value="user">user</option>
+                <option value="admin">admin</option>
+              </Dropdown>
             </div>
             <div className="field">
               <label className="field__label" htmlFor="edit-billing-role">
                 Тариф биллинга
               </label>
-              <div className="select-wrap">
-                <select
-                  className="select"
-                  id="edit-billing-role"
-                  value={editBillingRole}
-                  onChange={(e) => setEditBillingRole(e.target.value as typeof editBillingRole)}
-                >
-                  <option value="standard">Стандарт</option>
-                  <option value="premium">Премиум</option>
-                  <option value="exclusive">Эксклюзив</option>
-                </select>
-              </div>
+              <Dropdown
+                id="edit-billing-role"
+                value={editBillingRole}
+                onValueChange={(value) => setEditBillingRole(value as typeof editBillingRole)}
+              >
+                <option value="standard">Стандарт</option>
+                <option value="premium">Премиум</option>
+                <option value="exclusive">Эксклюзив</option>
+              </Dropdown>
             </div>
             <div className="field">
               <label className="field__label" htmlFor="edit-status">
                 Статус
               </label>
-              <div className="select-wrap">
-                <select className="select" id="edit-status" value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
-                  <option value="active">active</option>
-                  <option value="pending_approval">pending_approval</option>
-                  <option value="rejected">rejected</option>
-                  <option value="suspended">suspended</option>
-                </select>
-              </div>
+              <Dropdown id="edit-status" value={editStatus} onValueChange={setEditStatus}>
+                <option value="active">active</option>
+                <option value="pending_approval">pending_approval</option>
+                <option value="rejected">rejected</option>
+                <option value="suspended">suspended</option>
+              </Dropdown>
             </div>
           </div>
           <div className="form-grid">

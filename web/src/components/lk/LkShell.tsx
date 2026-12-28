@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import type { MeResponse, MyBillingResponse } from '../../api/types';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { MeResponse, MyBillingResponse, NotificationItem, NotificationListResponse } from '../../api/types';
+import { errorMessage } from '../../api/errors';
 import { useAuth } from '../../auth/AuthContext';
-import { Link } from '../../lib/router';
-import { Btn, Icon, ThemeSwitch, showToast } from '../../ds/ui';
+import { useRouter } from '../../lib/router';
+import { AdminAreaLink, AdminAreaNav } from '../AdminAreaNav';
+import { Btn, Icon, ThemeSwitch } from '../../ds/ui';
 import { billingRoleLabel } from '../../lib/billing';
 import markUrl from '../../ds/assets/avari-mark.svg';
 
@@ -11,7 +13,7 @@ export type LkView = 'keys' | 'agents' | 'architecture' | 'billing';
 const VIEW_TITLES: Record<LkView, string> = {
   keys: 'Ключи',
   agents: 'AI-агенты',
-  architecture: 'Архитектура',
+  architecture: 'Маршруты',
   billing: 'Оплата',
 };
 
@@ -28,6 +30,7 @@ export function LkShell({
   onLogout,
   refreshing,
   onRefresh,
+  apiError,
   children,
 }: {
   view: LkView;
@@ -38,11 +41,18 @@ export function LkShell({
   onLogout: () => void;
   refreshing?: boolean;
   onRefresh?: () => void;
+  apiError?: unknown;
   children: ReactNode;
 }) {
   const { api } = useAuth();
+  const { navigate } = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [billing, setBilling] = useState<MyBillingResponse | null>(null);
+  const [notifications, setNotifications] = useState<NotificationListResponse | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState<unknown>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
   const isAdmin = user.role === 'admin';
   const tariff = isAdmin ? 'Администратор' : billingRoleLabel(billing?.billing_role);
   const symbol = billing?.symbol ?? 'Ł';
@@ -63,10 +73,59 @@ export function LkShell({
     };
   }, [api]);
 
+  const loadNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    setNotifError(null);
+    try {
+      setNotifications(await api.getMyNotifications());
+    } catch (err) {
+      setNotifError(err);
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+      if (notifRef.current && target && !notifRef.current.contains(target)) setNotifOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [notifOpen]);
+
   const go = (next: LkView) => {
     onView(next);
     setMenuOpen(false);
   };
+
+  const openNotification = (item: NotificationItem) => {
+    setNotifOpen(false);
+    const hashIndex = item.href.indexOf('#');
+    if (item.href.startsWith('/app#') && hashIndex >= 0) {
+      const target = item.href.slice(hashIndex + 1);
+      if (target === 'keys' || target === 'architecture' || target === 'billing') {
+        onView(target);
+        return;
+      }
+    }
+    navigate(item.href);
+  };
+
+  const notifCount = notifications?.total ?? 0;
+  const apiErrorText = apiError ? errorMessage(apiError) : null;
 
   return (
     <div className="lk-app">
@@ -101,6 +160,8 @@ export function LkShell({
             </span>
           </a>
         </div>
+
+        {isAdmin && <AdminAreaNav current="cabinet" onNavigate={() => setMenuOpen(false)} />}
 
         <div className="lk-profile">
           <span className="avatar" aria-hidden="true">
@@ -146,7 +207,7 @@ export function LkShell({
             onClick={() => go('architecture')}
           >
             <Icon name="route" />
-            <span>Архитектура</span>
+            <span>Маршруты</span>
           </button>
           <button
             className={`lk-nav__item${view === 'billing' ? ' is-active' : ''}`}
@@ -157,12 +218,6 @@ export function LkShell({
             <Icon name="wallet" />
             <span>Оплата</span>
           </button>
-          {isAdmin && (
-            <Link to="/admin" className="lk-nav__item" onClick={() => setMenuOpen(false)}>
-              <Icon name="shield" />
-              <span>Админ-панель</span>
-            </Link>
-          )}
         </nav>
 
         <div className="lk-sidebar__balance">
@@ -226,9 +281,16 @@ export function LkShell({
               </div>
             </div>
             <div className="lk-topbar__right">
+              {isAdmin && <AdminAreaLink current="cabinet" />}
+              {apiErrorText && (
+                <span className="lk-api lk-api--error" role="status" title={apiErrorText}>
+                  <Icon name="alert" className="icon--sm" />
+                  <span>API недоступен</span>
+                </span>
+              )}
               {onRefresh && (
                 <button
-                  className="btn btn--icon btn--ghost btn--sm"
+                  className="btn btn--icon btn--ghost lk-refresh"
                   type="button"
                   aria-label="Обновить профили"
                   title="Обновить профили"
@@ -238,21 +300,62 @@ export function LkShell({
                   <Icon name="refresh" />
                 </button>
               )}
-              <span className="lk-api" title="Связь с сервером Avari Keys">
-                <span className="lk-api__dot" aria-hidden="true" />
-                <span>API · на связи</span>
-              </span>
-              <button
-                className="btn btn--icon btn--ghost lk-bell"
-                type="button"
-                aria-label="Уведомления"
-                onClick={() => showToast('Уведомления: API пока не отдаёт ленту событий — lorem ipsum 444444', 'bell')}
-              >
-                <Icon name="bell" />
-                <span className="count" aria-hidden="true">
-                  444
-                </span>
-              </button>
+              <div className="lk-notif" ref={notifRef}>
+                <button
+                  className="btn btn--icon btn--ghost lk-bell"
+                  type="button"
+                  aria-label={notifCount > 0 ? `Уведомления: ${notifCount}` : 'Уведомления'}
+                  aria-expanded={notifOpen}
+                  onClick={() => {
+                    const next = !notifOpen;
+                    setNotifOpen(next);
+                    if (next) void loadNotifications();
+                  }}
+                >
+                  <Icon name="bell" />
+                  {notifCount > 0 && (
+                    <span className="count" aria-hidden="true">
+                      {notifCount}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <div className="lk-notif-panel" role="dialog" aria-label="Уведомления">
+                    <div className="lk-notif-panel__head">
+                      <strong>Уведомления</strong>
+                      <button
+                        type="button"
+                        className="lk-notif-panel__refresh"
+                        onClick={() => void loadNotifications()}
+                        aria-label="Обновить уведомления"
+                      >
+                        <Icon name="refresh" className="icon--sm" />
+                      </button>
+                    </div>
+                    {notifLoading && !notifications ? (
+                      <div className="lk-notif-panel__state">Загружаем…</div>
+                    ) : notifError !== null && !notifications ? (
+                      <div className="lk-notif-panel__state">Не удалось загрузить уведомления.</div>
+                    ) : !notifications || notifications.items.length === 0 ? (
+                      <div className="lk-notif-panel__state">Нет новых уведомлений.</div>
+                    ) : (
+                      <div className="lk-notif-panel__list">
+                        {notifications.items.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`lk-notif-item lk-notif-item--${item.tone}`}
+                            onClick={() => openNotification(item)}
+                          >
+                            <strong>{item.title}</strong>
+                            <span>{item.body}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
               <Btn variant="ghost" size="sm" icon="logout" onClick={onLogout} className="lk-topbar__logout">
                 Выйти
               </Btn>
@@ -293,7 +396,7 @@ export function LkShell({
           onClick={() => go('architecture')}
         >
           <Icon name="route" />
-          <span>Архитектура</span>
+          <span>Маршруты</span>
         </button>
         <button
           className={`lk-tabbar__item${view === 'billing' ? ' is-active' : ''}`}

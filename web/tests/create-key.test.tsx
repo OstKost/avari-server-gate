@@ -35,7 +35,8 @@ describe('key creation sheet: quota awareness and profile name preview', () => {
     expect(preview.textContent!.length).toBeLessThanOrEqual(15);
     await user.type(within(dialog).getByLabelText(/Название ключа/), 'Ноутбук');
     expect(preview.textContent).toMatch(/-d-lt\d{2}$/);
-    await user.selectOptions(within(dialog).getByLabelText('Протокол'), 'hy2');
+    await user.click(within(dialog).getByLabelText('Протокол'));
+    await user.click(screen.getByRole('option', { name: /Hysteria 2/i }));
     expect(preview.textContent).toContain('-hy2-d-');
     expect(preview.textContent).toMatch(/-d-lt\d{2}$/);
     await user.click(within(dialog).getByRole('button', { name: 'Каскад' }));

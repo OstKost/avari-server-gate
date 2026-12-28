@@ -160,7 +160,8 @@ describe('cabinet profiles: list, statuses, degraded warning, availability', () 
     await screen.findByText('Ноутбук');
 
     await user.click(screen.getAllByRole('button', { name: 'Создать ключ' })[0]!);
-    await user.selectOptions(await screen.findByLabelText('Протокол'), 'hy2');
+    await user.click(await screen.findByLabelText('Протокол'));
+    await user.click(screen.getByRole('option', { name: /Hysteria 2/i }));
     const nodeSelect = screen.getByLabelText('Сервер') as HTMLSelectElement;
     expect(Array.from(nodeSelect.options).map((o) => o.textContent).join(' ')).toContain('Bree · Германия');
     await user.selectOptions(nodeSelect, IDS.bree);

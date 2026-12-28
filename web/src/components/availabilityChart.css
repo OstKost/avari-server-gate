@@ -1,0 +1,85 @@
+.availability-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-block: 4px 8px;
+  font-size: 13px;
+}
+.availability-chart__series {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.availability-chart__axes {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+  padding-right: 4px;
+}
+.availability-chart__y-axis {
+  position: relative;
+  min-width: 3ch;
+  text-align: right;
+  font-size: 11px;
+}
+.availability-chart__y-axis span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+.availability-chart__plot {
+  position: relative;
+  height: 134px;
+}
+.availability-chart__plot > svg {
+  display: block;
+  overflow: visible;
+}
+.availability-chart__cursor {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px solid var(--color-text-muted);
+  pointer-events: none;
+}
+.availability-chart__cursor span {
+  position: absolute;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--color-surface-default);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.availability-chart__plot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: crosshair;
+}
+.availability-chart__plot:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
+.availability-chart__x-axis {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.availability-chart__cursor {
+  transition: left 120ms var(--ease-out);
+}
+.availability-chart__cursor span {
+  transition: top 120ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .availability-chart__cursor,
+  .availability-chart__cursor span { transition: none; }
+}

@@ -1,3 +1,4 @@
+import { Dropdown } from '../../ds/Dropdown';
 import { useCallback, useEffect, useState } from 'react';
 import type { Operation } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -5,6 +6,7 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorBanner, Spinner, EmptyState } from '../../components/ui';
 import { Badge, Btn, Icon } from '../../ds/ui';
 import { formatDateTime, shortId } from '../../lib/format';
+import { useRouter } from '../../lib/router';
 
 const OP_STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
   applied: 'success',
@@ -25,11 +27,18 @@ const OP_TYPE_LABEL: Record<string, string> = {
 
 export function AdminOperationsPage() {
   const { api } = useAuth();
+  const { search: locationSearch } = useRouter();
+  const urlQuery = new URLSearchParams(locationSearch).get('q') ?? '';
   const [items, setItems] = useState<Operation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [status, setStatus] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [search, setSearch] = useState(urlQuery);
+
+  useEffect(() => {
+    if (urlQuery) setSearch(urlQuery);
+  }, [urlQuery]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -38,6 +47,7 @@ export function AdminOperationsPage() {
       const res = await api.adminListOperations({
         ...(status ? { status } : {}),
         ...(typeFilter ? { type: typeFilter } : {}),
+        ...(search.trim() ? { q: search.trim() } : {}),
       });
       setItems(res.items);
     } catch (err) {
@@ -45,7 +55,7 @@ export function AdminOperationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [api, status, typeFilter]);
+  }, [api, status, typeFilter, search]);
 
   useEffect(() => {
     void load();
@@ -64,27 +74,37 @@ export function AdminOperationsPage() {
     >
       <div className="toolbar">
         <label className="inline-field">
+          <span>Поиск:</span>
+          <input
+            type="search"
+            placeholder="ID, тип, узел, ошибка"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Поиск операций"
+          />
+        </label>
+        <div className="inline-field">
           <span>Статус:</span>
-          <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Фильтр по статусу операции">
+          <Dropdown value={status} onValueChange={setStatus} aria-label="Фильтр по статусу операции">
             <option value="">Все</option>
             <option value="pending">pending</option>
             <option value="dispatched">dispatched</option>
             <option value="applied">applied</option>
             <option value="failed">failed</option>
             <option value="unknown">unknown</option>
-          </select>
-        </label>
-        <label className="inline-field">
+          </Dropdown>
+        </div>
+        <div className="inline-field">
           <span>Тип:</span>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Фильтр по типу операции">
+          <Dropdown value={typeFilter} onValueChange={setTypeFilter} aria-label="Фильтр по типу операции">
             <option value="">Все</option>
             {Object.entries(OP_TYPE_LABEL).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
-          </select>
-        </label>
+          </Dropdown>
+        </div>
       </div>
       {error !== null && <ErrorBanner error={error} title="Не удалось загрузить операции:" />}
       {loading && items.length === 0 ? (

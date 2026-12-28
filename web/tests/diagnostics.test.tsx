@@ -10,8 +10,8 @@ describe('server availability diagnostics', () => {
     await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
     h.renderApp('/app');
     await screen.findByRole('heading', { name: 'Мои профили' });
-    await user.click(screen.getAllByRole('button', { name: 'Архитектура' })[0]!);
-    await screen.findByRole('heading', { name: 'Архитектура' });
+    await user.click(screen.getAllByRole('button', { name: 'Маршруты' })[0]!);
+    await screen.findByRole('heading', { name: 'Маршруты' });
 
     const bree = document.querySelector(`[data-ak-node="direct-${IDS.bree}"]`) as HTMLElement;
     expect(bree).not.toBeNull();
@@ -33,6 +33,7 @@ describe('server availability diagnostics', () => {
   });
 
   it('shows diagnostics & sensor status and per-vantage contributions on the nodes page', async () => {
+    const user = userEvent.setup();
     const h = setupHarness();
     const nowIso = new Date().toISOString();
     h.engine.setNodeDiagnostics('narsil', {
@@ -65,14 +66,17 @@ describe('server availability diagnostics', () => {
     expect(global).toHaveTextContent('global-fra');
     expect(global).toHaveTextContent('работает');
 
-    const narsil = await screen.findByTestId('node-narsil');
+    await user.click(await screen.findByTestId('node-narsil'));
+    const narsil = await screen.findByRole('dialog', { name: 'Narsil' });
     const vantage = within(narsil).getByTestId('node-vantage-narsil');
     expect(vantage).toHaveTextContent('Контроль: Таймаут');
     expect(vantage).toHaveTextContent('РФ: нет данных');
     expect(vantage).toHaveTextContent('Внешняя: нет данных');
     expect(vantage).toHaveTextContent('Нужна внешняя точка');
 
-    const isengard = screen.getByTestId('node-isengard');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('node-isengard'));
+    const isengard = await screen.findByRole('dialog', { name: 'Isengard' });
     expect(within(isengard).getByTestId('node-vantage-isengard')).toHaveTextContent('РФ: Таймаут');
     expect(within(isengard).getByTestId('node-vantage-isengard')).toHaveTextContent('Внешняя: Таймаут');
   });
@@ -158,8 +162,8 @@ describe('server availability diagnostics', () => {
     await h.seedLogin('demo', EXAMPLE_PASSWORDS.demo);
     h.renderApp('/app');
     await screen.findByRole('heading', { name: 'Мои профили' });
-    await user.click(screen.getAllByRole('button', { name: 'Архитектура' })[0]!);
-    await screen.findByRole('heading', { name: 'Архитектура' });
+    await user.click(screen.getAllByRole('button', { name: 'Маршруты' })[0]!);
+    await screen.findByRole('heading', { name: 'Маршруты' });
 
     const bree = document.querySelector(`[data-ak-node="direct-${IDS.bree}"]`) as HTMLElement;
     expect(bree).not.toBeNull();

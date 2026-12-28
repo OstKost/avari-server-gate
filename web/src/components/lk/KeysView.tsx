@@ -724,7 +724,7 @@ export function KeysView({
               <Meter value={44} label="Использовано трафика за месяц (placeholder)" tone="teal" />
             </div>
             <button className="lk-rail__link" type="button" onClick={onGoArchitecture}>
-              Архитектура кластера
+              Посмотреть маршруты
               <Icon name="arrow-right" />
             </button>
           </section>
