@@ -319,7 +319,10 @@ func verifyCOSESignature(coseKey, message, sig []byte) error {
 			return ErrWebAuthn
 		}
 		pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
-		if !ecdsa.VerifyASN1(pub, message, sig) {
+		// WebAuthn ES256 подписывает SHA-256(authData || SHA-256(clientDataJSON)),
+		// поэтому VerifyASN1 нужен готовый дайджест, а не исходное сообщение.
+		digest := sha256.Sum256(message)
+		if !ecdsa.VerifyASN1(pub, digest[:], sig) {
 			return ErrWebAuthn
 		}
 		return nil

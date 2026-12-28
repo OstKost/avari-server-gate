@@ -175,7 +175,9 @@ func AssertionCredential(c *Credential, rpid, origin, challenge string, signCoun
 	cd := clientData("webauthn.get", challenge, origin)
 	h := sha256.Sum256(cd)
 	msg := append(append([]byte(nil), authData...), h[:]...)
-	sig, _ := ecdsa.SignASN1(rand.Reader, c.PrivateKey, msg)
+	// WebAuthn ES256 подписывает SHA-256(authData || SHA-256(clientDataJSON)).
+	signedHash := sha256.Sum256(msg)
+	sig, _ := ecdsa.SignASN1(rand.Reader, c.PrivateKey, signedHash[:])
 	return map[string]any{
 		"id":    c.CredentialID,
 		"rawId": c.CredentialID,
