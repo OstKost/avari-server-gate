@@ -1,3 +1,4 @@
+import { AvailabilityChart } from '../../components/AvailabilityChart';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
@@ -299,6 +300,7 @@ export function AdminMonitoringPage() {
             </div>
           </div>
 
+          <AvailabilityChart />
           <div className="ad-main-grid">
             <div className="ad-col">
               <section aria-label="Зоны мониторинга">

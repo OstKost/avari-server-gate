@@ -204,3 +204,8 @@ export type MCPAdminRevokeResponse = Schemas['MCPAdminRevokeResponse'];
 
 export type MCPExportMeta = Schemas['MCPExportMeta'];
 export type MCPAdminToolUsage = Schemas['MCPAdminToolUsage'];
+
+export interface AvailabilityHistory {
+  slot: number;
+  items: Array<{ slot: number; healthy: number; degraded: number; unhealthy: number; unknown: number }>;
+}

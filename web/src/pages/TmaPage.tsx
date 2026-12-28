@@ -1,3 +1,4 @@
+import { AvailabilityChart } from '../components/AvailabilityChart';
 import { AwgReimportNotice } from '../components/portal/AwgReimportNotice';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { isApiError } from '../api/errors';
@@ -823,6 +824,7 @@ export function TmaPage() {
                 </div>
               </div>
 
+              <AvailabilityChart />
               <div>
                 <p className="tma-block-title">
                   Серверы <span>{nodes.length}</span>

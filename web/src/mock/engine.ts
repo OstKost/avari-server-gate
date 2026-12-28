@@ -416,6 +416,24 @@ export class MockControlPlane {
 
       // Availability & profiles
       if (method === 'GET' && path === '/v1/public/topology') return this.json(200, this.availabilityFor('user'));
+      if (method === 'GET' && path === '/v1/availability/history') {
+        const auth = this.resolveAuth(req);
+        if (!auth.ok) return auth.response;
+        const denied = this.requireApproved(auth.user);
+        if (denied) return denied;
+        const slot = Math.floor(Date.now() / 900000) * 900;
+        const total = this.state.nodes.filter(n => n.enabled && (auth.user.role === "admin" || (!n.admin_only && (!n.billing_exclusive || auth.user.billing_role === "exclusive")))).length;
+        const days = Number(query.get('days') ?? 1);
+        if (![1, 7, 30].includes(days)) return this.json(400, { error: 'Invalid period' });
+        const length = days * 96;
+        const items = Array.from({ length }, (_, index) => {
+          const i = index % 96;
+          const degraded = total && i >= 35 && i < 50 ? 1 : 0;
+          const unhealthy = total && i >= 72 && i < 78 ? 1 : 0;
+          return { slot: slot - (length - 1 - index) * 900, healthy: total - degraded - unhealthy, degraded, unhealthy, unknown: 0 };
+        });
+        return this.json(200, { slot, items });
+      }
       if (method === 'GET' && path === '/v1/availability') return this.handleAvailability(req, ctx);
       if (method === 'GET' && path === '/v1/profiles') return this.handleListProfiles(req, ctx);
       if (method === 'POST' && path === '/v1/profiles') return this.handleCreateProfile(req, ctx);

@@ -16,6 +16,7 @@ import type {
   ApproveRegistrationResponse,
   AuditListResponse,
   AvailabilityResponse,
+  AvailabilityHistory,
   CascadeOverviewResponse,
   CascadeSwitchRequest,
   CascadeSwitchResponse,
@@ -300,6 +301,10 @@ export class Api {
   }
 
   // ---- Availability / profiles ----
+  getAvailabilityHistory(days: 1 | 7 | 30, signal?: AbortSignal): Promise<AvailabilityHistory> {
+    return this.http.request<AvailabilityHistory>(`/v1/availability/history?days=${days}`, { signal }).then((r) => r.data);
+  }
+
   getAvailability(signal?: AbortSignal): Promise<AvailabilityResponse> {
     return this.http.request<AvailabilityResponse>('/v1/availability', { signal }).then((r) => r.data);
   }

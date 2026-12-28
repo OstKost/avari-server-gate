@@ -28,6 +28,7 @@ client-profile.json
 # Test vps and local node address map (never commit real server IPs)
 .vps.md
 .ip-change.md
+.ip-checked.md
 nodes.json
 nodes.local.json
 .nodes.json

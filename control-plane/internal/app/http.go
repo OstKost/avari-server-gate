@@ -74,6 +74,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("DELETE /v1/me/telegram", a.handleUnlinkTelegram)
 
 	mux.HandleFunc("GET /v1/availability", a.handleAvailability)
+	mux.HandleFunc("GET /v1/availability/history", a.handleAvailabilityHistory)
 	mux.HandleFunc("GET /v1/profiles", a.handleListProfiles)
 	mux.HandleFunc("POST /v1/profiles", a.handleCreateProfile)
 	mux.HandleFunc("GET /v1/profiles/{profile_id}", a.handleGetProfile)

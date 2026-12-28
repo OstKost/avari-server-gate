@@ -1,3 +1,4 @@
+import { AvailabilityChart } from '../components/AvailabilityChart';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { AvailabilityResponse, CascadeMode, CreateProfileRequest, Profile } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -182,6 +183,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
     );
   } else if (view === 'architecture') {
     feed.push(
+      <AvailabilityChart key="availability-history" />,
       <ArchitectureView
         key="architecture"
         availability={portal.availability}

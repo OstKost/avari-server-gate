@@ -397,3 +397,33 @@ func TestCascadeAutonomousFailoverAndManualSwitch(t *testing.T) {
 		t.Fatal("cascade state not restored")
 	}
 }
+
+func TestAvailabilityHistory(t *testing.T) {
+	e, user, admin := setupAvailabilityEnv(t)
+	ctx := context.Background()
+	slot := e.now.Truncate(quarter).Unix()
+	for _, s := range []int64{slot - 30*86400, slot - 7*86400, slot - 86400, slot, slot} {
+		if err := e.app.recordAvailability(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for days, count := range map[string]int{"1": 1, "7": 2, "30": 3} {
+		rec := e.request("GET", "/v1/availability/history?days="+days, nil, user.Access, nil)
+		if rec.Code != 200 || len(decodeBody(t, rec)["items"].([]any)) != count {
+			t.Fatalf("days=%s: %s", days, rec.Body.String())
+		}
+	}
+	if rec := e.request("GET", "/v1/availability/history?days=31", nil, user.Access, nil); rec.Code != 400 {
+		t.Fatalf("invalid period: %d", rec.Code)
+	}
+	for token, want := range map[string]float64{user.Access: 4, admin.Access: 5} {
+		rec := e.request("GET", "/v1/availability/history", nil, token, nil)
+		if rec.Code != 200 {
+			t.Fatal(rec.Body.String())
+		}
+		items := decodeBody(t, rec)["items"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["healthy"] != want {
+			t.Fatalf("expected %v healthy: %v", want, items)
+		}
+	}
+}

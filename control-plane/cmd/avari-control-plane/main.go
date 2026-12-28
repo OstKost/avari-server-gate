@@ -139,6 +139,7 @@ func cmdServe(args []string) error {
 	}()
 	go a.RunOutbox(ctx)
 	go a.RunHealthLoop(ctx)
+	go a.RunAvailabilityLoop(ctx)
 	if cfg.Diagnostics.Enabled {
 		go a.RunDiagnosticsLoop(ctx)
 	}

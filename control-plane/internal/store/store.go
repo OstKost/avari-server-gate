@@ -117,6 +117,8 @@ type Store interface {
 	GetNode(ctx context.Context, id string) (*Node, error)
 	GetNodeBySlug(ctx context.Context, slug string) (*Node, error)
 	ListNodes(ctx context.Context) ([]Node, error)
+	SaveAvailability(context.Context, string, AvailabilityPoint) error
+	AvailabilityHistory(context.Context, string, int64) ([]AvailabilityPoint, error)
 	ListNodesWithCapabilities(ctx context.Context) ([]NodeWithCapabilities, error)
 	GetNodeWithCapabilities(ctx context.Context, id string) (*NodeWithCapabilities, error)
 	UpdateNode(ctx context.Context, n *Node, expectedRevision int64) error
@@ -229,4 +231,12 @@ type Store interface {
 	CountMCPUsageSince(ctx context.Context, since time.Time) (calls int, actions int, err error)
 	MCPToolUsage(ctx context.Context) ([]MCPToolUsage, error)
 	ClaimMCPConfirmation(ctx context.Context, now time.Time) (*MCPAction, string, error)
+}
+
+type AvailabilityPoint struct {
+	Slot      int64 `json:"slot"`
+	Healthy   int   `json:"healthy"`
+	Degraded  int   `json:"degraded"`
+	Unhealthy int   `json:"unhealthy"`
+	Unknown   int   `json:"unknown"`
 }

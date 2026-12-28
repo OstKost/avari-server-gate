@@ -310,3 +310,30 @@ func (s *DB) ListSettings(ctx context.Context) (map[string]string, error) {
 	}
 	return out, rows.Err()
 }
+
+func (s *DB) SaveAvailability(ctx context.Context, audience string, p store.AvailabilityPoint) error {
+	_, err := s.q().ExecContext(ctx, `INSERT INTO availability_history(slot,audience,healthy,degraded,unhealthy,unknown)
+ VALUES(?,?,?,?,?,?) ON CONFLICT(slot,audience) DO NOTHING`, p.Slot, audience, p.Healthy, p.Degraded, p.Unhealthy, p.Unknown)
+	if err != nil {
+		return err
+	}
+	_, err = s.q().ExecContext(ctx, "DELETE FROM availability_history WHERE slot <= ?", p.Slot-30*86400)
+	return err
+}
+
+func (s *DB) AvailabilityHistory(ctx context.Context, audience string, after int64) ([]store.AvailabilityPoint, error) {
+	rows, err := s.q().QueryContext(ctx, "SELECT slot,healthy,degraded,unhealthy,unknown FROM availability_history WHERE audience=? AND slot>? ORDER BY slot", audience, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	points := []store.AvailabilityPoint{}
+	for rows.Next() {
+		var p store.AvailabilityPoint
+		if err := rows.Scan(&p.Slot, &p.Healthy, &p.Degraded, &p.Unhealthy, &p.Unknown); err != nil {
+			return nil, err
+		}
+		points = append(points, p)
+	}
+	return points, rows.Err()
+}
