@@ -414,6 +414,7 @@ describe('admin nodes: rename without changing credential_id, capabilities PUT',
     const awgEnabled = within(capDialog).getByLabelText('awg включён');
     expect(awgEnabled).toBeChecked();
     await user.click(awgEnabled);
+    await user.clear(within(capDialog).getByLabelText('hy2 max_credentials'));
     await user.click(within(capDialog).getByRole('button', { name: 'Сохранить capabilities' }));
     const putCall = (await waitFor(() => h.mockFetch.calls.find((c) => c.method === 'PUT' && c.path === `/v1/admin/nodes/${IDS.angmar}/capabilities`)!, { timeout: 3000 })) as {
       body?: string;
@@ -422,6 +423,7 @@ describe('admin nodes: rename without changing credential_id, capabilities PUT',
     expect(putBody.confirm).toBe(true);
     expect(putBody.expected_revision).toBe(1);
     expect(putBody.capabilities.map((c: { protocol: string }) => c.protocol)).toEqual(['mieru', 'hy2']);
+    expect(putBody.capabilities.find((c: { protocol: string }) => c.protocol === 'hy2').max_credentials).toBe(0);
     expect(h.engine.state.nodes.find((n) => n.slug === 'angmar')!.capabilities.map((c) => c.protocol)).toEqual(['mieru', 'hy2']);
     view.unmount();
 

@@ -28,7 +28,7 @@ import (
 )
 
 var (
-	Version   = "3.3.0"
+	Version   = "3.5.0"
 	Commit    = "dev"
 	BuildTime = time.Now().UTC().Format(time.RFC3339)
 )

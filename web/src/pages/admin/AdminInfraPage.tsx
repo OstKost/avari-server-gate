@@ -56,7 +56,7 @@ function capToForm(cap: NodeCapability | undefined): CapFormRow {
     cascade_entry: cap?.cascade_entry ?? false,
     cascade_exit: cap?.cascade_exit ?? false,
     split_enabled: cap?.split_enabled ?? false,
-    max_credentials: String(cap?.max_credentials ?? 500),
+    max_credentials: cap?.max_credentials ? String(cap.max_credentials) : '',
   };
 }
 
@@ -800,14 +800,19 @@ export function AdminInfraPage() {
     for (const protocol of PROTOCOLS) {
       const row = capForm[protocol];
       if (!row.include) continue;
-      const max = Number(row.max_credentials);
+      const rawMax = row.max_credentials.trim();
+      const max = rawMax === '' ? 0 : Number(rawMax);
+      if (!Number.isSafeInteger(max) || max < 0) {
+        action.setError(`${PROTOCOL_LABELS[protocol]}: max_credentials должен быть целым числом ≥ 0 или пустым (без лимита).`);
+        return;
+      }
       capabilities.push({
         protocol,
         direct: row.direct,
         cascade_entry: row.cascade_entry,
         cascade_exit: row.cascade_exit,
         split_enabled: row.split_enabled,
-        max_credentials: Number.isFinite(max) && max >= 1 ? Math.floor(max) : 500,
+        max_credentials: max,
       });
     }
     if (capabilities.length === 0) {
@@ -1146,7 +1151,8 @@ export function AdminInfraPage() {
                           className="input"
                           style={{ width: 84, minHeight: 34, padding: '6px 8px' }}
                           type="number"
-                          min={1}
+                          min={0}
+                          placeholder="без лимита"
                           aria-label={`${protocol} max_credentials`}
                           value={row.max_credentials}
                           disabled={!row.include}
@@ -1160,7 +1166,8 @@ export function AdminInfraPage() {
             </table>
           </div>
           <p className="muted small" style={{ margin: 0 }}>
-            Отправляется PUT с <code>confirm: true</code> и <code>expected_revision: {capTarget.revision}</code>.
+            Пустое поле max — без лимита (0). Отправляется PUT с <code>confirm: true</code> и{' '}
+            <code>expected_revision: {capTarget.revision}</code>.
           </p>
         </Sheet>
       )}

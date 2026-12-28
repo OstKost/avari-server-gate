@@ -41,6 +41,16 @@ function opTarget(op: Operation): string {
   return '—';
 }
 
+function nodeMaxCapacityPercent(node: Node): number | null {
+  let maxPercent: number | null = null;
+  for (const cap of node.capabilities) {
+    if (!cap.max_credentials || cap.max_credentials <= 0) continue;
+    const percent = Math.round(((cap.current_credentials ?? 0) / cap.max_credentials) * 100);
+    maxPercent = maxPercent === null ? percent : Math.max(maxPercent, percent);
+  }
+  return maxPercent;
+}
+
 interface NodeIssue {
   node: Node;
   affectedProfiles: number;
@@ -56,6 +66,7 @@ export function AdminMonitoringPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [sources, setSources] = useState({ nodes: false, cascades: false, registrations: false, operations: false });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [checkNode, setCheckNode] = useState<Node | null>(null);
   const [checkHistory, setCheckHistory] = useState<NodeDiagnostic[]>([]);
@@ -78,6 +89,12 @@ export function AdminMonitoringPage() {
     if (regsRes.status === 'fulfilled') setPendingRegs(regsRes.value.items);
     if (opsRes.status === 'fulfilled') setOperations(opsRes.value.items);
     if (profilesRes.status === 'fulfilled') setProfiles(profilesRes.value.items);
+    setSources((prev) => ({
+      nodes: prev.nodes || nodesRes.status === 'fulfilled',
+      cascades: prev.cascades || cascadesRes.status === 'fulfilled',
+      registrations: prev.registrations || regsRes.status === 'fulfilled',
+      operations: prev.operations || opsRes.status === 'fulfilled',
+    }));
     const firstError = results.find((r) => r.status === 'rejected');
     if (firstError && firstError.status === 'rejected') setError(firstError.reason);
     setLoading(false);
@@ -143,11 +160,15 @@ export function AdminMonitoringPage() {
   const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && n.health.gate_reachable);
   const activeExits = protocols.filter((p) => p.gate_state === 'known' && p.active_exit).length;
   const pendingOps = operations.filter((o) => o.status === 'pending' || o.status === 'dispatched');
-  const recentOps = useMemo(
-    () => [...operations].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 6),
+  const sortedOps = useMemo(
+    () => [...operations].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()),
     [operations],
   );
-  const trackedOp = pendingOps[0] ?? operations[0] ?? null;
+  const recentOps = useMemo(() => sortedOps.slice(0, 6), [sortedOps]);
+  const trackedOp =
+    sortedOps.find((o) => o.status === 'pending' || o.status === 'dispatched') ?? sortedOps[0] ?? null;
+  const trackedStep =
+    trackedOp?.status === 'pending' ? 0 : trackedOp?.status === 'dispatched' ? 1 : trackedOp?.status === 'applied' ? 2 : -1;
 
   const selectedNode = useMemo(() => {
     if (selectedNodeId) {
@@ -265,7 +286,7 @@ export function AdminMonitoringPage() {
               </span>
               <div className="ad-metric__body">
                 <div className="ad-metric__value">
-                  {healthyNodes.length} / {nodes.length}
+                  {sources.nodes ? `${healthyNodes.length} / ${nodes.length}` : '—'}
                 </div>
                 <span className="ad-metric__label">Узлы онлайн</span>
               </div>
@@ -276,7 +297,7 @@ export function AdminMonitoringPage() {
               </span>
               <div className="ad-metric__body">
                 <div className="ad-metric__value">
-                  {activeExits} / {protocols.length || 444444}
+                  {sources.cascades ? `${activeExits} / ${protocols.length}` : '—'}
                 </div>
                 <span className="ad-metric__label">Активные Exit</span>
               </div>
@@ -286,7 +307,7 @@ export function AdminMonitoringPage() {
                 <Icon name="inbox" />
               </span>
               <div className="ad-metric__body">
-                <div className="ad-metric__value">{pendingRegs.length}</div>
+                <div className="ad-metric__value">{sources.registrations ? pendingRegs.length : '—'}</div>
                 <span className="ad-metric__label">Заявки ждут решения</span>
               </div>
             </div>
@@ -295,7 +316,7 @@ export function AdminMonitoringPage() {
                 <Icon name="activity" />
               </span>
               <div className="ad-metric__body">
-                <div className="ad-metric__value">{pendingOps.length || 444444}</div>
+                <div className="ad-metric__value">{sources.operations ? pendingOps.length : '—'}</div>
                 <span className="ad-metric__label">Операции pending / applying</span>
               </div>
             </div>
@@ -617,12 +638,7 @@ export function AdminMonitoringPage() {
                   <div className="ad-zone__body">
                     <div className="ad-health-grid">
                       {healthyNodes.map((node) => {
-                        const maxPercent = Math.max(
-                          0,
-                          ...node.capabilities.map((c) =>
-                            c.max_credentials ? Math.round(((c.current_credentials ?? 0) / c.max_credentials) * 100) : 0,
-                          ),
-                        );
+                        const maxPercent = nodeMaxCapacityPercent(node);
                         return (
                           <button
                             type="button"
@@ -636,7 +652,8 @@ export function AdminMonitoringPage() {
                             <CountryFlag code={node.country} variant="xs" />
                             <strong>{node.display_name}</strong>
                             <span>
-                              {maxPercent ? `${maxPercent}%` : '444444'} · {formatDateTime(node.health.last_checked, '—')}
+                              {maxPercent !== null ? `${maxPercent}% · ` : ''}
+                              {formatDateTime(node.health.last_checked, '—')}
                             </span>
                           </button>
                         );
@@ -831,39 +848,45 @@ export function AdminMonitoringPage() {
                       </Btn>
                     </div>
 
-                    <div className="ad-tracker">
-                      <div className="ad-tracker__head">
-                        <span className="ad-subhead" style={{ margin: 0 }}>
-                          Операция
-                        </span>
-                        <span className="ad-tracker__id">
-                          {trackedOp ? `${shortId(trackedOp.operation_id, 8)} · ${trackedOp.type}` : '444444 · lorem ipsum'}
-                        </span>
+                    {trackedOp && (
+                      <div className="ad-tracker">
+                        <div className="ad-tracker__head">
+                          <span className="ad-subhead" style={{ margin: 0 }}>
+                            Операция
+                          </span>
+                          <span className="ad-tracker__id">
+                            {shortId(trackedOp.operation_id, 8)} · {trackedOp.type}
+                          </span>
+                        </div>
+                        <div className="row row--wrap" style={{ gap: 6, marginBottom: 8 }}>
+                          <Badge tone={OP_STATUS_TONE[trackedOp.status] ?? 'neutral'} dot>
+                            {trackedOp.status}
+                          </Badge>
+                          <span className="small muted">попыток: {trackedOp.attempts}</span>
+                        </div>
+                        {trackedStep >= 0 && (
+                          <div className="ad-tracker__steps">
+                            {['Создана', 'Отправлена', 'Применена'].map((label, index) => {
+                              const done = trackedOp.status === 'applied' || index < trackedStep;
+                              const current = index === trackedStep && trackedOp.status !== 'applied';
+                              return (
+                                <div
+                                  key={label}
+                                  className={`ad-tracker__step${done ? ' is-done' : ''}${current ? ' is-current' : ''}`}
+                                >
+                                  <span className="ad-tracker__marker" aria-hidden="true" />
+                                  {label}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <p className="ad-tracker__foot">
+                          создана {formatDateTime(trackedOp.created_at)} · обновлена {formatDateTime(trackedOp.updated_at)}
+                          {trackedOp.error ? ` · ошибка ${trackedOp.error.code}: ${trackedOp.error.message}` : ''}
+                        </p>
                       </div>
-                      <div className="ad-tracker__steps">
-                        <div className="ad-tracker__step is-done">
-                          <span className="ad-tracker__marker" aria-hidden="true" />
-                          Принято локально
-                        </div>
-                        <div className={`ad-tracker__step${trackedOp ? ' is-done' : ''}`}>
-                          <span className="ad-tracker__marker" aria-hidden="true" />
-                          Реплицировано на Owner
-                        </div>
-                        <div className={`ad-tracker__step${trackedOp && trackedOp.status !== 'applied' && trackedOp.status !== 'failed' ? ' is-current' : trackedOp ? ' is-done' : ''}`}>
-                          <span className="ad-tracker__marker" aria-hidden="true" />
-                          Применяется · ожидание Gate
-                        </div>
-                        <div className={`ad-tracker__step${trackedOp?.status === 'applied' ? ' is-done' : ''}`}>
-                          <span className="ad-tracker__marker" aria-hidden="true" />
-                          Применено
-                        </div>
-                      </div>
-                      <p className="ad-tracker__foot">
-                        {trackedOp
-                          ? `${trackedOp.type} · попыток ${trackedOp.attempts} · ${trackedOp.status}`
-                          : 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. 444444.'}
-                      </p>
-                    </div>
+                    )}
                   </>
                 ) : (
                   <p className="muted small">Нет узлов для инспектора.</p>

@@ -1,7 +1,7 @@
 {
   "name": "avari-control-plane-web",
   "private": true,
-  "version": "3.3.0",
+  "version": "3.5.0",
   "type": "module",
   "description": "Avari Server Gate — Control Plane web cabinet + Telegram Mini App (wave 1 frontend)",
   "scripts": {

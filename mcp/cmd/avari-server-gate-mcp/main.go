@@ -21,7 +21,7 @@ import (
 	"avari-mcp/internal/server"
 )
 
-const version = "3.3.0"
+const version = "3.5.0"
 
 type statusWriter struct {
 	http.ResponseWriter

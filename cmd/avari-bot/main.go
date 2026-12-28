@@ -16,7 +16,7 @@ import (
 	"avari-server-gate/internal/telegrambot"
 )
 
-var version = "3.3.0"
+var version = "3.5.0"
 
 func main() {
 	if len(os.Args) < 2 {

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { AnimatedDetails } from '../../ds/disclosure';
 import type { AvailabilityResponse, Protocol } from '../../api/types';
-import { Badge, Btn, CountryFlag, ErrorBanner, Icon, Meter, countryName } from '../../ds/ui';
+import { Badge, Btn, CountryFlag, ErrorBanner, Icon, countryName } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import { PROTO_LABEL, PROTO_SHORT } from '../portal/names';
@@ -282,19 +282,6 @@ export function ArchitectureView({
                             {formatDateTime(node.last_checked, '—')}
                           </strong>
                           collector · {node.egress ? `egress: ${node.egress}` : 'health: ' + node.health}
-                        </div>
-                        <div className="lk-capacity">
-                          <div className="lk-capacity__head">
-                            <span>Ёмкость</span>
-                            <strong>
-                              444444 / 444444 · {PROTO_LABEL[node.protocols[0] ?? 'awg']}
-                            </strong>
-                          </div>
-                          <Meter
-                            value={44}
-                            tone={node.health === 'unhealthy' ? 'danger' : node.health === 'degraded' || node.health === 'unknown' ? 'warning' : undefined}
-                            label={`Заполненность ${node.display_name} (placeholder 444444)`}
-                          />
                         </div>
                       </div>
                     </article>

@@ -1,3 +1,4 @@
+import { version as appVersion } from '../../../package.json';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MeResponse, MyBillingResponse, NotificationItem, NotificationListResponse } from '../../api/types';
 import { errorMessage } from '../../api/errors';
@@ -161,7 +162,7 @@ export function LkShell({
               <span className="brand__name">
                 Avari<span className="brand__accent">.Keys</span>
               </span>
-              <span className="brand__caption">Личный кабинет · v3.0</span>
+              <span className="brand__caption">Личный кабинет · v{appVersion}</span>
             </span>
           </a>
         </div>

@@ -1,3 +1,4 @@
+import { version as appVersion } from '../../package.json';
 import { AvailabilityChart } from '../components/AvailabilityChart';
 import { AwgReimportNotice } from '../components/portal/AwgReimportNotice';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -82,7 +83,7 @@ function TmaFrame({ children }: { children: React.ReactNode }) {
       <span className="tma-stage__hint">
         Konsta UI patterns · iOS 26 / Material 2025
         <br />
-        Avari Keys palette &amp; type · v3.0
+        Avari Keys palette &amp; type · v{appVersion}
       </span>
       <div className="tma-device">
         <div className="tma-screen">{children}</div>

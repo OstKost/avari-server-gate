@@ -1,3 +1,4 @@
+import { version as appVersion } from '../../package.json';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   AdminNotificationsResponse,
@@ -277,7 +278,7 @@ export function AdminLayout({
             <span className="brand__name">
               Avari<span className="brand__accent">.Keys</span>
             </span>
-            <span className="brand__caption">Администрирование · v3.3.0</span>
+            <span className="brand__caption">Администрирование · v{appVersion}</span>
           </span>
         </a>
 

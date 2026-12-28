@@ -22,7 +22,7 @@ import (
 
 const (
 	serverName     = "avari-mcp"
-	serverVersion  = "0.1.0"
+	serverVersion  = "3.5.0"
 	defaultMaxBody = 256 << 10
 )
 

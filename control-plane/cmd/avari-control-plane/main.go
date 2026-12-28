@@ -29,6 +29,8 @@ import (
 	"avari-control-plane/internal/store/sqlite"
 )
 
+const version = "3.5.0"
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -37,6 +39,10 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version" || args[0] == "-v") {
+		fmt.Printf("avari-control-plane %s\n", version)
+		return nil
+	}
 	cmd := "serve"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd = args[0]
@@ -56,7 +62,7 @@ func run(args []string) error {
 	case "init":
 		return cmdInit(args)
 	default:
-		return fmt.Errorf("unknown command %q (available: serve, migrate, admin, node, keys, init)", cmd)
+		return fmt.Errorf("unknown command %q (available: serve, migrate, admin, node, keys, init, version)", cmd)
 	}
 }
 

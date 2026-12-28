@@ -1320,7 +1320,7 @@ export class MockControlPlane {
       cascade_entry: c.cascade_entry,
       cascade_exit: c.cascade_exit,
       split_enabled: c.split_enabled,
-      max_credentials: c.max_credentials,
+      ...(c.max_credentials > 0 ? { max_credentials: c.max_credentials } : {}),
       current_credentials: c.current_credentials,
       capacity_warning_percent: 80,
     }));
@@ -2736,7 +2736,7 @@ export class MockControlPlane {
 
   private capFull(node: MockNode, protocol: Protocol): boolean {
     const cap = this.nodeCap(node, protocol);
-    return !!cap && cap.current_credentials >= cap.max_credentials;
+    return !!cap && cap.max_credentials > 0 && cap.current_credentials >= cap.max_credentials;
   }
 
   private selectNode(
@@ -3848,12 +3848,9 @@ export class MockControlPlane {
         if (direct === null || cascade_entry === null || cascade_exit === null || split_enabled === null) {
           return this.error(400, 'VALIDATION_ERROR', 'Capability flags must be boolean', { requestId: ctx.requestId });
         }
-        let max = existing?.max_credentials ?? 500;
-        if (raw.max_credentials !== undefined) {
-          if (typeof raw.max_credentials !== 'number' || raw.max_credentials < 1) {
-            return this.error(400, 'VALIDATION_ERROR', 'max_credentials must be >= 1', { requestId: ctx.requestId });
-          }
-          max = raw.max_credentials;
+        const max = raw.max_credentials ?? 0;
+        if (typeof max !== 'number' || !Number.isSafeInteger(max) || max < 0) {
+          return this.error(400, 'VALIDATION_ERROR', 'max_credentials must be a non-negative integer', { requestId: ctx.requestId });
         }
         nextCaps.push({
           protocol,

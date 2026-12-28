@@ -69,7 +69,7 @@ func (c *Client) Do(ctx context.Context, method, path, bearer string, in any) ([
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "avari-server-gate-mcp/0.1.0")
+	req.Header.Set("User-Agent", "avari-server-gate-mcp/3.5.0")
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

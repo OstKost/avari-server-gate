@@ -31,6 +31,15 @@ function statusView(reg: RegistrationRequest): { label: string; tone: 'warning' 
   return { label: 'Отклонена', tone: 'danger' };
 }
 
+function formatDurationMinutes(minutes: number): string {
+  const rounded = Math.round(minutes);
+  if (rounded < 1) return '<1 мин';
+  if (rounded < 60) return `${rounded} мин`;
+  const hours = Math.floor(rounded / 60);
+  const rest = rounded % 60;
+  return rest > 0 ? `${hours} ч ${rest} мин` : `${hours} ч`;
+}
+
 export function AdminRegistrationsPage() {
   const { api } = useAuth();
   const { search: locationSearch } = useRouter();
@@ -61,8 +70,18 @@ export function AdminRegistrationsPage() {
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const res = await api.adminListRegistrations();
-      setAll(res.items);
+      const collected: RegistrationRequest[] = [];
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+      for (;;) {
+        const res = await api.adminListRegistrations({ cursor, limit: 100 });
+        collected.push(...res.items);
+        const next = res.next_cursor ?? undefined;
+        if (!next || next === cursor || seenCursors.has(next)) break;
+        seenCursors.add(next);
+        cursor = next;
+      }
+      setAll(collected);
     } catch (err) {
       setLoadError(err);
     } finally {
@@ -104,6 +123,19 @@ export function AdminRegistrationsPage() {
         .slice(0, 4),
     [all],
   );
+
+  const avgDecisionMinutes = useMemo(() => {
+    const durations: number[] = [];
+    for (const reg of all) {
+      if (reg.status === 'pending' || !reg.decided_at) continue;
+      const submitted = new Date(reg.submitted_at).getTime();
+      const decided = new Date(reg.decided_at).getTime();
+      if (!Number.isFinite(submitted) || !Number.isFinite(decided) || decided < submitted) continue;
+      durations.push((decided - submitted) / 60000);
+    }
+    if (durations.length === 0) return null;
+    return durations.reduce((sum, value) => sum + value, 0) / durations.length;
+  }, [all]);
 
   const handleApprove = () => {
     if (!approveTarget) return;
@@ -377,7 +409,8 @@ export function AdminRegistrationsPage() {
               </div>
             </div>
             <p className="small muted" style={{ lineHeight: 1.5 }}>
-              Среднее время ответа — 444444 минут. Заявка старше 2 часов подсвечивается в очереди.
+              {avgDecisionMinutes !== null && `Среднее время ответа — ${formatDurationMinutes(avgDecisionMinutes)}. `}
+              Заявка старше 2 часов подсвечивается в очереди.
             </p>
           </section>
 
