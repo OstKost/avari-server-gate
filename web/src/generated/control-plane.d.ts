@@ -1497,6 +1497,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Трафик текущего пользователя за месяц в разрезе профилей */
+        get: operations["getMyUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/billing/overview": {
         parameters: {
             query?: never;
@@ -1768,6 +1785,19 @@ export interface components {
         };
         BillingNoticeResponse: {
             notice: components["schemas"]["BillingNotice"];
+        };
+        MyUsageProfile: {
+            profile_id: string;
+            /** Format: int64 */
+            traffic_bytes: number;
+        };
+        MyUsageResponse: {
+            period: string;
+            /** Format: date-time */
+            generated_at: string;
+            /** Format: int64 */
+            total_bytes: number;
+            profiles: components["schemas"]["MyUsageProfile"][];
         };
         MyBillingResponse: {
             /** @example LMT */
@@ -5819,6 +5849,28 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getMyUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Агрегаты usage_daily за текущий период */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyUsageResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     adminBillingOverview: {

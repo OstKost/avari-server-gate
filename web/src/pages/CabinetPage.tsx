@@ -147,6 +147,8 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         user={user}
         profiles={portal.profiles}
         availability={portal.availability}
+        usage={portal.usage}
+        billing={portal.billing}
         onConnect={handleConnect}
         onDetails={(p) => setDetailsId(p.profile_id)}
         onAskAction={(type, profile) => {
@@ -162,6 +164,8 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         onGoArchitecture={() => setView('architecture')}
         secretError={secret.error}
         availabilityError={portal.availabilityError}
+        trafficError={portal.usageError}
+        onRetryTraffic={() => void portal.refreshUsage()}
         progress={
           <div className="stack stack--sm">
             <OperationProgress
@@ -195,7 +199,15 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
       />,
     );
   } else if (view === 'billing') {
-    feed.push(<BillingView key="billing" user={user} />);
+    feed.push(
+      <BillingView
+        key="billing"
+        user={user}
+        billing={portal.billing}
+        billingError={portal.billingError}
+        onReloadBilling={portal.reloadBilling}
+      />,
+    );
   }
 
   return (
@@ -210,6 +222,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
         refreshing={portal.refreshing}
         onRefresh={() => void portal.reload()}
         apiError={portal.loadError ?? portal.availabilityError}
+        billing={portal.billing}
       >
         {portal.loadError !== null && (
           <div style={{ maxWidth: 1060, margin: '0 auto 14px' }}>
@@ -248,6 +261,7 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
       <DetailsSheet
         profile={detailsProfile}
         availability={portal.availability}
+        usage={portal.usage}
         onClose={closeDetails}
         onRequestSecret={(p) => void secret.request(p)}
         onRotate={(p, mode) => portal.mutate('rotate', p, undefined, mode)}

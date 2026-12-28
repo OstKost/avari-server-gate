@@ -192,6 +192,8 @@ export interface MockNodeBilling {
 export interface MockState {
   users: MockUser[];
   billing?: MockBillingState;
+  /** Накопленный трафик текущего периода по profile_id (байты). */
+  usage?: Record<string, number>;
   registrations: MockRegistration[];
   profiles: MockProfile[];
   operations: MockOperation[];
@@ -740,6 +742,14 @@ export function createInitialState(nowIso: string): MockState {
       awg: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
     },
     audit,
+    usage: {
+      [IDS.profileLaptop]: 268435456, // 256 МиБ
+      [IDS.profilePhone]: 536870912, // 512 МиБ
+      [IDS.profileRouter]: 268435456, // 256 МиБ
+      [IDS.profileTablet]: 0,
+      [IDS.profileOldPc]: 0,
+      [IDS.profileAdmin]: 268435456,
+    },
     billing: {
       requisites_text: 'СБП по номеру: +7 (900) 000-00-00\nПолучатель: EXAMPLE_ACCOUNT\nКомментарий: логин в приложении',
       profile_share_bps: 3750,

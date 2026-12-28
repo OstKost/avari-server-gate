@@ -1,6 +1,6 @@
 import { AnimatedDetails } from '../../ds/disclosure';
 import { useEffect, useState } from 'react';
-import type { AvailabilityResponse, CascadeMode, MeResponse, Profile, Protocol, SecretResponse } from '../../api/types';
+import type { AvailabilityResponse, CascadeMode, MeResponse, MyUsageResponse, Profile, Protocol, SecretResponse } from '../../api/types';
 import {
   Badge,
   Btn,
@@ -8,7 +8,6 @@ import {
   CountryFlag,
   ErrorBanner,
   Icon,
-  Meter,
   NoticeBox,
   Sheet,
   ThemeSwitch,
@@ -16,9 +15,11 @@ import {
   showToast,
 } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
-import { PLACEHOLDER_LOREM } from '../../lib/placeholders';
+import { formatTrafficValue, profileTrafficBytes } from '../../lib/billing';
+import { Link } from '../../lib/router';
+import { useSecuritySummary } from '../../hooks/useSecuritySummary';
 import { ConfirmDialog } from '../ui';
-import { PROTO_LABEL, PROTO_SHORT, deviceIcon } from '../portal/names';
+import { PROTO_LABEL, deviceIcon } from '../portal/names';
 import { activeExitFor, cascadeEntryFor, keyServerIssue, keyServerIssueNote, keyStatusViewFor, type AvailabilityNodeInfo } from '../portal/usePortal';
 import { profileTechnicalName } from '../portal/SecretSheet';
 import { CascadeModePicker } from '../portal/CascadeModePicker';
@@ -44,6 +45,7 @@ export function formatForProfile(profile: Pick<Profile, 'protocol' | 'route'>): 
 export function TmaKeySheet({
   profile,
   availability,
+  usage,
   onClose,
   onShowSecret,
   onDownloadSecret,
@@ -58,6 +60,7 @@ export function TmaKeySheet({
 }: {
   profile: Profile | null;
   availability: AvailabilityResponse | null;
+  usage?: MyUsageResponse | null;
   onClose: () => void;
   onShowSecret: (profile: Profile) => void;
   onDownloadSecret: (profile: Profile) => void;
@@ -177,7 +180,7 @@ export function TmaKeySheet({
           </div>
           <div className="tma-meta-item">
             <small>Трафик за месяц</small>
-            <strong>{profile.status === 'active' ? '444444 ГБ' : '0 Б'}</strong>
+            <strong>{formatTrafficValue(profileTrafficBytes(usage ?? null, profile.profile_id))}</strong>
           </div>
           <div className="tma-meta-item">
             <small>Активность</small>
@@ -421,21 +424,9 @@ export function TmaServerSheet({ node, onClose }: { node: AvailabilityNodeInfo |
           <strong>{node.protocols.map((p) => PROTO_LABEL[p]).join(', ') || '—'}</strong>
         </div>
         <div className="tma-meta-item">
-          <small>Ёмкость</small>
-          <strong>444444 / 444444 · {PROTO_SHORT[node.protocols[0] ?? 'awg']}</strong>
-        </div>
-        <div className="tma-meta-item">
           <small>Проверен</small>
           <strong>{formatDateTime(node.last_checked, 'нет данных')}</strong>
         </div>
-      </div>
-      <div style={{ display: 'grid', gap: 5 }}>
-        <Meter
-          value={44}
-          tone={node.health === 'unhealthy' ? 'danger' : node.health === 'degraded' || node.health === 'unknown' ? 'warning' : undefined}
-          label={`Ёмкость ${node.display_name} (placeholder 444444)`}
-        />
-        <span className="field__hint">Ёмкость — заглушка 444444 до появления метрик в API.</span>
       </div>
       {note && (
         <NoticeBox tone={node.health === 'unhealthy' ? 'danger' : 'warning'} title={status.label} icon="alert">
@@ -464,6 +455,7 @@ export function TmaProfileSheet({
   onLogout: () => void;
   onOpenMcp?: () => void;
 }) {
+  const security = useSecuritySummary(open);
   const letter = (user.login[0] ?? 'A').toUpperCase();
   const tariff = user.role === 'admin' ? 'Администратор' : 'Стандарт';
   const linked = !!user.telegram?.linked;
@@ -496,31 +488,43 @@ export function TmaProfileSheet({
       </div>
 
       <div className="tma-setting-group">
-        <button
-          className="tma-setting-row"
-          type="button"
-          onClick={() =>
-            showToast(
-              linked
-                ? `Telegram привязан: ${user.telegram?.telegram_username ? `@${user.telegram.telegram_username}` : user.telegram?.telegram_user_id ?? 'ID'}`
-                : 'Telegram не привязан — код привязки доступен в веб-кабинете (placeholder 444444)',
-              'send',
-            )
-          }
-        >
-          <span className="tma-setting-row__icon" aria-hidden="true">
-            <Icon name="send" />
-          </span>
-          <span className="tma-setting-row__text">
-            <strong>Telegram</strong>
-            <span>
-              {linked
-                ? `${user.telegram?.telegram_username ? `@${user.telegram.telegram_username}` : user.telegram?.telegram_user_id ?? 'ID'} · вход в Mini App и уведомления`
-                : 'не привязан · привязка в веб-кабинете'}
+        {linked ? (
+          <button
+            className="tma-setting-row"
+            type="button"
+            onClick={() =>
+              showToast(
+                `Telegram привязан: ${user.telegram?.telegram_username ? `@${user.telegram.telegram_username}` : user.telegram?.telegram_user_id ?? 'ID'}`,
+                'send',
+              )
+            }
+          >
+            <span className="tma-setting-row__icon" aria-hidden="true">
+              <Icon name="send" />
             </span>
-          </span>
-          <Badge tone={linked ? 'success' : 'neutral'}>{linked ? 'Привязан' : 'Не привязан'}</Badge>
-        </button>
+            <span className="tma-setting-row__text">
+              <strong>Telegram</strong>
+              <span>
+                {user.telegram?.telegram_username
+                  ? `@${user.telegram.telegram_username}`
+                  : user.telegram?.telegram_user_id ?? 'ID'}{' '}
+                · вход в Mini App и уведомления
+              </span>
+            </span>
+            <Badge tone="success">Привязан</Badge>
+          </button>
+        ) : (
+          <Link to="/start" className="tma-setting-row">
+            <span className="tma-setting-row__icon" aria-hidden="true">
+              <Icon name="send" />
+            </span>
+            <span className="tma-setting-row__text">
+              <strong>Telegram</strong>
+              <span>не привязан · получить код в веб-кабинете</span>
+            </span>
+            <Badge tone="neutral">Не привязан</Badge>
+          </Link>
+        )}
         <button
           className="tma-setting-row"
           type="button"
@@ -531,7 +535,13 @@ export function TmaProfileSheet({
           </span>
           <span className="tma-setting-row__text">
             <strong>Passkey</strong>
-            <span>444444 ключа · lorem ipsum (placeholder)</span>
+            <span>
+              {security.passkeys === null
+                ? 'Загрузка…'
+                : security.passkeys === 0
+                  ? 'Не настроены · управление в веб-кабинете'
+                  : `Настроено: ${security.passkeys} · управление в веб-кабинете`}
+            </span>
           </span>
           <Icon name="chevron-right" />
         </button>
@@ -563,20 +573,6 @@ export function TmaProfileSheet({
       </div>
 
       <div className="tma-setting-group">
-        <button
-          className="tma-setting-row"
-          type="button"
-          onClick={() => showToast('Восстановление стартового URL: lorem ipsum 444444 (API не реализован)', 'refresh')}
-        >
-          <span className="tma-setting-row__icon" aria-hidden="true">
-            <Icon name="refresh" />
-          </span>
-          <span className="tma-setting-row__text">
-            <strong>Восстановить стартовый URL</strong>
-            <span>Если Mini App не открывается · placeholder</span>
-          </span>
-          <Icon name="chevron-right" />
-        </button>
         <button className="tma-setting-row tma-setting-row--danger" type="button" onClick={onLogout}>
           <span className="tma-setting-row__icon" aria-hidden="true">
             <Icon name="logout" />
@@ -589,8 +585,8 @@ export function TmaProfileSheet({
         </button>
       </div>
 
-      <NoticeBox tone="gold" icon="shield-check">
-        {PLACEHOLDER_LOREM}
+      <NoticeBox tone="gold" title="Секреты не сохраняются в браузере" icon="shield-check">
+        Конфигурация запрашивается заново при каждом открытии и очищается при закрытии окна.
       </NoticeBox>
     </Sheet>
   );

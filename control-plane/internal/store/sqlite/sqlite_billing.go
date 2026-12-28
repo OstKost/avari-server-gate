@@ -435,6 +435,25 @@ func (s *DB) UsageProfileTotals(ctx context.Context, fromDay, toDay string) ([]s
 	return out, rows.Err()
 }
 
+// UsageProfileTotalsForUser использует индекс idx_usage_daily_user_day и не
+// читает чужие строки usage_daily при пользовательских запросах.
+func (s *DB) UsageProfileTotalsForUser(ctx context.Context, userID, fromDay, toDay string) ([]store.UsageProfileTotal, error) {
+	rows, err := s.q().QueryContext(ctx, `SELECT user_id, profile_id, SUM(rx_bytes + tx_bytes) AS bytes FROM usage_daily WHERE user_id = ? AND day >= ? AND day <= ? GROUP BY user_id, profile_id HAVING bytes > 0 ORDER BY profile_id`, userID, fromDay, toDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.UsageProfileTotal
+	for rows.Next() {
+		var u store.UsageProfileTotal
+		if err := rows.Scan(&u.UserID, &u.ProfileID, &u.Bytes); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 func (s *DB) UpdateUsageNodeStatus(ctx context.Context, nodeID string, success bool, errText string, now time.Time) error {
 	if success {
 		_, err := s.q().ExecContext(ctx, `INSERT INTO usage_node_status(node_id, last_success_at, last_error, updated_at) VALUES (?,?,?,?)

@@ -8,6 +8,8 @@ import type {
   CreateProfileRequest,
   CreateProfileResponse,
   MeResponse,
+  MyBillingResponse,
+  MyUsageResponse,
   Profile,
   ProfileStatus,
   Protocol,
@@ -266,11 +268,17 @@ export function nodeChoicesFor(
 export interface PortalController {
   profiles: Profile[];
   availability: AvailabilityResponse | null;
+  usage: MyUsageResponse | null;
+  billing: MyBillingResponse | null;
+  usageError: unknown;
+  billingError: unknown;
   loading: boolean;
   refreshing: boolean;
   loadError: unknown;
   availabilityError: unknown;
   reload: () => Promise<void>;
+  refreshUsage: () => Promise<MyUsageResponse | null>;
+  reloadBilling: () => Promise<MyBillingResponse | null>;
   create: (body: CreateProfileRequest) => Promise<CreateProfileResponse>;
   createBusy: boolean;
   createError: unknown;
@@ -282,10 +290,20 @@ export interface PortalController {
   actionOp: ReturnType<typeof useOperationPolling>;
 }
 
-export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => void, enabled = true): PortalController {
+export function usePortal(
+  api: Api,
+  _user: MeResponse,
+  onRefreshUser?: () => void,
+  enabled = true,
+  withBilling = true,
+): PortalController {
   const { runWithStepUp } = useStepUp();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
+  const [usage, setUsage] = useState<MyUsageResponse | null>(null);
+  const [billing, setBilling] = useState<MyBillingResponse | null>(null);
+  const [usageError, setUsageError] = useState<unknown>(null);
+  const [billingError, setBillingError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -298,18 +316,62 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
   const createOp = useOperationPolling(api);
   const actionOp = useOperationPolling(api);
 
+  const refreshUsage = useCallback(async (): Promise<MyUsageResponse | null> => {
+    try {
+      const next = await api.getMyUsage();
+      setUsage(next);
+      setUsageError(null);
+      return next;
+    } catch (err) {
+      setUsageError(err);
+      return null;
+    }
+  }, [api]);
+
+  const reloadBilling = useCallback(async (): Promise<MyBillingResponse | null> => {
+    if (!withBilling) return null;
+    try {
+      const next = await api.getMyBilling();
+      setBilling(next);
+      setBillingError(null);
+      return next;
+    } catch (err) {
+      setBillingError(err);
+      return null;
+    }
+  }, [api, withBilling]);
+
   const loadAll = useCallback(async () => {
     setRefreshing(true);
     setLoadError(null);
     setAvailabilityError(null);
-    const [profilesRes, availabilityRes] = await Promise.allSettled([api.listProfiles(), api.getAvailability()]);
+    const [profilesRes, availabilityRes, usageRes, billingRes] = await Promise.allSettled([
+      api.listProfiles(),
+      api.getAvailability(),
+      api.getMyUsage(),
+      withBilling ? api.getMyBilling() : Promise.resolve<MyBillingResponse | null>(null),
+    ]);
     if (profilesRes.status === 'fulfilled') setProfiles(profilesRes.value.items);
     else setLoadError(profilesRes.reason);
     if (availabilityRes.status === 'fulfilled') setAvailability(availabilityRes.value);
     else setAvailabilityError(availabilityRes.reason);
+    if (usageRes.status === 'fulfilled') {
+      setUsage(usageRes.value);
+      setUsageError(null);
+    } else {
+      setUsageError(usageRes.reason);
+    }
+    if (withBilling) {
+      if (billingRes.status === 'fulfilled' && billingRes.value) {
+        setBilling(billingRes.value);
+        setBillingError(null);
+      } else if (billingRes.status === 'rejected') {
+        setBillingError(billingRes.reason);
+      }
+    }
     setLoading(false);
     setRefreshing(false);
-  }, [api]);
+  }, [api, withBilling]);
 
   useEffect(() => {
     if (!enabled) {
@@ -318,6 +380,22 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
     }
     void loadAll();
   }, [enabled, loadAll]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const refreshIfVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refreshUsage();
+    };
+    const timer = window.setInterval(refreshIfVisible, 60_000);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [enabled, refreshUsage]);
 
   const refreshAfterOperation = useCallback(
     (op: { status: string }) => {
@@ -388,11 +466,17 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
     () => ({
       profiles,
       availability,
+      usage,
+      billing,
+      usageError,
+      billingError,
       loading,
       refreshing,
       loadError,
       availabilityError,
       reload: loadAll,
+      refreshUsage,
+      reloadBilling,
       create,
       createBusy,
       createError,
@@ -406,11 +490,17 @@ export function usePortal(api: Api, _user: MeResponse, onRefreshUser?: () => voi
     [
       profiles,
       availability,
+      usage,
+      billing,
+      usageError,
+      billingError,
       loading,
       refreshing,
       loadError,
       availabilityError,
       loadAll,
+      refreshUsage,
+      reloadBilling,
       create,
       createBusy,
       createError,

@@ -304,7 +304,10 @@ export class MockControlPlane {
     if (max !== undefined) cap.max_credentials = max;
   }
 
-  failNext(action: 'secret' | 'login' | 'refresh' | 'create_profile' | 'availability' | 'telegram', failure: MockFailure): void {
+  failNext(
+    action: 'secret' | 'login' | 'refresh' | 'create_profile' | 'availability' | 'telegram' | 'usage' | 'billing',
+    failure: MockFailure,
+  ): void {
     this.failures.set(action, failure);
   }
 
@@ -406,6 +409,7 @@ export class MockControlPlane {
       if (method === 'POST' && path === '/v1/me/mcp/tokens') return this.handleCreateMcpToken(req, ctx);
       let mm = path.match(/^\/v1\/me\/mcp\/tokens\/([^/]+)$/);
       if (method === 'DELETE' && mm) return this.handleRevokeMcpToken(req, ctx, decodeURIComponent(mm[1]!));
+      if (method === 'GET' && path === '/v1/me/usage') return this.handleGetMyUsage(req, ctx);
       if (method === 'GET' && path === '/v1/me/billing') return this.handleGetMyBilling(req, ctx);
       if (method === 'GET' && path === '/v1/me/billing/explanation') return this.handleGetMyBillingExplanation(req, ctx);
       if (method === 'POST' && path === '/v1/me/billing/payment-notices') return this.handleCreateMyBillingNotice(req, ctx);
@@ -554,16 +558,51 @@ export class MockControlPlane {
     return (this.billingState().transactions[userId] ?? []).map((t) => ({ ...t, id: t.id }));
   }
 
+  private usageForUser(userId: string) {
+    const profiles = this.state.profiles
+      .filter((p) => p.user_id === userId)
+      .map((p) => ({ profile_id: p.profile_id, traffic_bytes: this.state.usage?.[p.profile_id] ?? 0 }))
+      .sort((a, b) => a.profile_id.localeCompare(b.profile_id));
+    const total = profiles.reduce((sum, p) => sum + p.traffic_bytes, 0);
+    return {
+      profiles,
+      total_bytes: total,
+      profiles_with_traffic: profiles.filter((p) => p.traffic_bytes > 0).length,
+    };
+  }
+
+  private handleGetMyUsage(req: MockRequest, ctx: { requestId: string }): MockResponse {
+    const auth = this.resolveAuth(req);
+    if (!auth.ok) return auth.response;
+    if (auth.user.status !== 'active') return this.error(403, 'APPROVAL_REQUIRED', 'Account approval is required', { requestId: ctx.requestId });
+    const fail = this.failResponse('usage', ctx.requestId);
+    if (fail) return fail;
+    const info = this.usageForUser(auth.user.user_id);
+    return this.json(
+      200,
+      {
+        period: this.iso().slice(0, 7),
+        generated_at: this.iso(),
+        total_bytes: info.total_bytes,
+        profiles: info.profiles,
+      },
+      { 'Cache-Control': 'no-store' },
+    );
+  }
+
   private handleGetMyBilling(req: MockRequest, ctx: { requestId: string }): MockResponse {
     const auth = this.resolveAuth(req);
     if (!auth.ok) return auth.response;
     if (auth.user.status !== 'active') return this.error(403, 'APPROVAL_REQUIRED', 'Account approval is required', { requestId: ctx.requestId });
+    const fail = this.failResponse('billing', ctx.requestId);
+    if (fail) return fail;
     const b = this.billingState();
     const balance = b.balances[auth.user.user_id] ?? 0;
     const role = auth.user.billing_role ?? 'standard';
     const notices = b.notices.filter((n) => n.user_id === auth.user.user_id).slice().reverse().map((n) => this.billingNoticePublic(n));
     const transactions = this.billingTransactionsFor(auth.user.user_id);
     const profiles = this.state.profiles.filter((p) => p.user_id === auth.user.user_id && p.base_status !== 'revoked' && p.base_status !== 'failed').length;
+    const usage = this.usageForUser(auth.user.user_id);
     const activePlan = role === 'standard' || role === 'premium';
     const monthly = activePlan ? 300 : 0;
     const daily = activePlan ? 10 : 0;
@@ -580,8 +619,8 @@ export class MockControlPlane {
       days_left: daily > 0 ? (balance <= 0 ? 0 : Math.floor(balance / daily)) : null,
       low_balance: activePlan && (balance <= 0 || (daily > 0 && Math.floor(balance / daily) <= 7)),
       explanation: {
-        profiles_with_traffic: profiles,
-        traffic_bytes: 1073741824,
+        profiles_with_traffic: usage.profiles_with_traffic,
+        traffic_bytes: usage.total_bytes,
         server_share_note: 'Стоимость общих серверов распределяется между пользователями',
         note: 'Точная сумма появится после закрытия периода; расчёт учитывает ваши профили, трафик и общую долю серверов',
       },

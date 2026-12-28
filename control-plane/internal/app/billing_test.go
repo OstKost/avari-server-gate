@@ -140,6 +140,10 @@ func TestBillingDailyPlanPaymentsAndPrivacy(t *testing.T) {
 	if !strings.Contains(body, "СБП: +70000000000") || !strings.Contains(body, "estimate") {
 		t.Fatalf("my billing missing requisites/estimate: %s", body)
 	}
+	explanation := decodeBody(t, rec)["explanation"].(map[string]any)
+	if explanation["traffic_bytes"].(float64) != 1000 {
+		t.Fatalf("explanation traffic must stay actual month usage, got %v", explanation["traffic_bytes"])
+	}
 
 	// User sends one-tap payment notice; duplicate is rejected while pending.
 	rec = e.request("POST", "/v1/me/billing/payment-notices", map[string]any{"amount_lmt": 500}, alice.Access, map[string]string{"Idempotency-Key": newID()})

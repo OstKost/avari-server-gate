@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { MeResponse, MyBillingResponse } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBanner, Spinner } from '../ui';
@@ -6,28 +6,23 @@ import { Badge, Btn, Chip, Icon, NoticeBox, showToast } from '../../ds/ui';
 import { billingRoleLabel, billingTransactionTitle, formatTrafficBytes } from '../../lib/billing';
 import { formatDateTime } from '../../lib/format';
 
-export function BillingView({ user }: { user: MeResponse }) {
+export function BillingView({
+  user,
+  billing,
+  billingError,
+  onReloadBilling,
+}: {
+  user: MeResponse;
+  billing: MyBillingResponse | null;
+  billingError?: unknown;
+  onReloadBilling: () => Promise<MyBillingResponse | null>;
+}) {
   const { api } = useAuth();
-  const [data, setData] = useState<MyBillingResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
+  const [mutationError, setMutationError] = useState<unknown>(null);
   const [amount, setAmount] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setData(await api.getMyBilling());
-    } catch (err) {
-      setError(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [api]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const data = billing;
+  const error = mutationError ?? billingError ?? null;
 
   const activeNotice = data?.notices.find((n) => n.status === 'new') ?? null;
   const roleLabel = billingRoleLabel(data?.billing_role ?? user.role);
@@ -39,19 +34,20 @@ export function BillingView({ user }: { user: MeResponse }) {
       return;
     }
     setSubmitting(true);
+    setMutationError(null);
     try {
       await api.createMyBillingPaymentNotice({ amount_lmt: value });
       setAmount('');
       showToast('Сообщение администратору отправлено', 'check');
-      await load();
+      await onReloadBilling();
     } catch (err) {
-      setError(err);
+      setMutationError(err);
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading && !data) {
+  if (!data && !error) {
     return (
       <section className="lk-view" data-view="billing" data-title="Оплата">
         <Spinner label="Загружаем баланс…" />

@@ -1,6 +1,6 @@
 import { AwgReimportNotice } from '../portal/AwgReimportNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AvailabilityResponse, MeResponse, Profile } from '../../api/types';
+import type { AvailabilityResponse, MeResponse, MyBillingResponse, MyUsageResponse, Profile } from '../../api/types';
 import {
   Badge,
   Btn,
@@ -8,13 +8,12 @@ import {
   CountryFlag,
   ErrorBanner,
   Icon,
-  Meter,
   NoticeBox,
   countryName,
 } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
+import { formatTrafficBytes, formatTrafficValue } from '../../lib/billing';
 import { isUsableHealth } from '../../lib/diagnostics';
-import { PLACEHOLDER_NUM, PLACEHOLDER_TRAFFIC } from '../../lib/placeholders';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
 import {
   activeExitFor,
@@ -26,6 +25,7 @@ import {
 } from '../portal/usePortal';
 import { PROTO_LABEL, PROTO_SHORT, deviceIcon, randomKeyTitleExample } from '../portal/names';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
+import { useSecuritySummary } from '../../hooks/useSecuritySummary';
 import { profileTechnicalName } from '../portal/SecretSheet';
 import type { ProfileStatus } from '../../api/types';
 import { profileCascadeMode, profileCascadeModeLabel } from '../../lib/cascadeMode';
@@ -41,6 +41,11 @@ const LEGACY_STATUS: Record<ProfileStatus, string> = {
 };
 
 type FilterId = 'all' | 'active' | 'pending' | 'archive';
+
+function activityTime(profile: Profile): number {
+  const ts = new Date(profile.last_observed_at ?? profile.created_at).getTime();
+  return Number.isFinite(ts) ? ts : 0;
+}
 
 function filterOf(profile: Profile): Exclude<FilterId, 'all'> {
   switch (profile.status) {
@@ -58,12 +63,14 @@ function filterOf(profile: Profile): Exclude<FilterId, 'all'> {
 function KeyCard({
   profile,
   availability,
+  trafficBytes,
   onConnect,
   onDetails,
   onAskAction,
 }: {
   profile: Profile;
   availability: AvailabilityResponse | null;
+  trafficBytes: number | null;
   onConnect: (p: Profile) => void;
   onDetails: (p: Profile) => void;
   onAskAction?: (type: 'rotate' | 'revoke', profile: Profile) => void;
@@ -149,7 +156,7 @@ function KeyCard({
           </span>
           <span className="lk-key-card__meta-item">
             <Icon name="activity" />
-            {profile.status === 'active' ? PLACEHOLDER_TRAFFIC : '0 Б'}
+            {formatTrafficValue(trafficBytes)}
           </span>
         </div>
         {muted && note && (
@@ -205,6 +212,8 @@ export function KeysView({
   user,
   profiles,
   availability,
+  usage,
+  billing,
   onConnect,
   onDetails,
   onOpenCreate,
@@ -212,6 +221,8 @@ export function KeysView({
   onGoArchitecture,
   secretError,
   availabilityError,
+  trafficError,
+  onRetryTraffic,
   progress,
   onAskAction,
   legacyCreateError,
@@ -219,6 +230,8 @@ export function KeysView({
   user: MeResponse;
   profiles: Profile[];
   availability: AvailabilityResponse | null;
+  usage: MyUsageResponse | null;
+  billing: MyBillingResponse | null;
   onConnect: (profile: Profile) => void;
   onDetails: (profile: Profile) => void;
   onOpenCreate: (title?: string) => void;
@@ -226,6 +239,8 @@ export function KeysView({
   onGoArchitecture: () => void;
   secretError?: unknown;
   availabilityError?: unknown;
+  trafficError?: unknown;
+  onRetryTraffic?: () => void;
   progress?: import('react').ReactNode;
   onAskAction?: (type: 'rotate' | 'revoke', profile: Profile) => void;
   legacyCreateError?: unknown;
@@ -236,8 +251,12 @@ export function KeysView({
   const filterIndicator = useSlidingIndicator<HTMLDivElement>(filter);
   const [slide, setSlide] = useState(0);
   const touchStart = useRef<number | null>(null);
+  const security = useSecuritySummary();
 
-  const active = useMemo(() => profiles.filter((p) => p.status === 'active'), [profiles]);
+  const active = useMemo(
+    () => profiles.filter((p) => p.status === 'active').sort((a, b) => activityTime(b) - activityTime(a)),
+    [profiles],
+  );
   const counts = useMemo(
     () => ({
       all: profiles.length,
@@ -258,6 +277,17 @@ export function KeysView({
 
   const nodes = useMemo(() => collectAvailabilityNodes(availability), [availability]);
   const healthyNodes = nodes.filter((n) => isUsableHealth(n.health)).length;
+  const trafficByProfile = useMemo(
+    () => (usage ? new Map(usage.profiles.map((item) => [item.profile_id, item.traffic_bytes])) : null),
+    [usage],
+  );
+  const trafficFor = (profileId: string): number | null =>
+    trafficByProfile === null ? null : (trafficByProfile.get(profileId) ?? 0);
+  const totalTraffic = billing
+    ? formatTrafficBytes(billing.explanation.traffic_bytes)
+    : usage
+      ? formatTrafficBytes(usage.total_bytes)
+      : '—';
   const linkedTelegram = !!user.telegram?.linked;
   const quota = user.quotas ?? { max_active_profiles: 99, max_per_protocol: 99, active_profiles: profiles.length, profiles_by_protocol: { mieru: 0, hy2: 0, awg: 0 }, source: 'default' };
   const currentSlide = active[slide] ?? active[0] ?? null;
@@ -291,6 +321,22 @@ export function KeysView({
           )}
           {availabilityError !== null && availabilityError !== undefined && (
             <ErrorBanner error={availabilityError} title="Не удалось загрузить доступность:" />
+          )}
+          {trafficError !== null && trafficError !== undefined && (
+            <NoticeBox
+              tone="warning"
+              title="Не удалось загрузить трафик"
+              icon="alert"
+              actions={
+                onRetryTraffic ? (
+                  <Btn variant="secondary" size="sm" onClick={onRetryTraffic}>
+                    Повторить
+                  </Btn>
+                ) : undefined
+              }
+            >
+              Показаны последние доступные значения или «—».
+            </NoticeBox>
           )}
           <AwgReimportNotice profiles={active} />
           {progress}
@@ -457,7 +503,9 @@ export function KeysView({
                               <Icon name={deviceIcon(profile.label)} className="icon--sm" />
                               <div>
                                 <small>Устройство</small>
-                                <strong>{profile.label || 'Профиль'} · 444444</strong>
+                                <strong>
+                                  {profile.label || 'Профиль'} · {PROTO_SHORT[profile.protocol]}
+                                </strong>
                               </div>
                             </div>
                             <div className="lk-hero__meta-item">
@@ -484,7 +532,7 @@ export function KeysView({
                               <Icon name="activity" className="icon--sm" />
                               <div>
                                 <small>Трафик за месяц</small>
-                                <strong>{PLACEHOLDER_TRAFFIC}</strong>
+                                <strong>{formatTrafficValue(trafficFor(profile.profile_id))}</strong>
                               </div>
                             </div>
                           </div>
@@ -558,11 +606,10 @@ export function KeysView({
                   </Badge>
                 </div>
                 <div>
-                  <h2 className="lk-hero__title">Lorem ipsum dolor sit amet</h2>
-                  <div className="lk-hero__profile">444444-444444-444444-444444-444444</div>
+                  <h2 className="lk-hero__title">Активных подключений пока нет</h2>
                   <p className="lk-hero__sub">
-                    Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore
-                    et dolore magna aliqua. 444444.
+                    Создайте первый ключ — он появится здесь и будет выбран для быстрого подключения. Прямой маршрут
+                    или каскад, протокол и сервер можно выбрать при создании.
                   </p>
                 </div>
                 <div className="lk-hero__actions">
@@ -638,6 +685,7 @@ export function KeysView({
                     key={p.profile_id}
                     profile={p}
                     availability={availability}
+                    trafficBytes={trafficFor(p.profile_id)}
                     onConnect={onConnect}
                     onDetails={onDetails}
                     onAskAction={onAskAction}
@@ -708,20 +756,19 @@ export function KeysView({
                 <span>Активны</span>
               </div>
               <div className="lk-summary-stat">
-                <strong>{PLACEHOLDER_TRAFFIC}</strong>
+                <strong>{totalTraffic}</strong>
                 <span>Трафик</span>
               </div>
               <div className="lk-summary-stat">
-                <strong>{nodes.length ? `${healthyNodes} / ${nodes.length}` : `${PLACEHOLDER_NUM} / ${PLACEHOLDER_NUM}`}</strong>
+                <strong>{nodes.length ? `${healthyNodes} / ${nodes.length}` : '—'}</strong>
                 <span>Узлов онлайн</span>
               </div>
             </div>
             <div className="meter-row">
               <div className="meter-row__head">
                 <span>Трафик за месяц</span>
-                <strong>444444 / 444444 ГБ</strong>
+                <strong>{totalTraffic}</strong>
               </div>
-              <Meter value={44} label="Использовано трафика за месяц (placeholder)" tone="teal" />
             </div>
             <button className="lk-rail__link" type="button" onClick={onGoArchitecture}>
               Посмотреть маршруты
@@ -743,7 +790,13 @@ export function KeysView({
                 </span>
                 <div className="lk-security-row__text">
                   <strong>Passkey</strong>
-                  <span>444444 ключа · lorem ipsum dolor sit amet</span>
+                  <span>
+                    {security.passkeys === null
+                      ? 'Загрузка…'
+                      : security.passkeys === 0
+                        ? 'Не настроены · управление в профиле'
+                        : `Настроено: ${security.passkeys} · управление в профиле`}
+                  </span>
                 </div>
               </div>
               <div className="lk-security-row">
@@ -755,7 +808,7 @@ export function KeysView({
                   <span>
                     {linkedTelegram
                       ? `${user.telegram?.telegram_username ? `@${user.telegram.telegram_username}` : user.telegram?.telegram_user_id ?? 'ID'} · вход в Mini App`
-                      : 'не привязан · lorem ipsum'}
+                      : 'не привязан · привязка в профиле и безопасности'}
                   </span>
                 </div>
                 <Badge tone={linkedTelegram ? 'success' : 'neutral'}>{linkedTelegram ? 'Привязан' : 'Не привязан'}</Badge>
@@ -766,7 +819,11 @@ export function KeysView({
                 </span>
                 <div className="lk-security-row__text">
                   <strong>MCP-токены</strong>
-                  <span>444444 активных токена · lorem ipsum</span>
+                  <span>
+                    {security.mcpActive === null || security.mcpRevoked === null
+                      ? 'Загрузка…'
+                      : `Активных токенов: ${security.mcpActive} · отозвано: ${security.mcpRevoked}`}
+                  </span>
                 </div>
               </div>
             </div>

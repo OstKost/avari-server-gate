@@ -31,6 +31,7 @@ export function LkShell({
   refreshing,
   onRefresh,
   apiError,
+  billing: billingProp,
   children,
 }: {
   view: LkView;
@@ -42,12 +43,15 @@ export function LkShell({
   refreshing?: boolean;
   onRefresh?: () => void;
   apiError?: unknown;
+  /** Внешний биллинг (например, из usePortal), чтобы не запрашивать /v1/me/billing дважды. */
+  billing?: MyBillingResponse | null;
   children: ReactNode;
 }) {
   const { api } = useAuth();
   const { navigate } = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [billing, setBilling] = useState<MyBillingResponse | null>(null);
+  const [internalBilling, setInternalBilling] = useState<MyBillingResponse | null>(null);
+  const billing = billingProp !== undefined ? billingProp : internalBilling;
   const [notifications, setNotifications] = useState<NotificationListResponse | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
@@ -59,11 +63,12 @@ export function LkShell({
   const letter = avatarLetter(user.login);
 
   useEffect(() => {
+    if (billingProp !== undefined) return;
     let cancelled = false;
     void api
       .getMyBilling()
       .then((next) => {
-        if (!cancelled) setBilling(next);
+        if (!cancelled) setInternalBilling(next);
       })
       .catch(() => {
         // Баланс в сайдбаре не критичен для работы кабинета.
@@ -71,7 +76,7 @@ export function LkShell({
     return () => {
       cancelled = true;
     };
-  }, [api]);
+  }, [api, billingProp]);
 
   const loadNotifications = useCallback(async () => {
     setNotifLoading(true);

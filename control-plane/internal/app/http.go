@@ -63,6 +63,7 @@ func (a *App) routes() http.Handler {
 
 	mux.HandleFunc("GET /v1/me", a.handleGetMe)
 	mux.HandleFunc("GET /v1/me/notifications", a.handleGetMyNotifications)
+	mux.HandleFunc("GET /v1/me/usage", a.handleGetMyUsage)
 	mux.HandleFunc("GET /v1/me/registration", a.handleGetMyRegistration)
 	mux.HandleFunc("GET /v1/me/billing", a.handleGetMyBilling)
 	mux.HandleFunc("GET /v1/me/billing/explanation", a.handleGetMyBillingExplanation)

@@ -38,6 +38,7 @@ import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { useFirstVisit } from '../hooks/useFirstVisit';
 import { downloadText } from '../lib/download';
 import { formatDateTime, secretDownloadExtension } from '../lib/format';
+import { formatTrafficValue, profileTrafficBytes } from '../lib/billing';
 import { Link } from '../lib/router';
 import {
   buildMockInitData,
@@ -116,7 +117,7 @@ export function TmaPage() {
   const [mcpOpen, setMcpOpen] = useState(false);
 
   const active = status === 'authenticated' && !!user && user.status === 'active';
-  const portal = usePortal(api, user ?? fallbackUser, () => void refreshMe(), active);
+  const portal = usePortal(api, user ?? fallbackUser, () => void refreshMe(), active, false);
   const secret = useProfileSecret(api);
 
   useEffect(() => {
@@ -382,11 +383,12 @@ export function TmaPage() {
   const profiles = portal.profiles;
   const activeProfiles = profiles.filter((p) => p.status === 'active');
   const sortedActive = [...activeProfiles].sort(
-    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    (a, b) =>
+      new Date(b.last_observed_at ?? b.created_at).getTime() -
+      new Date(a.last_observed_at ?? a.created_at).getTime(),
   );
-  const newest = sortedActive[0] ?? null;
-  const recent = newest && Date.now() - new Date(newest.created_at).getTime() <= 48 * 3600 * 1000;
-  const heroProfile = recent ? newest : (sortedActive[0] ?? null);
+  const heroProfile = sortedActive[0] ?? null;
+  const heroWhen = heroProfile ? heroProfile.last_observed_at ?? heroProfile.created_at : null;
   const heroModeLabel = heroProfile ? profileCascadeModeLabel(heroProfile) : null;
   const heroIssue = heroProfile ? keyServerIssue(heroProfile, portal.availability) : null;
   const heroStatus = heroProfile ? keyStatusViewFor(heroProfile, portal.availability) : null;
@@ -394,9 +396,28 @@ export function TmaPage() {
     ? ''
     : heroIssue
       ? `Ключ сейчас не работает: ${heroIssue.message}`
-      : recent
-        ? `Последний созданный ключ за 48 ч · создан ${formatDateTime(heroProfile.created_at)}`
-        : 'Самый быстрый рабочий профиль сейчас · 444444 мс · 444444 Мбит/с (placeholder)';
+      : `Последний активный ключ · ${formatDateTime(heroWhen)}`;
+  const heroExit =
+    heroProfile && heroProfile.route === 'cascade' ? activeExitFor(portal.availability, heroProfile) : null;
+  const heroEntry =
+    heroProfile && heroProfile.route === 'cascade'
+      ? cascadeEntryFor(portal.availability, heroProfile.protocol) ?? heroProfile.node.display_name
+      : null;
+  const heroServer = !heroProfile
+    ? null
+    : heroProfile.route === 'cascade'
+      ? heroExit
+        ? {
+            name: heroExit.display_name,
+            country: heroExit.country,
+            detail: `${heroEntry ?? 'Entry'} → ${heroExit.display_name}`,
+          }
+        : null
+      : {
+          name: heroProfile.node.display_name,
+          country: heroProfile.country,
+          detail: heroProfile.node.display_name,
+        };
 
   const detailsProfile = detailsId ? profiles.find((p) => p.profile_id === detailsId) ?? null : null;
   const nodes = collectAvailabilityNodes(portal.availability);
@@ -412,10 +433,10 @@ export function TmaPage() {
     return p.status === 'revoked' || p.status === 'unavailable' || p.status === 'failed';
   });
 
-  const stream = profiles.filter((p) => p.status === 'active').reduce((acc) => acc + 1, 0);
+  const stream = activeProfiles.length;
   const quota = user.quotas;
-  const keysMax = quota?.max_active_profiles ?? 444444;
-  const keysUsed = quota?.active_profiles ?? profiles.length;
+  const keysMax = quota?.max_active_profiles ?? null;
+  const keysUsed = quota?.active_profiles ?? activeProfiles.length;
 
   const handleConnect = (profile: Profile) => void secret.request(profile);
 
@@ -459,11 +480,16 @@ export function TmaPage() {
             <TmaBrand />
           </button>
           <span className="tma-navbar__spacer" />
-          <span className="tma-server" title="Сервер, через который работает TMA: 444444 (placeholder — нет поля в API)">
-            <span className="tma-server__dot" aria-hidden="true" />
-            <CountryFlag code="XX" variant="xs" />
-            <span className="tma-server__name">444444</span>
-          </span>
+          {heroServer && (
+            <span
+              className="tma-server"
+              title={`Сервер активного подключения: ${heroServer.detail} (${countryName(heroServer.country)})`}
+            >
+              <span className="tma-server__dot" aria-hidden="true" />
+              <CountryFlag code={heroServer.country} variant="xs" />
+              <span className="tma-server__name">{heroServer.name}</span>
+            </span>
+          )}
           <span className="tma-user" title={`Пользователь из Системы: ${user.login}`}>
             <span className="tma-user__name">{user.login}</span>
           </span>
@@ -498,6 +524,20 @@ export function TmaPage() {
               {portal.loadError !== null && <ErrorBanner error={portal.loadError} title="Не удалось загрузить ключи:" />}
               {portal.availabilityError !== null && (
                 <ErrorBanner error={portal.availabilityError} title="Не удалось загрузить доступность:" />
+              )}
+              {portal.usageError !== null && (
+                <NoticeBox
+                  tone="warning"
+                  title="Не удалось загрузить трафик"
+                  icon="alert"
+                  actions={
+                    <Btn variant="secondary" size="sm" onClick={() => void portal.refreshUsage()}>
+                      Повторить
+                    </Btn>
+                  }
+                >
+                  Показаны последние доступные значения или «—».
+                </NoticeBox>
               )}
               {secret.error !== null && secret.error !== undefined && (
                 <ErrorBanner error={secret.error} title="Секрет недоступен:" />
@@ -547,7 +587,7 @@ export function TmaPage() {
                     <div className="tma-hero__stats">
                       <div className="tma-stat">
                         <small>Трафик за месяц</small>
-                        <strong>444444 ГБ</strong>
+                        <strong>{formatTrafficValue(profileTrafficBytes(portal.usage, heroProfile.profile_id))}</strong>
                       </div>
                       <div className="tma-stat">
                         <small>Активность</small>
@@ -590,11 +630,10 @@ export function TmaPage() {
                       </Badge>
                     </div>
                     <div>
-                      <h2 className="tma-hero__title">Lorem ipsum dolor sit amet</h2>
-                      <div className="tma-hero__auto">444444-444444-444444-444444-444444</div>
+                      <h2 className="tma-hero__title">Активных ключей пока нет</h2>
                       <p className="tma-hero__why">
                         <Icon name="sparkles" />
-                        <span>Lorem ipsum dolor sit amet, consectetur adipiscing elit. 444444.</span>
+                        <span>Создайте первый ключ — он появится здесь и станет активным подключением.</span>
                       </p>
                     </div>
                     <div className="tma-hero__actions">
@@ -739,16 +778,18 @@ export function TmaPage() {
                 </div>
               </div>
 
-              <div className="tma-limit">
-                <div className="tma-limit__head">
-                  <span>Лимит «{user.role === 'admin' ? 'Администратор' : 'Стандарт'}»</span>
-                  <strong>
-                    {keysUsed} / {keysMax} ключей
-                  </strong>
+              {keysMax !== null && (
+                <div className="tma-limit">
+                  <div className="tma-limit__head">
+                    <span>Лимит «{user.role === 'admin' ? 'Администратор' : 'Стандарт'}»</span>
+                    <strong>
+                      {keysUsed} / {keysMax} ключей
+                    </strong>
+                  </div>
+                  <Meter value={keysUsed} max={keysMax || 1} label="Использовано ключей из лимита" />
+                  <p>Сверх лимита новый ключ создаётся черновиком и ждёт одобрения администратора.</p>
                 </div>
-                <Meter value={keysUsed} max={keysMax || 1} label="Использовано ключей из лимита" />
-                <p>Сверх лимита новый ключ создаётся черновиком и ждёт одобрения администратора.</p>
-              </div>
+              )}
 
               <div className="tma-note">
                 <Icon name="shield-check" />
@@ -792,7 +833,7 @@ export function TmaPage() {
                   </span>
                   <div className="tma-summary__text">
                     <strong>{healthy > 0 ? 'Связь стабильна' : 'Нет данных о связи'}</strong>
-                    <span>Avari Keys · 444444 · Collector 444444 (placeholder)</span>
+                    <span>Avari Keys · узлов: {nodes.length}</span>
                   </div>
                   <Badge tone={healthy > 0 && degraded === 0 ? 'success' : 'warning'} dot>
                     {healthy > 0 && degraded === 0 ? 'Онлайн' : degraded > 0 ? 'Частично' : 'Проверка'}
@@ -808,7 +849,7 @@ export function TmaPage() {
                     <span>Частично</span>
                   </div>
                   <div className="tma-mini-stat">
-                    <strong className="warning">{unknown || 444444}</strong>
+                    <strong className="warning">{unknown}</strong>
                     <span>Проверка</span>
                   </div>
                   <div className="tma-mini-stat">
@@ -820,7 +861,9 @@ export function TmaPage() {
                   <span>
                     Обновлено {portal.availability ? formatDateTime(portal.availability.generated_at) : '—'}
                   </span>
-                  <span className="chip">444444</span>
+                  <span className="chip">
+                    {healthy} / {nodes.length} онлайн
+                  </span>
                 </div>
               </div>
 
@@ -947,6 +990,7 @@ export function TmaPage() {
       <TmaKeySheet
         profile={detailsProfile}
         availability={portal.availability}
+        usage={portal.usage}
         onClose={() => {
           setDetailsId(null);
           secret.clear();

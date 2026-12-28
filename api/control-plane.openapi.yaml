@@ -2725,6 +2725,24 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/me/usage:
+    get:
+      tags: [Billing]
+      summary: Трафик текущего пользователя за месяц в разрезе профилей
+      operationId: getMyUsage
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Агрегаты usage_daily за текущий период
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyUsageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /v1/admin/billing/overview:
     get:
       tags: [AdminBilling]
@@ -3486,6 +3504,31 @@ components:
       properties:
         notice:
           $ref: '#/components/schemas/BillingNotice'
+    MyUsageProfile:
+      type: object
+      required: [profile_id, traffic_bytes]
+      properties:
+        profile_id:
+          type: string
+        traffic_bytes:
+          type: integer
+          format: int64
+    MyUsageResponse:
+      type: object
+      required: [period, generated_at, total_bytes, profiles]
+      properties:
+        period:
+          type: string
+        generated_at:
+          type: string
+          format: date-time
+        total_bytes:
+          type: integer
+          format: int64
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyUsageProfile'
     MyBillingResponse:
       type: object
       required: [currency, symbol, balance_lmt, billing_role, requisites_text, current_period, low_balance, explanation, transactions, notices]

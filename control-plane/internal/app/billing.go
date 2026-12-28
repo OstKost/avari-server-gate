@@ -511,12 +511,12 @@ func (a *App) RunUsageLoop(ctx context.Context) {
 }
 
 func (a *App) currentMonthUsage(ctx context.Context, userID, fromDay, toDay string) (profiles int, traffic int64) {
-	rows, err := a.Store.UsageProfileTotals(ctx, fromDay, toDay)
+	rows, err := a.Store.UsageProfileTotalsForUser(ctx, userID, fromDay, toDay)
 	if err != nil {
 		return 0, 0
 	}
 	for _, r := range rows {
-		if r.UserID == userID && r.Bytes > 0 {
+		if r.Bytes > 0 {
 			profiles++
 			traffic += r.Bytes
 		}
@@ -622,14 +622,6 @@ func (a *App) billingUserView(ctx context.Context, u *store.User, now time.Time)
 	periodStart := period + "-01"
 	today := billingDateFor(now)
 	curProfiles, curTraffic := a.currentMonthUsage(ctx, u.ID, periodStart, today)
-	if estimate != nil {
-		if v, ok := estimate["profiles_with_traffic"].(int); ok {
-			curProfiles = v
-		}
-		if v, ok := estimate["traffic_bytes"].(int64); ok {
-			curTraffic = v
-		}
-	}
 	return map[string]any{
 		"currency": billingCurrency, "symbol": billingSymbol, "balance_lmt": acc.BalanceLMT,
 		"billing_role": billingRoleOrDefault(u.BillingRole), "requisites_text": settings.RequisitesText,

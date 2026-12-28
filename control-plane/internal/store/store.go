@@ -203,6 +203,7 @@ type Store interface {
 	UpsertUsageCounterState(ctx context.Context, st *UsageCounterState) error
 	AddUsageDaily(ctx context.Context, day, profileID, userID, nodeID, protocol, route string, rxBytes, txBytes int64, now time.Time) error
 	UsageProfileTotals(ctx context.Context, fromDay, toDay string) ([]UsageProfileTotal, error)
+	UsageProfileTotalsForUser(ctx context.Context, userID, fromDay, toDay string) ([]UsageProfileTotal, error)
 	UpdateUsageNodeStatus(ctx context.Context, nodeID string, success bool, errText string, now time.Time) error
 	ListUsageNodeStatuses(ctx context.Context) ([]UsageNodeStatus, error)
 

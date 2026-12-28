@@ -13,6 +13,7 @@ import type {
   BillingSettingsUpdateRequest,
   BillingTopupRequest,
   MyBillingResponse,
+  MyUsageResponse,
   ApproveRegistrationRequest,
   ApproveRegistrationResponse,
   AuditListResponse,
@@ -445,6 +446,10 @@ export class Api {
   // ---- Billing «Лимит» (Ł / LMT) ----
   getMyBilling(): Promise<MyBillingResponse> {
     return this.http.request<MyBillingResponse>('/v1/me/billing').then((r) => r.data);
+  }
+
+  getMyUsage(): Promise<MyUsageResponse> {
+    return this.http.request<MyUsageResponse>('/v1/me/usage').then((r) => r.data);
   }
 
   createMyBillingPaymentNotice(body: BillingPaymentNoticeRequest): Promise<BillingNoticeResponse> {

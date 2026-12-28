@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { AvailabilityResponse, CascadeMode, MeResponse, Profile, ProfileStatus } from '../../api/types';
+import type { AvailabilityResponse, CascadeMode, MeResponse, MyUsageResponse, Profile, ProfileStatus } from '../../api/types';
 import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, NoticeBox, Sheet, ThemeSwitch, countryName, showToast } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
+import { formatTrafficValue, profileTrafficBytes } from '../../lib/billing';
+import { useRouter } from '../../lib/router';
+import { useSecuritySummary } from '../../hooks/useSecuritySummary';
 import { ConfirmDialog } from '../ui';
 import { CascadeModePicker } from '../portal/CascadeModePicker';
 import { canChooseCascadeModeForProfile, currentProfileCascadeMode, profileCascadeModeLabel } from '../../lib/cascadeMode';
@@ -27,6 +30,7 @@ const LEGACY_STATUS: Record<ProfileStatus, string> = {
 export function DetailsSheet({
   profile,
   availability,
+  usage,
   onClose,
   onRequestSecret,
   onRotate,
@@ -39,6 +43,7 @@ export function DetailsSheet({
 }: {
   profile: Profile | null;
   availability: AvailabilityResponse | null;
+  usage?: MyUsageResponse | null;
   onClose: () => void;
   onRequestSecret: (profile: Profile) => void;
   onRotate: (profile: Profile, cascadeMode?: CascadeMode) => Promise<void>;
@@ -173,7 +178,7 @@ export function DetailsSheet({
           </div>
           <div className="lk-meta-item">
             <small>Трафик за месяц</small>
-            <strong>{profile.status === 'active' ? '444444 ГБ' : '0 Б'}</strong>
+            <strong>{formatTrafficValue(profileTrafficBytes(usage ?? null, profile.profile_id))}</strong>
           </div>
           <div className="lk-meta-item">
             <small>Активность</small>
@@ -296,7 +301,8 @@ export function ProfileSheet({
   user: MeResponse;
   onLogout: () => void;
 }) {
-  const [displayName, setDisplayName] = useState('Lorem ipsum');
+  const { navigate } = useRouter();
+  const security = useSecuritySummary(open);
   const letter = (user.login[0] ?? 'A').toUpperCase();
   const tariff = user.role === 'admin' ? 'Администратор' : 'Стандарт';
 
@@ -335,36 +341,6 @@ export function ProfileSheet({
         </div>
       </div>
 
-      <form
-        className="field"
-        onSubmit={(e) => {
-          e.preventDefault();
-          showToast('Сохранение отображаемого имени пока не поддерживается API (placeholder 444444)', 'info');
-        }}
-      >
-        <label className="field__label" htmlFor="lk-display-name">
-          Отображаемое имя
-        </label>
-        <div className="row row--nowrap">
-          <input
-            className="input"
-            id="lk-display-name"
-            name="displayName"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            autoComplete="name"
-            maxLength={64}
-          />
-          <Btn variant="secondary" size="sm" type="submit">
-            Сохранить
-          </Btn>
-        </div>
-        <p className="field__hint">
-          Поле-заглушка: в API пока нет эндпоинта смены отображаемого имени. Имя показывается в кабинете и не меняет
-          логин и роль.
-        </p>
-      </form>
-
       <SecuritySettings compact />
 
       <div>
@@ -388,12 +364,19 @@ export function ProfileSheet({
           </span>
           <div className="lk-setting-row__text">
             <strong>MCP-токены</strong>
-            <span>444444 активных · 444444 отозвано · lorem ipsum</span>
+            <span>
+              {security.mcpActive === null || security.mcpRevoked === null
+                ? 'Загрузка…'
+                : `Активных токенов: ${security.mcpActive} · отозвано: ${security.mcpRevoked}`}
+            </span>
           </div>
           <Btn
             variant="ghost"
             size="sm"
-            onClick={() => showToast('Раздел MCP-токенов: lorem ipsum 444444 — API пока не реализован', 'key')}
+            onClick={() => {
+              onClose();
+              if (window.location.pathname !== '/app/agents') navigate('/app/agents');
+            }}
           >
             Открыть
           </Btn>

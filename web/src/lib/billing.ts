@@ -1,4 +1,4 @@
-import type { BillingTransaction } from '../api/types';
+import type { BillingTransaction, MyUsageResponse } from '../api/types';
 
 export const BILLING_ROLE_LABELS: Record<string, string> = {
   standard: 'Стандарт',
@@ -20,6 +20,17 @@ export function formatTrafficBytes(bytes: number): string {
     i++;
   }
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[i]}`;
+}
+
+/** Трафик профиля из /v1/me/usage; null — данные ещё не загружены или недоступны. */
+export function profileTrafficBytes(usage: MyUsageResponse | null, profileId: string): number | null {
+  if (!usage) return null;
+  return usage.profiles.find((item) => item.profile_id === profileId)?.traffic_bytes ?? 0;
+}
+
+/** Безопасный вывод трафика: вместо 0 Б до загрузки показываем «—». */
+export function formatTrafficValue(bytes: number | null): string {
+  return bytes === null ? '—' : formatTrafficBytes(bytes);
 }
 
 export function billingTransactionTitle(tx: BillingTransaction): string {
