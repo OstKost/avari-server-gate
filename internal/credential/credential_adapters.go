@@ -100,37 +100,64 @@ type CredentialNodeConfig struct {
 	// maintains split-client membership; otherwise legacy all-split behavior
 	// is preserved and full mode is rejected.
 	AWGModesMarkerPath string
+
+	// Qeli integration API (loopback panel) and direct profile defaults.
+	QeliAPIURL    string
+	QeliTokenFile string
+	QeliProfile   string
+	QeliPort      int
+
+	// TrustTunnel endpoint files are Gate-owned; the endpoint binary is used
+	// only to render ready-to-use client profiles.
+	TrustTunnelDir             string
+	TrustTunnelVpnFile         string
+	TrustTunnelHostsFile       string
+	TrustTunnelCredentialsFile string
+	TrustTunnelEndpointBin     string
+	TrustTunnelPort            int
+	TrustTunnelUnit            string
 }
 
 func DefaultCredentialNodeConfig() CredentialNodeConfig {
 	return CredentialNodeConfig{
 		// Domain intentionally has no default: client profiles must never point
 		// at localhost. It is set from --node-domain / AVARI_NODE_DOMAIN.
-		Domain:              "",
-		MieruDirectPath:     "/etc/mita/server_config.json",
-		MieruDirectPort:     28443,
-		MieruCascadePath:    "/etc/avari-cascade/mieru-cascade/server_config.json",
-		MieruCascadePort:    28500,
-		MieruCascadeSock:    "/run/avari-mieru-cascade/mita.sock",
-		HysteriaDir:         "/etc/avari-cascade/hysteria",
-		HysteriaDirectFile:  "direct.yaml",
-		HysteriaCascadeFile: "cascade-target.yaml",
-		HysteriaServiceFile: "service.yaml",
-		HysteriaDirectPort:  8443,
-		HysteriaCascadePort: 8450,
-		HysteriaServicePort: 8461,
-		HysteriaAuthURL:     defaultCredentialHysteriaAuthURL,
-		HysteriaDirectUnit:  "avari-hysteria-direct",
-		HysteriaCascadeUnit: "avari-hysteria-cascade",
-		HysteriaServiceUnit: "avari-hysteria-service",
-		HysteriaCertPath:    "/etc/avari-cascade/tls/node/fullchain.pem",
-		HysteriaKeyPath:     "/etc/avari-cascade/tls/node/key.pem",
-		AWGConfigPath:       defaultCredentialAWGServerConfig,
-		AWGInterface:        "awg0",
-		AWGPort:             defaultCredentialAWGPort,
-		AWGDNS:              "1.1.1.1",
-		AWGMTU:              1280,
-		AWGModesMarkerPath:  DefaultAWGCascadeModesMarkerPath,
+		Domain:                     "",
+		MieruDirectPath:            "/etc/mita/server_config.json",
+		MieruDirectPort:            28443,
+		MieruCascadePath:           "/etc/avari-cascade/mieru-cascade/server_config.json",
+		MieruCascadePort:           28500,
+		MieruCascadeSock:           "/run/avari-mieru-cascade/mita.sock",
+		HysteriaDir:                "/etc/avari-cascade/hysteria",
+		HysteriaDirectFile:         "direct.yaml",
+		HysteriaCascadeFile:        "cascade-target.yaml",
+		HysteriaServiceFile:        "service.yaml",
+		HysteriaDirectPort:         8443,
+		HysteriaCascadePort:        8450,
+		HysteriaServicePort:        8461,
+		HysteriaAuthURL:            defaultCredentialHysteriaAuthURL,
+		HysteriaDirectUnit:         "avari-hysteria-direct",
+		HysteriaCascadeUnit:        "avari-hysteria-cascade",
+		HysteriaServiceUnit:        "avari-hysteria-service",
+		HysteriaCertPath:           "/etc/avari-cascade/tls/node/fullchain.pem",
+		HysteriaKeyPath:            "/etc/avari-cascade/tls/node/key.pem",
+		AWGConfigPath:              defaultCredentialAWGServerConfig,
+		AWGInterface:               "awg0",
+		AWGPort:                    defaultCredentialAWGPort,
+		AWGDNS:                     "1.1.1.1",
+		AWGMTU:                     1280,
+		AWGModesMarkerPath:         DefaultAWGCascadeModesMarkerPath,
+		QeliAPIURL:                 "https://127.0.0.1:8080",
+		QeliTokenFile:              "/etc/avari-server-gate/qeli-api.token",
+		QeliProfile:                "default",
+		QeliPort:                   4553,
+		TrustTunnelDir:             "/etc/avari-trusttunnel",
+		TrustTunnelVpnFile:         "vpn.toml",
+		TrustTunnelHostsFile:       "hosts.toml",
+		TrustTunnelCredentialsFile: "credentials.toml",
+		TrustTunnelEndpointBin:     "/opt/trusttunnel/trusttunnel_endpoint",
+		TrustTunnelPort:            8444,
+		TrustTunnelUnit:            "avari-trusttunnel",
 	}
 }
 
@@ -241,6 +268,39 @@ func (c CredentialNodeConfig) withDefaults() CredentialNodeConfig {
 	if c.AWGModesMarkerPath == "" {
 		c.AWGModesMarkerPath = d.AWGModesMarkerPath
 	}
+	if c.QeliAPIURL == "" {
+		c.QeliAPIURL = d.QeliAPIURL
+	}
+	if c.QeliTokenFile == "" {
+		c.QeliTokenFile = d.QeliTokenFile
+	}
+	if c.QeliProfile == "" {
+		c.QeliProfile = d.QeliProfile
+	}
+	if c.QeliPort <= 0 {
+		c.QeliPort = d.QeliPort
+	}
+	if c.TrustTunnelDir == "" {
+		c.TrustTunnelDir = d.TrustTunnelDir
+	}
+	if c.TrustTunnelVpnFile == "" {
+		c.TrustTunnelVpnFile = d.TrustTunnelVpnFile
+	}
+	if c.TrustTunnelHostsFile == "" {
+		c.TrustTunnelHostsFile = d.TrustTunnelHostsFile
+	}
+	if c.TrustTunnelCredentialsFile == "" {
+		c.TrustTunnelCredentialsFile = d.TrustTunnelCredentialsFile
+	}
+	if c.TrustTunnelEndpointBin == "" {
+		c.TrustTunnelEndpointBin = d.TrustTunnelEndpointBin
+	}
+	if c.TrustTunnelPort <= 0 {
+		c.TrustTunnelPort = d.TrustTunnelPort
+	}
+	if c.TrustTunnelUnit == "" {
+		c.TrustTunnelUnit = d.TrustTunnelUnit
+	}
 	return c
 }
 
@@ -266,6 +326,13 @@ func NewSystemCredentialAdapters(cfg CredentialNodeConfig, runner CredentialComm
 	})
 	out.Register(CredentialProtocolAWG, CredentialRouteCascade, &AWGCredentialAdapter{
 		cfg: cfg, Route: CredentialRouteCascade, runner: runner,
+	})
+	out.Register(CredentialProtocolQeli, CredentialRouteDirect, &QeliCredentialAdapter{
+		APIURL: cfg.QeliAPIURL, TokenFile: cfg.QeliTokenFile, Profile: cfg.QeliProfile,
+		Port: cfg.QeliPort, Domain: cfg.Domain,
+	})
+	out.Register(CredentialProtocolTrustTunnel, CredentialRouteDirect, &TrustTunnelCredentialAdapter{
+		cfg: cfg, runner: runner,
 	})
 	return out
 }
@@ -1364,7 +1431,7 @@ func (a *AWGCredentialAdapter) RenderSecret(rec credentialRecord, format Profile
 // generateCredentialSecret creates fresh secret material for one credential.
 func generateCredentialSecret(protocol CredentialProtocol, clientIP string) (credentialSecret, error) {
 	switch protocol {
-	case CredentialProtocolMieru, CredentialProtocolHy2:
+	case CredentialProtocolMieru, CredentialProtocolHy2, CredentialProtocolQeli, CredentialProtocolTrustTunnel:
 		raw := make([]byte, 24)
 		if _, err := rand.Read(raw); err != nil {
 			return credentialSecret{}, err

@@ -3529,7 +3529,7 @@ components:
   schemas:
     Protocol:
       type: string
-      enum: [mieru, hy2, awg]
+      enum: [mieru, hy2, awg, qeli, trusttunnel]
       description: Канонический протокол (Mieru, Hysteria 2, AmneziaWG).
     Route:
       type: string
@@ -4203,13 +4203,17 @@ components:
           example: 2
         profiles_by_protocol:
           type: object
-          required: [mieru, hy2, awg]
+          required: [mieru, hy2, awg, qeli, trusttunnel]
           properties:
             mieru:
               type: integer
             hy2:
               type: integer
             awg:
+              type: integer
+            qeli:
+              type: integer
+            trusttunnel:
               type: integer
         source:
           type: string
@@ -5465,7 +5469,7 @@ components:
       properties:
         format:
           type: string
-          enum: [mieru_json, hysteria2_uri, hysteria2_yaml, awg_conf]
+          enum: [mieru_json, hysteria2_uri, hysteria2_yaml, awg_conf, qeli_uri, trusttunnel_uri, trusttunnel_toml]
         content_type:
           type: string
           example: text/plain; charset=utf-8

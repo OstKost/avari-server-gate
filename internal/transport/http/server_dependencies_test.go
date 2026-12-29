@@ -46,6 +46,11 @@ func TestHTTPServerUsesInjectedCredentialAndUsageDependencies(t *testing.T) {
 	if _, ok := caps["awg_cascade_modes"]; ok {
 		t.Fatalf("unexpected awg_cascade_modes without AWG adapter: %+v", caps)
 	}
+	for _, key := range []string{"qeli_direct", "trusttunnel_direct"} {
+		if _, ok := caps[key]; ok {
+			t.Fatalf("unexpected %s without credential adapters: %+v", key, caps)
+		}
+	}
 
 	status, headers, body := httpCall(t, baseURL, http.MethodGet, "/usage", token, "")
 	if status != http.StatusOK || headers.Get("Cache-Control") != "no-store" {

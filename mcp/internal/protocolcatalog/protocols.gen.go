@@ -8,10 +8,12 @@ type Capability string
 type Format string
 
 const (
-	ProtocolMieru ProtocolID = "mieru"
-	ProtocolHy2   ProtocolID = "hy2"
-	ProtocolAwg   ProtocolID = "awg"
-	ProtocolVless ProtocolID = "vless"
+	ProtocolMieru       ProtocolID = "mieru"
+	ProtocolHy2         ProtocolID = "hy2"
+	ProtocolAwg         ProtocolID = "awg"
+	ProtocolQeli        ProtocolID = "qeli"
+	ProtocolTrusttunnel ProtocolID = "trusttunnel"
+	ProtocolVless       ProtocolID = "vless"
 )
 
 const (
@@ -27,47 +29,54 @@ const (
 	CapabilityAwgPools          Capability = "awg_pools"
 	CapabilityAwgCascadeModes   Capability = "awg_cascade_modes"
 	CapabilityAwgDirectClients  Capability = "awg_direct_clients"
+	CapabilityQeliDirect        Capability = "qeli_direct"
+	CapabilityTrusttunnelDirect Capability = "trusttunnel_direct"
 	CapabilityVlessClients      Capability = "vless_clients"
 	CapabilityVlessEmptyClients Capability = "vless_empty_clients"
 )
 
 const (
-	FormatMieruJson     Format = "mieru_json"
-	FormatHysteria2Uri  Format = "hysteria2_uri"
-	FormatHysteria2Yaml Format = "hysteria2_yaml"
-	FormatAwgConf       Format = "awg_conf"
+	FormatMieruJson       Format = "mieru_json"
+	FormatHysteria2Uri    Format = "hysteria2_uri"
+	FormatHysteria2Yaml   Format = "hysteria2_yaml"
+	FormatAwgConf         Format = "awg_conf"
+	FormatQeliUri         Format = "qeli_uri"
+	FormatTrusttunnelUri  Format = "trusttunnel_uri"
+	FormatTrusttunnelToml Format = "trusttunnel_toml"
 )
 
-const ProfileCodePattern = "mi|hy2|awg"
+const ProfileCodePattern = "mi|hy2|awg|qeli|trusttunnel"
 
 var (
-	allProtocols            = []ProtocolID{ProtocolMieru, ProtocolHy2, ProtocolAwg, ProtocolVless}
-	credentialProtocols     = []ProtocolID{ProtocolMieru, ProtocolHy2, ProtocolAwg}
-	credentialProtocolIDs   = []string{"mieru", "hy2", "awg"}
-	credentialProtocolSet   = map[string]bool{"mieru": true, "hy2": true, "awg": true}
+	allProtocols            = []ProtocolID{ProtocolMieru, ProtocolHy2, ProtocolAwg, ProtocolQeli, ProtocolTrusttunnel, ProtocolVless}
+	credentialProtocols     = []ProtocolID{ProtocolMieru, ProtocolHy2, ProtocolAwg, ProtocolQeli, ProtocolTrusttunnel}
+	credentialProtocolIDs   = []string{"mieru", "hy2", "awg", "qeli", "trusttunnel"}
+	credentialProtocolSet   = map[string]bool{"mieru": true, "hy2": true, "awg": true, "qeli": true, "trusttunnel": true}
 	cascadeProtocols        = []ProtocolID{ProtocolMieru, ProtocolHy2, ProtocolAwg}
 	cascadeProtocolIDs      = []string{"mieru", "hy2", "awg"}
 	cascadeProtocolSet      = map[string]bool{"mieru": true, "hy2": true, "awg": true}
 	allRoutes               = []RouteID{RouteDirect, RouteCascade}
 	routeIDs                = []string{"direct", "cascade"}
 	routeSet                = map[string]bool{"direct": true, "cascade": true}
-	credentialFormats       = []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf"}
+	credentialFormats       = []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf", "qeli_uri", "trusttunnel_uri", "trusttunnel_toml"}
 	routeLabels             = map[string]string{"direct": "Direct", "cascade": "Cascade"}
-	formatExtensions        = map[string]string{"mieru_json": "json", "hysteria2_uri": "uri", "hysteria2_yaml": "yaml", "awg_conf": "conf"}
-	displayNames            = map[string]string{"mieru": "Mieru", "hy2": "Hysteria 2", "awg": "AmneziaWG", "vless": "VLESS + REALITY"}
-	shortNames              = map[string]string{"mieru": "Mieru", "hy2": "Hy2", "awg": "AWG", "vless": "VLESS"}
-	profileCodes            = map[string]string{"mieru": "mi", "hy2": "hy2", "awg": "awg", "vless": "vless"}
-	credentialProfileCodes  = map[string]string{"mieru": "mi", "hy2": "hy2", "awg": "awg"}
-	defaultMaxCredentials   = map[string]int{"mieru": 500, "hy2": 500, "awg": 100}
-	defaultFormatByProtocol = map[string]string{"mieru": "mieru_json", "hy2": "hysteria2_uri", "awg": "awg_conf"}
-	protocolCapabilities    = map[string][]string{"mieru": {"credential_api", "mieru_cascade", "cascade"}, "hy2": {"credential_api", "hysteria_http_auth", "cascade"}, "awg": {"credential_api", "awg_pools", "awg_cascade_modes", "awg_direct_clients", "cascade"}, "vless": {"vless_clients", "vless_empty_clients"}}
-	probePorts              = map[string][]int{"mieru": {28443}, "hy2": {8443}, "hysteria2": {8443}, "awg": {51820}, "vless": {443}}
-	formatContentTypes      = map[string]string{"mieru_json": "application/json", "hysteria2_uri": "text/plain; charset=utf-8", "hysteria2_yaml": "text/yaml; charset=utf-8", "awg_conf": "text/plain; charset=utf-8"}
+	formatExtensions        = map[string]string{"mieru_json": "json", "hysteria2_uri": "uri", "hysteria2_yaml": "yaml", "awg_conf": "conf", "qeli_uri": "uri", "trusttunnel_uri": "uri", "trusttunnel_toml": "toml"}
+	displayNames            = map[string]string{"mieru": "Mieru", "hy2": "Hysteria 2", "awg": "AmneziaWG", "qeli": "Qeli", "trusttunnel": "TrustTunnel", "vless": "VLESS + REALITY"}
+	shortNames              = map[string]string{"mieru": "Mieru", "hy2": "Hy2", "awg": "AWG", "qeli": "Qeli", "trusttunnel": "TrustTunnel", "vless": "VLESS"}
+	profileCodes            = map[string]string{"mieru": "mi", "hy2": "hy2", "awg": "awg", "qeli": "qeli", "trusttunnel": "trusttunnel", "vless": "vless"}
+	credentialProfileCodes  = map[string]string{"mieru": "mi", "hy2": "hy2", "awg": "awg", "qeli": "qeli", "trusttunnel": "trusttunnel"}
+	defaultMaxCredentials   = map[string]int{"mieru": 500, "hy2": 500, "awg": 100, "qeli": 500, "trusttunnel": 500}
+	defaultFormatByProtocol = map[string]string{"mieru": "mieru_json", "hy2": "hysteria2_uri", "awg": "awg_conf", "qeli": "qeli_uri", "trusttunnel": "trusttunnel_uri"}
+	protocolCapabilities    = map[string][]string{"mieru": {"credential_api", "mieru_cascade", "cascade"}, "hy2": {"credential_api", "hysteria_http_auth", "cascade"}, "awg": {"credential_api", "awg_pools", "awg_cascade_modes", "awg_direct_clients", "cascade"}, "qeli": {"credential_api", "qeli_direct"}, "trusttunnel": {"credential_api", "trusttunnel_direct"}, "vless": {"vless_clients", "vless_empty_clients"}}
+	probePorts              = map[string][]int{"mieru": {28443}, "hy2": {8443}, "hysteria2": {8443}, "awg": {51820}, "qeli": {4553}, "trusttunnel": {8444}, "vless": {443}}
+	formatContentTypes      = map[string]string{"mieru_json": "application/json", "hysteria2_uri": "text/plain; charset=utf-8", "hysteria2_yaml": "text/yaml; charset=utf-8", "awg_conf": "text/plain; charset=utf-8", "qeli_uri": "text/plain; charset=utf-8", "trusttunnel_uri": "text/plain; charset=utf-8", "trusttunnel_toml": "text/plain; charset=utf-8"}
 	protocolRoutes          = map[string]map[string]bool{
-		"mieru": {"direct": true, "cascade": true},
-		"hy2":   {"direct": true, "cascade": true},
-		"awg":   {"direct": true, "cascade": true},
-		"vless": {"direct": true},
+		"mieru":       {"direct": true, "cascade": true},
+		"hy2":         {"direct": true, "cascade": true},
+		"awg":         {"direct": true, "cascade": true},
+		"qeli":        {"direct": true},
+		"trusttunnel": {"direct": true},
+		"vless":       {"direct": true},
 	}
 )
 
@@ -270,10 +279,12 @@ func DefaultFormatFor(protocol string) string {
 	return defaultFormatByProtocol[protocol]
 }
 
-func CredentialProtocolSentence() string    { return "mieru, hy2 or awg" }
-func CredentialProtocolPipeList() string    { return "mieru|hy2|awg" }
-func CredentialProtocolDescription() string { return "mieru, hy2 (Hysteria 2) or awg (AmneziaWG)" }
-func RouteSentence() string                 { return "direct or cascade" }
-func RoutePipeList() string                 { return "direct|cascade" }
+func CredentialProtocolSentence() string { return "mieru, hy2, awg, qeli or trusttunnel" }
+func CredentialProtocolPipeList() string { return "mieru|hy2|awg|qeli|trusttunnel" }
+func CredentialProtocolDescription() string {
+	return "mieru, hy2 (Hysteria 2), awg (AmneziaWG), qeli or trusttunnel"
+}
+func RouteSentence() string { return "direct or cascade" }
+func RoutePipeList() string { return "direct|cascade" }
 
 const cascadeRouteID = "cascade"

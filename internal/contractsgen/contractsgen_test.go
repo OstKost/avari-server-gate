@@ -444,11 +444,11 @@ func TestPatchMCPManifestSyntheticCatalog(t *testing.T) {
 }
 
 func TestCurrentManifestsRoundTripExactly(t *testing.T) {
-	c, err := Parse([]byte(validCatalogYAML))
+	root := filepath.Join("..", "..")
+	c, err := Load(filepath.Join(root, "api", "protocols.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join("..", "..")
 	for _, rel := range []string{"mcp/api/tools-v1.json", "mcp/api/tools-v2.json"} {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
@@ -497,8 +497,8 @@ func TestPatchOpenAPIForFileRequiresEveryInlineSurface(t *testing.T) {
           format: uuid
         protocol:
           type: string
-          enum: [mieru, hy2, awg]`
-	replacement := strings.Replace(needle, "        protocol:\n          type: string\n          enum: [mieru, hy2, awg]", "        protocol:\n          type: string", 1)
+          enum: [mieru, hy2, awg, qeli, trusttunnel]`
+	replacement := strings.Replace(needle, "        protocol:\n          type: string\n          enum: [mieru, hy2, awg, qeli, trusttunnel]", "        protocol:\n          type: string", 1)
 	if needle == replacement || !strings.Contains(text, needle) {
 		t.Fatal("UsageEntry protocol enum fixture not found")
 	}

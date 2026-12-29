@@ -40,8 +40,7 @@ export function SecretSheet({
   const techName = profileTechnicalName(profile);
   const fileBaseName = profileDownloadBaseName(profile);
   const supportsLink = FORMAT_LINK_SUPPORTED[secret.format] ?? false;
-  const isHttpsLink = /^https?:\/\//i.test(secret.payload);
-  const linkAvailable = supportsLink && isHttpsLink;
+  const linkAvailable = supportsLink && secret.payload.trim().length > 0;
   const activeExit = activeExitFor(availability ?? null, profile);
   const entryName = profile.route === 'cascade' ? cascadeEntryFor(availability ?? null, profile.protocol) : null;
   const modeLabel = profileCascadeModeLabel(profile);

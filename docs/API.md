@@ -1,6 +1,6 @@
 # HTTP API: спецификации и границы
 
-Дата снимка: **2026-12-29**, версия **3.7.0**.
+Дата снимка: **2026-12-30**, версия **3.7.0**.
 
 HTTP-контракты описаны в OpenAPI-файлах в каталоге [`api/`](../api/). Этот документ объясняет, какой файл за что отвечает; полные списки полей и кодов ошибок нужно смотреть в самих спецификациях.
 
@@ -14,6 +14,8 @@ HTTP-контракты описаны в OpenAPI-файлах в каталог
 | [`api/protocols.yaml`](../api/protocols.yaml) | Канонический каталог протоколов: ID, маршруты, capabilities, форматы, квоты по умолчанию, probe-порты | Генератор констант и OpenAPI enum'ов, Gate, CP, MCP, Web |
 
 `api/gate-credentials.openapi.yaml` не дублирует cascade state/switch: ручной switch и наблюдение cascade идут через `api/openapi.yaml`. Исторические решения о разделении спецификаций — в [`archive/openapi-discrepancies.md`](archive/openapi-discrepancies.md).
+
+Каталог генерирует enum'ы протоколов, маршрутов и форматов; capability-поля `qeli_direct` и `trusttunnel_direct` описаны в схемах capability `api/openapi.yaml` и `api/gate-credentials.openapi.yaml` и возвращаются Gate только при зарегистрированном direct-адаптере. Они не входят в cascade-enum'ы и cascade-контракт.
 
 ## Правила изменения контракта
 

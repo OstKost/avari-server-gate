@@ -10,6 +10,7 @@
 |---|---|---|
 | [`plans/billing.md`](plans/billing.md) | Реализованный план биллинга «Лимит» | [`../README.md`](../README.md), [`../../control-plane/README.md`](../../control-plane/README.md) |
 | [`plans/awg-installer-resilience.md`](plans/awg-installer-resilience.md) | Исторический план устойчивой установки AmneziaWG | [`../awg-installer-resilience.md`](../awg-installer-resilience.md) |
+| [`plans/qeli-trusttunnel.md`](plans/qeli-trusttunnel.md) | План Direct-интеграции Qeli и TrustTunnel; Cascade-PoC не входил и не выполнялся | [`../PROTOCOLS.md`](../PROTOCOLS.md), [`../OPERATIONS.md`](../OPERATIONS.md) |
 | [`plans/awg-p1.md`](plans/awg-p1.md), [`plans/awg-p0-rollout.md`](plans/awg-p0-rollout.md), [`plans/awg-p0-report.md`](plans/awg-p0-report.md), [`plans/awg-p2.md`](plans/awg-p2.md), [`plans/awg-p2-report.md`](plans/awg-p2-report.md) | Планы и отчёты этапов AWG P0/P1/P2 | [`../PROTOCOLS.md`](../PROTOCOLS.md), [`../OPERATIONS.md`](../OPERATIONS.md) |
 | [`plans/ui-placeholders-audit.md`](plans/ui-placeholders-audit.md) | Аудит UI-заглушек | [`../../web/README.md`](../../web/README.md) |
 | [`operations/awg-p2-rollout.md`](operations/awg-p2-rollout.md), [`testing/awg-p2.md`](testing/awg-p2.md) | Порядок выпуска и приёмки AWG P2 | [`../OPERATIONS.md`](../OPERATIONS.md) |

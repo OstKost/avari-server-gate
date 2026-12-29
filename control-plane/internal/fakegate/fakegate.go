@@ -179,6 +179,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		caps := map[string]any{
 			"credential_api": 1, "hysteria_http_auth": 1, "mieru_cascade": 1, "awg_pools": 1,
 			"cascade": 1, "awg_direct_clients": 1, "vless_clients": 1, "vless_empty_clients": 1, "usage_counters": 1,
+			"qeli_direct": 1, "trusttunnel_direct": 1,
 			"gate_version": "fake-1.1.0", "supported_formats": protocolcatalog.CredentialFormats(),
 		}
 		s.mu.Lock()

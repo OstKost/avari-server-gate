@@ -3,7 +3,7 @@ type: "Component"
 title: "Gate и TUI"
 status: stable
 generated: { by: "process:codex", at: "2026-12-28T20:20:11Z" }
-verified: { by: "process:codex", at: "2026-12-29T19:35:00Z" }
+verified: { by: "process:codex", at: "2026-12-30T00:30:00Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/APP_MAP_SERVER.md"
 ---
@@ -13,7 +13,7 @@ sources:
 
 Пакеты Gate разделены по ответственности:
 - `internal/protocolcatalog` — сгенерированные из `api/protocols.yaml` константы протоколов/маршрутов/capabilities/форматов/квот; их используют `internal/credential`, `internal/cascade` и `internal/probesensor`.
-- `internal/credential` — модель, durable-хранилище, сервис, адаптеры протоколов, идемпотентные операции, AWG cascade modes и `UsageCollector`.
+- `internal/credential` — модель, durable-хранилище, сервис, адаптеры протоколов, идемпотентные операции, AWG cascade modes и `UsageCollector`. Direct-адаптеры Qeli (`credential_qeli.go`: loopback Qeli integration API, создание/ротация/удаление пользователя через ревизии, выпуск `qeli://` через `/api/v1/share`) и TrustTunnel (`credential_trusttunnel.go`: атомарное ведение `credentials.toml` с блокировкой/бэкапом, `systemctl restart avari-trusttunnel` с откатом при ошибке, экспорт `tt://`/TOML через `trusttunnel_endpoint`) регистрируются только для маршрута direct; cascade-адаптеров для них нет. Capabilities `qeli_direct`/`trusttunnel_direct` выдаются только при наличии adapter в `CredentialService`; без него — отсутствуют.
 - `internal/cascade` — durable-состояние, контроллер, политика/health, failover, Linux actuator/probe, split-статус и API-операции.
 - `internal/protocol/{mieru,hysteria,awg,vless}` — реализации соответствующих протоколов; протокольные пакеты не зависят друг от друга, от `internal/service` и от `internal/transport/http`.
 - `internal/service` — тонкий admin/orchestration-фасад; `facade_*.go` содержит type-alias и обёртки для сохранения внешних импортов, `vless_admin.go` — фасадные операции VLESS. Реализации протоколов в нём не размещаются.

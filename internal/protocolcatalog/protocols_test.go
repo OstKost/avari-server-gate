@@ -64,7 +64,7 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 	}
 
 	all := protocolcatalog.AllProtocols()
-	if len(all) != 4 {
+	if len(all) != 6 {
 		t.Fatalf("AllProtocols = %v", all)
 	}
 	all[0] = "mutated"
@@ -72,7 +72,7 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 		t.Fatal("AllProtocols must return a copy")
 	}
 	credProtocols := protocolcatalog.CredentialProtocols()
-	if len(credProtocols) != 3 {
+	if len(credProtocols) != 5 {
 		t.Fatalf("CredentialProtocols = %v", credProtocols)
 	}
 	credProtocols[0] = "mutated"
@@ -80,7 +80,7 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 		t.Fatal("CredentialProtocols must return a copy")
 	}
 	credIDs := protocolcatalog.CredentialProtocolIDs()
-	if !reflect.DeepEqual(credIDs, []string{"mieru", "hy2", "awg"}) {
+	if !reflect.DeepEqual(credIDs, []string{"mieru", "hy2", "awg", "qeli", "trusttunnel"}) {
 		t.Fatalf("CredentialProtocolIDs = %v", credIDs)
 	}
 	credIDs[0] = "mutated"
@@ -150,7 +150,7 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 	}
 
 	formats := protocolcatalog.CredentialFormats()
-	if !reflect.DeepEqual(formats, []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf"}) {
+	if !reflect.DeepEqual(formats, []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf", "qeli_uri", "trusttunnel_uri", "trusttunnel_toml"}) {
 		t.Fatalf("CredentialFormats = %v", formats)
 	}
 	formats[0] = "mutated"
@@ -228,9 +228,9 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 	if protocolcatalog.CascadeRouteID() != "cascade" {
 		t.Fatalf("CascadeRouteID = %q", protocolcatalog.CascadeRouteID())
 	}
-	if protocolcatalog.CredentialProtocolSentence() != "mieru, hy2 or awg" ||
-		protocolcatalog.CredentialProtocolPipeList() != "mieru|hy2|awg" ||
-		protocolcatalog.CredentialProtocolDescription() != "mieru, hy2 (Hysteria 2) or awg (AmneziaWG)" ||
+	if protocolcatalog.CredentialProtocolSentence() != "mieru, hy2, awg, qeli or trusttunnel" ||
+		protocolcatalog.CredentialProtocolPipeList() != "mieru|hy2|awg|qeli|trusttunnel" ||
+		protocolcatalog.CredentialProtocolDescription() != "mieru, hy2 (Hysteria 2), awg (AmneziaWG), qeli or trusttunnel" ||
 		protocolcatalog.RouteSentence() != "direct or cascade" ||
 		protocolcatalog.RoutePipeList() != "direct|cascade" {
 		t.Fatal("text helpers mismatch")
@@ -242,12 +242,17 @@ func TestGateLayersUseCredentialCatalog(t *testing.T) {
 		if !credential.CredentialProtocol(protocol).Valid() {
 			t.Fatalf("credential protocol %q rejected", protocol)
 		}
-		if !cascade.CascadeProtocol(protocol).Valid() {
-			t.Fatalf("cascade protocol %q rejected", protocol)
+		if cascade.CascadeProtocol(protocol).Valid() != protocolcatalog.IsCascadeProtocol(protocol) {
+			t.Fatalf("cascade membership mismatch for %q", protocol)
 		}
 	}
 	if credential.CredentialProtocol("vless").Valid() || cascade.CascadeProtocol("vless").Valid() {
 		t.Fatal("vless must stay outside generic credential/cascade protocols")
+	}
+	for _, protocol := range []string{"qeli", "trusttunnel"} {
+		if cascade.CascadeProtocol(protocol).Valid() || protocolcatalog.SupportsRoute(protocol, "cascade") {
+			t.Fatalf("direct-only protocol %q must not be a cascade protocol", protocol)
+		}
 	}
 	if !credential.CredentialRouteDirect.Valid() || !credential.CredentialRouteCascade.Valid() || credential.CredentialRoute("double").Valid() {
 		t.Fatal("credential routes mismatch")

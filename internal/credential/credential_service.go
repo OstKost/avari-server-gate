@@ -71,6 +71,12 @@ func (s *CredentialService) lookupAdapter(protocol CredentialProtocol, route Cre
 	return s.adapters.Lookup(protocol, route)
 }
 
+// HasAdapter reports whether this node can apply the protocol/route pair.
+func (s *CredentialService) HasAdapter(protocol CredentialProtocol, route CredentialRoute) bool {
+	adapter, ok := s.lookupAdapter(protocol, route)
+	return ok && adapter != nil
+}
+
 func (s *CredentialService) currentTime() time.Time {
 	if s != nil && s.now != nil {
 		return s.now().UTC()

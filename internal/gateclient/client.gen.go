@@ -183,17 +183,22 @@ const (
 
 // Defines values for ProfileFormat.
 const (
-	AwgConf       ProfileFormat = "awg_conf"
-	Hysteria2Uri  ProfileFormat = "hysteria2_uri"
-	Hysteria2Yaml ProfileFormat = "hysteria2_yaml"
-	MieruJson     ProfileFormat = "mieru_json"
+	AwgConf         ProfileFormat = "awg_conf"
+	Hysteria2Uri    ProfileFormat = "hysteria2_uri"
+	Hysteria2Yaml   ProfileFormat = "hysteria2_yaml"
+	MieruJson       ProfileFormat = "mieru_json"
+	QeliUri         ProfileFormat = "qeli_uri"
+	TrusttunnelToml ProfileFormat = "trusttunnel_toml"
+	TrusttunnelUri  ProfileFormat = "trusttunnel_uri"
 )
 
 // Defines values for Protocol.
 const (
-	ProtocolAwg   Protocol = "awg"
-	ProtocolHy2   Protocol = "hy2"
-	ProtocolMieru Protocol = "mieru"
+	ProtocolAwg         Protocol = "awg"
+	ProtocolHy2         Protocol = "hy2"
+	ProtocolMieru       Protocol = "mieru"
+	ProtocolQeli        Protocol = "qeli"
+	ProtocolTrusttunnel Protocol = "trusttunnel"
 )
 
 // Defines values for RotateCredentialRequestCascadeMode.
@@ -224,9 +229,11 @@ const (
 
 // Defines values for UsageEntryProtocol.
 const (
-	Awg   UsageEntryProtocol = "awg"
-	Hy2   UsageEntryProtocol = "hy2"
-	Mieru UsageEntryProtocol = "mieru"
+	Awg         UsageEntryProtocol = "awg"
+	Hy2         UsageEntryProtocol = "hy2"
+	Mieru       UsageEntryProtocol = "mieru"
+	Qeli        UsageEntryProtocol = "qeli"
+	Trusttunnel UsageEntryProtocol = "trusttunnel"
 )
 
 // Defines values for UsageEntryRoute.
@@ -4979,8 +4986,14 @@ type GetCapabilitiesResponse struct {
 		HysteriaHttpAuth int `json:"hysteria_http_auth"`
 
 		// MieruCascade Version of the separate Gate-managed Mieru cascade instance.
-		MieruCascade     int              `json:"mieru_cascade"`
+		MieruCascade int `json:"mieru_cascade"`
+
+		// QeliDirect Direct Qeli credential adapter is registered on this Gate.
+		QeliDirect       *int             `json:"qeli_direct,omitempty"`
 		SupportedFormats *[]ProfileFormat `json:"supported_formats,omitempty"`
+
+		// TrusttunnelDirect Direct TrustTunnel credential adapter is registered on this Gate.
+		TrusttunnelDirect *int `json:"trusttunnel_direct,omitempty"`
 
 		// UsageCounters Version of cumulative per-credential traffic counters API.
 		UsageCounters     *int `json:"usage_counters,omitempty"`
@@ -7192,8 +7205,14 @@ func ParseGetCapabilitiesResponse(rsp *http.Response) (*GetCapabilitiesResponse,
 			HysteriaHttpAuth int `json:"hysteria_http_auth"`
 
 			// MieruCascade Version of the separate Gate-managed Mieru cascade instance.
-			MieruCascade     int              `json:"mieru_cascade"`
+			MieruCascade int `json:"mieru_cascade"`
+
+			// QeliDirect Direct Qeli credential adapter is registered on this Gate.
+			QeliDirect       *int             `json:"qeli_direct,omitempty"`
 			SupportedFormats *[]ProfileFormat `json:"supported_formats,omitempty"`
+
+			// TrusttunnelDirect Direct TrustTunnel credential adapter is registered on this Gate.
+			TrusttunnelDirect *int `json:"trusttunnel_direct,omitempty"`
 
 			// UsageCounters Version of cumulative per-credential traffic counters API.
 			UsageCounters     *int `json:"usage_counters,omitempty"`

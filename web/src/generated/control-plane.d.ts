@@ -1813,7 +1813,7 @@ export interface components {
          * @description Канонический протокол (Mieru, Hysteria 2, AmneziaWG).
          * @enum {string}
          */
-        Protocol: "mieru" | "hy2" | "awg";
+        Protocol: "mieru" | "hy2" | "awg" | "qeli" | "trusttunnel";
         /** @enum {string} */
         Route: "direct" | "cascade";
         /**
@@ -2145,6 +2145,8 @@ export interface components {
                 mieru: number;
                 hy2: number;
                 awg: number;
+                qeli: number;
+                trusttunnel: number;
             };
             /** @enum {string} */
             source: "default" | "user_override" | "role_default";
@@ -2903,7 +2905,7 @@ export interface components {
         };
         SecretResponse: {
             /** @enum {string} */
-            format: "mieru_json" | "hysteria2_uri" | "hysteria2_yaml" | "awg_conf";
+            format: "mieru_json" | "hysteria2_uri" | "hysteria2_yaml" | "awg_conf" | "qeli_uri" | "trusttunnel_uri" | "trusttunnel_toml";
             /** @example text/plain; charset=utf-8 */
             content_type: string;
             /**

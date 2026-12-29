@@ -23,6 +23,8 @@ const (
 	MieruCascadeAPIV1     = 1
 	AWGPoolsAPIV1         = 1
 	AWGCascadeModesV1     = 1
+	QeliDirectV1          = 1
+	TrustTunnelDirectV1   = 1
 	DefaultCredentialPath = "/var/lib/avari-server-gate/credentials.json"
 	maxCredentialFileSize = 4 << 20
 	maxCredentialOps      = 2048
@@ -54,9 +56,11 @@ var (
 type CredentialProtocol string
 
 const (
-	CredentialProtocolMieru CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolMieru)
-	CredentialProtocolHy2   CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolHy2)
-	CredentialProtocolAWG   CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolAwg)
+	CredentialProtocolMieru       CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolMieru)
+	CredentialProtocolHy2         CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolHy2)
+	CredentialProtocolAWG         CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolAwg)
+	CredentialProtocolQeli        CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolQeli)
+	CredentialProtocolTrustTunnel CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolTrusttunnel)
 )
 
 func (p CredentialProtocol) Valid() bool {
@@ -148,10 +152,13 @@ func (s CredentialOperationState) Valid() bool {
 type ProfileFormat string
 
 const (
-	ProfileFormatMieruJSON     ProfileFormat = ProfileFormat(protocolcatalog.FormatMieruJson)
-	ProfileFormatHysteria2URI  ProfileFormat = ProfileFormat(protocolcatalog.FormatHysteria2Uri)
-	ProfileFormatHysteria2YAML ProfileFormat = ProfileFormat(protocolcatalog.FormatHysteria2Yaml)
-	ProfileFormatAWGConf       ProfileFormat = ProfileFormat(protocolcatalog.FormatAwgConf)
+	ProfileFormatMieruJSON       ProfileFormat = ProfileFormat(protocolcatalog.FormatMieruJson)
+	ProfileFormatHysteria2URI    ProfileFormat = ProfileFormat(protocolcatalog.FormatHysteria2Uri)
+	ProfileFormatHysteria2YAML   ProfileFormat = ProfileFormat(protocolcatalog.FormatHysteria2Yaml)
+	ProfileFormatAWGConf         ProfileFormat = ProfileFormat(protocolcatalog.FormatAwgConf)
+	ProfileFormatQeliURI         ProfileFormat = ProfileFormat(protocolcatalog.FormatQeliUri)
+	ProfileFormatTrustTunnelURI  ProfileFormat = ProfileFormat(protocolcatalog.FormatTrusttunnelUri)
+	ProfileFormatTrustTunnelTOML ProfileFormat = ProfileFormat(protocolcatalog.FormatTrusttunnelToml)
 )
 
 func (f ProfileFormat) Valid() bool {
@@ -310,6 +317,8 @@ func validCredentialText(value string, max int) bool {
 	return true
 }
 
+var qeliCredentialNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
 func normalizeCredentialSpec(protocol CredentialProtocol, route CredentialRoute, spec CredentialSpec) (CredentialSpec, error) {
 	if len(spec.Username) > maxCredentialSpecLen || len(spec.Listener) > maxCredentialSpecLen {
 		return CredentialSpec{}, fmt.Errorf("%w: spec text is too long", ErrCredentialInvalidSpec)
@@ -325,8 +334,17 @@ func normalizeCredentialSpec(protocol CredentialProtocol, route CredentialRoute,
 	if spec.Username != "" && (!validCredentialText(spec.Username, maxCredentialSpecLen) || strings.ContainsAny(spec.Username, "/\\\"'<>")) {
 		return CredentialSpec{}, fmt.Errorf("%w: invalid username", ErrCredentialInvalidSpec)
 	}
+	if (protocol == CredentialProtocolQeli || protocol == CredentialProtocolTrustTunnel) && spec.Username != "" && !qeliCredentialNamePattern.MatchString(spec.Username) {
+		return CredentialSpec{}, fmt.Errorf("%w: username must match [A-Za-z0-9._-]{1,64}", ErrCredentialInvalidSpec)
+	}
 	if spec.Listener != "" && (!validCredentialText(spec.Listener, maxCredentialSpecLen) || strings.ContainsAny(spec.Listener, "/\\")) {
 		return CredentialSpec{}, fmt.Errorf("%w: invalid listener", ErrCredentialInvalidSpec)
+	}
+	if protocol == CredentialProtocolQeli && spec.Listener != "" && !qeliCredentialNamePattern.MatchString(spec.Listener) {
+		return CredentialSpec{}, fmt.Errorf("%w: qeli profile name must match [A-Za-z0-9._-]{1,64}", ErrCredentialInvalidSpec)
+	}
+	if protocol == CredentialProtocolTrustTunnel && spec.Listener != "" {
+		return CredentialSpec{}, fmt.Errorf("%w: listener is not used by trusttunnel", ErrCredentialInvalidSpec)
 	}
 	switch protocol {
 	case CredentialProtocolAWG:

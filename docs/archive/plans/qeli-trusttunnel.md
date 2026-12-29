@@ -1,9 +1,11 @@
 # План: Qeli и TrustTunnel (только Direct)
 
-- **Статус:** план, не реализовано
-- **Дата:** 2026-12-26
+- **Статус:** архив; Direct-часть реализована 2026-12-30, Cascade-PoC не выполнялся
+- **Дата плана:** 2026-12-26
 - **Область:** `avari-server-gate` + `control-plane` (серверная часть)
-- **Связанные документы:** [`PROTOCOLS.md`](../PROTOCOLS.md), [`OPERATIONS.md`](../OPERATIONS.md), [`templates/protocol-checklist.md`](../templates/protocol-checklist.md)
+- **Связанные документы:** [`PROTOCOLS.md`](../../PROTOCOLS.md), [`OPERATIONS.md`](../../OPERATIONS.md), [`templates/protocol-checklist.md`](../../templates/protocol-checklist.md)
+
+> **Исторический план.** Qeli и TrustTunnel добавлены в `api/protocols.yaml` и Credential API только с маршрутом `direct`; capability-флаги `qeli_direct` и `trusttunnel_direct`, форматы `qeli_uri`, `trusttunnel_uri`, `trusttunnel_toml`. Актуальные ограничения и эксплуатационные prerequisites — в [`PROTOCOLS.md`](../../PROTOCOLS.md) и [`OPERATIONS.md`](../../OPERATIONS.md). Cascade и split для этих протоколов по-прежнему не реализованы; отдельный PoC не запускался.
 
 ## Цель первого этапа
 
@@ -79,7 +81,7 @@
 
 - Использовать общий Credential API и адаптеры, не плодить отдельный legacy-контур.
 - Обновить Gate, CP, `api/openapi.yaml`, `api/gate-credentials.openapi.yaml`, `api/control-plane.openapi.yaml` и сгенерированные клиенты.
-- Обновить [`PROTOCOLS.md`](../PROTOCOLS.md), [`APP_MAP_SERVER.md`](../APP_MAP_SERVER.md), [`OPERATIONS.md`](../OPERATIONS.md), [`README.md`](../../README.md) (если протокол появляется в быстром старте) и этот план: статус «реализовано» с датой и доказательствами.
+- Обновить [`PROTOCOLS.md`](../../PROTOCOLS.md), [`APP_MAP_SERVER.md`](../../APP_MAP_SERVER.md), [`OPERATIONS.md`](../../OPERATIONS.md), [`README.md`](../../../README.md) (если протокол появляется в быстром старте) и этот план: статус «реализовано» с датой и доказательствами.
 - Добавить VM-приёмку и негативные проверки отсутствия cascade/split.
 
 ## Отдельный PoC: Cascade с фильтрацией

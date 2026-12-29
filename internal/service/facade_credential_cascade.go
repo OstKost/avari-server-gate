@@ -27,6 +27,8 @@ func NewSystemCredentialAdapters(cfg CredentialNodeConfig, runner CredentialComm
 type MieruCredentialAdapter = credential.MieruCredentialAdapter
 type HysteriaCredentialAdapter = credential.HysteriaCredentialAdapter
 type AWGCredentialAdapter = credential.AWGCredentialAdapter
+type QeliCredentialAdapter = credential.QeliCredentialAdapter
+type TrustTunnelCredentialAdapter = credential.TrustTunnelCredentialAdapter
 
 const DefaultAWGCascadeModesMarkerPath = credential.DefaultAWGCascadeModesMarkerPath
 const DefaultAWGCascadeModesRepairInterval = credential.DefaultAWGCascadeModesRepairInterval
@@ -35,6 +37,8 @@ const HysteriaHTTPAuthv1 = credential.HysteriaHTTPAuthv1
 const MieruCascadeAPIV1 = credential.MieruCascadeAPIV1
 const AWGPoolsAPIV1 = credential.AWGPoolsAPIV1
 const AWGCascadeModesV1 = credential.AWGCascadeModesV1
+const QeliDirectV1 = credential.QeliDirectV1
+const TrustTunnelDirectV1 = credential.TrustTunnelDirectV1
 const DefaultCredentialPath = credential.DefaultCredentialPath
 
 var ErrCredentialInvalid = credential.ErrCredentialInvalid
@@ -61,6 +65,8 @@ type CredentialProtocol = credential.CredentialProtocol
 const CredentialProtocolMieru = credential.CredentialProtocolMieru
 const CredentialProtocolHy2 = credential.CredentialProtocolHy2
 const CredentialProtocolAWG = credential.CredentialProtocolAWG
+const CredentialProtocolQeli = credential.CredentialProtocolQeli
+const CredentialProtocolTrustTunnel = credential.CredentialProtocolTrustTunnel
 
 type CredentialRoute = credential.CredentialRoute
 
@@ -100,6 +106,9 @@ const ProfileFormatMieruJSON = credential.ProfileFormatMieruJSON
 const ProfileFormatHysteria2URI = credential.ProfileFormatHysteria2URI
 const ProfileFormatHysteria2YAML = credential.ProfileFormatHysteria2YAML
 const ProfileFormatAWGConf = credential.ProfileFormatAWGConf
+const ProfileFormatQeliURI = credential.ProfileFormatQeliURI
+const ProfileFormatTrustTunnelURI = credential.ProfileFormatTrustTunnelURI
+const ProfileFormatTrustTunnelTOML = credential.ProfileFormatTrustTunnelTOML
 
 type Credential = credential.Credential
 type CredentialSpec = credential.CredentialSpec

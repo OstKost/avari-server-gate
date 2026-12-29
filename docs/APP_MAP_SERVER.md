@@ -2,7 +2,7 @@
 
 [Документация](README.md) · [OKF](okf/index.md) · [Протоколы](PROTOCOLS.md) · [API](API.md) · [Эксплуатация](OPERATIONS.md)
 
-Снимок: **2026-12-29**, версия **3.7.0**. Перед изменением серверного кода прочитай эту карту. После задачи обнови затронутые модули, API-спецификации, матрицу протоколов, OKF-концепты и журнал знаний.
+Снимок: **2026-12-30**, версия **3.7.0**. Перед изменением серверного кода прочитай эту карту. После задачи обнови затронутые модули, API-спецификации, матрицу протоколов, OKF-концепты и журнал знаний.
 
 ## Область
 
@@ -33,7 +33,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `internal/domain/user.go` | Пользователи, TCP-порт, `ClientProfile` |
 | `internal/service/admin.go`, `vless_admin.go`, `logs.go`, `selfupdate.go` | Тонкий admin/orchestration-фасад: статус, конфиг, пользователи, сервис, экспорт, VLESS-клиенты/миграции, журналы с редакцией секретов и self-update; зависимости передаются конструктором, без создания системных путей внутри сервиса |
 | `internal/service/facade_*.go` | Временные type-alias/обёртки, сохраняющие внешние импорты `internal/service` для вынесенных пакетов; реализации здесь отсутствуют |
-| `internal/credential/` | Общий Credential API: модель, хранилище, адаптеры, сервис, операции, AWG cascade modes и сборщик трафика (`UsageCollector`) |
+| `internal/credential/` | Общий Credential API: модель, хранилище, адаптеры, сервис, операции, AWG cascade modes и сборщик трафика (`UsageCollector`). `credential_qeli.go` управляет пользователями через Qeli integration API и выпускает `qeli://`; `credential_trusttunnel.go` ведёт `credentials.toml`, перезапускает TrustTunnel unit и рендерит `tt://`/TOML через `trusttunnel_endpoint` |
 | `internal/cascade/` | Durable-состояние, контроллер, политика, failover, Linux actuator/probe, split-статус, API-операции |
 | `internal/protocol/mieru/` | Mieru: `mita replace config`, старт/стоп/рестарт, systemd, установка официального deb 3.38.0 и SHA256 |
 | `internal/protocol/hysteria/` | Hysteria 2: установка, конфиг, TLS, сервис, экспорт |
@@ -69,7 +69,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `control-plane/internal/protocolcatalog/` | Сгенерированные константы протоколов/маршрутов/capabilities/квот CP из `api/protocols.yaml` |
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
 | `control-plane/internal/store/` | Доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.); композитный `Store` для совместимости и `WithTx`; SQLite WAL в `store/sqlite` |
-| `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0018_access_groups.sql`; 0015/0016/0017/0018 аддитивные, порядок обновления CP→Gate и откат — в [`OPERATIONS.md`](OPERATIONS.md) |
+| `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0019_direct_protocols.sql`; 0015/0016/0017/0018 аддитивные, 0019 сохраняет данные и снимает фиксированный CHECK протокола; порядок обновления CP→Gate и откат — в [`OPERATIONS.md`](OPERATIONS.md) |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов; enum'ы и описание инструментов берутся из `mcp/internal/protocolcatalog/`, а манифесты v1/v2 (legacy v1 без новых tools) синхронизируются генератором |
 | `web/src/generated/protocols.ts` | Сгенерированные наборы протоколов, маршрутов, меток, форматов, content-type и `CASCADE_ROUTE` из `api/protocols.yaml`; Web-тест проверяет инварианты без hardcoded списка каталога |
 | `web/mock/` | Mock Control Plane (`engine.ts`, `fixtures.ts`, `mockFetch.ts`), Vite-плагин dev/preview и standalone Node-сервер; вне `web/src` и production-графа, использует `supportsRoute` и метаданные форматов каталога |
@@ -140,7 +140,7 @@ python3 test/live_pty_test.py   # PTY 80x24
 - Поддержка протоколов и маршрутов — единая матрица [`PROTOCOLS.md`](PROTOCOLS.md): Mieru/Hysteria 2/AmneziaWG поддерживают Direct и Cascade; VLESS + REALITY — только Direct и вне профильного контура CP.
 - **Ограничение cascade:** per-adapter split-маршрутизация на datapath не завершена; наличие модели/поля не равно готовому разделению трафика.
 - **VLESS:** конфигурация существующего VLESS не перезаписывается через `PUT /v1/vless/config`; миграции `prepare`/`commit` имеют ограничения, `commit` возвращает `503` до реализации durable recovery/exclusion. Актуальные детали — в OpenAPI и тестах.
-- **Qeli и TrustTunnel:** не реализованы; план только Direct — [`plans/qeli-trusttunnel.md`](plans/qeli-trusttunnel.md).
+- **Qeli и TrustTunnel:** реализованы только как Direct через общий Credential API (`qeli_direct`, `trusttunnel_direct`, форматы `qeli_uri`, `trusttunnel_uri`, `trusttunnel_toml`). Cascade/split не реализованы; prerequisites — в [`OPERATIONS.md`](OPERATIONS.md), история плана — в [`archive/plans/qeli-trusttunnel.md`](archive/plans/qeli-trusttunnel.md).
 - Завершённые планы и исторические отчёты находятся в [`archive/`](archive/README.md); активная навигация — [`README.md`](README.md).
 
 ## Что обновить после задачи

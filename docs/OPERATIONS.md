@@ -1,6 +1,6 @@
 # Эксплуатация: порты, пути, секреты, проверки, обновление и откат
 
-Дата снимка: **2026-12-29**, версия **3.7.0**.
+Дата снимка: **2026-12-30**, версия **3.7.0**.
 
 Это эксплуатационный минимум и карта ссылок. Детали протоколов — в [`PROTOCOLS.md`](PROTOCOLS.md), развёртывание Control Plane — в [`control-plane/README.md`](../control-plane/README.md), MCP — в [`MCP.md`](MCP.md), архитектура — в [`okf/index.md`](okf/index.md). Лабораторные скрипты `ops/cluster-v2` и отчёты [`archive/cluster-v2`](archive/cluster-v2/README.md) не являются production-runbook.
 
@@ -71,9 +71,11 @@ make check-release    # позитивные/негативные проверк
 - Веб-статика (`web/dist`) поставляется архивом `avari-web-linux-amd64.tar.gz` (или собирается `npm run build`) и раздаётся тем же reverse proxy; mock в production-сборку не входит.
 - Перед обновлением сохраняй текущий бинарник, unit и конфиги вне управляемого каталога; после обновления проверяй не только `systemctl active`, но и readiness протокола.
 
-## Совместимость обновления 3.7.0: группы доступа и откат
+## Совместимость обновления 3.7.0: группы доступа, direct-протоколы и откат
 
 Миграция CP `0018_access_groups.sql` аддитивная: создаёт `access_groups`, `access_group_nodes`, `access_group_members` и заполняет редактируемые группы «Базовый доступ»/«Эксклюзивный доступ», сохраняя прежний доступ существующих обычных пользователей. `admin_only`-серверы и администраторы в группы не попадают. Доступ обычных пользователей к новым выдачам теперь определяется только объединением их групп; без группы новые ключи не выдаются, существующие профили не отзываются. `billing_exclusive` и `billing_role=exclusive` больше не ограничивают доступ и остаются только биллинговыми атрибутами. Порядок выката: CP с миграцией, затем Web/TMA/бот с выбором групп при одобрении. Старый CP игнорирует новые таблицы; при откате CP прежние флаги снова начинают действовать, поэтому не удаляй их и не откатывай миграцию вручную.
+
+Миграция CP `0019_direct_protocols.sql` сохраняет все строки и индексы `profiles` и `node_capabilities`, но пересобирает эти таблицы без фиксированного CHECK протокола, чтобы принимать Qeli, TrustTunnel и будущие записи каталога. CP приложения валидирует протокол и маршрут по `api/protocols.yaml`; старый CP с новой схемой продолжает читать прежние строки. Порядок выката для новых direct-протоколов: сначала CP с 0019, затем Gate с адаптерами Qeli/TrustTunnel и новыми capability-флагами, затем включение capability-строк `qeli`/`trusttunnel` на узлах. Откат — вернуть предыдущие бинарники CP/Gate; таблицы не откатывать вручную. Уже созданные профили Qeli/TrustTunnel старый CP не сможет корректно обслуживать, поэтому перед откатом убедись, что таких профилей нет или они отозваны.
 
 ## Совместимость обновления 3.6.2: CP→Gate и откат
 
@@ -106,9 +108,43 @@ make check-release    # позитивные/негативные проверк
 | Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key`, `ssh/jump.key` (fallback/jump-хост) — `0600`; токены внешних probe-сенсоров — отдельные файлы `0600` в `/etc/avari-control-plane/probes/` (`diagnostics.external_probes[].token_file`) |
 | Сенсор | бинарь `/usr/local/bin/avari-probe-sensor`, unit `avari-probe-sensor.service`, токен `/etc/avari-probe-sensor/token` (`0600`); наружу — только nginx `location = /probe` |
 | База CP | `/var/lib/avari-control-plane/cp.db` (SQLite WAL) |
+| Qeli API-токен Gate | `/etc/avari-server-gate/qeli-api.token`, `0600`, root; токен Qeli integration API |
+| TrustTunnel credentials | `/etc/avari-trusttunnel/credentials.toml`, `0600`, root; Gate-owned |
 | MCP-шлюз | своего состояния и секретов не хранит |
 
 Конкретные пути протокольных конфигов и TLS-файлов зависят от установленного адаптера; проверяй их в коде/логах применения и не копируй пути из исторических отчётов без сверки.
+
+## Qeli Direct
+
+Qeli добавлен только как Direct-протокол (`qeli_direct`). Gate управляет пользователями через локальный Qeli integration API: `POST/PUT/DELETE /api/v1/users` и `POST /api/v1/share`; `users.conf` и хеши паролей остаются во владении Qeli.
+
+Предусловия на узле:
+
+- Установленный и запущенный Qeli с настроенным профилем (по умолчанию Gate использует профиль `default`; альтернативное имя можно передать в `spec.listener` credential).
+- Integration API доступен только на loopback; по умолчанию Gate обращается к `https://127.0.0.1:8080/api/v1` (флаги `serve`: `--qeli-api-url`, `--qeli-token-file`, `--qeli-profile`, `--qeli-port`). Для loopback HTTPS допускается self-signed сертификат Qeli; не-loopback URL обязан иметь доверенный системный сертификат.
+- Токен Qeli с правами на пользователей и выдачу ссылок лежит в `/etc/avari-server-gate/qeli-api.token` (`0600`). Без файла/токена операции fail-closed.
+- Публичный порт профиля по умолчанию в каталоге/адаптере — `4553` (probe-порт каталога); фактический порт должен совпадать с настроенным у Qeli и доступным для клиентов.
+- Gate — единственный писатель пользователей в этом контуре. Не редактируй одновременно тех же пользователей через панель Qeli: это может привести к конфликту ревизии и отклонению операции.
+
+Экспорт `qeli_uri` вызывает `POST /api/v1/share` для конкретного пользователя и профиля; ссылка содержит секрет и отдаётся только с `no-store`. Readiness проверяй реальным экспортом/подключением официальным клиентом, а не только статусом сервиса Qeli.
+
+## TrustTunnel Direct
+
+TrustTunnel добавлен только как Direct-протокол (`trusttunnel_direct`). Gate не устанавливает endpoint и не генерирует его основной конфиг: оператор заранее готовит TrustTunnel с `forward_protocol.direct = {}`, TLS-сертификатом и main host.
+
+Gate владеет и управляет:
+
+- каталогом `/etc/avari-trusttunnel` (флаг `serve --trusttunnel-dir`) и файлом `credentials.toml` (`0600`, root);
+- перезапуском unit `avari-trusttunnel` (`--trusttunnel-unit`) после каждого изменения состава пользователей;
+- экспортом клиентских профилей бинарником `/opt/trusttunnel/trusttunnel_endpoint` (`--trusttunnel-endpoint`) с файлами `vpn.toml` и `hosts.toml` из того же каталога; порт в экспорте задаёт `--trusttunnel-port`.
+
+Требования и ограничения:
+
+- `vpn.toml` и `hosts.toml` должны указывать на Gate-owned `credentials.toml` (и при необходимости `rules.toml`), а systemd-unit должен запускать endpoint с этими файлами.
+- Порт по умолчанию в каталоге/адаптере — `8444`; он должен совпадать с `listen_address` в `vpn.toml` и быть свободен. Не занимай им порт VLESS/HTTPS без явного решения.
+- TrustTunnel не перезагружает credentials по SIGHUP. Поэтому добавление, ротация и отзыв пользователя перезапускают unit и разрывают активные сессии TrustTunnel. При ошибке рестарта Gate восстанавливает прежний `credentials.toml` и повторно перезапускает unit. Когда отозван последний managed-пользователь, Gate оставляет `credentials.toml` пустым и останавливает unit: endpoint не запускается с пустым списком клиентов. В unit полезно добавить `ConditionFileNotEmpty=/etc/avari-trusttunnel/credentials.toml`, чтобы пустой файл не приводил к циклу падений при загрузке; после создания первого ключа Gate снова запускает unit.
+- Клиентские форматы: `trusttunnel_uri` (`tt://` deep-link, по умолчанию) и `trusttunnel_toml`. Payload — секрет, отдаётся только с `no-store`.
+- Readiness проверяй фактическим подключением официального клиента и экспортом обоих форматов.
 
 ## Секреты
 

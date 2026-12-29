@@ -496,6 +496,7 @@ func loadServiceHy2Tokens(svc *service.CredentialService, path string) {
 }
 
 func runServe(args []string) {
+	defaultNodeCfg := service.DefaultCredentialNodeConfig()
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listenAddr := fs.String("listen", "127.0.0.1:9081", "Listen address (loopback only)")
 	tokenPath := fs.String("token-file", "/etc/avari-server-gate/token", "Path to token file")
@@ -506,6 +507,14 @@ func runServe(args []string) {
 	hysteriaAuthListen := fs.String("hysteria-auth-listen", "127.0.0.1:8081", "Loopback address for Hysteria 2 HTTP auth endpoint")
 	breakglassFile := fs.String("breakglass-file", "/etc/avari-server-gate/breakglass.json", "Optional bootstrap breakglass seed file")
 	serviceHy2File := fs.String("service-hy2-file", service.DefaultServiceHysteriaTokensPath, "Optional bootstrap service Hysteria token file")
+	qeliAPIURL := fs.String("qeli-api-url", defaultNodeCfg.QeliAPIURL, "Qeli integration API base URL")
+	qeliTokenFile := fs.String("qeli-token-file", defaultNodeCfg.QeliTokenFile, "Qeli integration API token file")
+	qeliProfile := fs.String("qeli-profile", defaultNodeCfg.QeliProfile, "Default Qeli profile name")
+	qeliPort := fs.Int("qeli-port", defaultNodeCfg.QeliPort, "Qeli direct listener port used in exported links")
+	trustTunnelDir := fs.String("trusttunnel-dir", defaultNodeCfg.TrustTunnelDir, "TrustTunnel Gate-owned config directory")
+	trustTunnelEndpoint := fs.String("trusttunnel-endpoint", defaultNodeCfg.TrustTunnelEndpointBin, "TrustTunnel endpoint binary used for client export")
+	trustTunnelPort := fs.Int("trusttunnel-port", defaultNodeCfg.TrustTunnelPort, "TrustTunnel direct listener port used in exported profiles")
+	trustTunnelUnit := fs.String("trusttunnel-unit", defaultNodeCfg.TrustTunnelUnit, "TrustTunnel systemd unit restarted on credential changes")
 	_ = fs.Parse(args)
 
 	cfgMgr := domain.NewConfigManager(*configPath)
@@ -517,8 +526,16 @@ func runServe(args []string) {
 		service.NewSystemCascadeActuator(),
 	)
 	cascadeCtrl.SetProbe(service.NewSystemCascadeProbe())
-	nodeCfg := service.DefaultCredentialNodeConfig()
+	nodeCfg := defaultNodeCfg
 	nodeCfg.Domain = strings.TrimSpace(*nodeDomain)
+	nodeCfg.QeliAPIURL = strings.TrimSpace(*qeliAPIURL)
+	nodeCfg.QeliTokenFile = strings.TrimSpace(*qeliTokenFile)
+	nodeCfg.QeliProfile = strings.TrimSpace(*qeliProfile)
+	nodeCfg.QeliPort = *qeliPort
+	nodeCfg.TrustTunnelDir = strings.TrimSpace(*trustTunnelDir)
+	nodeCfg.TrustTunnelEndpointBin = strings.TrimSpace(*trustTunnelEndpoint)
+	nodeCfg.TrustTunnelPort = *trustTunnelPort
+	nodeCfg.TrustTunnelUnit = strings.TrimSpace(*trustTunnelUnit)
 	if err := service.ValidateCredentialNodeDomain(nodeCfg.Domain); err != nil {
 		log.Printf("WARNING: client profile export disabled: %v", err)
 	}

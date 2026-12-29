@@ -98,18 +98,20 @@ type RevokeCredentialRequest struct {
 }
 
 type Capabilities struct {
-	CredentialAPI    int      `json:"credential_api"`
-	HysteriaHTTPAuth int      `json:"hysteria_http_auth"`
-	MieruCascade     int      `json:"mieru_cascade"`
-	AWGPools         int      `json:"awg_pools"`
-	AWGCascadeModes  int      `json:"awg_cascade_modes"`
-	Cascade          int      `json:"cascade"`
-	AWGDirectClients int      `json:"awg_direct_clients"`
-	VLESS            int      `json:"vless_clients"`
-	VLESSEmpty       int      `json:"vless_empty_clients"`
-	UsageCounters    int      `json:"usage_counters"`
-	GateVersion      string   `json:"gate_version"`
-	SupportedFormats []string `json:"supported_formats"`
+	CredentialAPI     int      `json:"credential_api"`
+	HysteriaHTTPAuth  int      `json:"hysteria_http_auth"`
+	MieruCascade      int      `json:"mieru_cascade"`
+	AWGPools          int      `json:"awg_pools"`
+	AWGCascadeModes   int      `json:"awg_cascade_modes"`
+	Cascade           int      `json:"cascade"`
+	AWGDirectClients  int      `json:"awg_direct_clients"`
+	VLESS             int      `json:"vless_clients"`
+	VLESSEmpty        int      `json:"vless_empty_clients"`
+	QeliDirect        int      `json:"qeli_direct"`
+	TrustTunnelDirect int      `json:"trusttunnel_direct"`
+	UsageCounters     int      `json:"usage_counters"`
+	GateVersion       string   `json:"gate_version"`
+	SupportedFormats  []string `json:"supported_formats"`
 }
 
 type CascadeExit struct {

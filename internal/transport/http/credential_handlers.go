@@ -96,8 +96,16 @@ func (s *Server) handleCapabilitiesWithCredentials(w http.ResponseWriter, r *htt
 	if s.cfg.UsageCtl != nil {
 		caps["usage_counters"] = service.UsageCountersV1
 	}
-	if svc := s.credentialService(); svc != nil && svc.AWGCascadeModesReady(r.Context()) {
-		caps["awg_cascade_modes"] = service.AWGCascadeModesV1
+	if svc := s.credentialService(); svc != nil {
+		if svc.AWGCascadeModesReady(r.Context()) {
+			caps["awg_cascade_modes"] = service.AWGCascadeModesV1
+		}
+		if svc.HasAdapter(service.CredentialProtocolQeli, service.CredentialRouteDirect) {
+			caps["qeli_direct"] = service.QeliDirectV1
+		}
+		if svc.HasAdapter(service.CredentialProtocolTrustTunnel, service.CredentialRouteDirect) {
+			caps["trusttunnel_direct"] = service.TrustTunnelDirectV1
+		}
 	}
 	writeJSON(w, http.StatusOK, caps)
 }

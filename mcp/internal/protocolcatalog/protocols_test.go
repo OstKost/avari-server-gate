@@ -32,16 +32,16 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 	}
 	all := protocolcatalog.AllProtocols()
 	all[0] = "mutated"
-	if len(protocolcatalog.AllProtocols()) != 4 || protocolcatalog.AllProtocols()[0] != protocolcatalog.ProtocolMieru {
+	if len(protocolcatalog.AllProtocols()) != 6 || protocolcatalog.AllProtocols()[0] != protocolcatalog.ProtocolMieru {
 		t.Fatal("AllProtocols copy mismatch")
 	}
 	credProtocols := protocolcatalog.CredentialProtocols()
 	credProtocols[0] = "mutated"
-	if len(protocolcatalog.CredentialProtocols()) != 3 || protocolcatalog.CredentialProtocols()[0] != protocolcatalog.ProtocolMieru {
+	if len(protocolcatalog.CredentialProtocols()) != 5 || protocolcatalog.CredentialProtocols()[0] != protocolcatalog.ProtocolMieru {
 		t.Fatal("CredentialProtocols copy mismatch")
 	}
 	credIDs := protocolcatalog.CredentialProtocolIDs()
-	if !reflect.DeepEqual(credIDs, []string{"mieru", "hy2", "awg"}) {
+	if !reflect.DeepEqual(credIDs, []string{"mieru", "hy2", "awg", "qeli", "trusttunnel"}) {
 		t.Fatalf("CredentialProtocolIDs = %v", credIDs)
 	}
 	credIDs[0] = "mutated"
@@ -87,7 +87,7 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 		t.Fatal("RouteSet copy mismatch")
 	}
 	formats := protocolcatalog.CredentialFormats()
-	if !reflect.DeepEqual(formats, []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf"}) {
+	if !reflect.DeepEqual(formats, []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf", "qeli_uri", "trusttunnel_uri", "trusttunnel_toml"}) {
 		t.Fatalf("CredentialFormats = %v", formats)
 	}
 	formats[0] = "mutated"
@@ -159,9 +159,9 @@ func TestGeneratedProtocolCatalogHelpers(t *testing.T) {
 	if protocolcatalog.CascadeRouteID() != "cascade" {
 		t.Fatalf("CascadeRouteID = %q", protocolcatalog.CascadeRouteID())
 	}
-	if protocolcatalog.CredentialProtocolSentence() != "mieru, hy2 or awg" ||
-		protocolcatalog.CredentialProtocolPipeList() != "mieru|hy2|awg" ||
-		protocolcatalog.CredentialProtocolDescription() != "mieru, hy2 (Hysteria 2) or awg (AmneziaWG)" ||
+	if protocolcatalog.CredentialProtocolSentence() != "mieru, hy2, awg, qeli or trusttunnel" ||
+		protocolcatalog.CredentialProtocolPipeList() != "mieru|hy2|awg|qeli|trusttunnel" ||
+		protocolcatalog.CredentialProtocolDescription() != "mieru, hy2 (Hysteria 2), awg (AmneziaWG), qeli or trusttunnel" ||
 		protocolcatalog.RouteSentence() != "direct or cascade" ||
 		protocolcatalog.RoutePipeList() != "direct|cascade" {
 		t.Fatal("text helpers mismatch")

@@ -86,11 +86,13 @@
             "type": "string"
           },
           "protocol": {
-            "description": "VPN protocol: mieru, hy2 (Hysteria 2) or awg (AmneziaWG).",
+            "description": "VPN protocol: mieru, hy2 (Hysteria 2), awg (AmneziaWG), qeli or trusttunnel.",
             "enum": [
               "mieru",
               "hy2",
-              "awg"
+              "awg",
+              "qeli",
+              "trusttunnel"
             ],
             "type": "string"
           },

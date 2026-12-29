@@ -436,12 +436,14 @@ func TestCascadeSwitchRejectsDirectOnlyProtocol(t *testing.T) {
 
 func TestAvailabilityProtocolEntryOmitsUnsupportedCascade(t *testing.T) {
 	e := newCascadeTestEnv(t)
-	entry := e.svc.availabilityProtocolEntry(context.Background(), "vless", nil, false, e.env.Clock.Now())
-	if entry["protocol"] != "vless" || entry["direct"] == nil {
-		t.Fatalf("direct-only availability entry = %#v", entry)
-	}
-	if _, ok := entry["cascade"]; ok {
-		t.Fatalf("direct-only availability unexpectedly has cascade: %#v", entry)
+	for _, protocol := range []string{"vless", "qeli", "trusttunnel"} {
+		entry := e.svc.availabilityProtocolEntry(context.Background(), protocol, nil, false, e.env.Clock.Now())
+		if entry["protocol"] != protocol || entry["direct"] == nil {
+			t.Fatalf("direct-only availability entry = %#v", entry)
+		}
+		if _, ok := entry["cascade"]; ok {
+			t.Fatalf("direct-only availability unexpectedly has cascade: %#v", entry)
+		}
 	}
 }
 

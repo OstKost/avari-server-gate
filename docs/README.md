@@ -65,14 +65,14 @@
 ## Решения и планы
 
 - [`adr/`](adr/) — архитектурные решения. Статус указан в самом ADR.
-- [`plans/qeli-trusttunnel.md`](plans/qeli-trusttunnel.md) — план добавления Qeli и TrustTunnel: только Direct; Cascade с фильтрацией не входит в первый этап.
 - [`plans/3.6.0-execution-log.md`](plans/3.6.0-execution-log.md) и [`plans/3.6.0-test-baseline.md`](plans/3.6.0-test-baseline.md) — журнал и регрессионная база ветки 3.6.0.
+- План Qeli/TrustTunnel Direct выполнен и перенесён в [`archive/plans/qeli-trusttunnel.md`](archive/plans/qeli-trusttunnel.md); Cascade-PoC для них остаётся отдельной невыполненной задачей.
 
 ## История и архив
 
 Завершённые планы и исторические отчёты перенесены в [`archive/`](archive/README.md); ссылки обновлены и проверяются `make check-docs`. Архив полезен для контекста и ссылок, но не заменяет актуальные инструкции:
 
-- [`archive/plans/`](archive/plans/) — реализованные планы (billing, AWG P0/P1/P2, installer resilience, UI audit).
+- [`archive/plans/`](archive/plans/) — реализованные планы (billing, AWG P0/P1/P2, installer resilience, UI audit, Qeli/TrustTunnel Direct).
 - [`archive/cluster-release/`](archive/cluster-release/) и [`archive/cluster-v2/`](archive/cluster-v2/) — backlog, отчёты standalone Gate, лабораторный стенд и evidence.
 - [`archive/cp-wave1-decisions.md`](archive/cp-wave1-decisions.md), [`archive/cp-wave1-gate.md`](archive/cp-wave1-gate.md), [`archive/cp-wave2-gate.md`](archive/cp-wave2-gate.md), [`archive/openapi-discrepancies.md`](archive/openapi-discrepancies.md) — исторические решения волн CP и OpenAPI.
 - [`archive/VPS_SETUP.md`](archive/VPS_SETUP.md), [`archive/SMOKE.md`](archive/SMOKE.md), [`archive/SERVER_TUI_PLAN.md`](archive/SERVER_TUI_PLAN.md), [`archive/ui-templates-shortlist.md`](archive/ui-templates-shortlist.md) — датированные отчёты, планы и исследования.

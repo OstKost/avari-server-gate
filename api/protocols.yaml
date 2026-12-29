@@ -36,6 +36,26 @@ protocols:
     default_max_credentials: 100
     formats: [awg_conf]
     probe_ports: [51820]
+  - id: qeli
+    display_name: Qeli
+    short_name: Qeli
+    profile_code: qeli
+    credential_api: true
+    routes: [direct]
+    capabilities: [credential_api, qeli_direct]
+    default_max_credentials: 500
+    formats: [qeli_uri]
+    probe_ports: [4553]
+  - id: trusttunnel
+    display_name: TrustTunnel
+    short_name: TrustTunnel
+    profile_code: trusttunnel
+    credential_api: true
+    routes: [direct]
+    capabilities: [credential_api, trusttunnel_direct]
+    default_max_credentials: 500
+    formats: [trusttunnel_uri, trusttunnel_toml]
+    probe_ports: [8444]
   - id: vless
     display_name: VLESS + REALITY
     short_name: VLESS

@@ -52,7 +52,7 @@ control-plane/
 
 Исторические решения волны 1/2 по OpenAPI перенесены в [`../docs/archive/openapi-discrepancies.md`](../docs/archive/openapi-discrepancies.md); актуальные контракты — `api/*.openapi.yaml`.
 
-Канонический упорядоченный список встроенных SQL-миграций (сверяется с `migrations/` через `make check-repo`). Миграции `0015_availability.sql`, `0016_user_availability_notifications.sql`, `0017_availability_history_index.sql` и `0017_node_probe_tcp_ports.sql` аддитивные; не меняй применённые файлы. Порядок выката CP→Gate и откат описаны в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-362-cpgate-и-откат):
+Канонический упорядоченный список встроенных SQL-миграций (сверяется с `migrations/` через `make check-repo`). Миграции `0015_availability.sql`, `0016_user_availability_notifications.sql`, `0017_availability_history_index.sql`, `0017_node_probe_tcp_ports.sql` и `0019_direct_protocols.sql` аддитивны по данным (0019 пересобирает `profiles` и `node_capabilities` без фиксированного CHECK протокола, сохраняя строки и индексы); не меняй применённые файлы. Порядок выката CP→Gate и откат описаны в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-362-cpgate-и-откат):
 
 <!-- migrations:start -->
 0001_init.sql, 0002_telegram_bot_login.sql, 0003_telegram_recovery_outbox.sql,
@@ -62,7 +62,8 @@ control-plane/
 0012_node_diagnostics.sql, 0013_node_diagnostic_notifications.sql,
 0014_node_country_codes.sql, 0015_availability.sql,
 0016_user_availability_notifications.sql, 0017_availability_history_index.sql,
-0017_node_probe_tcp_ports.sql, 0018_access_groups.sql
+0017_node_probe_tcp_ports.sql, 0018_access_groups.sql,
+0019_direct_protocols.sql
 <!-- migrations:end -->
 
 
@@ -73,7 +74,8 @@ MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/)
 ## Модель данных и статусы
 
 SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
-`0017_availability_history_index.sql`, `0017_node_probe_tcp_ports.sql`, `0018_access_groups.sql` (0015/0016/0017/0018 только добавляют таблицы/индекс/колонку и совместимы с прежним бинарником CP; порядок обновления CP→Gate и откат — в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-362-cpgate-и-откат)): `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`0017_availability_history_index.sql`, `0017_node_probe_tcp_ports.sql`, `0018_access_groups.sql`,
+`0019_direct_protocols.sql` (0015/0016/0017/0018 аддитивные; 0019 сохраняет данные и снимает фиксированный CHECK протокола для Qeli/TrustTunnel и будущих записей каталога; порядок обновления CP→Gate и откат — в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-362-cpgate-и-откат)): `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
 `refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров

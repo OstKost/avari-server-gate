@@ -95,8 +95,9 @@ export function tmaFormatHelpRows(): TmaFormatHelpRow[] {
       if (!routes.includes(route)) routes.push(route);
       byFormat.set(format, routes);
     }
-    for (const [format, routes] of byFormat) {
-      const selected = formatForProfile({ protocol, route: routes[0]! });
+    const allRoutes = PROTOCOL_ROUTES[protocol] ?? [];
+    for (const format of PROTOCOL_FORMATS[protocol] ?? []) {
+      const routes = byFormat.get(format) ?? allRoutes;
       const titles = routes.map(formatRouteTitle);
       const routeTitle =
         titles.length > 1 ? `${titles.slice(0, -1).join(', ')} и ${titles[titles.length - 1]}` : (titles[0] ?? '');
@@ -106,8 +107,8 @@ export function tmaFormatHelpRows(): TmaFormatHelpRow[] {
         routes,
         routeTitle,
         label: PROTO_LABEL[protocol],
-        ext: selected.ext,
-        link: selected.link,
+        ext: FORMAT_EXTENSIONS[format] || 'txt',
+        link: FORMAT_LINK_SUPPORTED[format] ?? false,
       });
     }
   }

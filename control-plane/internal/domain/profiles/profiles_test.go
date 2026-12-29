@@ -502,6 +502,29 @@ func TestProfileRejectsDirectOnlyProtocolCascadeRoute(t *testing.T) {
 	}
 }
 
+func TestProfileDirectOnlyNewProtocolsUseDirectAndRejectCascade(t *testing.T) {
+	e := newProfileTestEnv(t, false)
+	e.asUser()
+	e.addNode("direct-protocols", "healthy",
+		store.NodeCapability{Protocol: "qeli", Direct: true, MaxCredentials: 10},
+		store.NodeCapability{Protocol: "trusttunnel", Direct: true, MaxCredentials: 10},
+	)
+	for _, protocol := range []string{"qeli", "trusttunnel"} {
+		rec := domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": protocol, "route": "direct"}, map[string]string{"Idempotency-Key": shared.NewID()})
+		if rec.Code != 202 {
+			t.Fatalf("%s direct status = %d %s", protocol, rec.Code, rec.Body.String())
+		}
+		rec = domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": protocol, "route": "cascade"}, map[string]string{"Idempotency-Key": shared.NewID()})
+		if rec.Code != 400 {
+			t.Fatalf("%s cascade status = %d %s", protocol, rec.Code, rec.Body.String())
+		}
+		rec = domaintest.Request(e.http, "GET", "/v1/profiles?protocol="+protocol+"&route=cascade", nil, nil)
+		if rec.Code != 400 {
+			t.Fatalf("%s cascade filter status = %d %s", protocol, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestServerAccessGroupsControlNodeChoice(t *testing.T) {
 	e := newProfileTestEnv(t, false)
 	e.asUser()

@@ -29,9 +29,11 @@
 | Mieru | да | да | Общий Credential API, `mieru_json` |
 | Hysteria 2 | да | да | Общий Credential API, URI/YAML, loopback HTTP auth |
 | AmneziaWG | да | да | Общий Credential API, `awg_conf`, пулы адресов |
+| Qeli | да | нет | Общий Credential API, `qeli_uri`, управление через Qeli integration API |
+| TrustTunnel | да | нет | Общий Credential API, `trusttunnel_uri`/`trusttunnel_toml`, Gate-owned credentials + рестарт endpoint |
 | VLESS + REALITY | да | нет | Отдельный API `/v1/vless/*`; пока не в профильном контуре Control Plane |
 
-Qeli и TrustTunnel **пока не реализованы**. Запланирован только Direct; Cascade и split для них не заявляются. Подробности и ограничения — в [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) и [`docs/plans/qeli-trusttunnel.md`](docs/plans/qeli-trusttunnel.md).
+Qeli и TrustTunnel подключены только как Direct-протоколы: Cascade и серверная split-фильтрация для них не реализованы и не рекламируются. Подробности, prerequisites и ограничения — в [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) и [`docs/OPERATIONS.md`](docs/OPERATIONS.md); история решения — в [`docs/archive/plans/qeli-trusttunnel.md`](docs/archive/plans/qeli-trusttunnel.md).
 
 ## Сборка и проверки
 
