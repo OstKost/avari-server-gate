@@ -65,6 +65,7 @@ func newProfileTestEnv(t *testing.T, withGate bool) *profileTestEnv {
 			t.Fatal(err)
 		}
 		e.node = node
+		domaintest.GrantAllNodes(t, env.Store, user.ID)
 	}
 	return e
 }
@@ -79,6 +80,7 @@ func (e *profileTestEnv) addNode(slug string, health string, caps ...store.NodeC
 	if err := e.env.Store.InsertNode(context.Background(), n, caps); err != nil {
 		e.t.Fatal(err)
 	}
+	domaintest.GrantAllNodes(e.t, e.env.Store, e.user.ID)
 	return n
 }
 
@@ -497,5 +499,92 @@ func TestProfileRejectsDirectOnlyProtocolCascadeRoute(t *testing.T) {
 	rec = domaintest.Request(e.http, "GET", "/v1/profiles?protocol="+synthetic+"&route=cascade", nil, nil)
 	if rec.Code != 400 {
 		t.Fatalf("unsupported protocol/route filter status = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestServerAccessGroupsControlNodeChoice(t *testing.T) {
+	e := newProfileTestEnv(t, false)
+	e.asUser()
+	ctx := context.Background()
+	now := e.env.Clock.Now()
+
+	// No groups: no automatic node, explicit node is denied.
+	node := e.addNode("group-direct", "healthy", store.NodeCapability{Protocol: "awg", Direct: true, MaxCredentials: 10})
+	if err := e.env.Store.SetUserAccessGroups(ctx, e.user.ID, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	rec := domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": "awg", "route": "direct"}, map[string]string{"Idempotency-Key": "no-group-auto"})
+	if rec.Code != 409 || domaintest.Decode(t, rec)["error"].(map[string]any)["code"] != "NO_ELIGIBLE_NODE" {
+		t.Fatalf("auto without groups = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": "awg", "route": "direct", "node_id": node.ID}, map[string]string{"Idempotency-Key": "no-group-explicit"})
+	if rec.Code != 403 || domaintest.Decode(t, rec)["error"].(map[string]any)["code"] != "NODE_ACCESS_DENIED" {
+		t.Fatalf("explicit without groups = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// A group grants the node, including a former billing-exclusive node.
+	exclusive := *node
+	exclusive.BillingExclusive = true
+	exclusive.Revision++
+	if err := e.env.Store.UpdateNode(ctx, &exclusive, node.Revision); err != nil {
+		t.Fatal(err)
+	}
+	group := &store.AccessGroup{ID: "grp-profile-a", Name: "Profile A", Revision: 1, CreatedAt: now, UpdatedAt: now}
+	if err := e.env.Store.CreateAccessGroup(ctx, group); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.ReplaceAccessGroupNodes(ctx, group.ID, []string{node.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.AddUserAccessGroups(ctx, e.user.ID, []string{group.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := e.createProfile("awg", "direct")
+	// Existing profile stays readable when access is later removed.
+	if err := e.env.Store.SetUserAccessGroups(ctx, e.user.ID, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	rec = domaintest.Request(e.http, "GET", "/v1/profiles/"+pid, nil, nil)
+	if rec.Code != 200 {
+		t.Fatalf("existing profile after access removal = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": "awg", "route": "direct"}, map[string]string{"Idempotency-Key": "no-group-after"})
+	if rec.Code != 409 {
+		t.Fatalf("new profile after access removal = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// admin_only is never opened by a group, even for an administrator-created group.
+	adminNode := e.addNode("group-admin-only", "healthy", store.NodeCapability{Protocol: "awg", Direct: true})
+	adminNode.AdminOnly = true
+	adminNode.Revision++
+	if err := e.env.Store.UpdateNode(ctx, adminNode, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.ReplaceAccessGroupNodes(ctx, group.ID, []string{adminNode.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.AddUserAccessGroups(ctx, e.user.ID, []string{group.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	rec = domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": "awg", "route": "direct", "node_id": adminNode.ID}, map[string]string{"Idempotency-Key": "admin-only-group"})
+	if rec.Code != 403 || domaintest.Decode(t, rec)["error"].(map[string]any)["code"] != "ADMIN_ONLY" {
+		t.Fatalf("admin-only in group = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Multiple groups are additive: union of their nodes is selectable.
+	other := e.addNode("group-other", "healthy", store.NodeCapability{Protocol: "awg", Direct: true, MaxCredentials: 10})
+	second := &store.AccessGroup{ID: "grp-profile-b", Name: "Profile B", Revision: 1, CreatedAt: now, UpdatedAt: now}
+	if err := e.env.Store.CreateAccessGroup(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.ReplaceAccessGroupNodes(ctx, second.ID, []string{other.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.AddUserAccessGroups(ctx, e.user.ID, []string{second.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	rec = domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": "awg", "route": "direct", "node_id": other.ID}, map[string]string{"Idempotency-Key": "union-node"})
+	if rec.Code != 202 {
+		t.Fatalf("union group node = %d %s", rec.Code, rec.Body.String())
 	}
 }

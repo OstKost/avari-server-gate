@@ -32,10 +32,10 @@ func (s *Service) recordAvailability(ctx context.Context, slot int64) error {
 		for i := range diagnostics {
 			byID[diagnostics[i].NodeID] = &diagnostics[i]
 		}
-		for _, audience := range []string{"user", "exclusive", "admin"} {
+		for _, audience := range []string{"user", "admin"} {
 			p := store.AvailabilityPoint{Slot: slot}
 			for _, n := range nodes {
-				if !n.Enabled || (n.AdminOnly && audience != "admin") || (n.BillingExclusive && audience == "user") {
+				if !n.Enabled || (n.AdminOnly && audience != "admin") {
 					continue
 				}
 				switch shared.EffectiveHealthFor(n, byID[n.ID]) {
@@ -65,8 +65,6 @@ func (s *Service) handleAvailabilityHistory(w http.ResponseWriter, r *http.Reque
 	audience := "user"
 	if ac.User.Role == "admin" {
 		audience = "admin"
-	} else if ac.User.BillingRole == "exclusive" {
-		audience = "exclusive"
 	}
 	days := int64(1)
 	switch r.URL.Query().Get("days") {

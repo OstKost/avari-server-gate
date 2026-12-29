@@ -330,6 +330,7 @@ type Store interface {
 	UsageStore
 	SettingsStore
 	MCPStore
+	AccessGroupStore
 }
 
 type AvailabilityPoint struct {

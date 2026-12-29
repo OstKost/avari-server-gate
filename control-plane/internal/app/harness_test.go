@@ -158,7 +158,71 @@ func (e *testEnv) seedUser(login, password, role, status, tgID string) *store.Us
 	if err := e.st.CreateUser(context.Background(), u); err != nil {
 		e.t.Fatal(err)
 	}
+	if role != "admin" {
+		e.grantTestAccess(u.ID)
+	}
 	return u
+}
+
+func (e *testEnv) testGroupID() string {
+	e.t.Helper()
+	ctx := context.Background()
+	groups, _ := e.st.ListAccessGroups(ctx)
+	for i := range groups {
+		if groups[i].ID == "grp-test-all" {
+			return "grp-test-all"
+		}
+	}
+	if err := e.st.CreateAccessGroup(ctx, &store.AccessGroup{ID: "grp-test-all", Name: "test-all", Revision: 1, CreatedAt: e.now, UpdatedAt: e.now}); err != nil {
+		e.t.Fatal(err)
+	}
+	return "grp-test-all"
+}
+
+func (e *testEnv) grantTestAccess(userID string) {
+	e.t.Helper()
+	ctx := context.Background()
+	groups, err := e.st.ListAccessGroups(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var group *store.AccessGroup
+	for i := range groups {
+		if groups[i].Name == "test-all" {
+			group = &groups[i]
+			break
+		}
+	}
+	if group == nil {
+		group = &store.AccessGroup{ID: "grp-test-all", Name: "test-all", Revision: 1, CreatedAt: e.now, UpdatedAt: e.now}
+		if err := e.st.CreateAccessGroup(ctx, group); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	if err := e.st.AddUserAccessGroups(ctx, userID, []string{group.ID}, e.now); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *testEnv) refreshTestAccessNodes() {
+	e.t.Helper()
+	ctx := context.Background()
+	nodes, err := e.st.ListNodes(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var ids []string
+	for i := range nodes {
+		if !nodes[i].AdminOnly {
+			ids = append(ids, nodes[i].ID)
+		}
+	}
+	if err := e.st.ReplaceAccessGroupNodes(ctx, "grp-test-all", ids, e.now); err != nil {
+		// The group may not exist yet when an admin-only node is seeded first.
+		if len(ids) > 0 {
+			e.t.Fatal(err)
+		}
+	}
 }
 
 func (e *testEnv) addNode(slug, displayName, country string, adminOnly bool, health string, caps ...store.NodeCapability) *store.Node {
@@ -179,6 +243,21 @@ func (e *testEnv) addNode(slug, displayName, country string, adminOnly bool, hea
 	node, err := e.app.SeedNode(context.Background(), n, "EXAMPLE_FAKE_GATE_TOKEN_"+slug, caps)
 	if err != nil {
 		e.t.Fatal(err)
+	}
+	if !adminOnly {
+		// Ensure the shared group exists even if no ordinary user was seeded yet.
+		groups, _ := e.st.ListAccessGroups(context.Background())
+		found := false
+		for i := range groups {
+			if groups[i].ID == "grp-test-all" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			_ = e.st.CreateAccessGroup(context.Background(), &store.AccessGroup{ID: "grp-test-all", Name: "test-all", Revision: 1, CreatedAt: now, UpdatedAt: now})
+		}
+		e.refreshTestAccessNodes()
 	}
 	return node
 }

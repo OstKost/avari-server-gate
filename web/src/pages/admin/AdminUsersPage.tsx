@@ -7,7 +7,7 @@ import { Badge, Btn, Chip, Icon, NoticeBox, Sheet } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { formatDateTime } from '../../lib/format';
 import { useRouter } from '../../lib/router';
-import type { AdminUser, RecoveryCodeResponse } from '../../api/types';
+import type { AccessGroup, AdminUser, RecoveryCodeResponse } from '../../api/types';
 
 const STATUS_LABELS: Record<string, string> = {
   pending_approval: 'ожидает одобрения',
@@ -36,17 +36,22 @@ function UserDetails({
   user: u,
   busy,
   onClose,
+  groups,
   onEdit,
+  onGroups,
   onRecovery,
   onRevoke,
 }: {
   user: AdminUser;
+  groups: AccessGroup[];
   busy: boolean;
   onClose: () => void;
   onEdit: () => void;
+  onGroups: () => void;
   onRecovery: () => void;
   onRevoke: () => void;
 }) {
+  const userGroups = groups.filter((g) => g.user_ids.includes(u.user_id));
   return (
     <Sheet
       open
@@ -57,6 +62,7 @@ function UserDetails({
       footer={
         <div className="ad-node-details__actions">
           <Btn size="sm" variant="secondary" icon="sliders" onClick={onEdit} disabled={busy}>Изменить</Btn>
+          {u.role !== 'admin' && <Btn size="sm" variant="secondary" icon="shield" onClick={onGroups} disabled={busy}>Группы</Btn>}
           <Btn size="sm" variant="ghost" icon="key" onClick={onRecovery} disabled={busy}>Код восстановления</Btn>
           <Btn size="sm" variant="ghost" icon="logout" onClick={onRevoke} disabled={busy}>Отозвать сессии</Btn>
         </div>
@@ -100,6 +106,12 @@ function UserDetails({
             <dt>Последний вход</dt>
             <dd>{formatDateTime(u.last_login_at, 'нет данных')}</dd>
           </div>
+          {u.role !== 'admin' && (
+            <div>
+              <dt>Группы доступа</dt>
+              <dd>{userGroups.length === 0 ? 'нет — новые серверы недоступны' : userGroups.map((g) => g.name).join(', ')}</dd>
+            </div>
+          )}
         </dl>
         {u.quota_override && (
           <div>
@@ -138,6 +150,9 @@ export function AdminUsersPage() {
   const [editMaxPerProtocol, setEditMaxPerProtocol] = useState('');
   const [resetTarget, setResetTarget] = useState<AdminUser | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
+  const [groups, setGroups] = useState<AccessGroup[]>([]);
+  const [groupTarget, setGroupTarget] = useState<AdminUser | null>(null);
+  const [groupIds, setGroupIds] = useState<string[]>([]);
   const [recovery, setRecovery] = useState<{ data: RecoveryCodeResponse; cacheControl: string | null } | null>(null);
   const [resultNotice, setResultNotice] = useState<string | null>(null);
 
@@ -149,6 +164,8 @@ export function AdminUsersPage() {
         ...(statusFilter ? { status: statusFilter } : {}),
       });
       setUsers(res.items);
+      const groupRes = await api.adminListGroups();
+      setGroups(groupRes.items);
     } catch (err) {
       setLoadError(err);
     } finally {
@@ -207,6 +224,24 @@ export function AdminUsersPage() {
       setResultNotice(`Пользователь ${target.login} обновлён.`);
       await load();
     });
+  };
+
+  const openGroups = (user: AdminUser) => {
+    setGroupIds(groups.filter((g) => g.user_ids.includes(user.user_id)).map((g) => g.group_id));
+    setGroupTarget(user);
+  };
+
+  const saveGroups = () => {
+    if (!groupTarget) return;
+    const target = groupTarget;
+    const ids = groupIds;
+    setGroupTarget(null);
+    setResultNotice(null);
+    void action.run(async () => {
+      await api.adminSetUserGroups(target.user_id, { confirm: true, group_ids: ids });
+      setResultNotice(`Группы пользователя ${target.login} обновлены. Новые доступные серверы: ${ids.length === 0 ? 'нет' : groups.filter((g) => ids.includes(g.group_id)).map((g) => g.name).join(', ')}.`);
+      await load();
+    }, `Изменить группы пользователя ${target.login}`);
   };
 
   const handleResetCode = () => {
@@ -361,11 +396,16 @@ export function AdminUsersPage() {
       {selectedUser && (
         <UserDetails
           user={selectedUser}
+          groups={groups}
           busy={action.busy}
           onClose={() => setSelectedUserId(null)}
           onEdit={() => {
             setSelectedUserId(null);
             openEdit(selectedUser);
+          }}
+          onGroups={() => {
+            setSelectedUserId(null);
+            openGroups(selectedUser);
           }}
           onRecovery={() => {
             setSelectedUserId(null);
@@ -376,6 +416,39 @@ export function AdminUsersPage() {
             setRevokeTarget(selectedUser);
           }}
         />
+      )}
+
+      {groupTarget && (
+        <Sheet
+          open
+          onClose={() => setGroupTarget(null)}
+          title={`Группы пользователя ${groupTarget.login}`}
+          eyebrow="Доступ к серверам"
+          variant="center"
+          footer={
+            <>
+              <Btn variant="secondary" onClick={() => setGroupTarget(null)}>Отмена</Btn>
+              <Btn onClick={saveGroups} busy={action.busy}>Сохранить</Btn>
+            </>
+          }
+        >
+          <p className="small muted">
+            Доступные серверы — объединение серверов выбранных групп. Без групп новые ключи не выдаются, уже выданные продолжают работать.
+          </p>
+          <div className="ad-check-list">
+            {groups.map((g) => (
+              <label className="ad-check-row" key={g.group_id}>
+                <input
+                  type="checkbox"
+                  checked={groupIds.includes(g.group_id)}
+                  onChange={() => setGroupIds((prev) => prev.includes(g.group_id) ? prev.filter((id) => id !== g.group_id) : [...prev, g.group_id])}
+                />
+                <span><strong>{g.name}</strong> <span className="small muted">{g.node_count} серверов</span></span>
+              </label>
+            ))}
+            {groups.length === 0 && <p className="small muted">Групп пока нет — создайте их в разделе «Группы».</p>}
+          </div>
+        </Sheet>
       )}
 
       {editTarget && (

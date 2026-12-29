@@ -116,7 +116,11 @@ func TestBotAPIKeyAndAdminRoutes(t *testing.T) {
 	if err := e.env.Store.RegisterUser(context.Background(), u, reg); err != nil {
 		t.Fatal(err)
 	}
-	rec = domaintest.Request(e.http, "POST", "/v1/bot/admin/registrations/"+reg.ID+"/approve", map[string]any{"note": "ok"}, e.adminH)
+	botNow := e.env.Clock.Now()
+	if err := e.env.Store.CreateAccessGroup(context.Background(), &store.AccessGroup{ID: "grp-bot-approve", Name: "Bot approval", Revision: 1, CreatedAt: botNow, UpdatedAt: botNow}); err != nil {
+		t.Fatal(err)
+	}
+	rec = domaintest.Request(e.http, "POST", "/v1/bot/admin/registrations/"+reg.ID+"/approve", map[string]any{"note": "ok", "group_ids": []string{"grp-bot-approve"}}, e.adminH)
 	if rec.Code != 202 {
 		t.Fatalf("bot approve failed: %d %s", rec.Code, rec.Body.String())
 	}
@@ -249,6 +253,7 @@ func TestBotRecoveryAdminNotificationsAndAvailability(t *testing.T) {
 	if err := e.env.Store.InsertNode(ctx, node, nil); err != nil {
 		t.Fatal(err)
 	}
+	domaintest.GrantAllNodes(t, e.env.Store, e.user.ID)
 	// Feedback validation and success: notification must have affected_profiles >0. Create one.
 	profile := &store.Profile{ID: shared.NewID(), UserID: e.user.ID, Protocol: "awg", Route: "direct", NodeID: node.ID, CredentialID: "c-av", Status: "active", Revision: 1, CreatedAt: now, UpdatedAt: now}
 	if err := e.env.Store.CreateProfileBundle(ctx, profile, &store.Credential{CredentialID: "c-av", NodeID: node.ID, ProfileID: &profile.ID, Protocol: "awg", Route: "direct", SpecJSON: "{}", State: "active", CreatedAt: now, UpdatedAt: now}, &store.Operation{ID: "op-av", Type: "create_profile", State: "applied", CreatedAt: now, UpdatedAt: now}); err != nil {

@@ -105,26 +105,13 @@ func (b *Bot) handleAdminApprove(ctx context.Context, msg *message, args string)
 		return
 	}
 	progress := b.startProgress(ctx, msg.Chat.ID, "typing")
-	defer progress.Stop()
 	regID, errText := b.resolvePendingRegistrationID(ctx, userID, prefix)
+	progress.Stop()
 	if errText != "" {
 		b.sendAdminText(ctx, msg.Chat.ID, "❌ "+errText)
 		return
 	}
-	res, err := b.adminApproveRegistration(ctx, userID, regID, note)
-	if err != nil {
-		b.sendAdminText(ctx, msg.Chat.ID, "❌ Не удалось одобрить заявку: "+cpErrorMessage(err))
-		return
-	}
-	text := "✅ Заявка одобрена.\nЛогин: " + sanitizeAdminText(res.Registration.Login, 64) +
-		"\nID: " + res.Registration.RegistrationID
-	if label := bootstrapStatusLabel(res.Bootstrap.Status); label != "" {
-		text += "\nBootstrap: " + label
-	}
-	if res.Bootstrap.Reason != nil && strings.TrimSpace(*res.Bootstrap.Reason) != "" {
-		text += " (" + sanitizeAdminText(*res.Bootstrap.Reason, 120) + ")"
-	}
-	b.sendAdminText(ctx, msg.Chat.ID, text)
+	b.beginApprovalPicker(ctx, userID, msg.Chat.ID, regID, note)
 }
 
 func (b *Bot) handleAdminReject(ctx context.Context, msg *message, args string) {

@@ -6,6 +6,13 @@ import type {
   AdminBillingOverview,
   AdminUser,
   AdminUserUpdateRequest,
+  AccessGroup,
+  AccessGroupListResponse,
+  AccessGroupCreateRequest,
+  AccessGroupUpdateRequest,
+  AccessGroupDeleteRequest,
+  SetUserAccessGroupsRequest,
+  SetUserAccessGroupsResponse,
   BillingAdjustRequest,
   BillingNoticeResponse,
   BillingPaymentNoticeRequest,
@@ -427,6 +434,40 @@ export class Api {
   // ---- Admin: users ----
   adminListUsers(params: { cursor?: string; limit?: number; role?: string; status?: string; q?: string } = {}): Promise<UserListResponse> {
     return this.http.request<UserListResponse>('/v1/admin/users', { query: params }).then((r) => r.data);
+  }
+
+  adminListGroups(): Promise<AccessGroupListResponse> {
+    return this.http.request<AccessGroupListResponse>('/v1/admin/groups').then((r) => r.data);
+  }
+
+  adminCreateGroup(body: AccessGroupCreateRequest): Promise<AccessGroup> {
+    return this.http.request<AccessGroup>('/v1/admin/groups', { method: 'POST', body, idempotency: true }).then((r) => r.data);
+  }
+
+  adminUpdateGroup(groupId: string, body: AccessGroupUpdateRequest): Promise<AccessGroup> {
+    return this.http
+      .request<AccessGroup>(`/v1/admin/groups/${encodeURIComponent(groupId)}`, { method: 'PATCH', body, idempotency: true })
+      .then((r) => r.data);
+  }
+
+  adminDeleteGroup(groupId: string, body: AccessGroupDeleteRequest): Promise<{ deleted: boolean; group_id: string }> {
+    return this.http
+      .request<{ deleted: boolean; group_id: string }>(`/v1/admin/groups/${encodeURIComponent(groupId)}`, {
+        method: 'DELETE',
+        body,
+        idempotency: true,
+      })
+      .then((r) => r.data);
+  }
+
+  adminSetUserGroups(userId: string, body: SetUserAccessGroupsRequest): Promise<SetUserAccessGroupsResponse> {
+    return this.http
+      .request<SetUserAccessGroupsResponse>(`/v1/admin/users/${encodeURIComponent(userId)}/groups`, {
+        method: 'PUT',
+        body,
+        idempotency: true,
+      })
+      .then((r) => r.data);
   }
 
   adminGetUser(userId: string): Promise<AdminUser> {

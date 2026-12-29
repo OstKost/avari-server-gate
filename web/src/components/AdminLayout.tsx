@@ -73,6 +73,13 @@ const CONTOUR_NAV: NavItem[] = [
     matches: (p) => p === '/admin/users',
   },
   {
+    key: 'groups',
+    to: '/admin/groups',
+    label: 'Группы',
+    icon: 'shield',
+    matches: (p) => p === '/admin/groups',
+  },
+  {
     key: 'billing',
     to: '/admin/billing',
     label: 'Биллинг',

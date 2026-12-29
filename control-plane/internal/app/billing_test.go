@@ -207,23 +207,12 @@ func TestBillingExclusiveNodeAvailability(t *testing.T) {
 	if err := e.st.UpdateNode(context.Background(), &en, excl.Revision); err != nil {
 		t.Fatal(err)
 	}
-	// Explicit create on exclusive node forbidden for standard user.
+	// Exclusive billing flag no longer limits node access: the group grants it.
 	rec := e.request("POST", "/v1/profiles", map[string]any{"protocol": "awg", "route": "direct", "node_id": excl.ID}, user.Access, map[string]string{"Idempotency-Key": newID()})
-	if rec.Code != 403 {
-		t.Fatalf("standard user exclusive node: %d %s", rec.Code, rec.Body.String())
-	}
-	// Make user exclusive: node becomes available.
-	u, _ := e.st.GetUserByID(context.Background(), user.UserID)
-	old := u.Revision
-	u.BillingRole = "exclusive"
-	u.Revision++
-	if err := e.st.UpdateUser(context.Background(), u, old); err != nil {
-		t.Fatal(err)
-	}
-	rec = e.request("POST", "/v1/profiles", map[string]any{"protocol": "awg", "route": "direct", "node_id": excl.ID}, user.Access, map[string]string{"Idempotency-Key": newID()})
 	if rec.Code != 202 {
-		t.Fatalf("exclusive user node: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("grouped user on former exclusive node: %d %s", rec.Code, rec.Body.String())
 	}
+	_ = common
 	_ = common
 }
 

@@ -52,6 +52,7 @@ func newMCPTestEnv(t *testing.T) *mcpTestEnv {
 	if err := env.Store.InsertNode(context.Background(), node, []store.NodeCapability{{NodeID: node.ID, Protocol: "awg", Direct: true, MaxCredentials: 20}}); err != nil {
 		t.Fatal(err)
 	}
+	domaintest.GrantAllNodes(t, env.Store, user.ID)
 	return &mcpTestEnv{t: t, env: env, guard: guard, svc: svc, http: router.Handler(), user: user, admin: admin, node: node}
 }
 
@@ -357,6 +358,7 @@ func TestMCPActionProfileStatesExportAndRotate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	domaintest.GrantAllNodes(t, e.env.Store, e.user.ID)
 	fake.Credentials["cred-export"] = &fakegate.Credential{CredentialID: "cred-export", Revision: 1, Protocol: "awg", Route: "direct", Kind: "managed", State: "active", Spec: []byte(`{}`)}
 	profile := &store.Profile{ID: "p-export", UserID: e.user.ID, Protocol: "awg", Route: "direct", NodeID: seeded.ID, CredentialID: "cred-export", Status: "active", Revision: 1, CreatedAt: now, UpdatedAt: now}
 	label := "Laptop"

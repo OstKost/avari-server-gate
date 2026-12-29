@@ -126,6 +126,10 @@ func TestAdminRegistrationsAndBootstrap(t *testing.T) {
 	_ = ctx
 	reg := e.pendingRegistration("pending_one")
 	reg2 := e.pendingRegistration("pending_two")
+	nowGroups := e.env.Clock.Now()
+	if err := e.env.Store.CreateAccessGroup(ctx, &store.AccessGroup{ID: "grp-test-approve", Name: "Test approval", Revision: 1, CreatedAt: nowGroups, UpdatedAt: nowGroups}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Non-admin forbidden and filters.
 	e.guard.Auth.User = e.user
@@ -142,28 +146,31 @@ func TestAdminRegistrationsAndBootstrap(t *testing.T) {
 		t.Fatalf("list registrations failed: %d %s", rec.Code, rec.Body.String())
 	}
 	// Approve with no eligible node -> awaiting_node (fake not needed).
-	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": false, "note": "ok"}, map[string]string{"Idempotency-Key": "approve-key-1"})
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": false, "note": "ok", "group_ids": []string{"grp-test-approve"}}, map[string]string{"Idempotency-Key": "approve-key-1"})
 	if rec.Code != 403 {
 		t.Fatalf("approve without step-up status = %d", rec.Code)
 	}
-	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": true, "note": "ok"}, map[string]string{"Idempotency-Key": "approve-key-2"})
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": true, "note": "ok", "group_ids": []string{"grp-test-approve"}}, map[string]string{"Idempotency-Key": "approve-key-2"})
 	if rec.Code != 202 || domaintest.Decode(t, rec)["bootstrap"].(map[string]any)["status"] != "awaiting_node" {
 		t.Fatalf("approve awaiting node failed: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": true, "note": "ok"}, map[string]string{"Idempotency-Key": "approve-key-3"})
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": true, "note": "ok", "group_ids": []string{"grp-test-approve"}}, map[string]string{"Idempotency-Key": "approve-key-3"})
 	if rec.Code != 409 {
 		t.Fatalf("approve already decided status = %d", rec.Code)
 	}
-	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/missing/approve", map[string]any{"confirm": true}, map[string]string{"Idempotency-Key": "approve-key-4"})
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/missing/approve", map[string]any{"confirm": true, "group_ids": []string{"grp-test-approve"}}, map[string]string{"Idempotency-Key": "approve-key-4"})
 	if rec.Code != 404 {
 		t.Fatalf("approve missing status = %d", rec.Code)
 	}
 	// Approval with node and profile creator success -> provisioning.
-	e.addNode("awg-direct", "healthy", store.NodeCapability{Protocol: "awg", Direct: true, MaxCredentials: 10})
+	approveNode := e.addNode("awg-direct", "healthy", store.NodeCapability{Protocol: "awg", Direct: true, MaxCredentials: 10})
+	if err := e.env.Store.ReplaceAccessGroupNodes(ctx, "grp-test-approve", []string{approveNode.ID}, e.env.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
 	p := &store.Profile{ID: "boot-profile", UserID: reg2.UserID, Protocol: "awg", Route: "direct", Status: "provisioning", Revision: 1, CreatedAt: e.env.Clock.Now(), UpdatedAt: e.env.Clock.Now()}
 	e.profiles.profile = p
 	e.profiles.op = &store.Operation{ID: "boot-op", Type: "create_profile", State: "pending", CreatedAt: e.env.Clock.Now(), UpdatedAt: e.env.Clock.Now()}
-	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg2.ID+"/approve", map[string]any{"confirm": true}, map[string]string{"Idempotency-Key": "approve-key-5"})
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg2.ID+"/approve", map[string]any{"confirm": true, "group_ids": []string{"grp-test-approve"}}, map[string]string{"Idempotency-Key": "approve-key-5"})
 	if rec.Code != 202 || e.profiles.calls != 1 {
 		t.Fatalf("approve with profile failed: %d %s calls=%d", rec.Code, rec.Body.String(), e.profiles.calls)
 	}
@@ -411,4 +418,86 @@ func TestAdminOperationTypeFilters(t *testing.T) {
 	if rec.Code != 200 || len(domaintest.Decode(t, rec)["items"].([]any)) != 0 {
 		t.Fatalf("drifted audit action filter should be empty: %d %s", rec.Code, rec.Body.String())
 	}
+}
+
+func TestAccessGroupsCRUDAndApprovalMembership(t *testing.T) {
+	e := newAdminTestEnv(t)
+	ctx := context.Background()
+	node := e.addNode("grp-node", "healthy", store.NodeCapability{Protocol: "awg", Direct: true, MaxCredentials: 10})
+	reg := e.pendingRegistration("grouped")
+
+	// Approval requires at least one existing group.
+	rec := domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": true}, map[string]string{"Idempotency-Key": "grp-approve-0"})
+	if rec.Code != 400 || domaintest.Decode(t, rec)["error"].(map[string]any)["code"] != "GROUP_REQUIRED" {
+		t.Fatalf("approve without group = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Admin-only nodes cannot be assigned to a group.
+	adminNode := e.addNode("grp-admin-node", "healthy", store.NodeCapability{Protocol: "awg", Direct: true})
+	adminNode.AdminOnly = true
+	adminNode.Revision++
+	if err := e.env.Store.UpdateNode(ctx, adminNode, 1); err != nil {
+		t.Fatal(err)
+	}
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/groups", map[string]any{"confirm": true, "name": "Bad", "node_ids": []string{adminNode.ID}}, map[string]string{"Idempotency-Key": "grp-create-bad"})
+	if rec.Code != 400 || domaintest.Decode(t, rec)["error"].(map[string]any)["code"] != "ADMIN_ONLY_NODE" {
+		t.Fatalf("admin-only node in group = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Create, update and assign groups.
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/groups", map[string]any{
+		"confirm": true, "name": "Команда", "description": "Основной доступ", "node_ids": []string{node.ID}, "user_ids": []string{},
+	}, map[string]string{"Idempotency-Key": "grp-create-1"})
+	if rec.Code != 201 {
+		t.Fatalf("create group = %d %s", rec.Code, rec.Body.String())
+	}
+	created := domaintest.Decode(t, rec)
+	groupID := created["group_id"].(string)
+	if created["node_count"].(float64) != 1 || created["revision"].(float64) != 1 {
+		t.Fatalf("created group = %#v", created)
+	}
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/groups", map[string]any{"confirm": true, "name": "команда"}, map[string]string{"Idempotency-Key": "grp-create-dup"})
+	if rec.Code != 409 {
+		t.Fatalf("duplicate group name = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = domaintest.Request(e.http, "PUT", "/v1/admin/users/"+e.user.ID+"/groups", map[string]any{"confirm": true, "group_ids": []string{groupID}}, map[string]string{"Idempotency-Key": "grp-user-1"})
+	if rec.Code != 200 {
+		t.Fatalf("assign user group = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = domaintest.Request(e.http, "GET", "/v1/admin/groups", nil, nil)
+	if rec.Code != 200 || len(domaintest.Decode(t, rec)["items"].([]any)) != 1 {
+		t.Fatalf("list groups = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = domaintest.Request(e.http, "PATCH", "/v1/admin/groups/"+groupID, map[string]any{"confirm": true, "expected_revision": 1, "description": "Обновлено", "user_ids": []string{}}, map[string]string{"Idempotency-Key": "grp-update-1"})
+	if rec.Code != 200 || domaintest.Decode(t, rec)["revision"].(float64) != 2 {
+		t.Fatalf("update group = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = domaintest.Request(e.http, "PATCH", "/v1/admin/groups/"+groupID, map[string]any{"confirm": true, "expected_revision": 1, "description": "stale"}, map[string]string{"Idempotency-Key": "grp-update-stale"})
+	if rec.Code != 409 {
+		t.Fatalf("stale group revision = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Approval with group adds membership and provisions on a group node.
+	e.profiles.profile = &store.Profile{ID: "grp-profile", UserID: reg.UserID, Protocol: "awg", Route: "direct", Status: "provisioning", Revision: 1, CreatedAt: e.env.Clock.Now(), UpdatedAt: e.env.Clock.Now()}
+	e.profiles.op = &store.Operation{ID: "grp-op", Type: "create_profile", State: "pending", CreatedAt: e.env.Clock.Now(), UpdatedAt: e.env.Clock.Now()}
+	rec = domaintest.Request(e.http, "POST", "/v1/admin/registrations/"+reg.ID+"/approve", map[string]any{"confirm": true, "group_ids": []string{groupID}}, map[string]string{"Idempotency-Key": "grp-approve-1"})
+	if rec.Code != 202 || domaintest.Decode(t, rec)["bootstrap"].(map[string]any)["status"] != "provisioning" {
+		t.Fatalf("approve with group = %d %s", rec.Code, rec.Body.String())
+	}
+	groups, err := e.env.Store.ListAccessGroups(ctx)
+	if err != nil || len(groups) != 1 || len(groups[0].UserIDs) != 1 || groups[0].UserIDs[0] != reg.UserID {
+		t.Fatalf("approval membership = %+v, %v", groups, err)
+	}
+
+	// Delete removes only the group; the user's existing profile remains.
+	rec = domaintest.Request(e.http, "DELETE", "/v1/admin/groups/"+groupID, map[string]any{"confirm": true, "expected_revision": 2}, map[string]string{"Idempotency-Key": "grp-delete-1"})
+	if rec.Code != 200 {
+		t.Fatalf("delete group = %d %s", rec.Code, rec.Body.String())
+	}
+	ids, err := e.env.Store.ListUserAccessNodeIDs(ctx, reg.UserID)
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("access after group delete = %v, %v", ids, err)
+	}
+	// Group deletion is limited to memberships/node links; profiles are not
+	// part of the group aggregate and are not revoked.
 }

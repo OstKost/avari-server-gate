@@ -310,7 +310,7 @@ func TestPartialNodeAvailabilityAndPublicTopology(t *testing.T) {
 		t.Fatalf("public topology: %d %s", rec.Code, rec.Body.String())
 	}
 	rawPublic := rec.Body.String()
-	if !strings.Contains(rawPublic, `"health":"degraded"`) {
+	if !strings.Contains(rawPublic, `"degraded":true`) {
 		t.Fatalf("public topology should expose degraded status: %s", rawPublic)
 	}
 	for _, forbidden := range []string{"block_type", "diagnostics", "service", "vantage"} {
@@ -453,7 +453,7 @@ func TestAdminDiagnosticsRecheckAndUserFinalResult(t *testing.T) {
 			t.Fatalf("public topology leaked %q: %s", forbidden, rawPublic)
 		}
 	}
-	if !strings.Contains(rawPublic, `"health":"degraded"`) {
+	if !strings.Contains(rawPublic, `"degraded":true`) {
 		t.Fatalf("public topology should show final degraded status: %s", rawPublic)
 	}
 }

@@ -1,3 +1,8 @@
+const BASE_GROUP_ID = '0192f0a0-7b3c-7d4e-8f60-000000000401';
+const pickBaseGroup = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => {
+  await user.click(within(dialog).getByRole('checkbox', { name: /Базовый доступ/ }));
+};
+
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -59,7 +64,8 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const waitingCard = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
     await user.click(within(waitingCard).getByRole('button', { name: 'Одобрить' }));
     const approveDialog = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
-    expect(approveDialog).toHaveTextContent('Mithlond исключён для обычного пользователя');
+    expect(approveDialog).toHaveTextContent('Группы доступа');
+    await pickBaseGroup(user, approveDialog);
     await user.type(within(approveDialog).getByLabelText('Комментарий администратора (необязательно)'), 'Добро пожаловать');
     await user.click(within(approveDialog).getByRole('button', { name: 'Одобрить' }));
 
@@ -69,7 +75,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
       headers: Record<string, string>;
     };
     expect(approveCall.method).toBe('POST');
-    expect(JSON.parse(approveCall.body!)).toEqual({ confirm: true, note: 'Добро пожаловать' });
+    expect(JSON.parse(approveCall.body!)).toEqual({ confirm: true, note: 'Добро пожаловать', group_ids: [BASE_GROUP_ID] });
     expect(approveCall.headers['idempotency-key']).toBeTruthy();
     expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
     expect(h.engine.state.users.find((u) => u.login === 'waiting_user')!.status).toBe('active');
@@ -112,6 +118,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
     await user.click(within(card).getByRole('button', { name: 'Одобрить' }));
     const dialog1 = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await pickBaseGroup(user, dialog1);
     await user.click(within(dialog1).getByRole('button', { name: 'Одобрить' }));
 
     const stepUpDialog = await screen.findByRole('dialog', { name: 'Подтверждение действия' }, { timeout: 3000 });
@@ -149,6 +156,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
     await user.click(within(card).getByRole('button', { name: 'Одобрить' }));
     const dialog1 = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await pickBaseGroup(user, dialog1);
     await user.click(within(dialog1).getByRole('button', { name: 'Одобрить' }));
     await screen.findByRole('dialog', { name: 'Подтверждение действия' }, { timeout: 3000 });
     await waitFor(() => expect(h.engine.latestStepUpChallenge()).toBeTruthy());
@@ -179,6 +187,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
     await user.click(within(card).getByRole('button', { name: 'Одобрить' }));
     const dialog1 = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await pickBaseGroup(user, dialog1);
     await user.click(within(dialog1).getByRole('button', { name: 'Одобрить' }));
     const stepUpDialog = await screen.findByRole('dialog', { name: 'Подтверждение действия' }, { timeout: 3000 });
     await within(stepUpDialog).findByLabelText('Код из Telegram');
@@ -223,6 +232,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const pendingCard = await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
     await user.click(within(pendingCard).getByRole('button', { name: 'Одобрить' }));
     const approveDialog = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
+    await pickBaseGroup(user, approveDialog);
     await user.click(within(approveDialog).getByRole('button', { name: 'Одобрить' }));
     expect(await screen.findByText(/Bootstrap ожидает доступный узел/)).toBeInTheDocument();
 

@@ -48,6 +48,7 @@ import {
   createInitialState,
   EXAMPLE_PASSWORDS,
   IDS,
+  type MockAccessGroup,
   type MockAccessToken,
   type MockNode,
   type MockOperation,
@@ -441,7 +442,7 @@ export class MockControlPlane {
         const denied = this.requireApproved(auth.user);
         if (denied) return denied;
         const slot = Math.floor(Date.now() / 900000) * 900;
-        const total = this.state.nodes.filter(n => n.enabled && (auth.user.role === "admin" || (!n.admin_only && (!n.billing_exclusive || auth.user.billing_role === "exclusive")))).length;
+        const total = this.state.nodes.filter(n => n.enabled && (auth.user.role === "admin" || !n.admin_only)).length;
         const days = Number(query.get('days') ?? 1);
         if (![1, 7, 30].includes(days)) return this.json(400, { error: 'Invalid period' });
         const length = days * 96;
@@ -476,6 +477,16 @@ export class MockControlPlane {
       if (method === 'POST' && m) return this.handleAdminRetryBootstrap(req, ctx, decodeURIComponent(m[1]!));
       m = path.match(/^\/v1\/admin\/registrations\/([^/]+)\/reject$/);
       if (method === 'POST' && m) return this.handleAdminRejectRegistration(req, ctx, decodeURIComponent(m[1]!));
+
+      // Admin: access groups
+      if (method === 'GET' && path === '/v1/admin/groups') return this.handleAdminListGroups(req);
+      if (method === 'POST' && path === '/v1/admin/groups') return this.handleAdminCreateGroup(req, ctx);
+      m = path.match(/^\/v1\/admin\/groups\/([^/]+)$/);
+      if (m && method === 'GET') return this.handleAdminGetGroup(req, decodeURIComponent(m[1]!));
+      if (m && method === 'PATCH') return this.handleAdminUpdateGroup(req, ctx, decodeURIComponent(m[1]!));
+      if (m && method === 'DELETE') return this.handleAdminDeleteGroup(req, ctx, decodeURIComponent(m[1]!));
+      m = path.match(/^\/v1\/admin\/users\/([^/]+)\/groups$/);
+      if (method === 'PUT' && m) return this.handleAdminSetUserGroups(req, ctx, decodeURIComponent(m[1]!));
 
       // Admin: users
       if (method === 'GET' && path === '/v1/admin/users') return this.handleAdminListUsers(req, ctx);
@@ -1230,6 +1241,7 @@ export class MockControlPlane {
     const sessionCount = this.state.sessions.filter((s) => s.user_id === user.user_id && !s.revoked && s.expires_at > this.ms()).length;
     return {
       ...this.publicUser(user),
+      group_ids: this.accessGroups().filter((g) => g.user_ids.includes(user.user_id)).map((g) => g.group_id),
       passkeys_count: user.passkeys.length,
       active_profiles: activeProfiles,
       session_count: sessionCount,
@@ -3548,6 +3560,113 @@ export class MockControlPlane {
   // ---------------------------------------------------------------------------
   // Admin: users
   // ---------------------------------------------------------------------------
+
+  private accessGroups(): MockAccessGroup[] {
+    if (!this.state.accessGroups) this.state.accessGroups = [];
+    return this.state.accessGroups;
+  }
+
+  private publicAccessGroup(g: MockAccessGroup): Record<string, unknown> {
+    return { ...g, node_count: g.node_ids.length, member_count: g.user_ids.length };
+  }
+
+  private handleAdminListGroups(req: MockRequest): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    return this.json(200, { items: this.accessGroups().map((g) => this.publicAccessGroup(g)) });
+  }
+
+  private handleAdminGetGroup(req: MockRequest, groupId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const g = this.accessGroups().find((x) => x.group_id === groupId);
+    if (!g) return this.error(404, 'GROUP_NOT_FOUND', 'Group not found');
+    return this.json(200, this.publicAccessGroup(g));
+  }
+
+  private handleAdminCreateGroup(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const body = (ctx.body ?? {}) as Record<string, unknown>;
+    const name = String(body.name ?? '').trim();
+    if (!name) return this.error(400, 'VALIDATION_ERROR', 'name is required');
+    if (this.accessGroups().some((g) => g.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      return this.error(409, 'GROUP_NAME_TAKEN', 'Group name is already used');
+    }
+    const nodeIds = Array.isArray(body.node_ids) ? body.node_ids as string[] : [];
+    if (nodeIds.some((id) => this.nodeById(id)?.admin_only)) {
+      return this.error(400, 'ADMIN_ONLY_NODE', 'Administrator-only nodes cannot be assigned to groups');
+    }
+    const now = this.iso();
+    const g: MockAccessGroup = {
+      group_id: `0192f0a0-7b3c-7d4e-8f60-${String(this.state.sequence++).padStart(12, '0')}`,
+      name, description: String(body.description ?? ''), revision: 1,
+      node_ids: nodeIds, user_ids: Array.isArray(body.user_ids) ? body.user_ids as string[] : [],
+      created_at: now, updated_at: now,
+    };
+    this.accessGroups().push(g);
+    this.addAudit({ user_id: guard.auth.user.user_id, login: guard.auth.user.login, role: guard.auth.user.role }, 'group.create', { type: 'access_group', id: g.group_id }, 'success', ctx.requestId, { metadata: { name } });
+    return this.json(201, this.publicAccessGroup(g));
+  }
+
+  private handleAdminUpdateGroup(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, groupId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const body = (ctx.body ?? {}) as Record<string, unknown>;
+    const g = this.accessGroups().find((x) => x.group_id === groupId);
+    if (!g) return this.error(404, 'GROUP_NOT_FOUND', 'Group not found');
+    if (Number(body.expected_revision) !== g.revision) return this.error(409, 'REVISION_CONFLICT', 'Group revision conflict');
+    if (typeof body.name === 'string') {
+      const name = body.name.trim();
+      if (!name) return this.error(400, 'VALIDATION_ERROR', 'name is required');
+      if (this.accessGroups().some((x) => x.group_id !== groupId && x.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+        return this.error(409, 'GROUP_NAME_TAKEN', 'Group name is already used');
+      }
+      g.name = name;
+    }
+    if (typeof body.description === 'string') g.description = body.description;
+    if (Array.isArray(body.node_ids)) {
+      const ids = body.node_ids as string[];
+      if (ids.some((id) => this.nodeById(id)?.admin_only)) return this.error(400, 'ADMIN_ONLY_NODE', 'Administrator-only nodes cannot be assigned to groups');
+      g.node_ids = ids;
+    }
+    if (Array.isArray(body.user_ids)) g.user_ids = body.user_ids as string[];
+    g.revision += 1;
+    g.updated_at = this.iso();
+    return this.json(200, this.publicAccessGroup(g));
+  }
+
+  private handleAdminDeleteGroup(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, groupId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const body = (ctx.body ?? {}) as Record<string, unknown>;
+    const idx = this.accessGroups().findIndex((x) => x.group_id === groupId);
+    if (idx < 0) return this.error(404, 'GROUP_NOT_FOUND', 'Group not found');
+    if (Number(body.expected_revision) !== this.accessGroups()[idx]!.revision) return this.error(409, 'REVISION_CONFLICT', 'Group revision conflict');
+    this.accessGroups().splice(idx, 1);
+    return this.json(200, { deleted: true, group_id: groupId });
+  }
+
+  private handleAdminSetUserGroups(req: MockRequest, ctx: { method: string; path: string; body: unknown; requestId: string }, userId: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const step = this.requireStepUp(guard.auth.token.auth_time);
+    if (step) return step;
+    const user = this.userById(userId);
+    if (!user) return this.error(404, 'USER_NOT_FOUND', 'User not found');
+    const body = (ctx.body ?? {}) as Record<string, unknown>;
+    const ids = Array.isArray(body.group_ids) ? body.group_ids as string[] : [];
+    for (const g of this.accessGroups()) g.user_ids = g.user_ids.filter((id) => id !== userId);
+    const selected = this.accessGroups().filter((g) => ids.includes(g.group_id));
+    for (const g of selected) g.user_ids.push(userId);
+    return this.json(200, { user_id: userId, groups: selected.map((g) => this.publicAccessGroup(g)) });
+  }
 
   private handleAdminListUsers(req: MockRequest, ctx: { query: URLSearchParams }): MockResponse {
     const guard = this.adminGuard(req);

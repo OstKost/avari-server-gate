@@ -40,6 +40,10 @@ func startAdminNotifyCP(t *testing.T, notifications ...map[string]any) *adminNot
 			_ = json.NewEncoder(w).Encode(body)
 		}
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/admin/groups":
+			writeJSON(http.StatusOK, map[string]any{"items": []map[string]any{
+				{"group_id": "grp-notify", "name": "Базовый доступ", "node_count": 1, "member_count": 0},
+			}})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/bot/admin/notifications/claim":
 			if r.Header.Get(telegramUserIDHeader) != "" {
 				f.t.Errorf("service claim must not send X-Telegram-User-Id")
@@ -251,6 +255,15 @@ func TestAdminNotificationCallbacks(t *testing.T) {
 		"message":{"message_id":10,"text":"🆕 Новая заявка на регистрацию\nЛогин: alice","chat":{"id":132058094,"type":"private"}}
 	}`)
 	bot.handleCallbackQuery(context.Background(), approve)
+	if text := lastSentText(t, fakeTG); !strings.Contains(text, "Выберите одну или несколько групп") {
+		t.Fatalf("approval picker text = %q", text)
+	}
+	goData := lastCallbackData(t, fakeTG)
+	if !strings.HasPrefix(goData, "reg:go:") {
+		t.Fatalf("approval confirm callback = %q", goData)
+	}
+	sendAdminCallback(bot, 132058094, "reg:opt:"+strings.TrimPrefix(goData, "reg:go:")+":0")
+	sendAdminCallback(bot, 132058094, goData)
 	cp.mu.Lock()
 	approved := cp.approvedID
 	cp.mu.Unlock()
@@ -262,7 +275,7 @@ func TestAdminNotificationCallbacks(t *testing.T) {
 		t.Fatalf("approve answerCallbackQuery = %#v", ans)
 	}
 	edited := callsByMethod(calls, "editMessageText")
-	if len(edited) != 1 || !strings.Contains(edited[0].Fields["text"].(string), "Одобрено администратором") {
+	if len(edited) == 0 || !strings.Contains(edited[len(edited)-1].Fields["text"].(string), "одобрена") {
 		t.Fatalf("approve editMessageText = %#v", edited)
 	}
 

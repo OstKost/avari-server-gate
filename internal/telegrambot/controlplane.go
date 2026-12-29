@@ -189,13 +189,32 @@ func (b *Bot) adminListRegistrations(ctx context.Context, telegramUserID int64) 
 	return &out, nil
 }
 
-func (b *Bot) adminApproveRegistration(ctx context.Context, telegramUserID int64, registrationID, note string) (*cpApproveResponse, error) {
+func (b *Bot) adminApproveRegistration(ctx context.Context, telegramUserID int64, registrationID, note string, groupIDs []string) (*cpApproveResponse, error) {
 	path := "/v1/bot/admin/registrations/" + url.PathEscape(registrationID) + "/approve"
 	var out cpApproveResponse
-	if err := b.cpRequest(ctx, http.MethodPost, path, telegramUserID, map[string]any{"note": note}, &out); err != nil {
+	if err := b.cpRequest(ctx, http.MethodPost, path, telegramUserID, map[string]any{"note": note, "group_ids": groupIDs}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+type cpAccessGroup struct {
+	GroupID     string `json:"group_id"`
+	Name        string `json:"name"`
+	NodeCount   int    `json:"node_count"`
+	MemberCount int    `json:"member_count"`
+}
+
+type cpAccessGroupsResponse struct {
+	Items []cpAccessGroup `json:"items"`
+}
+
+func (b *Bot) adminListGroups(ctx context.Context, telegramUserID int64) ([]cpAccessGroup, error) {
+	var out cpAccessGroupsResponse
+	if err := b.cpRequest(ctx, http.MethodGet, "/v1/bot/admin/groups", telegramUserID, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
 }
 
 func (b *Bot) adminRejectRegistration(ctx context.Context, telegramUserID int64, registrationID, reason string) (*cpRegistration, error) {

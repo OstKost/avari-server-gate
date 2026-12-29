@@ -35,7 +35,7 @@ func TestApproveRegistrationBootstrapAWGDirect(t *testing.T) {
 		t.Fatalf("approve without confirm: %d %s", rec.Code, rec.Body.String())
 	}
 	// одобрение с confirm
-	body := map[string]any{"confirm": true, "note": "Одобрено администратором"}
+	body := map[string]any{"confirm": true, "note": "Одобрено администратором", "group_ids": []string{e.testGroupID()}}
 	key := newID()
 	rec = e.request("POST", "/v1/admin/registrations/"+regID+"/approve", body, admin.Access, map[string]string{"Idempotency-Key": key})
 	if rec.Code != 202 {
@@ -100,7 +100,7 @@ func TestApproveAwaitingNodeNoPartialRecordsAndMithlondExcluded(t *testing.T) {
 	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
 	userID, regID := e.register("waituser", "EXAMPLE_ONLY_Password_123")
 
-	rec := e.request("POST", "/v1/admin/registrations/"+regID+"/approve", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	rec := e.request("POST", "/v1/admin/registrations/"+regID+"/approve", map[string]any{"confirm": true, "group_ids": []string{e.testGroupID()}}, admin.Access, map[string]string{"Idempotency-Key": newID()})
 	if rec.Code != 202 {
 		t.Fatalf("approve awaiting: %d %s", rec.Code, rec.Body.String())
 	}
@@ -530,7 +530,7 @@ func TestAdminRegistrationsListIncludesBootstrap(t *testing.T) {
 		t.Fatalf("pending bootstrap must be not_started: %+v", item)
 	}
 	// approve без узла → approved + awaiting_node
-	rec = e.request("POST", "/v1/admin/registrations/"+pendingRegID+"/approve", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	rec = e.request("POST", "/v1/admin/registrations/"+pendingRegID+"/approve", map[string]any{"confirm": true, "group_ids": []string{e.testGroupID()}}, admin.Access, map[string]string{"Idempotency-Key": newID()})
 	if rec.Code != 202 {
 		t.Fatalf("approve without node: %d %s", rec.Code, rec.Body.String())
 	}
@@ -558,13 +558,13 @@ func TestBootstrapCapacityReturns422(t *testing.T) {
 	admin := e.adminSession("root", "EXAMPLE_ONLY_AdminPassword_123")
 	e.stepUp(&admin, "EXAMPLE_ONLY_AdminPassword_123")
 	_, reg1 := e.register("capuser1", "EXAMPLE_ONLY_Password_123")
-	rec := e.request("POST", "/v1/admin/registrations/"+reg1+"/approve", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	rec := e.request("POST", "/v1/admin/registrations/"+reg1+"/approve", map[string]any{"confirm": true, "group_ids": []string{e.testGroupID()}}, admin.Access, map[string]string{"Idempotency-Key": newID()})
 	if rec.Code != 202 || decodeBody(t, rec)["bootstrap"].(map[string]any)["status"] != "provisioning" {
 		t.Fatalf("first bootstrap: %d %s", rec.Code, rec.Body.String())
 	}
 	user2ID, reg2 := e.register("capuser2", "EXAMPLE_ONLY_Password_123")
 	// при approve ёмкость исчерпана → awaiting_node с причиной, без частичных записей
-	rec = e.request("POST", "/v1/admin/registrations/"+reg2+"/approve", map[string]any{"confirm": true}, admin.Access, map[string]string{"Idempotency-Key": newID()})
+	rec = e.request("POST", "/v1/admin/registrations/"+reg2+"/approve", map[string]any{"confirm": true, "group_ids": []string{e.testGroupID()}}, admin.Access, map[string]string{"Idempotency-Key": newID()})
 	if rec.Code != 202 {
 		t.Fatalf("second approve: %d %s", rec.Code, rec.Body.String())
 	}

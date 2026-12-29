@@ -74,20 +74,17 @@ func TestPublicTopologySanitized(t *testing.T) {
 	}
 	for _, p := range m["protocols"].([]any) {
 		pm := p.(map[string]any)
-		for _, n := range pm["direct"].(map[string]any)["nodes"].([]any) {
-			if n.(map[string]any)["display_name"] == "Mithlond" {
-				t.Fatal("Mithlond leaked to public topology")
-			}
+		if nodes := pm["direct"].(map[string]any)["nodes"].([]any); len(nodes) != 0 {
+			t.Fatalf("public topology leaked per-user direct nodes: %v", nodes)
 		}
-		cascade := pm["cascade"].(map[string]any)
-		for _, n := range cascade["entry_nodes"].([]any) {
-			if n.(map[string]any)["display_name"] == "Mithlond" {
-				t.Fatal("Mithlond leaked to public entry_nodes")
+		if cascade, ok := pm["cascade"].(map[string]any); ok {
+			if nodes := cascade["entry_nodes"].([]any); len(nodes) != 0 {
+				t.Fatalf("public topology leaked entry_nodes: %v", nodes)
 			}
-		}
-		for _, n := range cascade["exit_pool"].(map[string]any)["exits"].([]any) {
-			if n.(map[string]any)["display_name"] == "Mithlond" {
-				t.Fatal("Mithlond leaked to public exit_pool")
+			if pool, ok := cascade["exit_pool"].(map[string]any); ok {
+				if exits, ok := pool["exits"].([]any); ok && len(exits) != 0 {
+					t.Fatalf("public topology leaked exits: %v", exits)
+				}
 			}
 		}
 	}

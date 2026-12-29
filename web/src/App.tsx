@@ -13,6 +13,7 @@ import { AdminBillingPage } from './pages/admin/AdminBillingPage';
 import { AdminCascadesPage } from './pages/admin/AdminCascadesPage';
 import { AdminMcpPage } from './pages/admin/AdminMcpPage';
 import { AdminMonitoringPage } from './pages/admin/AdminMonitoringPage';
+import { AdminGroupsPage } from './pages/admin/AdminGroupsPage';
 import { AdminNodesPage } from './pages/admin/AdminNodesPage';
 import { AdminPultPage } from './pages/admin/AdminPultPage';
 import { AdminOperationsPage } from './pages/admin/AdminOperationsPage';
@@ -121,6 +122,13 @@ function AppRoutes() {
     return (
       <AdminGate>
         <AdminUsersPage />
+      </AdminGate>
+    );
+  }
+  if (path === '/admin/groups') {
+    return (
+      <AdminGate>
+        <AdminGroupsPage />
       </AdminGate>
     );
   }

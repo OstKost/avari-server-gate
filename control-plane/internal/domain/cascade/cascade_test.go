@@ -53,6 +53,7 @@ func (e *cascadeTestEnv) addNode(slug string, caps ...store.NodeCapability) *sto
 	if err := e.env.Store.InsertNode(context.Background(), n, caps); err != nil {
 		e.t.Fatal(err)
 	}
+	domaintest.GrantAllNodes(e.t, e.env.Store, e.user.ID)
 	return n
 }
 
@@ -347,13 +348,16 @@ func TestAvailabilityNotificationsQueueAndAdminCascades(t *testing.T) {
 	if availabilityUserReason("ip") == "" || availabilityUserReason("dpi") == "" || availabilityUserReason("service") == "" || availabilityUserReason("other") != "" {
 		t.Fatal("availabilityUserReason failed")
 	}
-	if availabilityRecipientCanSeeNode(store.Node{AdminOnly: true}, store.AvailabilityRecipient{Role: "user"}) {
+	if availabilityRecipientCanSeeNode(store.Node{ID: "n1", AdminOnly: true}, store.AvailabilityRecipient{Role: "user", AccessNodeIDs: []string{"n1"}}) {
 		t.Fatal("admin-only visibility failed")
 	}
-	if availabilityRecipientCanSeeNode(store.Node{BillingExclusive: true}, store.AvailabilityRecipient{Role: "user", BillingRole: "standard"}) {
-		t.Fatal("exclusive visibility failed")
+	if availabilityRecipientCanSeeNode(store.Node{ID: "n1", BillingExclusive: true}, store.AvailabilityRecipient{Role: "user"}) {
+		t.Fatal("node outside groups visibility failed")
 	}
-	if !availabilityRecipientCanSeeNode(store.Node{AdminOnly: true}, store.AvailabilityRecipient{Role: "admin"}) {
+	if !availabilityRecipientCanSeeNode(store.Node{ID: "n1", BillingExclusive: true}, store.AvailabilityRecipient{Role: "user", AccessNodeIDs: []string{"n1"}}) {
+		t.Fatal("group node visibility failed")
+	}
+	if !availabilityRecipientCanSeeNode(store.Node{ID: "n1", AdminOnly: true}, store.AvailabilityRecipient{Role: "admin"}) {
 		t.Fatal("admin visibility failed")
 	}
 
@@ -438,5 +442,67 @@ func TestAvailabilityProtocolEntryOmitsUnsupportedCascade(t *testing.T) {
 	}
 	if _, ok := entry["cascade"]; ok {
 		t.Fatalf("direct-only availability unexpectedly has cascade: %#v", entry)
+	}
+}
+
+func TestAvailabilityRespectsGroupScopedEntryAndExit(t *testing.T) {
+	e := newCascadeTestEnv(t)
+	e.asUser()
+	ctx := context.Background()
+	now := e.env.Clock.Now()
+	entry := e.addNode("grp-entry", store.NodeCapability{Protocol: "awg", CascadeEntry: true, SplitEnabled: true, MaxCredentials: 10})
+	exit := e.addNode("grp-exit", store.NodeCapability{Protocol: "awg", CascadeExit: true})
+	if err := e.svc.SyncCascadeFromGate(ctx, "awg", gate.Cascade{
+		Protocol: "awg", Version: 1, Phase: "steady", ActiveExit: "grp-exit",
+		Exits:      []gate.CascadeExit{{ID: "grp-exit", Enabled: true}},
+		ExitHealth: []gate.CascadeExitHealth{{ExitID: "grp-exit", State: "healthy", CheckedAt: now.Format(time.RFC3339)}},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.SetUserAccessGroups(ctx, e.user.ID, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	awgCascade := func() (available bool, directNodes int) {
+		rec := domaintest.Request(e.http, "GET", "/v1/availability", nil, nil)
+		if rec.Code != 200 {
+			t.Fatalf("availability = %d %s", rec.Code, rec.Body.String())
+		}
+		body := domaintest.Decode(t, rec)
+		for _, raw := range body["protocols"].([]any) {
+			p := raw.(map[string]any)
+			if p["protocol"] != "awg" {
+				continue
+			}
+			direct := p["direct"].(map[string]any)
+			return p["cascade"].(map[string]any)["available"].(bool), len(direct["nodes"].([]any))
+		}
+		t.Fatal("awg protocol missing")
+		return false, 0
+	}
+	if available, _ := awgCascade(); available {
+		t.Fatal("no groups must not expose cascade nodes")
+	}
+	group := &store.AccessGroup{ID: "grp-cascade", Name: "Cascade", Revision: 1, CreatedAt: now, UpdatedAt: now}
+	if err := e.env.Store.CreateAccessGroup(ctx, group); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.ReplaceAccessGroupNodes(ctx, group.ID, []string{entry.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.env.Store.AddUserAccessGroups(ctx, e.user.ID, []string{group.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	if available, _ := awgCascade(); available {
+		t.Fatal("entry without accessible exit must not expose cascade")
+	}
+	if err := e.env.Store.ReplaceAccessGroupNodes(ctx, group.ID, []string{entry.ID, exit.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	available, directNodes := awgCascade()
+	if !available {
+		t.Fatal("entry and exit in groups must expose cascade")
+	}
+	if directNodes != 0 {
+		t.Fatalf("cascade nodes leaked into direct list: %d", directNodes)
 	}
 }

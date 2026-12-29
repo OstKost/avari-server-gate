@@ -478,16 +478,13 @@ func (s *Service) handleAvailability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes = s.EffectiveNodeList(ctx, nodes)
-	allowAdminOnly := ac.User.Role == "admin"
-	allowExclusive := allowAdminOnly || ac.User.BillingRole == "exclusive"
-	visibleNodes := make([]store.NodeWithCapabilities, 0, len(nodes))
-	for _, nw := range nodes {
-		if nw.Node.BillingExclusive && !allowExclusive {
-			continue
-		}
-		visibleNodes = append(visibleNodes, nw)
+	accessible, err := shared.LoadAccessibleNodeIDs(ctx, s.DB(), ac.User)
+	if err != nil {
+		httpapi.WriteError(w, r, httpapi.ErrF(500, "INTERNAL_ERROR", "Internal error"))
+		return
 	}
-	nodes = visibleNodes
+	nodes = shared.FilterNodesForUser(ac.User, nodes, accessible)
+	allowAdminOnly := ac.User.Role == "admin"
 	protocols := []map[string]any{}
 	for _, proto := range protocolcatalog.CredentialProtocolIDs() {
 		protocols = append(protocols, s.availabilityProtocolEntry(ctx, proto, nodes, allowAdminOnly, now))
@@ -512,7 +509,7 @@ func (s *Service) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 	nodes = s.EffectiveNodeList(ctx, nodes)
 	publicNodes := make([]store.NodeWithCapabilities, 0, len(nodes))
 	for _, nw := range nodes {
-		if nw.Node.BillingExclusive {
+		if nw.Node.AdminOnly {
 			continue
 		}
 		publicNodes = append(publicNodes, nw)
@@ -520,7 +517,21 @@ func (s *Service) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 	nodes = publicNodes
 	protocols := []map[string]any{}
 	for _, proto := range protocolcatalog.CredentialProtocolIDs() {
-		protocols = append(protocols, s.availabilityProtocolEntry(ctx, proto, nodes, false, now))
+		entry := s.availabilityProtocolEntry(ctx, proto, nodes, false, now)
+		if direct, ok := entry["direct"].(map[string]any); ok {
+			direct["nodes"] = []map[string]any{}
+		}
+		if cascade, ok := entry["cascade"].(map[string]any); ok {
+			cascade["entry_nodes"] = []map[string]any{}
+			cascade["exit_pool"] = []map[string]any{}
+			if active, ok := cascade["active_exit"].(map[string]any); ok {
+				cascade["active_exit"] = map[string]any{"health": active["health"]}
+			}
+			if reason, ok := cascade["reason"].(map[string]any); ok {
+				delete(reason, "node_id")
+			}
+		}
+		protocols = append(protocols, entry)
 	}
 	w.Header().Set("Cache-Control", "public, max-age=10")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{

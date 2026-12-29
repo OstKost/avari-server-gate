@@ -109,8 +109,11 @@ func (s *Service) CreateProfileTx(ctx context.Context, tx store.Store, user *sto
 		return nil, nil, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
 	}
 	nodes = shared.ApplyEffectiveNodeList(ctx, tx, nodes)
+	accessible, err := shared.LoadAccessibleNodeIDs(ctx, tx, user)
+	if err != nil {
+		return nil, nil, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
+	}
 	allowAdminOnly := user.Role == "admin"
-	allowExclusive := allowAdminOnly || user.BillingRole == "exclusive"
 	var chosen *store.NodeWithCapabilities
 	var chosenCap store.NodeCapability
 
@@ -136,8 +139,8 @@ func (s *Service) CreateProfileTx(ctx context.Context, tx store.Store, user *sto
 		if explicit.Node.AdminOnly && !allowAdminOnly {
 			return nil, nil, httpapi.ErrF(http.StatusForbidden, "ADMIN_ONLY", "Node is available to administrators only")
 		}
-		if explicit.Node.BillingExclusive && !allowExclusive {
-			return nil, nil, httpapi.ErrF(http.StatusForbidden, "FORBIDDEN", "Node is available to exclusive users only")
+		if !shared.NodeVisibleToUser(user, &explicit.Node, accessible) {
+			return nil, nil, httpapi.ErrF(http.StatusForbidden, "NODE_ACCESS_DENIED", "Node is not available to this user")
 		}
 		if !explicit.Node.Enabled {
 			return nil, nil, httpapi.ErrF(http.StatusConflict, "NO_ELIGIBLE_NODE", "Node is disabled")
@@ -168,7 +171,7 @@ func (s *Service) CreateProfileTx(ctx context.Context, tx store.Store, user *sto
 			return nil, nil, httpapi.ErrF(http.StatusUnprocessableEntity, "NODE_CAPACITY_EXCEEDED", "Node capacity exceeded")
 		}
 		if req.Route == "cascade" {
-			if !s.hasHealthyExit(nodes, req.Protocol, allowAdminOnly, allowExclusive) {
+			if !s.hasHealthyExit(nodes, req.Protocol, user, accessible) {
 				return nil, nil, httpapi.ErrF(http.StatusConflict, "CASCADE_UNAVAILABLE", "No healthy cascade exit available")
 			}
 			if req.Protocol == "awg" && cascadeMode == cascade.CascadeModeFull && !s.Cascade.NodeSupportsAWGCascadeModes(chosen.Node.ID, now) {
@@ -179,7 +182,7 @@ func (s *Service) CreateProfileTx(ctx context.Context, tx store.Store, user *sto
 		var configured []store.NodeWithCapabilities
 		var cfgCaps []store.NodeCapability
 		for _, nw := range nodes {
-			if !nw.Node.Enabled || (nw.Node.AdminOnly && !allowAdminOnly) {
+			if !nw.Node.Enabled || !shared.NodeVisibleToUser(user, &nw.Node, accessible) {
 				continue
 			}
 			for _, c := range nw.Capabilities {
@@ -236,7 +239,7 @@ func (s *Service) CreateProfileTx(ctx context.Context, tx store.Store, user *sto
 		entryConfigured := false
 		var entries []pair
 		for _, nw := range nodes {
-			if !nw.Node.Enabled || (nw.Node.AdminOnly && !allowAdminOnly) {
+			if !nw.Node.Enabled || !shared.NodeVisibleToUser(user, &nw.Node, accessible) {
 				continue
 			}
 			for _, c := range nw.Capabilities {
@@ -252,7 +255,7 @@ func (s *Service) CreateProfileTx(ctx context.Context, tx store.Store, user *sto
 				}
 			}
 		}
-		if !entryConfigured || len(entries) == 0 || !s.hasHealthyExit(nodes, req.Protocol, allowAdminOnly, allowExclusive) {
+		if !entryConfigured || len(entries) == 0 || !s.hasHealthyExit(nodes, req.Protocol, user, accessible) {
 			return nil, nil, httpapi.ErrF(http.StatusConflict, "CASCADE_UNAVAILABLE", "Cascade is unavailable: no healthy entry or exit")
 		}
 		best := -1
@@ -363,9 +366,9 @@ func (s *Service) quotaForStore(ctx context.Context, st store.Store, u *store.Us
 	return quotaInfo{Total: total, ByProtocol: byProto, MaxActive: maxActive, MaxPerProtocol: maxPerProto}
 }
 
-func (s *Service) hasHealthyExit(nodes []store.NodeWithCapabilities, protocol string, allowAdminOnly, allowExclusive bool) bool {
+func (s *Service) hasHealthyExit(nodes []store.NodeWithCapabilities, protocol string, user *store.User, accessible map[string]struct{}) bool {
 	for _, nw := range nodes {
-		if !nw.Node.Enabled || !shared.NodeHealthUsable(nw.Node.Health) || (nw.Node.AdminOnly && !allowAdminOnly) || (nw.Node.BillingExclusive && !allowExclusive) {
+		if !nw.Node.Enabled || !shared.NodeHealthUsable(nw.Node.Health) || !shared.NodeVisibleToUser(user, &nw.Node, accessible) {
 			continue
 		}
 		for _, c := range nw.Capabilities {

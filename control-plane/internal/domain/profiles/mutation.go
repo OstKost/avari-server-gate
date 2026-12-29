@@ -29,6 +29,29 @@ func (s *Service) ProfileMutationTx(ctx context.Context, tx store.Store, user *s
 	if expectedRevision > 0 && p.Revision != expectedRevision {
 		return nil, nil, httpapi.ErrF(http.StatusConflict, "REVISION_CONFLICT", "Profile revision conflict")
 	}
+	if opType == "rotate_profile" {
+		accessible, ae := shared.LoadAccessibleNodeIDs(ctx, tx, user)
+		if ae != nil {
+			return nil, nil, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
+		}
+		node, err := tx.GetNode(ctx, p.NodeID)
+		if err != nil {
+			return nil, nil, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
+		}
+		if !shared.NodeVisibleToUser(user, node, accessible) {
+			return nil, nil, httpapi.ErrF(http.StatusForbidden, "NODE_ACCESS_DENIED", "Node is not available to this user")
+		}
+		if p.Route == "cascade" {
+			nodes, err := tx.ListNodesWithCapabilities(ctx)
+			if err != nil {
+				return nil, nil, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error")
+			}
+			nodes = shared.ApplyEffectiveNodeList(ctx, tx, nodes)
+			if !s.hasHealthyExit(nodes, p.Protocol, user, accessible) {
+				return nil, nil, httpapi.ErrF(http.StatusForbidden, "NODE_ACCESS_DENIED", "No accessible cascade exit is available")
+			}
+		}
+	}
 	if cascadeMode != "" {
 		if opType != "rotate_profile" {
 			return nil, nil, httpapi.BadRequest("cascade_mode is only supported for profile rotation")

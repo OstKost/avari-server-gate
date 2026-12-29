@@ -306,39 +306,10 @@ func (b *Bot) handleAdminNotificationCallback(ctx context.Context, cq *callbackQ
 	userID := cq.From.ID
 	chatID := cq.Message.Chat.ID
 	messageID := cq.Message.MessageID
-	switch {
-	case strings.HasPrefix(cq.Data, "reg:ok:"):
-		regID := strings.TrimSpace(strings.TrimPrefix(cq.Data, "reg:ok:"))
-		if !adminCallbackIDRe.MatchString(regID) {
-			b.answerCallbackQuery(ctx, cq.ID, "Некорректное действие.")
-			return true
-		}
-		if !b.cfg.adminAllowed(userID) {
-			b.answerCallbackQuery(ctx, cq.ID, "Только для администратора.")
-			return true
-		}
-		if b.controlPlaneURL == "" || b.controlPlaneKey == "" {
-			b.answerCallbackQuery(ctx, cq.ID, "Control Plane не настроен.")
-			return true
-		}
-		res, err := b.adminApproveRegistration(ctx, userID, regID, "")
-		if err != nil {
-			b.answerCallbackQuery(ctx, cq.ID, "Не удалось одобрить: "+cpErrorMessage(err))
-			b.logger.Printf("telegram admin registration approve failed registration_id=%s user_id=%d", regID, userID)
-			return true
-		}
-		b.answerCallbackQuery(ctx, cq.ID, "Заявка одобрена")
-		text := strings.TrimSpace(cq.Message.Text)
-		if text == "" {
-			text = "Заявка на регистрацию"
-		}
-		status := "\n\n✅ Одобрено администратором"
-		if label := bootstrapStatusLabel(res.Bootstrap.Status); label != "" {
-			status += " · bootstrap: " + label
-		}
-		b.editMessageText(ctx, chatID, messageID, text+status)
-		b.logger.Printf("telegram admin registration approved registration_id=%s user_id=%d", regID, userID)
+	if b.handleRegistrationApprovalCallback(ctx, cq) {
 		return true
+	}
+	switch {
 	case strings.HasPrefix(cq.Data, "pwd:otp:"):
 		targetUserID := strings.TrimSpace(strings.TrimPrefix(cq.Data, "pwd:otp:"))
 		if !adminCallbackIDRe.MatchString(targetUserID) {

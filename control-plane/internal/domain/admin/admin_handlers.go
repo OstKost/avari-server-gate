@@ -53,8 +53,9 @@ func (s *Service) handleAdminApproveRegistration(w http.ResponseWriter, r *http.
 		return
 	}
 	var req struct {
-		Confirm bool   `json:"confirm"`
-		Note    string `json:"note"`
+		Confirm  bool     `json:"confirm"`
+		Note     string   `json:"note"`
+		GroupIDs []string `json:"group_ids"`
 	}
 	body, e := httpapi.DecodeJSONBody(r, &req, false)
 	if e != nil {
@@ -70,7 +71,7 @@ func (s *Service) handleAdminApproveRegistration(w http.ResponseWriter, r *http.
 	}
 	regID := r.PathValue("registration_id")
 	s.RunIdempotent(w, r, ac, body, true, func() (int, any, string, *httpapi.Error) {
-		status, resp, opID, ae := s.ApproveRegistration(r.Context(), r, ac, regID, req.Note)
+		status, resp, opID, ae := s.ApproveRegistration(r.Context(), r, ac, regID, req.Note, req.GroupIDs)
 		return status, resp, opID, ae
 	})
 }
@@ -78,9 +79,10 @@ func (s *Service) handleAdminApproveRegistration(w http.ResponseWriter, r *http.
 // approveRegistration одобряет заявку и запускает bootstrap AWG Direct.
 // Используется веб-админкой (после step-up) и bot API (после allowlist-
 // проверки Telegram ID); audit и решение фиксируют переданного администратора.
-func (s *Service) ApproveRegistration(ctx context.Context, r *http.Request, ac *shared.AuthContext, regID, note string) (int, map[string]any, string, *httpapi.Error) {
+func (s *Service) ApproveRegistration(ctx context.Context, r *http.Request, ac *shared.AuthContext, regID, note string, groupIDs []string) (int, map[string]any, string, *httpapi.Error) {
 	now := s.Now()
 	var opID string
+	var appliedGroups []string
 	err := s.DB().WithTx(ctx, func(tx store.Store) error {
 		reg, err := tx.GetRegistration(ctx, regID)
 		if err != nil {
@@ -109,6 +111,17 @@ func (s *Service) ApproveRegistration(ctx context.Context, r *http.Request, ac *
 		if err := tx.UpdateUser(ctx, user, oldRev); err != nil {
 			return err
 		}
+		ids, ae := s.validateGroupIDs(ctx, tx, groupIDs)
+		if ae != nil {
+			return ae
+		}
+		if len(ids) == 0 {
+			return httpapi.ErrF(http.StatusBadRequest, "GROUP_REQUIRED", "Select at least one access group")
+		}
+		if err := tx.AddUserAccessGroups(ctx, user.ID, ids, now); err != nil {
+			return err
+		}
+		appliedGroups = ids
 		// Bootstrap AWG Direct: при отсутствии узла заявка всё равно одобрена,
 		// bootstrap.status=awaiting_node без частичных записей.
 		node, ae := s.selectBootstrapNode(ctx, tx, user, "awg")
@@ -146,7 +159,7 @@ func (s *Service) ApproveRegistration(ctx context.Context, r *http.Request, ac *
 		outOp = opID
 	}
 	s.Audit(ctx, r, ac, "registration.approve", "registration", regID, opID, "success", shared.AuditMeta{
-		"user_id": reg.UserID, "bootstrap_status": boot["status"], "reason": boot["reason"],
+		"user_id": reg.UserID, "bootstrap_status": boot["status"], "reason": boot["reason"], "group_ids": appliedGroups,
 	})
 	return http.StatusAccepted, map[string]any{
 		"registration": shared.RegistrationJSON(reg),
@@ -335,14 +348,17 @@ func (s *Service) selectBootstrapNode(ctx context.Context, tx store.Store, user 
 		return nil, httpapi.ErrF(500, "INTERNAL_ERROR", "Internal error")
 	}
 	nodes = shared.ApplyEffectiveNodeList(ctx, tx, nodes)
-	allowAdmin := user.Role == "admin"
+	accessible, err := shared.LoadAccessibleNodeIDs(ctx, tx, user)
+	if err != nil {
+		return nil, httpapi.ErrF(500, "INTERNAL_ERROR", "Internal error")
+	}
 	type cand struct {
 		nw  store.NodeWithCapabilities
 		cap store.NodeCapability
 	}
 	var configured, healthy []cand
 	for _, nw := range nodes {
-		if !nw.Node.Enabled || (nw.Node.AdminOnly && !allowAdmin) {
+		if !nw.Node.Enabled || !shared.NodeVisibleToUser(user, &nw.Node, accessible) {
 			continue
 		}
 		for _, c := range nw.Capabilities {

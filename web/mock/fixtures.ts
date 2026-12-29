@@ -190,8 +190,20 @@ export interface MockNodeBilling {
   monthly_cost_lmt?: number;
 }
 
+export interface MockAccessGroup {
+  group_id: string;
+  name: string;
+  description: string;
+  revision: number;
+  node_ids: string[];
+  user_ids: string[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface MockState {
   users: MockUser[];
+  accessGroups?: MockAccessGroup[];
   billing?: MockBillingState;
   /** Накопленный трафик текущего периода по profile_id (байты). */
   usage?: Record<string, number>;
@@ -734,8 +746,19 @@ export function createInitialState(nowIso: string): MockState {
     ]),
   ) as Record<Protocol, MockCascadeState>;
 
+  const accessGroups: MockAccessGroup[] = [{
+    group_id: '0192f0a0-7b3c-7d4e-8f60-000000000401',
+    name: 'Базовый доступ',
+    description: 'Серверы по умолчанию до появления групп.',
+    revision: 1,
+    node_ids: nodes.filter((n) => !n.admin_only).map((n) => n.node_id),
+    user_ids: users.filter((u) => u.role === 'user').map((u) => u.user_id),
+    created_at: nowIso,
+    updated_at: nowIso,
+  }];
   return {
     users,
+    accessGroups,
     registrations,
     profiles,
     operations,

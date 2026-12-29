@@ -46,6 +46,7 @@ func storeRoles() []roleDef {
 		{"UsageStore", interfaceType[store.UsageStore]()},
 		{"SettingsStore", interfaceType[store.SettingsStore]()},
 		{"MCPStore", interfaceType[store.MCPStore]()},
+		{"AccessGroupStore", interfaceType[store.AccessGroupStore]()},
 	}
 }
 

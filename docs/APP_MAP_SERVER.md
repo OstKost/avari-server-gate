@@ -2,7 +2,7 @@
 
 [Документация](README.md) · [OKF](okf/index.md) · [Протоколы](PROTOCOLS.md) · [API](API.md) · [Эксплуатация](OPERATIONS.md)
 
-Снимок: **2026-12-29**, версия **3.6.2**. Перед изменением серверного кода прочитай эту карту. После задачи обнови затронутые модули, API-спецификации, матрицу протоколов, OKF-концепты и журнал знаний.
+Снимок: **2026-12-29**, версия **3.7.0**. Перед изменением серверного кода прочитай эту карту. После задачи обнови затронутые модули, API-спецификации, матрицу протоколов, OKF-концепты и журнал знаний.
 
 ## Область
 
@@ -69,7 +69,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `control-plane/internal/protocolcatalog/` | Сгенерированные константы протоколов/маршрутов/capabilities/квот CP из `api/protocols.yaml` |
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
 | `control-plane/internal/store/` | Доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.); композитный `Store` для совместимости и `WithTx`; SQLite WAL в `store/sqlite` |
-| `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0017_node_probe_tcp_ports.sql`; 0015/0016/0017 аддитивные, порядок обновления CP→Gate и откат — в [`OPERATIONS.md`](OPERATIONS.md) |
+| `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0018_access_groups.sql`; 0015/0016/0017/0018 аддитивные, порядок обновления CP→Gate и откат — в [`OPERATIONS.md`](OPERATIONS.md) |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов; enum'ы и описание инструментов берутся из `mcp/internal/protocolcatalog/`, а манифесты v1/v2 (legacy v1 без новых tools) синхронизируются генератором |
 | `web/src/generated/protocols.ts` | Сгенерированные наборы протоколов, маршрутов, меток, форматов, content-type и `CASCADE_ROUTE` из `api/protocols.yaml`; Web-тест проверяет инварианты без hardcoded списка каталога |
 | `web/mock/` | Mock Control Plane (`engine.ts`, `fixtures.ts`, `mockFetch.ts`), Vite-плагин dev/preview и standalone Node-сервер; вне `web/src` и production-графа, использует `supportsRoute` и метаданные форматов каталога |
@@ -122,7 +122,7 @@ make check-okf        # валидация OKF-бандла docs/okf
 python3 scripts/check_docs.py
 ```
 
-`make release-build TAG=v3.6.2 REPO=<owner>/<repo>` собирает Gate, CP, MCP, bot, probe-sensor и web в `dist/` и пишет version-манифест `dist/latest-avari-server-gate.json` локально, без GitHub API и публикации. Версия и тег проверяются по корневому `VERSION` до любой записи в обоих режимах `scripts/release.py`. В CI релиз запускается только тегом `v*` из `.github/workflows/release.yml`, который до `make` требует точного `v$(cat VERSION)` и не переопределяет `VERSION` из тега, затем выполняет полный `make check`.
+`make release-build TAG=v3.7.0 REPO=<owner>/<repo>` собирает Gate, CP, MCP, bot, probe-sensor и web в `dist/` и пишет version-манифест `dist/latest-avari-server-gate.json` локально, без GitHub API и публикации. Версия и тег проверяются по корневому `VERSION` до любой записи в обоих режимах `scripts/release.py`. В CI релиз запускается только тегом `v*` из `.github/workflows/release.yml`, который до `make` требует точного `v$(cat VERSION)` и не переопределяет `VERSION` из тега, затем выполняет полный `make check`.
 
 Для локальной генерации на свежем checkout сначала выполни `cd web && npm ci` (нужен `openapi-typescript`); `make check` ставит web-зависимости сам.
 

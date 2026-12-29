@@ -328,3 +328,45 @@ func StartFakeGate(t *testing.T) (*fakegate.Server, *httptest.Server) {
 	t.Cleanup(srv.Close)
 	return fake, srv
 }
+
+// GrantAllNodes creates or updates the shared "test-all" access group with all
+// ordinary nodes and adds the user to it. Tests that exercise unrelated flows
+// use it to preserve the pre-group default access.
+func GrantAllNodes(t testing.TB, st store.Store, userID string) {
+	t.Helper()
+	ctx := context.Background()
+	nodes, err := st.ListNodesWithCapabilities(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeIDs := make([]string, 0, len(nodes))
+	for i := range nodes {
+		if !nodes[i].Node.AdminOnly {
+			nodeIDs = append(nodeIDs, nodes[i].Node.ID)
+		}
+	}
+	groups, err := st.ListAccessGroups(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group *store.AccessGroup
+	for i := range groups {
+		if groups[i].Name == "test-all" {
+			group = &groups[i]
+			break
+		}
+	}
+	now := time.Now().UTC()
+	if group == nil {
+		group = &store.AccessGroup{ID: "grp-test-all", Name: "test-all", Revision: 1, CreatedAt: now, UpdatedAt: now}
+		if err := st.CreateAccessGroup(ctx, group); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.ReplaceAccessGroupNodes(ctx, group.ID, nodeIDs, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddUserAccessGroups(ctx, userID, []string{group.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+}

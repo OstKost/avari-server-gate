@@ -244,7 +244,20 @@ func (s *DB) ListAvailabilityNotificationRecipients(ctx context.Context) ([]stor
 		r.TelegramUserID = tgID.String
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].Role == "admin" {
+			continue
+		}
+		ids, err := s.ListUserAccessNodeIDs(ctx, out[i].UserID)
+		if err != nil {
+			return nil, err
+		}
+		out[i].AccessNodeIDs = ids
+	}
+	return out, nil
 }
 
 func (s *DB) GetAvailabilityNotificationsEnabled(ctx context.Context, userID string) (bool, error) {

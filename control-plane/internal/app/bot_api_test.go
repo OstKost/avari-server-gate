@@ -108,7 +108,7 @@ func TestBotAdminApproveRegistration(t *testing.T) {
 	e.addNode("alpha", "Alpha", "NL", false, "healthy", capDirect("awg", 10))
 	userID, regID := e.register("bot_approve", "EXAMPLE_ONLY_Password_123")
 
-	rec := e.request("POST", "/v1/bot/admin/registrations/"+regID+"/approve", map[string]any{"note": "ok from bot"}, "", botAdminHeaders(key, testBotAdminID))
+	rec := e.request("POST", "/v1/bot/admin/registrations/"+regID+"/approve", map[string]any{"note": "ok from bot", "group_ids": []string{e.testGroupID()}}, "", botAdminHeaders(key, testBotAdminID))
 	if rec.Code != 202 {
 		t.Fatalf("approve: %d %s", rec.Code, rec.Body.String())
 	}

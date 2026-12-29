@@ -1042,6 +1042,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список групп доступа к серверам */
+        get: operations["adminListAccessGroups"];
+        put?: never;
+        /**
+         * Создать группу доступа
+         * @description Требует step-up и `confirm: true`. Группа не даёт административных прав.
+         */
+        post: operations["adminCreateAccessGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        /** Группа доступа */
+        get: operations["adminGetAccessGroup"];
+        put?: never;
+        post?: never;
+        /**
+         * Удалить группу доступа
+         * @description Требует step-up, `confirm: true` и `expected_revision`. Существующие профили не отзываются.
+         */
+        delete: operations["adminDeleteAccessGroup"];
+        options?: never;
+        head?: never;
+        /**
+         * Изменить группу, её серверы или участников
+         * @description Требует step-up, `confirm: true` и `expected_revision`.
+         */
+        patch: operations["adminUpdateAccessGroup"];
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Назначить пользователю группы доступа
+         * @description Требует step-up и `confirm: true`. Заменяет набор групп; пустой список оставляет пользователя без новых серверов.
+         */
+        put: operations["adminSetUserAccessGroups"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users": {
         parameters: {
             query?: never;
@@ -1772,7 +1840,7 @@ export interface components {
          * @description Машиночитаемый код ошибки.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "MCP_TOKEN_NOT_FOUND" | "MCP_ACTION_NOT_FOUND" | "MCP_ACTION_EXPIRED" | "MCP_ACTION_CONFLICT" | "MCP_PENDING_LIMIT" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "TELEGRAM_DELIVERY_FAILED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "PAYMENT_NOTICE_PENDING" | "NOTICE_NOT_FOUND" | "NOTICE_ALREADY_RESOLVED" | "INVALID_FORMULA" | "INTERNAL_ERROR";
+        ErrorCode: "VALIDATION_ERROR" | "UNAUTHENTICATED" | "INVALID_CREDENTIALS" | "INVALID_INIT_DATA" | "INVALID_CODE" | "SESSION_EXPIRED" | "REFRESH_REUSE_DETECTED" | "STEP_UP_REQUIRED" | "APPROVAL_REQUIRED" | "ADMIN_ONLY" | "GROUP_REQUIRED" | "GROUP_NOT_FOUND" | "GROUP_NAME_TAKEN" | "ADMIN_ONLY_NODE" | "ADMIN_GROUP_NOT_NEEDED" | "NODE_ACCESS_DENIED" | "MCP_TOKEN_NOT_FOUND" | "MCP_ACTION_NOT_FOUND" | "MCP_ACTION_EXPIRED" | "MCP_ACTION_CONFLICT" | "MCP_PENDING_LIMIT" | "BOT_ADMIN_FORBIDDEN" | "BOT_API_DISABLED" | "FORBIDDEN" | "TELEGRAM_NOT_LINKED" | "TELEGRAM_ALREADY_LINKED" | "TELEGRAM_DELIVERY_FAILED" | "USERNAME_TAKEN" | "RATE_LIMITED" | "NOT_FOUND" | "REGISTRATION_NOT_FOUND" | "PROFILE_NOT_FOUND" | "OPERATION_NOT_FOUND" | "NODE_NOT_FOUND" | "USER_NOT_FOUND" | "PASSKEY_NOT_FOUND" | "PROFILE_QUOTA_EXCEEDED" | "NODE_CAPACITY_EXCEEDED" | "NO_ELIGIBLE_NODE" | "CASCADE_UNAVAILABLE" | "SECRET_UNAVAILABLE" | "NODE_UNAVAILABLE" | "OPERATION_PENDING" | "CREDENTIAL_CONFLICT" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "REGISTRATION_ALREADY_DECIDED" | "REGISTRATION_NOT_APPROVED" | "PAYMENT_NOTICE_PENDING" | "NOTICE_NOT_FOUND" | "NOTICE_ALREADY_RESOLVED" | "INVALID_FORMULA" | "INTERNAL_ERROR";
         ErrorResponse: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -2006,6 +2074,56 @@ export interface components {
             quota_override?: components["schemas"]["QuotaOverride"];
             /** @example 500 */
             balance_lmt?: number;
+            /** @description Группы доступа пользователя (для обычных пользователей). */
+            group_ids?: string[];
+        };
+        AccessGroup: {
+            group_id: string;
+            name: string;
+            description: string;
+            revision: number;
+            node_ids: string[];
+            user_ids: string[];
+            node_count: number;
+            member_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AccessGroupListResponse: {
+            items: components["schemas"]["AccessGroup"][];
+        };
+        AccessGroupCreateRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+            name: string;
+            description?: string;
+            node_ids?: string[];
+            user_ids?: string[];
+        };
+        AccessGroupUpdateRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+            expected_revision: number;
+            name?: string;
+            description?: string;
+            node_ids?: string[];
+            user_ids?: string[];
+        };
+        AccessGroupDeleteRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+            expected_revision: number;
+        };
+        SetUserAccessGroupsRequest: {
+            /** @enum {boolean} */
+            confirm: true;
+            group_ids: string[];
+        };
+        SetUserAccessGroupsResponse: {
+            user_id: string;
+            groups: components["schemas"]["AccessGroup"][];
         };
         TelegramBinding: {
             /** @example false */
@@ -2364,6 +2482,8 @@ export interface components {
              */
             confirm: true;
             note?: string;
+            /** @description Группы доступа, в которые добавляется пользователь при одобрении. */
+            group_ids: string[];
         };
         RejectRegistrationRequest: {
             /** @enum {boolean} */
@@ -5154,6 +5274,219 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    adminListAccessGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Группы с назначенными серверами и участниками */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroupListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminCreateAccessGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
+                 *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
+                 * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessGroupCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Группа создана */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminGetAccessGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Группа */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroup"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminDeleteAccessGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
+                 *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
+                 * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessGroupDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Группа удалена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminUpdateAccessGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
+                 *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
+                 * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessGroupUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Группа обновлена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminSetUserAccessGroups: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Ключ идемпотентности мутации (UUIDv7-строка или opaque токен).
+                 *     Повтор с тем же ключом и тем же телом возвращает исходный результат;
+                 *     другое тело — `409 IDEMPOTENCY_CONFLICT`. Обязателен для создания/ротации/отзыва
+                 *     профилей и админских approve/reject/bootstrap/reset-code/revoke-sessions/
+                 *     update user/node/capabilities/switch. Публичные auth-эндпоинты,
+                 *     `POST /v1/auth/step-up`, passkey login/register options/verify,
+                 *     `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{profile_id}/secret`
+                 *     исключены; `DELETE /v1/me/telegram` принимает ключ опционально.
+                 *     `POST /v1/admin/users/{user_id}/reset-code` валидирует ключ, но не кэширует и не
+                 *     реплеит ответ с plaintext-кодом.
+                 * @example 0192f0a0-7b3c-7d4e-8f60-123456789abc
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab4 */
+                user_id: components["parameters"]["UserIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUserAccessGroupsRequest"];
+            };
+        };
+        responses: {
+            /** @description Группы пользователя обновлены */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetUserAccessGroupsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
         };
     };
     adminListUsers: {

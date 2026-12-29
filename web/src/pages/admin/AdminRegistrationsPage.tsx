@@ -7,7 +7,7 @@ import { useAdminAction } from '../../hooks/useAdminAction';
 import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { formatDateTime } from '../../lib/format';
 import { useRouter } from '../../lib/router';
-import type { BootstrapProvisioning, RegistrationRequest } from '../../api/types';
+import type { AccessGroup, BootstrapProvisioning, RegistrationRequest } from '../../api/types';
 
 const BOOTSTRAP_LABELS: Record<string, string> = {
   not_started: 'не запускался',
@@ -61,6 +61,8 @@ export function AdminRegistrationsPage() {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [approveTarget, setApproveTarget] = useState<RegistrationRequest | null>(null);
   const [approveNote, setApproveNote] = useState('');
+  const [groups, setGroups] = useState<AccessGroup[]>([]);
+  const [approveGroupIds, setApproveGroupIds] = useState<string[]>([]);
   const [rejectTarget, setRejectTarget] = useState<RegistrationRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState(false);
@@ -82,6 +84,8 @@ export function AdminRegistrationsPage() {
         cursor = next;
       }
       setAll(collected);
+      const groupRes = await api.adminListGroups();
+      setGroups(groupRes.items);
     } catch (err) {
       setLoadError(err);
     } finally {
@@ -141,12 +145,15 @@ export function AdminRegistrationsPage() {
     if (!approveTarget) return;
     const target = approveTarget;
     const note = approveNote.trim();
+    if (approveGroupIds.length === 0) return;
     setApproveTarget(null);
     setApproveNote('');
+    setApproveGroupIds([]);
     setResultNotice(null);
     void action.run(async () => {
       const res = await api.adminApproveRegistration(target.registration_id, {
         confirm: true,
+        group_ids: approveGroupIds,
         ...(note ? { note } : {}),
       });
       setBootstrapById((prev) => ({ ...prev, [target.registration_id]: res.bootstrap }));
@@ -344,6 +351,7 @@ export function AdminRegistrationsPage() {
                             disabled={action.busy}
                             onClick={() => {
                               setApproveNote('');
+                              setApproveGroupIds([]);
                               setApproveTarget(reg);
                             }}
                           >
@@ -482,14 +490,35 @@ export function AdminRegistrationsPage() {
           title={`Одобрить заявку ${approveTarget.login}?`}
           confirmLabel="Одобрить"
           busy={action.busy}
-          onClose={() => setApproveTarget(null)}
+          confirmDisabled={approveGroupIds.length === 0}
+          onClose={() => { setApproveTarget(null); setApproveGroupIds([]); }}
           onConfirm={handleApprove}
         >
           <p>
-            Пользователь будет активирован, CP запустит создание bootstrap AWG Direct профиля на здоровом direct-узле
-            (Mithlond исключён для обычного пользователя). Если узла нет — заявка будет одобрена, bootstrap перейдёт в
-            awaiting_node без частичных записей.
+            Пользователь будет активирован и добавлен в выбранные группы. CP сразу запустит bootstrap AWG Direct,
+            если в группах есть доступный сервер; иначе заявка останется одобренной и будет ждать сервер.
           </p>
+          <div className="field">
+            <span className="field__label">Группы доступа</span>
+            {groups.length === 0 ? (
+              <NoticeBox tone="warning">
+                Групп ещё нет. Создайте группу и назначьте ей серверы в разделе <a href="/admin/groups">«Группы»</a>, затем одобрите заявку.
+              </NoticeBox>
+            ) : (
+              <div className="ad-check-list">
+                {groups.map((g) => (
+                  <label className="ad-check-row" key={g.group_id}>
+                    <input
+                      type="checkbox"
+                      checked={approveGroupIds.includes(g.group_id)}
+                      onChange={() => setApproveGroupIds((prev) => prev.includes(g.group_id) ? prev.filter((id) => id !== g.group_id) : [...prev, g.group_id])}
+                    />
+                    <span><strong>{g.name}</strong> <span className="small muted">{g.node_count} серверов · {g.member_count} участников</span></span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="field">
             <label className="field__label" htmlFor="approve-note">
               Комментарий администратора (необязательно)

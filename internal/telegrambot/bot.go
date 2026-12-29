@@ -28,6 +28,9 @@ type Bot struct {
 
 	stickerMu     sync.Mutex
 	stickerFileID string
+
+	approvalMu         sync.Mutex
+	approvalSelections map[string]*approvalSelection
 }
 
 // New validates the configuration and token and returns a bot. The logger is

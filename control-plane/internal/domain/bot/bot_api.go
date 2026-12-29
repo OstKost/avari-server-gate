@@ -163,7 +163,8 @@ func (s *Service) handleBotAdminApproveRegistration(w http.ResponseWriter, r *ht
 		return
 	}
 	var req struct {
-		Note string `json:"note"`
+		Note     string   `json:"note"`
+		GroupIDs []string `json:"group_ids"`
 	}
 	if _, e := httpapi.DecodeJSONBody(r, &req, true); e != nil {
 		httpapi.WriteError(w, r, e)
@@ -174,7 +175,7 @@ func (s *Service) handleBotAdminApproveRegistration(w http.ResponseWriter, r *ht
 		return
 	}
 	regID := r.PathValue("registration_id")
-	status, resp, _, ae := s.Admin.ApproveRegistration(r.Context(), r, caller.Actor, regID, req.Note)
+	status, resp, _, ae := s.Admin.ApproveRegistration(r.Context(), r, caller.Actor, regID, req.Note, req.GroupIDs)
 	if ae != nil {
 		httpapi.WriteError(w, r, ae)
 		return
@@ -208,4 +209,24 @@ func (s *Service) handleBotAdminRejectRegistration(w http.ResponseWriter, r *htt
 	}
 	httpapi.SetNoStore(w)
 	httpapi.WriteJSON(w, status, map[string]any{"registration": resp})
+}
+
+func (s *Service) handleBotAdminListGroups(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireBotAdmin(w, r); !ok {
+		return
+	}
+	groups, err := s.DB().ListAccessGroups(r.Context())
+	if err != nil {
+		httpapi.WriteError(w, r, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	items := make([]map[string]any, 0, len(groups))
+	for i := range groups {
+		items = append(items, map[string]any{
+			"group_id": groups[i].ID, "name": groups[i].Name,
+			"node_count": len(groups[i].NodeIDs), "member_count": len(groups[i].UserIDs),
+		})
+	}
+	httpapi.SetNoStore(w)
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }

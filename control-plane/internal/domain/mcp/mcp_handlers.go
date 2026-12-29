@@ -409,6 +409,12 @@ func (s *Service) handleAgentAvailability(w http.ResponseWriter, r *http.Request
 		return
 	}
 	nodes = s.EffectiveNodeList(ctx, nodes)
+	accessible, err := shared.LoadAccessibleNodeIDs(ctx, s.DB(), ag.User)
+	if err != nil {
+		httpapi.WriteError(w, r, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+		return
+	}
+	nodes = shared.FilterNodesForUser(ag.User, nodes, accessible)
 	allowAdminOnly := ag.User.Role == "admin"
 	protocols := []map[string]any{}
 	for _, proto := range protocolcatalog.CredentialProtocolIDs() {
@@ -501,6 +507,15 @@ func (s *Service) handleAgentCreateProfileAction(w http.ResponseWriter, r *http.
 		}
 		if node.AdminOnly && ag.User.Role != "admin" {
 			httpapi.WriteError(w, r, httpapi.ErrF(http.StatusForbidden, "ADMIN_ONLY", "Node is available to administrators only"))
+			return
+		}
+		accessible, ae := shared.LoadAccessibleNodeIDs(ctx, s.DB(), ag.User)
+		if ae != nil {
+			httpapi.WriteError(w, r, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
+			return
+		}
+		if !shared.NodeVisibleToUser(ag.User, node, accessible) {
+			httpapi.WriteError(w, r, httpapi.ErrF(http.StatusForbidden, "NODE_ACCESS_DENIED", "Node is not available to this user"))
 			return
 		}
 	}

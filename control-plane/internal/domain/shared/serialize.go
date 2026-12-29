@@ -144,6 +144,18 @@ func (s *Serializer) AdminUserJSON(ctx context.Context, u *store.User) map[strin
 	} else {
 		m["balance_lmt"] = 0
 	}
+	groupIDs := []string{}
+	if groups, err := s.Deps.DB().ListAccessGroups(ctx); err == nil {
+		for i := range groups {
+			for _, id := range groups[i].UserIDs {
+				if id == u.ID {
+					groupIDs = append(groupIDs, groups[i].ID)
+					break
+				}
+			}
+		}
+	}
+	m["group_ids"] = groupIDs
 	return m
 }
 

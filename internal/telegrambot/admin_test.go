@@ -86,6 +86,10 @@ func (f *fakeControlPlane) handler(w http.ResponseWriter, r *http.Request) {
 			"pending_registrations": pending,
 			"nodes":                 map[string]any{"healthy": 3, "unhealthy": 1, "unknown": 0, "total": 4},
 		})
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/admin/groups":
+		writeJSON(http.StatusOK, map[string]any{"items": []map[string]any{
+			{"group_id": "grp-test-1", "name": "Базовый доступ", "node_count": 2, "member_count": 0},
+		}})
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/bot/admin/registrations":
 		f.mu.Lock()
 		items := append([]cpRegistration(nil), f.pending...)
@@ -171,6 +175,48 @@ func lastSentText(t *testing.T, fake *fakeTelegram) string {
 	return text
 }
 
+func lastCallbackData(t *testing.T, fake *fakeTelegram) string {
+	t.Helper()
+	sent := callsByMethod(fake.snapshot(), "sendMessage")
+	if len(sent) == 0 {
+		t.Fatal("no sendMessage calls")
+	}
+	markup, ok := sent[len(sent)-1].Fields["reply_markup"].(map[string]any)
+	if !ok {
+		t.Fatalf("no reply_markup in last message: %#v", sent[len(sent)-1].Fields)
+	}
+	rows, ok := markup["inline_keyboard"].([]any)
+	if !ok || len(rows) == 0 {
+		t.Fatalf("no inline keyboard: %#v", markup)
+	}
+	first := ""
+	for _, rawRow := range rows {
+		for _, rawBtn := range rawRow.([]any) {
+			data, _ := rawBtn.(map[string]any)["callback_data"].(string)
+			if data == "" {
+				continue
+			}
+			if strings.HasPrefix(data, "reg:go:") {
+				return data
+			}
+			if first == "" {
+				first = data
+			}
+		}
+	}
+	if first == "" {
+		t.Fatal("no callback_data button")
+	}
+	return first
+}
+
+func sendAdminCallback(bot *Bot, adminID int64, data string) {
+	msg := &message{MessageID: 900}
+	msg.Chat.ID = adminID
+	msg.Chat.Type = "private"
+	bot.handleCallbackQuery(context.Background(), &callbackQuery{ID: "cb-test", From: &telegramUser{ID: adminID}, Message: msg, Data: data})
+}
+
 func TestAdminCommandsEndToEndWithFakeControlPlane(t *testing.T) {
 	cfg, fakeTG, fakeCP := adminTestConfig(t)
 	bot := newTestBot(t, cfg, nil)
@@ -249,13 +295,22 @@ func TestAdminCommandsEndToEndWithFakeControlPlane(t *testing.T) {
 		}
 	}
 
-	// Approve by unique prefix with a note.
+	// Approve by unique prefix with a note: first a group picker, then confirm.
 	bot.handleUpdate(context.Background(), messageUpdate(7, adminID, "private", "/approve abcd1111 комментарий из бота", now))
 	text = lastSentText(t, fakeTG)
-	for _, want := range []string{"Заявка одобрена", "alice", "Bootstrap: создаётся"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("approve reply missing %q: %q", want, text)
-		}
+	if !strings.Contains(text, "Выберите одну или несколько групп") {
+		t.Fatalf("approval group picker missing: %q", text)
+	}
+	goData := lastCallbackData(t, fakeTG)
+	if !strings.HasPrefix(goData, "reg:go:") {
+		t.Fatalf("unexpected approval confirm callback: %q", goData)
+	}
+	token := strings.TrimPrefix(goData, "reg:go:")
+	sendAdminCallback(bot, adminID, "reg:opt:"+token+":0")
+	sendAdminCallback(bot, adminID, goData)
+	edited := callsByMethod(fakeTG.snapshot(), "editMessageText")
+	if len(edited) == 0 || !strings.Contains(edited[len(edited)-1].Fields["text"].(string), "одобрена") {
+		t.Fatalf("approve result edit = %#v", edited)
 	}
 	cpCalls := fakeCP.snapshot()
 	var approveCall *cpTestRequest
@@ -267,6 +322,9 @@ func TestAdminCommandsEndToEndWithFakeControlPlane(t *testing.T) {
 	if approveCall == nil || approveCall.Path != "/v1/bot/admin/registrations/abcd1111-0000-7000-8000-000000000001/approve" ||
 		approveCall.TelegramUserID != "132058094" || approveCall.Body["note"] != "комментарий из бота" {
 		t.Fatalf("approve CP call = %#v", approveCall)
+	}
+	if ids, ok := approveCall.Body["group_ids"].([]any); !ok || len(ids) != 1 || ids[0] != "grp-test-1" {
+		t.Fatalf("approve group_ids = %#v", approveCall.Body["group_ids"])
 	}
 
 	// Reject by unique prefix with a reason.
@@ -313,10 +371,13 @@ func TestAdminCommandControlPlaneErrors(t *testing.T) {
 	if text := lastSentText(t, fakeTG); !strings.Contains(text, "не разрешён") {
 		t.Fatalf("forbidden CP reply = %q", text)
 	}
+	fakeCP.mu.Lock()
+	fakeCP.forceForbidden = false
+	fakeCP.mu.Unlock()
 
-	// Unknown full UUID returns a safe not-found message.
+	// Unknown full UUID opens the picker; CP rejects only on confirmation.
 	bot.handleUpdate(context.Background(), messageUpdate(2, adminID, "private", "/approve 00000000-0000-7000-8000-000000000000", now))
-	if text := lastSentText(t, fakeTG); !strings.Contains(text, "Не удалось одобрить заявку") {
+	if text := lastSentText(t, fakeTG); !strings.Contains(text, "Выберите одну или несколько групп") {
 		t.Fatalf("not found reply = %q", text)
 	}
 

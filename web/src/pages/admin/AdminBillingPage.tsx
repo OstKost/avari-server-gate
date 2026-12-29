@@ -417,7 +417,7 @@ export function AdminBillingPage() {
                   <div key={n.node_id} className="row row--between row--wrap" style={{ gap: 10 }}>
                     <div>
                       <strong>{n.display_name}</strong> <span className="muted">({n.slug})</span>{' '}
-                      {draft.exclusive && <Badge tone="info">эксклюзивный · бесплатный</Badge>}
+                      {draft.exclusive && <Badge tone="info">вне общего пула расходов</Badge>}
                     </div>
                     <div className="row row--wrap" style={{ gap: 8, alignItems: 'center' }}>
                       <label className="inline-field">
@@ -438,7 +438,7 @@ export function AdminBillingPage() {
                           checked={draft.exclusive}
                           onChange={(e) => setNodeDraft((prev) => ({ ...prev, [n.node_id]: { ...draft, exclusive: e.target.checked } }))}
                         />
-                        <span>Эксклюзивный</span>
+                        <span>Не включать в общий пул</span>
                       </label>
                       <Btn size="sm" variant="secondary" icon="check" busy={action.busy} disabled={!revNode} onClick={() => saveNode(n.node_id)}>
                         Сохранить

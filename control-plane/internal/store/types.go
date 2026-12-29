@@ -445,6 +445,7 @@ type AvailabilityRecipient struct {
 	Role           string
 	BillingRole    string
 	TelegramUserID string
+	AccessNodeIDs  []string
 }
 
 type ProfileFilter struct {

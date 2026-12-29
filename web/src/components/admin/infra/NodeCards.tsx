@@ -152,7 +152,7 @@ export function NodeDetails({
         {(node.admin_only || node.billing_exclusive || (node.monthly_cost_lmt ?? 0) > 0) && (
           <div className="ad-node-status">
             {node.admin_only && <Badge tone="info">admin_only</Badge>}
-            {node.billing_exclusive && <Badge tone="gold">эксклюзив</Badge>}
+            {node.billing_exclusive && <Badge tone="gold">вне общего пула</Badge>}
             {(node.monthly_cost_lmt ?? 0) > 0 && !node.billing_exclusive && <Badge>{node.monthly_cost_lmt} Ł/мес</Badge>}
           </div>
         )}

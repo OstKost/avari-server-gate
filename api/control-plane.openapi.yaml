@@ -1898,6 +1898,149 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/admin/groups:
+    get:
+      tags: [AdminGroups]
+      summary: Список групп доступа к серверам
+      operationId: adminListAccessGroups
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Группы с назначенными серверами и участниками
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessGroupListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [AdminGroups]
+      summary: Создать группу доступа
+      description: 'Требует step-up и `confirm: true`. Группа не даёт административных прав.'
+      operationId: adminCreateAccessGroup
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessGroupCreateRequest'
+      responses:
+        '201':
+          description: Группа создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/admin/groups/{group_id}:
+    parameters:
+      - name: group_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [AdminGroups]
+      summary: Группа доступа
+      operationId: adminGetAccessGroup
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Группа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessGroup'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [AdminGroups]
+      summary: Изменить группу, её серверы или участников
+      description: 'Требует step-up, `confirm: true` и `expected_revision`.'
+      operationId: adminUpdateAccessGroup
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessGroupUpdateRequest'
+      responses:
+        '200':
+          description: Группа обновлена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [AdminGroups]
+      summary: Удалить группу доступа
+      description: 'Требует step-up, `confirm: true` и `expected_revision`. Существующие профили не отзываются.'
+      operationId: adminDeleteAccessGroup
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessGroupDeleteRequest'
+      responses:
+        '200':
+          description: Группа удалена
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/admin/users/{user_id}/groups:
+    put:
+      tags: [AdminGroups]
+      summary: Назначить пользователю группы доступа
+      description: 'Требует step-up и `confirm: true`. Заменяет набор групп; пустой список оставляет пользователя без новых серверов.'
+      operationId: adminSetUserAccessGroups
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetUserAccessGroupsRequest'
+      responses:
+        '200':
+          description: Группы пользователя обновлены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetUserAccessGroupsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /v1/admin/users:
     get:
       tags: [AdminUsers]
@@ -3434,6 +3577,12 @@ components:
         - STEP_UP_REQUIRED
         - APPROVAL_REQUIRED
         - ADMIN_ONLY
+        - GROUP_REQUIRED
+        - GROUP_NOT_FOUND
+        - GROUP_NAME_TAKEN
+        - ADMIN_ONLY_NODE
+        - ADMIN_GROUP_NOT_NEEDED
+        - NODE_ACCESS_DENIED
         - MCP_TOKEN_NOT_FOUND
         - MCP_ACTION_NOT_FOUND
         - MCP_ACTION_EXPIRED
@@ -3896,6 +4045,131 @@ components:
             balance_lmt:
               type: integer
               example: 500
+            group_ids:
+              type: array
+              items:
+                type: string
+              description: Группы доступа пользователя (для обычных пользователей).
+    AccessGroup:
+      type: object
+      required: [group_id, name, description, revision, node_ids, user_ids, node_count, member_count, created_at, updated_at]
+      properties:
+        group_id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        revision:
+          type: integer
+        node_ids:
+          type: array
+          items:
+            type: string
+        user_ids:
+          type: array
+          items:
+            type: string
+        node_count:
+          type: integer
+        member_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    AccessGroupListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessGroup'
+    AccessGroupCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, name]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description:
+          type: string
+          maxLength: 500
+        node_ids:
+          type: array
+          items:
+            type: string
+        user_ids:
+          type: array
+          items:
+            type: string
+    AccessGroupUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, expected_revision]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        expected_revision:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description:
+          type: string
+          maxLength: 500
+        node_ids:
+          type: array
+          items:
+            type: string
+        user_ids:
+          type: array
+          items:
+            type: string
+    AccessGroupDeleteRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, expected_revision]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        expected_revision:
+          type: integer
+          minimum: 1
+    SetUserAccessGroupsRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, group_ids]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+        group_ids:
+          type: array
+          items:
+            type: string
+    SetUserAccessGroupsResponse:
+      type: object
+      required: [user_id, groups]
+      properties:
+        user_id:
+          type: string
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessGroup'
     TelegramBinding:
       type: object
       required: [linked]
@@ -4501,7 +4775,7 @@ components:
     ApproveRegistrationRequest:
       type: object
       additionalProperties: false
-      required: [confirm]
+      required: [confirm, group_ids]
       properties:
         confirm:
           type: boolean
@@ -4510,6 +4784,13 @@ components:
         note:
           type: string
           maxLength: 500
+        group_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+          description: Группы доступа, в которые добавляется пользователь при одобрении.
     RejectRegistrationRequest:
       type: object
       additionalProperties: false

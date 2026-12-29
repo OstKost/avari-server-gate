@@ -39,7 +39,7 @@ type AuthService interface {
 // AdminService is the narrow admin boundary used by bot commands.
 type AdminService interface {
 	IssuePasswordResetCode(ctx context.Context, user *store.User, now time.Time) (string, time.Time, error)
-	ApproveRegistration(ctx context.Context, r *http.Request, ac *shared.AuthContext, regID, note string) (int, map[string]any, string, *httpapi.Error)
+	ApproveRegistration(ctx context.Context, r *http.Request, ac *shared.AuthContext, regID, note string, groupIDs []string) (int, map[string]any, string, *httpapi.Error)
 	RejectRegistration(ctx context.Context, r *http.Request, ac *shared.AuthContext, regID, reason string) (int, map[string]any, string, *httpapi.Error)
 }
 
@@ -68,6 +68,7 @@ func New(runtime *shared.Runtime, authSvc AuthService, adminSvc AdminService, mc
 func (s *Service) Register(rt *httpapi.Router) {
 	rt.HandleFunc("GET /v1/bot/admin/status", s.handleBotAdminStatus)
 	rt.HandleFunc("GET /v1/bot/admin/registrations", s.handleBotAdminListRegistrations)
+	rt.HandleFunc("GET /v1/bot/admin/groups", s.handleBotAdminListGroups)
 	rt.HandleFunc("POST /v1/bot/admin/registrations/{registration_id}/approve", s.handleBotAdminApproveRegistration)
 	rt.HandleFunc("POST /v1/bot/admin/registrations/{registration_id}/reject", s.handleBotAdminRejectRegistration)
 	rt.HandleFunc("POST /v1/bot/admin/notifications/claim", s.handleBotAdminNotificationClaim)

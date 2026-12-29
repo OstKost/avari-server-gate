@@ -39,13 +39,18 @@ func availabilityUserReason(blockType string) string {
 }
 
 func availabilityRecipientCanSeeNode(node store.Node, r store.AvailabilityRecipient) bool {
-	if node.AdminOnly && r.Role != "admin" {
+	if r.Role == "admin" {
+		return true
+	}
+	if node.AdminOnly {
 		return false
 	}
-	if node.BillingExclusive && r.Role != "admin" && r.BillingRole != "exclusive" {
-		return false
+	for _, id := range r.AccessNodeIDs {
+		if id == node.ID {
+			return true
+		}
 	}
-	return true
+	return false
 }
 
 // AvailabilityAffectedCounts сопоставляет событие узла с профилями
