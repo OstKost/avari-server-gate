@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 // Standalone v1 has only a name, no operation ID or generation. Reserve
@@ -33,22 +35,5 @@ func (c *SystemAmneziaWGController) profileState(name string) (awgState, error) 
 
 func (c *SystemAmneziaWGController) saveProfileState(name, state string) error {
 	dir := filepath.Dir(c.ServerConfigPath)
-	f, err := os.CreateTemp(dir, ".gate-tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.WriteString(state); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), filepath.Join(dir, ".gate-awg-"+name)); err != nil {
-		return err
-	}
-	return syncDirectory(dir)
+	return sys.WriteFileAtomic(filepath.Join(dir, ".gate-awg-"+name), []byte(state), sys.FileDefaults{Mode: 0600}, nil)
 }

@@ -1,19 +1,19 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 const (
@@ -54,30 +54,7 @@ type SystemCascadeConfig struct {
 
 var DefaultCascadeProbeTargets = []string{"1.1.1.1:443", "8.8.8.8:443"}
 
-type cascadeCommandRunner interface {
-	Run(ctx context.Context, stdin, name string, args ...string) (string, error)
-}
-
-type execCascadeCommandRunner struct{}
-
-func (execCascadeCommandRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	out := strings.TrimSpace(stdout.String())
-	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return out, fmt.Errorf("%w: %s", err, msg)
-		}
-		return out, err
-	}
-	return out, nil
-}
+type cascadeCommandRunner = sys.Runner
 
 // SystemCascadeActuator applies the active Exit through Linux policy routing
 // and nftables maps. Its local configuration contains only public identifiers,
@@ -101,10 +78,10 @@ func NewSystemCascadeActuator() *SystemCascadeActuator {
 }
 
 func (a *SystemCascadeActuator) commandRunner() cascadeCommandRunner {
-	if a != nil && a.runner != nil {
-		return a.runner
+	if a != nil {
+		return sys.DefaultRunner(a.runner)
 	}
-	return execCascadeCommandRunner{}
+	return sys.DefaultRunner(nil)
 }
 
 func (a *SystemCascadeActuator) run(ctx context.Context, stdin, name string, args ...string) (string, error) {

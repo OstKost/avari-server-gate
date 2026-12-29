@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"sync"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 const (
@@ -58,7 +60,7 @@ func NewAWGSplitObserverWithPaths(statusPath, configPath string) *AWGSplitObserv
 		now:        time.Now,
 		configPath: DefaultCascadeActuatorConfigPath,
 		statusPath: "/var/lib/avari/ru-split-status.json",
-		runner:     execCascadeCommandRunner{},
+		runner:     sys.ExecRunner{},
 	}
 	if statusPath != "" {
 		o.statusPath = statusPath

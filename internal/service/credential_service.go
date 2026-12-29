@@ -36,13 +36,16 @@ type CredentialService struct {
 
 func NewCredentialService(store *CredentialStore, adapters *CredentialAdapters) *CredentialService {
 	if store == nil {
-		store = NewCredentialStore(DefaultCredentialPath)
+		store = NewCredentialStore("")
 	}
 	return &CredentialService{store: store, adapters: adapters, now: time.Now}
 }
 
+// NewSystemCredentialService is kept for source compatibility. It no longer
+// invents a system state path; callers must construct an explicit store in the
+// composition root (the returned service fails closed on state operations).
 func NewSystemCredentialService(nodeCfg CredentialNodeConfig, runner CredentialCommandRunner) *CredentialService {
-	return NewCredentialService(NewCredentialStore(DefaultCredentialPath), NewSystemCredentialAdapters(nodeCfg, runner))
+	return NewCredentialService(NewCredentialStore(""), NewSystemCredentialAdapters(nodeCfg, runner))
 }
 
 func (s *CredentialService) Store() *CredentialStore {

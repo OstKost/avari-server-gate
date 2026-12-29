@@ -13,7 +13,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	filelock "avari-server-gate/internal/platform/lock"
 )
+
+const awgConfigLockTimeout = 30 * time.Second
 
 var (
 	ErrInvalidAWGClient  = errors.New("invalid AmneziaWG client name")
@@ -147,6 +151,13 @@ func (c *SystemAmneziaWGController) AddClient(name string) (*AmneziaWGClient, er
 	if !validAWGClientName(name) {
 		return nil, ErrInvalidAWGClient
 	}
+	lockCtx, cancel := context.WithTimeout(context.Background(), awgConfigLockTimeout)
+	defer cancel()
+	held, err := filelock.Acquire(lockCtx, c.ServerConfigPath)
+	if err != nil {
+		return nil, fmt.Errorf("acquire AmneziaWG config lock: %w", err)
+	}
+	defer held.Release()
 	c.clientsMu.Lock()
 	defer c.clientsMu.Unlock()
 
@@ -326,6 +337,13 @@ func (c *SystemAmneziaWGController) DeleteClient(name string) error {
 	if !validAWGClientName(name) {
 		return ErrInvalidAWGClient
 	}
+	lockCtx, cancel := context.WithTimeout(context.Background(), awgConfigLockTimeout)
+	defer cancel()
+	held, err := filelock.Acquire(lockCtx, c.ServerConfigPath)
+	if err != nil {
+		return fmt.Errorf("acquire AmneziaWG config lock: %w", err)
+	}
+	defer held.Release()
 	c.clientsMu.Lock()
 	defer c.clientsMu.Unlock()
 

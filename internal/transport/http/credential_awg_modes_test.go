@@ -126,7 +126,7 @@ func TestHTTP_AWGCascadeModesCapabilityContractAndProfile(t *testing.T) {
 		service.NewCredentialStore(filepath.Join(dir, "credentials.json")),
 		service.NewSystemCredentialAdapters(cfg, runner),
 	)
-	srv.SetCredentialService(svc)
+	srv.cfg.CredentialSvc = svc
 	baseURL := old.BaseURL
 
 	status, _, body := httpCall(t, baseURL, "GET", "/capabilities", token, "")

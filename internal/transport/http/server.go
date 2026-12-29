@@ -190,12 +190,6 @@ func (s *Server) credentialService() *service.CredentialService {
 	return nil
 }
 
-func (s *Server) SetCredentialService(svc *service.CredentialService) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.cfg.CredentialSvc = svc
-}
-
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		credentialPath := isCredentialAPIPath(r.URL.Path)

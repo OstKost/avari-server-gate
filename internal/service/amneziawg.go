@@ -1,10 +1,8 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 //go:embed scripts/install_amneziawg.sh
@@ -96,6 +96,7 @@ type SystemAmneziaWGController struct {
 	installStateMu sync.Mutex
 	installRunner  func(ctx context.Context, port int, protocol string) error
 	verifyInstall  func(ctx context.Context, port int, protocol string) error
+	Runner         sys.Runner
 }
 
 func NewSystemAmneziaWGController() *SystemAmneziaWGController {
@@ -106,21 +107,16 @@ func NewSystemAmneziaWGController() *SystemAmneziaWGController {
 	}
 }
 
+func (c *SystemAmneziaWGController) runner() sys.Runner {
+	return sys.DefaultRunner(c.Runner)
+}
+
+func (c *SystemAmneziaWGController) systemd() *sys.Systemd {
+	return sys.NewSystemd(c.runner(), "")
+}
+
 func (c *SystemAmneziaWGController) runCmd(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	outStr := strings.TrimSpace(stdout.String())
-	if err != nil {
-		errStr := strings.TrimSpace(stderr.String())
-		if errStr != "" {
-			return outStr, fmt.Errorf("%w: %s", err, errStr)
-		}
-		return outStr, err
-	}
-	return outStr, nil
+	return c.runner().Run(ctx, "", name, args...)
 }
 
 func (c *SystemAmneziaWGController) IsInstalled() bool {
@@ -137,13 +133,13 @@ func (c *SystemAmneziaWGController) IsInstalled() bool {
 func (c *SystemAmneziaWGController) IsSystemdActive() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := c.runCmd(ctx, "systemctl", "is-active", "awg-quick@awg0")
-	if err == nil && strings.TrimSpace(out) == "active" {
+	active, err := c.systemd().IsActive(ctx, "awg-quick@awg0")
+	if err == nil && active {
 		return true
 	}
 	// Fallback check generic wg / awg
-	out, err = c.runCmd(ctx, "systemctl", "is-active", "awg0")
-	return err == nil && strings.TrimSpace(out) == "active"
+	active, err = c.systemd().IsActive(ctx, "awg0")
+	return err == nil && active
 }
 
 func (c *SystemAmneziaWGController) GetStatus() (*AmneziaWGStatus, error) {
@@ -189,20 +185,17 @@ func (c *SystemAmneziaWGController) GetStatus() (*AmneziaWGStatus, error) {
 func (c *SystemAmneziaWGController) Start() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "start", "awg-quick@awg0")
-	return err
+	return c.systemd().Start(ctx, "awg-quick@awg0")
 }
 
 func (c *SystemAmneziaWGController) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "stop", "awg-quick@awg0")
-	return err
+	return c.systemd().Stop(ctx, "awg-quick@awg0")
 }
 
 func (c *SystemAmneziaWGController) Restart() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "restart", "awg-quick@awg0")
-	return err
+	return c.systemd().Restart(ctx, "awg-quick@awg0")
 }

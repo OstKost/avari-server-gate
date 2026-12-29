@@ -1,20 +1,19 @@
 package domain
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
-	"time"
 
+	"avari-server-gate/internal/platform/lock"
+	"avari-server-gate/internal/platform/sys"
 	"github.com/enfein/mieru/v3/pkg/appctl"
 	pb "github.com/enfein/mieru/v3/pkg/appctl/appctlpb"
 	"github.com/enfein/mieru/v3/pkg/cipher"
@@ -47,15 +46,8 @@ func VerifyPassword(rawPassword, username, storedHash string) bool {
 	return strings.EqualFold(expected, storedHash)
 }
 
-// FileBackup holds metadata and backup file path for atomic rollback
-type FileBackup struct {
-	OriginalPath string
-	BackupPath   string
-	Mode         os.FileMode
-	Uid          int
-	Gid          int
-	Existed      bool
-}
+// FileBackup holds metadata and backup file path for atomic rollback.
+type FileBackup = sys.Backup
 
 // BackupBundle holds snapshot of both human JSON config and native .pb config
 type BackupBundle struct {
@@ -70,11 +62,12 @@ type ConfigManager struct {
 	configPath   string
 	nativePbPath string
 	backupDir    string
+	FileOps      *sys.FileOps
 }
 
 func NewConfigManager(configPath string) *ConfigManager {
 	if configPath == "" {
-		configPath = "/etc/mita/server_config.json"
+		return &ConfigManager{}
 	}
 	nativePb := filepath.Join(filepath.Dir(configPath), "server.conf.pb")
 	backupDir := filepath.Join(filepath.Dir(configPath), "backups")
@@ -216,36 +209,7 @@ func (cm *ConfigManager) LoadConfig() (*RawConfig, error) {
 }
 
 func fileSnapshot(srcPath, backupDir, prefix string) (*FileBackup, error) {
-	fi, err := os.Stat(srcPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return &FileBackup{OriginalPath: srcPath, Existed: false}, nil
-		}
-		return nil, err
-	}
-
-	data, err := os.ReadFile(srcPath)
-	if err != nil {
-		return nil, err
-	}
-
-	fb := &FileBackup{
-		OriginalPath: srcPath,
-		Mode:         fi.Mode(),
-		Existed:      true,
-	}
-	if stat, ok := fi.Sys().(*syscall.Stat_t); ok {
-		fb.Uid = int(stat.Uid)
-		fb.Gid = int(stat.Gid)
-	}
-
-	timestamp := time.Now().UTC().Format("20060102_150405.000000")
-	backupPath := filepath.Join(backupDir, fmt.Sprintf("%s.bak.%s", prefix, timestamp))
-	if err := os.WriteFile(backupPath, data, fb.Mode.Perm()); err != nil {
-		return nil, err
-	}
-	fb.BackupPath = backupPath
-	return fb, nil
+	return sys.BackupFile(srcPath, backupDir, prefix)
 }
 
 // BackupCurrentConfig creates a private dual backup (JSON and native .pb) with owner and mode
@@ -270,42 +234,34 @@ func (cm *ConfigManager) BackupCurrentConfig() (*BackupBundle, error) {
 	}, nil
 }
 
-func restoreFile(fb *FileBackup) error {
-	if fb == nil {
-		return nil
+func (cm *ConfigManager) fileOps() *sys.FileOps {
+	if cm.FileOps != nil {
+		return cm.FileOps
 	}
-	if !fb.Existed {
-		_ = os.Remove(fb.OriginalPath)
-		return nil
-	}
-	data, err := os.ReadFile(fb.BackupPath)
-	if err != nil {
-		return err
-	}
+	return configFileOps
+}
 
-	dir := filepath.Dir(fb.OriginalPath)
-	_ = os.MkdirAll(dir, 0755)
-
-	perm := fb.Mode.Perm()
-	if perm == 0 {
-		perm = 0600
-	}
-	if err := os.WriteFile(fb.OriginalPath, data, perm); err != nil {
-		return err
-	}
-	if fb.Uid != 0 || fb.Gid != 0 {
-		_ = os.Chown(fb.OriginalPath, fb.Uid, fb.Gid)
-	}
-	return nil
+func (cm *ConfigManager) restoreFile(fb *FileBackup) error {
+	return sys.RestoreBackupWithOps(fb, cm.fileOps())
 }
 
 // RestoreBackup restores both JSON and native .pb files with their original permissions and ownership
 func (cm *ConfigManager) RestoreBackup(bundle *BackupBundle) error {
+	held, err := cm.Lock(context.Background())
+	if err != nil {
+		return fmt.Errorf("acquire config lock: %w", err)
+	}
+	defer held.Release()
+	return cm.RestoreBackupLocked(bundle)
+}
+
+// RestoreBackupLocked is RestoreBackup for callers that already hold cm.Lock.
+func (cm *ConfigManager) RestoreBackupLocked(bundle *BackupBundle) error {
 	if bundle == nil {
 		return nil
 	}
-	err1 := restoreFile(bundle.JSONBackup)
-	err2 := restoreFile(bundle.PbBackup)
+	err1 := cm.restoreFile(bundle.JSONBackup)
+	err2 := cm.restoreFile(bundle.PbBackup)
 	if err1 != nil {
 		return fmt.Errorf("restore JSON failed: %w", err1)
 	}
@@ -315,8 +271,35 @@ func (cm *ConfigManager) RestoreBackup(bundle *BackupBundle) error {
 	return nil
 }
 
+func mitaConfigMetadata() *sys.FileMetadata {
+	meta := &sys.FileMetadata{Mode: 0600}
+	if uid, gid, err := sys.LookupUserGroup("mita", ""); err == nil {
+		meta.UID = uid
+		meta.GID = gid
+		meta.HasOwner = true
+	}
+	return meta
+}
+
+// configFileOps mirrors legacy behavior: chown failures are best-effort.
+var configFileOps = &sys.FileOps{
+	Chown: func(path string, uid, gid int) error {
+		_ = os.Chown(path, uid, gid)
+		return nil
+	},
+}
+
 // WriteNativePb updates /etc/mita/server.conf.pb with serialized protobuf
 func (cm *ConfigManager) WriteNativePb(protoCfg *pb.ServerConfig) error {
+	held, err := cm.Lock(context.Background())
+	if err != nil {
+		return fmt.Errorf("acquire config lock: %w", err)
+	}
+	defer held.Release()
+	return cm.writeNativePbLocked(protoCfg)
+}
+
+func (cm *ConfigManager) writeNativePbLocked(protoCfg *pb.ServerConfig) error {
 	if protoCfg == nil {
 		return nil
 	}
@@ -324,31 +307,56 @@ func (cm *ConfigManager) WriteNativePb(protoCfg *pb.ServerConfig) error {
 	if err != nil {
 		return fmt.Errorf("proto.Marshal failed: %w", err)
 	}
-
-	dir := filepath.Dir(cm.nativePbPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("mkdir for native pb failed: %w", err)
+	if err := sys.WriteFileAtomicWithMeta(cm.nativePbPath, pbBytes, sys.FileDefaults{Mode: 0600}, mitaConfigMetadata(), cm.fileOps()); err != nil {
+		return fmt.Errorf("write native pb failed: %w", err)
 	}
+	return nil
+}
 
-	tempFile := filepath.Join(dir, fmt.Sprintf(".server.conf.pb.tmp.%d", time.Now().UnixNano()))
-	if err := os.WriteFile(tempFile, pbBytes, 0600); err != nil {
-		return fmt.Errorf("write temp native pb failed: %w", err)
+// Lock acquires the shared canonical-path lock for the JSON config file.
+func (cm *ConfigManager) Lock(ctx context.Context) (*lock.Lock, error) {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-
-	// Try to set owner mita:mita if user mita exists
-	if u, err := user.Lookup("mita"); err == nil {
-		if uid, err := strconv.Atoi(u.Uid); err == nil {
-			if gid, err := strconv.Atoi(u.Gid); err == nil {
-				_ = os.Chown(tempFile, uid, gid)
-			}
+	path := cm.ConfigPath()
+	if path != "" {
+		if err := lock.EnsureParentDir(path, 0755); err != nil {
+			return nil, fmt.Errorf("mkdir config dir failed: %w", err)
 		}
 	}
+	return lock.Acquire(ctx, path)
+}
 
-	return os.Rename(tempFile, cm.nativePbPath)
+// WithLock runs fn under the shared config lock.
+func (cm *ConfigManager) WithLock(ctx context.Context, fn func() error) error {
+	if fn == nil {
+		return nil
+	}
+	held, err := cm.Lock(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire config lock: %w", err)
+	}
+	defer held.Release()
+	return fn()
 }
 
 // SaveConfig validates and writes the configuration atomically to both JSON and native .pb
 func (cm *ConfigManager) SaveConfig(rc *RawConfig, expectedRevision string) (string, *BackupBundle, error) {
+	if path := cm.ConfigPath(); path != "" {
+		if err := lock.EnsureParentDir(path, 0755); err != nil {
+			return "", nil, fmt.Errorf("mkdir config dir failed: %w", err)
+		}
+	}
+	held, err := cm.Lock(context.Background())
+	if err != nil {
+		return "", nil, fmt.Errorf("acquire config lock: %w", err)
+	}
+	defer held.Release()
+	return cm.SaveConfigLocked(rc, expectedRevision)
+}
+
+// SaveConfigLocked is SaveConfig for callers that already hold cm.Lock.
+func (cm *ConfigManager) SaveConfigLocked(rc *RawConfig, expectedRevision string) (string, *BackupBundle, error) {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
@@ -376,8 +384,8 @@ func (cm *ConfigManager) SaveConfig(rc *RawConfig, expectedRevision string) (str
 	}
 
 	// 1. Write authoritative native .pb file first
-	if err := cm.WriteNativePb(protoCfg); err != nil {
-		if rerr := cm.RestoreBackup(bundle); rerr != nil {
+	if err := cm.writeNativePbLocked(protoCfg); err != nil {
+		if rerr := cm.RestoreBackupLocked(bundle); rerr != nil {
 			return "", bundle, fmt.Errorf("write native pb failed (%w), AND rollback failed: %v", err, rerr)
 		}
 		return "", bundle, fmt.Errorf("write native pb failed, rolled back: %w", err)
@@ -386,43 +394,16 @@ func (cm *ConfigManager) SaveConfig(rc *RawConfig, expectedRevision string) (str
 	// 2. Write JSON mirror file atomically
 	jsonData, err := rc.ToJSON()
 	if err != nil {
-		if rerr := cm.RestoreBackup(bundle); rerr != nil {
+		if rerr := cm.RestoreBackupLocked(bundle); rerr != nil {
 			return "", bundle, fmt.Errorf("serialize config failed (%w), AND rollback failed: %v", err, rerr)
 		}
 		return "", bundle, fmt.Errorf("serialize config failed, rolled back: %w", err)
 	}
-
-	dir := filepath.Dir(cm.configPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		if rerr := cm.RestoreBackup(bundle); rerr != nil {
-			return "", bundle, fmt.Errorf("mkdir config dir failed (%w), AND rollback failed: %v", err, rerr)
+	if err := sys.WriteFileAtomicWithMeta(cm.configPath, jsonData, sys.FileDefaults{Mode: 0600}, mitaConfigMetadata(), cm.fileOps()); err != nil {
+		if rerr := cm.RestoreBackupLocked(bundle); rerr != nil {
+			return "", bundle, fmt.Errorf("write config file failed (%w), AND rollback failed: %v", err, rerr)
 		}
-		return "", bundle, fmt.Errorf("mkdir config dir failed, rolled back: %w", err)
-	}
-
-	tempFile := filepath.Join(dir, fmt.Sprintf(".server_config.json.tmp.%d", time.Now().UnixNano()))
-	if err := os.WriteFile(tempFile, jsonData, 0600); err != nil {
-		if rerr := cm.RestoreBackup(bundle); rerr != nil {
-			return "", bundle, fmt.Errorf("write temp config file failed (%w), AND rollback failed: %v", err, rerr)
-		}
-		return "", bundle, fmt.Errorf("write temp config file failed, rolled back: %w", err)
-	}
-
-	// Chown to mita if exists
-	if u, err := user.Lookup("mita"); err == nil {
-		if uid, err := strconv.Atoi(u.Uid); err == nil {
-			if gid, err := strconv.Atoi(u.Gid); err == nil {
-				_ = os.Chown(tempFile, uid, gid)
-			}
-		}
-	}
-
-	if err := os.Rename(tempFile, cm.configPath); err != nil {
-		_ = os.Remove(tempFile)
-		if rerr := cm.RestoreBackup(bundle); rerr != nil {
-			return "", bundle, fmt.Errorf("rename temp file to config failed (%w), AND rollback failed: %v", err, rerr)
-		}
-		return "", bundle, fmt.Errorf("rename temp file to config failed, rolled back: %w", err)
+		return "", bundle, fmt.Errorf("write config file failed, rolled back: %w", err)
 	}
 
 	newRev := rc.Revision()

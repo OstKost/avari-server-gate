@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 const migrationJournalVersion = 1
@@ -49,17 +51,7 @@ func journalChecksum(record MigrationJournal) (string, error) {
 }
 
 func writeAll(w io.Writer, data []byte) error {
-	for len(data) > 0 {
-		n, err := w.Write(data)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return io.ErrShortWrite
-		}
-		data = data[n:]
-	}
-	return nil
+	return sys.WriteAll(w, data)
 }
 
 // WriteMigrationJournal atomically persists one recovery phase using mode 0600.
@@ -80,36 +72,10 @@ func writeMigrationJournalUnlocked(path string, record MigrationJournal) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("invalid migration journal directory")
 	}
-	f, err := os.CreateTemp(dir, ".migration-journal-*")
-	if err != nil {
+	if err := sys.WriteFileAtomicWithMeta(path, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil); err != nil {
 		return err
 	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if err := f.Chmod(0600); err != nil {
-		f.Close()
-		return err
-	}
-	if err := writeAll(f, data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return nil
 }
 
 func marshalMigrationJournal(record MigrationJournal) ([]byte, error) {

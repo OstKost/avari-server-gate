@@ -19,6 +19,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	filelock "avari-server-gate/internal/platform/lock"
+	"avari-server-gate/internal/platform/sys"
 )
 
 // Cascade state is the Gate-local durable model for the planned three-entry
@@ -645,9 +648,6 @@ type CascadeStore struct {
 }
 
 func NewCascadeStore(path string) *CascadeStore {
-	if path == "" {
-		path = DefaultCascadeStatePath
-	}
 	return &CascadeStore{path: path}
 }
 
@@ -765,67 +765,54 @@ func writeCascadeState(path string, state CascadeState) error {
 	if err := ensureCascadeStateDir(path); err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	file, err := os.CreateTemp(dir, ".cascade-state-*")
-	if err != nil {
+	if err := sys.WriteFileAtomicWithMeta(path, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil); err != nil {
+		if errors.Is(err, sys.ErrUnsafeFile) {
+			return ErrCascadeStateUnsafe
+		}
 		return err
 	}
-	tmp := file.Name()
-	defer os.Remove(tmp)
-	if err := file.Chmod(0600); err != nil {
-		file.Close()
-		return err
-	}
-	if err := writeAll(file, data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	return syncDirectory(dir)
+	return nil
 }
 
-func acquireCascadeLockFile(lockPath string) (*os.File, error) {
+func acquireCascadeLockFile(lockPath string) (*filelock.Lock, error) {
 	if err := ensureCascadeStateDir(lockPath); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	held, err := filelock.TryAcquireFile(lockPath)
 	if err != nil {
-		return nil, ErrCascadeStateUnsafe
-	}
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-		file.Close()
-		return nil, ErrCascadeStateUnsafe
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		if errors.Is(err, filelock.ErrBusy) {
 			return nil, ErrCascadeStateBusy
+		}
+		if errors.Is(err, filelock.ErrUnsafe) {
+			return nil, ErrCascadeStateUnsafe
 		}
 		return nil, err
 	}
-	return file, nil
+	return held, nil
 }
 
-func acquireCascadeStateLock(path string) (*os.File, error) {
-	return acquireCascadeLockFile(path + ".lock")
+func acquireCascadeStateLock(path string) (*filelock.Lock, error) {
+	if err := ensureCascadeStateDir(path); err != nil {
+		return nil, err
+	}
+	held, err := filelock.TryAcquire(path)
+	if err != nil {
+		if errors.Is(err, filelock.ErrBusy) {
+			return nil, ErrCascadeStateBusy
+		}
+		if errors.Is(err, filelock.ErrUnsafe) {
+			return nil, ErrCascadeStateUnsafe
+		}
+		return nil, err
+	}
+	return held, nil
 }
 
-func releaseCascadeStateLock(file *os.File) {
-	if file == nil {
+func releaseCascadeStateLock(lock *filelock.Lock) {
+	if lock == nil {
 		return
 	}
-	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-	_ = file.Close()
+	_ = lock.Release()
 }
 
 // Update performs an optimistic-concurrency update under an exclusive file
@@ -841,11 +828,11 @@ func (s *CascadeStore) Update(expectedGeneration uint64, mutate func(*CascadeSta
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	lock, err := acquireCascadeStateLock(s.path)
+	held, err := acquireCascadeStateLock(s.path)
 	if err != nil {
 		return nil, err
 	}
-	defer releaseCascadeStateLock(lock)
+	defer releaseCascadeStateLock(held)
 
 	current, err := readCascadeState(s.path)
 	if err != nil {

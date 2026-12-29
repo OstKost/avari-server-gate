@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
@@ -16,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 const (
@@ -110,6 +111,8 @@ type SystemVlessController struct {
 	ServiceName         string
 	recoveryLockTimeout time.Duration
 	commandRunner       func(context.Context, string, ...string) (string, error)
+	Runner              sys.Runner
+	FileOps             *sys.FileOps
 }
 
 func NewSystemVlessController() *SystemVlessController {
@@ -126,24 +129,22 @@ func NewSystemVlessController() *SystemVlessController {
 	}
 }
 
-func (c *SystemVlessController) runCmd(ctx context.Context, name string, args ...string) (string, error) {
+func (c *SystemVlessController) runner() sys.Runner {
 	if c.commandRunner != nil {
-		return c.commandRunner(ctx, name, args...)
+		fn := c.commandRunner
+		return sys.RunnerFunc(func(ctx context.Context, _ string, name string, args ...string) (string, error) {
+			return fn(ctx, name, args...)
+		})
 	}
-	cmd := exec.CommandContext(ctx, name, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	outStr := strings.TrimSpace(stdout.String())
-	if err != nil {
-		errStr := strings.TrimSpace(stderr.String())
-		if errStr != "" {
-			return outStr, fmt.Errorf("%w: %s", err, errStr)
-		}
-		return outStr, err
-	}
-	return outStr, nil
+	return sys.DefaultRunner(c.Runner)
+}
+
+func (c *SystemVlessController) systemd() *sys.Systemd {
+	return sys.NewSystemd(c.runner(), "")
+}
+
+func (c *SystemVlessController) runCmd(ctx context.Context, name string, args ...string) (string, error) {
+	return c.runner().Run(ctx, "", name, args...)
 }
 
 func (c *SystemVlessController) IsInstalled() bool {
@@ -215,8 +216,8 @@ func (c *SystemVlessController) IsSystemdActive() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, svc := range []string{c.ServiceName, "xray", "xray-core", "vless"} {
-		out, err := c.runCmd(ctx, "systemctl", "is-active", svc)
-		if err == nil && strings.TrimSpace(out) == "active" {
+		active, err := c.systemd().IsActive(ctx, svc)
+		if err == nil && active {
 			return true
 		}
 	}
@@ -402,6 +403,13 @@ func (c *SystemVlessController) GetConfig() (*VlessConfig, error) {
 	return nil, errors.New("unrecognized vless configuration format")
 }
 
+// CheckStartupRecovery verifies that VLESS mutations are not blocked by an
+// ambiguous migration journal. It is part of the VlessController contract via
+// the optional startup recovery interface.
+func (c *SystemVlessController) CheckStartupRecovery() error {
+	return c.withVlessMutationLock(func() error { return nil })
+}
+
 func (c *SystemVlessController) SaveConfig(cfg *VlessConfig) error {
 	return c.withVlessMutationLock(func() error { return c.saveConfig(cfg) })
 }
@@ -513,28 +521,17 @@ func (c *SystemVlessController) saveConfig(cfg *VlessConfig) error {
 	if err := os.MkdirAll(filepath.Dir(c.ConfigPath), 0755); err != nil {
 		return fmt.Errorf("create config dir failed: %w", err)
 	}
-	f, err := os.CreateTemp(filepath.Dir(c.ConfigPath), ".vless-initial-*.json")
+	candidate, err := sys.WriteTempFile(filepath.Dir(c.ConfigPath), ".vless-initial-*.json", data, 0600)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	if err := f.Chmod(0600); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
+	defer os.Remove(candidate)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, c.BinaryPath, "run", "-test", "-config", f.Name()).Run(); err != nil {
+	if _, err := c.runner().Run(ctx, "", c.BinaryPath, "run", "-test", "-config", candidate); err != nil {
 		return errors.New("Xray rejected initial configuration")
 	}
-	if err := os.Link(f.Name(), c.ConfigPath); err != nil {
+	if err := os.Link(candidate, c.ConfigPath); err != nil {
 		return fmt.Errorf("install initial VLESS configuration: %w", err)
 	}
 	return nil
@@ -547,8 +544,7 @@ func (c *SystemVlessController) Start() error {
 func (c *SystemVlessController) startService() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "start", c.ServiceName)
-	return err
+	return c.systemd().Start(ctx, c.ServiceName)
 }
 
 func (c *SystemVlessController) Stop() error {
@@ -558,8 +554,7 @@ func (c *SystemVlessController) Stop() error {
 func (c *SystemVlessController) stopService() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "stop", c.ServiceName)
-	return err
+	return c.systemd().Stop(ctx, c.ServiceName)
 }
 
 func (c *SystemVlessController) Restart() error {
@@ -569,8 +564,7 @@ func (c *SystemVlessController) Restart() error {
 func (c *SystemVlessController) restartService() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "restart", c.ServiceName)
-	return err
+	return c.systemd().Restart(ctx, c.ServiceName)
 }
 
 func (c *SystemVlessController) Install() error {
@@ -625,27 +619,23 @@ LimitNOFILE=1000000
 [Install]
 WantedBy=multi-user.target
 `
-	if err := os.MkdirAll(filepath.Dir(c.ServicePath), 0755); err == nil {
-		if err := os.WriteFile(c.ServicePath, []byte(unitContent), 0644); err != nil {
-			return err
-		}
-		dropIn := c.ServicePath + ".d"
-		if err := os.MkdirAll(dropIn, 0755); err != nil {
-			return err
-		}
-		override := fmt.Sprintf("[Service]\nExecStart=\nExecStart=%s run -config %s\n", c.BinaryPath, c.ConfigPath)
-		if err := os.WriteFile(filepath.Join(dropIn, "90-avari.conf"), []byte(override), 0644); err != nil {
-			return err
-		}
-		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer scancel()
-		if _, err := c.runCmd(sctx, "systemctl", "daemon-reload"); err != nil {
-			return err
-		}
-		if _, err := c.runCmd(sctx, "systemctl", "enable", c.ServiceName); err != nil {
-			return err
-		}
-	} else {
+	if err := sys.WriteFileAtomic(c.ServicePath, []byte(unitContent), sys.FileDefaults{Mode: 0644}, c.FileOps); err != nil {
+		return err
+	}
+	dropIn := c.ServicePath + ".d"
+	if err := os.MkdirAll(dropIn, 0755); err != nil {
+		return err
+	}
+	override := fmt.Sprintf("[Service]\nExecStart=\nExecStart=%s run -config %s\n", c.BinaryPath, c.ConfigPath)
+	if err := sys.WriteFileAtomic(filepath.Join(dropIn, "90-avari.conf"), []byte(override), sys.FileDefaults{Mode: 0644}, c.FileOps); err != nil {
+		return err
+	}
+	sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer scancel()
+	if err := c.systemd().DaemonReload(sctx); err != nil {
+		return err
+	}
+	if err := c.systemd().Enable(sctx, c.ServiceName); err != nil {
 		return err
 	}
 

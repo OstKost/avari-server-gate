@@ -512,27 +512,11 @@ func runServe(args []string) {
 	mitaCtrl := service.NewSystemMitaController()
 	installer := service.NewInstallerService(mitaCtrl)
 	logsSvc := service.NewLogsService()
-	adminSvc := service.NewAdminService(cfgMgr, mitaCtrl, installer, logsSvc, Version, Commit)
-	if err := adminSvc.CheckVlessStartupRecovery(); err != nil {
-		log.Printf("VLESS recovery is ambiguous; keeping VLESS mutations disabled: %v", err)
-	}
-	if ctrl := adminSvc.CascadeController(); ctrl != nil {
-		if results, err := ctrl.RestoreRuntime(context.Background()); err != nil {
-			log.Printf("cascade startup restore incomplete: %v", err)
-		} else {
-			for _, result := range results {
-				log.Printf("cascade startup restore: protocol=%s outcome=%s phase=%s", result.Protocol, result.Outcome, result.Phase)
-			}
-		}
-		results, err := ctrl.Recover(context.Background())
-		if err != nil {
-			log.Printf("cascade startup recovery incomplete: %v", err)
-		}
-		for _, result := range results {
-			log.Printf("cascade startup recovery: protocol=%s outcome=%s phase=%s", result.Protocol, result.Outcome, result.Phase)
-		}
-	}
-
+	cascadeCtrl := service.NewCascadeController(
+		service.NewCascadeStore(service.DefaultCascadeStatePath),
+		service.NewSystemCascadeActuator(),
+	)
+	cascadeCtrl.SetProbe(service.NewSystemCascadeProbe())
 	nodeCfg := service.DefaultCredentialNodeConfig()
 	nodeCfg.Domain = strings.TrimSpace(*nodeDomain)
 	if err := service.ValidateCredentialNodeDomain(nodeCfg.Domain); err != nil {
@@ -542,15 +526,47 @@ func runServe(args []string) {
 		service.NewCredentialStore(*credentialsPath),
 		service.NewSystemCredentialAdapters(nodeCfg, nil),
 	)
+	hysteriaCtrl := service.NewSystemHysteriaController()
+	awgCtrl := service.NewSystemAmneziaWGController()
+	vlessCtrl := service.NewSystemVlessController()
+	adminSvc := service.NewAdminServiceWithDependencies(service.AdminDependencies{
+		ConfigManager:       cfgMgr,
+		MitaController:      mitaCtrl,
+		Installer:           installer,
+		LogsService:         logsSvc,
+		HysteriaController:  hysteriaCtrl,
+		AmneziaWGController: awgCtrl,
+		VlessController:     vlessCtrl,
+		CascadeController:   cascadeCtrl,
+		CredentialService:   credSvc,
+		Version:             Version,
+		Commit:              Commit,
+	})
+	if err := adminSvc.CheckVlessStartupRecovery(); err != nil {
+		log.Printf("VLESS recovery is ambiguous; keeping VLESS mutations disabled: %v", err)
+	}
+	if results, err := cascadeCtrl.RestoreRuntime(context.Background()); err != nil {
+		log.Printf("cascade startup restore incomplete: %v", err)
+	} else {
+		for _, result := range results {
+			log.Printf("cascade startup restore: protocol=%s outcome=%s phase=%s", result.Protocol, result.Outcome, result.Phase)
+		}
+	}
+	results, err := cascadeCtrl.Recover(context.Background())
+	if err != nil {
+		log.Printf("cascade startup recovery incomplete: %v", err)
+	}
+	for _, result := range results {
+		log.Printf("cascade startup recovery: protocol=%s outcome=%s phase=%s", result.Protocol, result.Outcome, result.Phase)
+	}
 	loadBreakglassSeeds(context.Background(), credSvc, *breakglassFile)
 	loadServiceHy2Tokens(credSvc, *serviceHy2File)
 	if err := credSvc.SyncAWGCascadeModes(context.Background()); err != nil {
 		log.Printf("AWG cascade modes startup sync incomplete: %v", err)
 	}
-	adminSvc.SetCredentialService(credSvc)
 
 	// Ensure token exists with strict permissions
-	_, err := apihttp.GenerateOrReadToken(*tokenPath)
+	_, err = apihttp.GenerateOrReadToken(*tokenPath)
 	if err != nil {
 		log.Fatalf("Token error: %v", err)
 	}
@@ -570,7 +586,7 @@ func runServe(args []string) {
 	defer signal.Stop(sigChan)
 	serverDone := make(chan error, 1)
 	log.Printf("Starting Avari Server Gate Management Daemon on %s", *listenAddr)
-	monitor := service.NewCascadeMonitor(adminSvc.CascadeController())
+	monitor := service.NewCascadeMonitor(cascadeCtrl)
 	monitorCtx, cancelMonitor := context.WithCancel(context.Background())
 	defer cancelMonitor()
 	go monitor.Run(monitorCtx)

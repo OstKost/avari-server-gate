@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 // migrationSwitchRunner is intentionally injected and has no production implementation.
@@ -483,27 +485,7 @@ func hasMigrationEvent(events []string, expected string) bool {
 }
 
 func writeMigrationCandidate(dir string, data []byte) (string, error) {
-	f, err := os.CreateTemp(dir, ".vless-migration-candidate-*.json")
-	if err != nil {
-		return "", err
-	}
-	path := f.Name()
-	if err := f.Chmod(0600); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return "", err
-	}
-	if err := writeAll(f, data); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(path)
-		return "", err
-	}
-	return path, nil
+	return sys.WriteTempFile(dir, ".vless-migration-candidate-*.json", data, 0600)
 }
 
 func replaceConfigAtomically(path string, data []byte) error {
@@ -515,29 +497,7 @@ func replaceConfigAtomically(path string, data []byte) error {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
 		return errors.New("unsafe Gate configuration target")
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".vless-migration-config-*.json")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if err := f.Chmod(0600); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := writeAll(f, data); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	if err := syncDirectory(filepath.Dir(path)); err != nil {
+	if err := sys.WriteFileAtomicWithMeta(path, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil); err != nil {
 		return err
 	}
 	installed, err := readMigrationConfig(path)

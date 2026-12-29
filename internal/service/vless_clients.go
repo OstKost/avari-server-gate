@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 var ErrVlessClientNotFound = errors.New("VLESS client not found")
@@ -226,28 +227,17 @@ func (c *SystemVlessController) applyClients(root map[string]any) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(c.ConfigPath), ".vless-*.json")
+	candidate, err := sys.WriteTempFile(filepath.Dir(c.ConfigPath), ".vless-*.json", data, 0600)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	if err = f.Chmod(0600); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
+	defer os.Remove(candidate)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err = exec.CommandContext(ctx, c.BinaryPath, "run", "-test", "-config", f.Name()).Run(); err != nil {
+	if _, err = c.runner().Run(ctx, "", c.BinaryPath, "run", "-test", "-config", candidate); err != nil {
 		return errors.New("Xray configuration validation failed")
 	}
-	if err = os.Rename(f.Name(), c.ConfigPath); err != nil {
+	if err = sys.WriteFileAtomicWithMeta(c.ConfigPath, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil); err != nil {
 		return err
 	}
 	if err = c.restartService(); err != nil {
@@ -298,21 +288,5 @@ func (s *AdminService) DeleteVlessClient(ctx context.Context, name string) error
 }
 
 func atomicRestore(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".vless-rollback-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err = f.Chmod(0600); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return sys.WriteFileAtomicWithMeta(path, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil)
 }

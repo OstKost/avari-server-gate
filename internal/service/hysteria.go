@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -22,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"avari-server-gate/internal/platform/sys"
 	"gopkg.in/yaml.v3"
 )
 
@@ -89,6 +89,8 @@ type SystemHysteriaController struct {
 	BinaryPath  string
 	ConfigPath  string
 	ServicePath string
+	Runner      sys.Runner
+	FileOps     *sys.FileOps
 }
 
 func NewSystemHysteriaController() *SystemHysteriaController {
@@ -103,21 +105,16 @@ func NewSystemHysteriaController() *SystemHysteriaController {
 	}
 }
 
+func (c *SystemHysteriaController) runner() sys.Runner {
+	return sys.DefaultRunner(c.Runner)
+}
+
+func (c *SystemHysteriaController) systemd() *sys.Systemd {
+	return sys.NewSystemd(c.runner(), "")
+}
+
 func (c *SystemHysteriaController) runCmd(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	outStr := strings.TrimSpace(stdout.String())
-	if err != nil {
-		errStr := strings.TrimSpace(stderr.String())
-		if errStr != "" {
-			return outStr, fmt.Errorf("%w: %s", err, errStr)
-		}
-		return outStr, err
-	}
-	return outStr, nil
+	return c.runner().Run(ctx, "", name, args...)
 }
 
 func (c *SystemHysteriaController) IsInstalled() bool {
@@ -151,8 +148,8 @@ func (c *SystemHysteriaController) IsSystemdActive() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	for _, svc := range []string{"hysteria-server", "hysteria", "hysteria2"} {
-		out, err := c.runCmd(ctx, "systemctl", "is-active", svc)
-		if err == nil && strings.TrimSpace(out) == "active" {
+		active, err := c.systemd().IsActive(ctx, svc)
+		if err == nil && active {
 			return true
 		}
 	}
@@ -428,47 +425,28 @@ func (c *SystemHysteriaController) SaveConfig(cfg *HysteriaConfig) error {
 	if err != nil {
 		return errors.New("cannot encode Hysteria configuration")
 	}
-	if err := os.MkdirAll(filepath.Dir(c.ConfigPath), 0755); err != nil {
+	if err := sys.WriteFileAtomicWithMeta(c.ConfigPath, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(c.ConfigPath), ".hysteria-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err := f.Chmod(0600); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), c.ConfigPath)
+	return nil
 }
 
 func (c *SystemHysteriaController) Start() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "start", "hysteria-server")
-	return err
+	return c.systemd().Start(ctx, "hysteria-server")
 }
 
 func (c *SystemHysteriaController) Stop() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "stop", "hysteria-server")
-	return err
+	return c.systemd().Stop(ctx, "hysteria-server")
 }
 
 func (c *SystemHysteriaController) Restart() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, "systemctl", "restart", "hysteria-server")
-	return err
+	return c.systemd().Restart(ctx, "hysteria-server")
 }
 
 func (c *SystemHysteriaController) Install(binaryOrPath string) (string, error) {
@@ -539,11 +517,11 @@ LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 `
-	if err := os.WriteFile(c.ServicePath, []byte(unitContent), 0644); err == nil {
+	if err := sys.WriteFileAtomic(c.ServicePath, []byte(unitContent), sys.FileDefaults{Mode: 0644}, c.FileOps); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = c.runCmd(ctx, "systemctl", "daemon-reload")
-		_, _ = c.runCmd(ctx, "systemctl", "enable", "hysteria-server")
+		_ = c.systemd().DaemonReload(ctx)
+		_ = c.systemd().Enable(ctx, "hysteria-server")
 	}
 
 	return c.GetVersion()

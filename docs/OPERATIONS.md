@@ -1,6 +1,6 @@
 # Эксплуатация: порты, пути, секреты, проверки
 
-Дата снимка: **2026-12-26**.
+Дата снимка: **2026-12-29**.
 
 Это эксплуатационный минимум и карта ссылок. Детали протоколов — в [`PROTOCOLS.md`](PROTOCOLS.md), развёртывание Control Plane — в [`control-plane/README.md`](../control-plane/README.md), MCP — в [`MCP.md`](MCP.md). Лабораторные скрипты `ops/cluster-v2` и отчёты `docs/cluster-v2` не являются production-runbook.
 
@@ -54,7 +54,7 @@ make check-repo
 ## Установка и обновление: общие правила
 
 - Gate собирается как отдельный бинарник; установка выполняется через `avari-server-gate setup` (root), токен создаётся в `/etc/avari-server-gate/token` с режимом `0600`. Подробности CLI — в [`README.md`](../README.md).
-- Gate остаётся единственным писателем своих конфигов. Не редактируй одновременно `mita`, Hysteria, AWG или VLESS-конфиги вручную, пока Gate управляет сервисом.
+- Gate остаётся единственным писателем своих конфигов. Не редактируй одновременно `mita`, Hysteria, AWG или VLESS-конфиги вручную, пока Gate управляет сервисом. Legacy- и credential-писатели одного файла сериализуются единой канонической блокировкой (`internal/platform/lock`, in-process + flock), а запись, права/владелец, backup и восстановление выполняются через `internal/platform/sys`.
 - Control Plane разворачивается по шагам из [`control-plane/README.md`](../control-plane/README.md): `init`, миграции, SSH-ключи и токены узлов, systemd, nginx, backup. Миграции аддитивные и применяются при старте/`migrate`.
 - MCP включается отдельным флагом `mcp.enabled` и не обязателен для работы Gate/CP. Порядок включения и откат — в [`MCP.md`](MCP.md).
 - Перед обновлением сохраняй текущий бинарник, unit и конфиги вне управляемого каталога; после обновления проверяй не только `systemctl active`, но и readiness протокола.
@@ -68,6 +68,7 @@ make check-repo
 | Durable-состояние каскадов | `/var/lib/avari-server-gate/cascades.json`, `0600` |
 | Конфиг системного cascade actuator | `/etc/avari-server-gate/cascade-actuator.json`, `0600`, без секретов |
 | Состояние установки AWG | `/var/lib/avari-server-gate/awg-install-state.json`, `0600` |
+| Блокировки записи | Рядом с целевым файлом `<canonical>.lock` / явный `.operation.lock` / `.writer-lock`, `0600`; единый in-process и файловый lock для CLI/демона |
 | Конфиг `mita` | `/etc/mita/server_config.json` и авторитетный `/etc/mita/server.conf.pb` |
 | Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key` — `0600`; токены внешних probe-сенсоров — отдельные файлы `0600` в `/etc/avari-control-plane/probes/` (`diagnostics.external_probes[].token_file`) |
 | Сенсор | бинарь `/usr/local/bin/avari-probe-sensor`, unit `avari-probe-sensor.service`, токен `/etc/avari-probe-sensor/token` (`0600`); наружу — только nginx `location = /probe` |
@@ -102,7 +103,7 @@ make check-repo
 ## Изменение, откат и восстановление
 
 1. Зафиксируй текущее состояние: версия бинарника, unit, конфиги, хеши/ревизии.
-2. Применяй изменение через Gate/CP-контур, а не ручной правкой управляемого файла; для конфигов используй backup и атомарную замену.
+2. Применяй изменение через Gate/CP-контур, а не ручной правкой управляемого файла; для конфигов используй backup, атомарную замену и общую каноническую блокировку писателей (`internal/platform/lock`, `internal/platform/sys`).
 3. При ошибке применения Gate обязан откатить конфиг и состояние службы. Если откат не подтверждён наблюдением, не считай операцию успешной и не запускай второй писатель.
 4. В CP потеря ответа не означает отмену: операция остаётся в outbox и сверяется по `operation_id`/credential; не создавай дубликат вручную.
 5. После отката проверь: сервис активен, конфиг соответствует прежней ревизии, capability и экспорт работают, секреты не раскрыты в логах.

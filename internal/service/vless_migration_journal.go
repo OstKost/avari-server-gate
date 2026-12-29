@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 // migrationFault is used only by package tests to model process/storage failure
@@ -130,12 +132,7 @@ func hashMigrationBytes(data []byte) string {
 }
 
 func syncDirectory(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return sys.SyncDirectory(path)
 }
 
 func writeNewJournal(path string, entry MigrationJournal) error {
@@ -147,24 +144,11 @@ func writeNewJournal(path string, entry MigrationJournal) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".migration-journal-*")
+	tmpPath, err := sys.WriteTempFile(filepath.Dir(path), ".migration-journal-*", data, 0600)
 	if err != nil {
 		return err
 	}
-	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
-	if err = tmp.Chmod(0600); err == nil {
-		err = writeAll(tmp, data)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
 	// Link is atomic and refuses to replace an unexpected journal.
 	if err := os.Link(tmpPath, path); err != nil {
 		return err

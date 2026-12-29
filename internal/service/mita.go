@@ -1,12 +1,13 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
 	"strings"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 // MitaController defines operations performed against mita and systemd
@@ -28,6 +29,7 @@ type MitaController interface {
 type SystemMitaController struct {
 	MitaPath      string
 	SystemctlPath string
+	Runner        sys.Runner
 }
 
 func NewSystemMitaController() *SystemMitaController {
@@ -42,21 +44,16 @@ func NewSystemMitaController() *SystemMitaController {
 	}
 }
 
+func (c *SystemMitaController) runner() sys.Runner {
+	return sys.DefaultRunner(c.Runner)
+}
+
+func (c *SystemMitaController) systemd() *sys.Systemd {
+	return sys.NewSystemd(c.runner(), c.SystemctlPath)
+}
+
 func (c *SystemMitaController) runCmd(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	outStr := strings.TrimSpace(stdout.String())
-	if err != nil {
-		errStr := strings.TrimSpace(stderr.String())
-		if errStr != "" {
-			return outStr, fmt.Errorf("%w: %s", err, errStr)
-		}
-		return outStr, err
-	}
-	return outStr, nil
+	return c.runner().Run(ctx, "", name, args...)
 }
 
 func (c *SystemMitaController) IsInstalled() bool {
@@ -92,11 +89,8 @@ func (c *SystemMitaController) IsSystemdActive() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := c.runCmd(ctx, c.SystemctlPath, "is-active", "mita")
-	if err != nil {
-		return false
-	}
-	return strings.TrimSpace(out) == "active"
+	active, err := c.systemd().IsActive(ctx, "mita")
+	return err == nil && active
 }
 
 func (c *SystemMitaController) GetMitaStatus() (bool, bool, error) {
@@ -154,8 +148,7 @@ func (c *SystemMitaController) StartSystemd() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, c.SystemctlPath, "start", "mita")
-	return err
+	return c.systemd().Start(ctx, "mita")
 }
 
 func (c *SystemMitaController) StopSystemd() error {
@@ -164,16 +157,14 @@ func (c *SystemMitaController) StopSystemd() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := c.runCmd(ctx, c.SystemctlPath, "stop", "mita")
-	return err
+	return c.systemd().Stop(ctx, "mita")
 }
 
 func (c *SystemMitaController) Restart() error {
 	if c.SystemctlPath != "" && c.IsSystemdActive() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, err := c.runCmd(ctx, c.SystemctlPath, "restart", "mita")
-		return err
+		return c.systemd().Restart(ctx, "mita")
 	}
 	_ = c.Stop()
 	return c.Start()

@@ -12,6 +12,9 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+
+	filelock "avari-server-gate/internal/platform/lock"
+	"avari-server-gate/internal/platform/sys"
 )
 
 // CredentialStore persists Gate-local credential metadata, generated secrets
@@ -25,9 +28,6 @@ type CredentialStore struct {
 }
 
 func NewCredentialStore(path string) *CredentialStore {
-	if path == "" {
-		path = DefaultCredentialPath
-	}
 	return &CredentialStore{path: path}
 }
 
@@ -145,63 +145,30 @@ func writeCredentialState(path string, state credentialState) error {
 	if err := ensureCredentialStateDir(path); err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	file, err := os.CreateTemp(dir, ".credential-state-*")
-	if err != nil {
+	if err := sys.WriteFileAtomicWithMeta(path, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil); err != nil {
+		if errors.Is(err, sys.ErrUnsafeFile) {
+			return ErrCredentialStateUnsafe
+		}
 		return err
 	}
-	tmp := file.Name()
-	defer os.Remove(tmp)
-	if err := file.Chmod(0600); err != nil {
-		file.Close()
-		return err
-	}
-	if err := writeAll(file, data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	return syncDirectory(dir)
+	return nil
 }
 
-func acquireCredentialLockFile(lockPath string) (*os.File, error) {
-	if err := ensureCredentialStateDir(lockPath); err != nil {
+func acquireCredentialStateLock(path string) (*filelock.Lock, error) {
+	if err := ensureCredentialStateDir(path); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	held, err := filelock.TryAcquire(path)
 	if err != nil {
-		return nil, ErrCredentialStateUnsafe
-	}
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-		file.Close()
-		return nil, ErrCredentialStateUnsafe
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		if errors.Is(err, filelock.ErrBusy) {
 			return nil, ErrCredentialStateBusy
+		}
+		if errors.Is(err, filelock.ErrUnsafe) {
+			return nil, ErrCredentialStateUnsafe
 		}
 		return nil, err
 	}
-	return file, nil
-}
-
-func releaseCredentialLockFile(file *os.File) {
-	if file == nil {
-		return
-	}
-	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-	_ = file.Close()
+	return held, nil
 }
 
 // Update runs one optimistic-concurrency mutation under the exclusive state
@@ -216,11 +183,11 @@ func (s *CredentialStore) Update(expectedGeneration uint64, mutate func(*credent
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	lock, err := acquireCredentialLockFile(s.path + ".lock")
+	held, err := acquireCredentialStateLock(s.path)
 	if err != nil {
 		return nil, err
 	}
-	defer releaseCredentialLockFile(lock)
+	defer held.Release()
 
 	current, err := readCredentialState(s.path)
 	if err != nil {

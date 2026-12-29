@@ -85,6 +85,26 @@ func TestUsageCollectorAWGDeltaResetAndRestart(t *testing.T) {
 	}
 }
 
+func TestUsageCollectorForces0600OnExistingLaxState(t *testing.T) {
+	svc, _, _ := setupCredentialService(t)
+	path := filepath.Join(t.TempDir(), "usage.json")
+	initial := `{"version":1,"generation":"existing-generation","entries":{}}`
+	if err := os.WriteFile(path, []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	col := NewUsageCollector(path, svc, &usageRunner{}, DefaultCredentialNodeConfig())
+	if _, err := col.Snapshot(context.Background()); err != nil {
+		t.Fatalf("Snapshot with lax existing mode: %v", err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		t.Fatalf("usage state mode = %v, %v; want regular 0600", info, err)
+	}
+}
+
 func TestUsageCollectorMieruHy2StayZeroWithoutSource(t *testing.T) {
 	svc, _, _ := setupCredentialService(t)
 	req := createReq(2, CredentialProtocolHy2, CredentialRouteDirect)

@@ -11,7 +11,9 @@ import (
 
 func TestUsageEndpointAndCapability(t *testing.T) {
 	srv, old, token := setupTestServer(t)
-	col := service.NewUsageCollector(filepath.Join(t.TempDir(), "usage.json"), srv.credentialService(), nil, service.DefaultCredentialNodeConfig())
+	dir := t.TempDir()
+	creds := service.NewCredentialService(service.NewCredentialStore(filepath.Join(dir, "credentials.json")), nil)
+	col := service.NewUsageCollector(filepath.Join(dir, "usage.json"), creds, nil, service.DefaultCredentialNodeConfig())
 	srv.cfg.UsageCtl = col
 	status, _, body := httpCall(t, old.BaseURL, http.MethodGet, "/capabilities", token, "")
 	if status != 200 || !json.Valid(body) {

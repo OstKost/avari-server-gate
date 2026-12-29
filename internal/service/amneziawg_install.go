@@ -14,6 +14,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	filelock "avari-server-gate/internal/platform/lock"
+	"avari-server-gate/internal/platform/sys"
 )
 
 const (
@@ -148,29 +151,7 @@ func (c *SystemAmneziaWGController) saveInstallStateLocked(state awgInstallState
 		return err
 	}
 	data = append(data, '\n')
-	file, err := os.CreateTemp(dir, ".awg-install-state-*")
-	if err != nil {
-		return err
-	}
-	tempPath := file.Name()
-	defer os.Remove(tempPath)
-	if err := file.Chmod(0600); err != nil {
-		file.Close()
-		return err
-	}
-	if _, err := file.Write(data); err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(tempPath, path); err != nil {
-		return err
-	}
-	return syncDirectory(dir)
+	return sys.WriteFileAtomicWithMeta(path, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil)
 }
 
 func (c *SystemAmneziaWGController) persistInstallState(phase, reason, message string, port int, protocol string) error {
@@ -186,46 +167,31 @@ func (c *SystemAmneziaWGController) persistInstallState(phase, reason, message s
 	})
 }
 
-func (c *SystemAmneziaWGController) acquireInstallLock() (*os.File, error) {
-	path := c.installStatePath() + ".lock"
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+func (c *SystemAmneziaWGController) acquireInstallLock() (*filelock.Lock, error) {
+	path := c.installStatePath()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	held, err := filelock.TryAcquire(path)
 	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		if errors.Is(err, filelock.ErrBusy) {
 			return nil, ErrAWGInstallInProgress
 		}
 		return nil, err
 	}
-	return file, nil
+	return held, nil
 }
 
-func releaseInstallLock(file *os.File) {
-	if file == nil {
+func releaseInstallLock(lock *filelock.Lock) {
+	if lock == nil {
 		return
 	}
-	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-	_ = file.Close()
+	_ = lock.Release()
 }
 
 func (c *SystemAmneziaWGController) installLockIsHeld() bool {
-	path := c.installStatePath() + ".lock"
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return false
-	}
-	defer file.Close()
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return true
-	}
-	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-	return false
+	held, err := filelock.IsHeld(c.installStatePath())
+	return err == nil && held
 }
 
 func (c *SystemAmneziaWGController) configuredProtocol() string {
@@ -441,6 +407,16 @@ func (c *SystemAmneziaWGController) Install(port int, protocol string) (*Amnezia
 		return nil, fmt.Errorf("acquire AmneziaWG install lock: %w", err)
 	}
 	defer releaseInstallLock(lockFile)
+	if err := filelock.EnsureParentDir(c.ServerConfigPath, 0700); err != nil {
+		return nil, fmt.Errorf("prepare AmneziaWG config directory: %w", err)
+	}
+	configLockCtx, configLockCancel := context.WithTimeout(context.Background(), awgConfigLockTimeout)
+	defer configLockCancel()
+	configLock, err := filelock.Acquire(configLockCtx, c.ServerConfigPath)
+	if err != nil {
+		return nil, fmt.Errorf("acquire AmneziaWG config lock: %w", err)
+	}
+	defer configLock.Release()
 
 	if _, err := c.readInstallState(); err != nil {
 		return nil, errors.New("AmneziaWG install state is unreadable")

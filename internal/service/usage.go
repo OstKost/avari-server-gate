@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"avari-server-gate/internal/platform/sys"
 )
 
 const (
@@ -68,12 +70,7 @@ type UsageCollector struct {
 }
 
 func NewUsageCollector(path string, creds *CredentialService, runner CredentialCommandRunner, cfg CredentialNodeConfig) *UsageCollector {
-	if path == "" {
-		path = DefaultUsageStatePath
-	}
-	if runner == nil {
-		runner = execCredentialCommandRunner{}
-	}
+	runner = sys.DefaultRunner(runner)
 	return &UsageCollector{path: path, creds: creds, runner: runner, cfg: cfg.withDefaults(), now: time.Now}
 }
 
@@ -110,35 +107,7 @@ func (c *UsageCollector) save(st *usageState) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(c.path), ".usage-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, c.path); err != nil {
-		return err
-	}
-	if d, err := os.Open(filepath.Dir(c.path)); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
+	return sys.WriteFileAtomicWithMeta(c.path, data, sys.FileDefaults{Mode: 0600}, &sys.FileMetadata{Mode: 0600}, nil)
 }
 
 func (c *UsageCollector) awgRaw(ctx context.Context) map[string][2]int64 {

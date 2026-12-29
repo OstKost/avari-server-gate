@@ -14,8 +14,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
+
+	filelock "avari-server-gate/internal/platform/lock"
 )
 
 const legacyVlessPath = "/etc/avari-vless/config.json"
@@ -217,7 +218,7 @@ func prepareLegacyMigration(ctx context.Context, sourcePath, gatePath, binaryPat
 	return plan, nil
 }
 
-func acquireMigrationLock(ctx context.Context, sourcePath string) (*os.File, error) {
+func acquireMigrationLock(ctx context.Context, sourcePath string) (*filelock.Lock, error) {
 	lockDir := filepath.Dir(sourcePath)
 	dirInfo, err := os.Lstat(lockDir)
 	if os.IsNotExist(err) {
@@ -232,40 +233,19 @@ func acquireMigrationLock(ctx context.Context, sourcePath string) (*os.File, err
 	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("unsafe legacy VLESS lock directory")
 	}
-	file, err := os.OpenFile(sourcePath+".writer-lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
+	if held, err := filelock.TryAcquire(sourcePath, filelock.WithSuffix(".writer-lock")); err == nil {
+		return held, nil
+	} else if !errors.Is(err, filelock.ErrBusy) {
 		return nil, err
 	}
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-		_ = file.Close()
-		return nil, errors.New("unsafe legacy VLESS writer lock")
-	}
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return file, nil
-		}
-		if err != syscall.EWOULDBLOCK && err != syscall.EAGAIN {
-			_ = file.Close()
-			return nil, err
-		}
-		select {
-		case <-ctx.Done():
-			_ = file.Close()
-			return nil, ctx.Err()
-		case <-ticker.C:
-		}
-	}
+	return filelock.Acquire(ctx, sourcePath, filelock.WithSuffix(".writer-lock"))
 }
 
-func releaseMigrationLock(file *os.File) error {
-	if file == nil {
+func releaseMigrationLock(lock *filelock.Lock) error {
+	if lock == nil {
 		return nil
 	}
-	return errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close())
+	return lock.Release()
 }
 
 func (s *AdminService) PrepareVlessMigration(ctx context.Context, source string) (*MigrationPlan, error) {

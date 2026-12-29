@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"avari-server-gate/internal/domain"
+	filelock "avari-server-gate/internal/platform/lock"
+	"avari-server-gate/internal/platform/sys"
 )
 
 type AdminService struct {
@@ -33,39 +35,47 @@ type AdminService struct {
 	configPath    string
 }
 
-func NewAdminService(
-	cfgManager *domain.ConfigManager,
-	mitaCtrl MitaController,
-	installer *InstallerService,
-	logsSvc *LogsService,
-	version, commit string,
-) *AdminService {
+// AdminDependencies lists the explicit dependencies wired by the command
+// composition root. Optional protocol controllers may be nil in minimal tests.
+type AdminDependencies struct {
+	ConfigManager       *domain.ConfigManager
+	MitaController      MitaController
+	Installer           *InstallerService
+	LogsService         *LogsService
+	HysteriaController  HysteriaController
+	AmneziaWGController AmneziaWGController
+	VlessController     VlessController
+	CascadeController   *CascadeController
+	CredentialService   *CredentialService
+	Version             string
+	Commit              string
+}
+
+// NewAdminServiceWithDependencies constructs AdminService from explicit
+// dependencies without creating system-path controllers or stores internally.
+func NewAdminServiceWithDependencies(deps AdminDependencies) *AdminService {
+	version := deps.Version
 	if version == "" {
 		version = "1.0.0"
 	}
+	commit := deps.Commit
 	if commit == "" {
 		commit = "dev"
 	}
-	cfgPath := "/etc/mita/server_config.json"
-	if cfgManager != nil && cfgManager.ConfigPath() != "" {
-		cfgPath = cfgManager.ConfigPath()
+	cfgPath := ""
+	if deps.ConfigManager != nil {
+		cfgPath = deps.ConfigManager.ConfigPath()
 	}
-	cascadeCtrl := NewCascadeController(NewCascadeStore(DefaultCascadeStatePath), NewSystemCascadeActuator())
-	cascadeCtrl.SetProbe(NewSystemCascadeProbe())
-	credentialSvc := NewCredentialService(
-		NewCredentialStore(DefaultCredentialPath),
-		NewSystemCredentialAdapters(DefaultCredentialNodeConfig(), nil),
-	)
 	return &AdminService{
-		cfgManager:    cfgMgrOrDefault(cfgManager, cfgPath),
-		mitaCtrl:      mitaCtrl,
-		installer:     installer,
-		logsSvc:       logsSvc,
-		hysteriaCtrl:  NewSystemHysteriaController(),
-		awgCtrl:       NewSystemAmneziaWGController(),
-		vlessCtrl:     NewSystemVlessController(),
-		cascadeCtrl:   cascadeCtrl,
-		credentialSvc: credentialSvc,
+		cfgManager:    cfgMgrOrDefault(deps.ConfigManager),
+		mitaCtrl:      deps.MitaController,
+		installer:     deps.Installer,
+		logsSvc:       deps.LogsService,
+		hysteriaCtrl:  deps.HysteriaController,
+		awgCtrl:       deps.AmneziaWGController,
+		vlessCtrl:     deps.VlessController,
+		cascadeCtrl:   deps.CascadeController,
+		credentialSvc: deps.CredentialService,
 		version:       version,
 		commit:        commit,
 		startTime:     time.Now(),
@@ -73,11 +83,30 @@ func NewAdminService(
 	}
 }
 
-func cfgMgrOrDefault(mgr *domain.ConfigManager, path string) *domain.ConfigManager {
+// NewAdminService is the minimal-dependency constructor kept for callers that
+// only manage mita config/users. It does not create system-path services.
+func NewAdminService(
+	cfgManager *domain.ConfigManager,
+	mitaCtrl MitaController,
+	installer *InstallerService,
+	logsSvc *LogsService,
+	version, commit string,
+) *AdminService {
+	return NewAdminServiceWithDependencies(AdminDependencies{
+		ConfigManager:  cfgManager,
+		MitaController: mitaCtrl,
+		Installer:      installer,
+		LogsService:    logsSvc,
+		Version:        version,
+		Commit:         commit,
+	})
+}
+
+func cfgMgrOrDefault(mgr *domain.ConfigManager) *domain.ConfigManager {
 	if mgr != nil {
 		return mgr
 	}
-	return domain.NewConfigManager(path)
+	return domain.NewConfigManager("")
 }
 
 func (s *AdminService) SetHysteriaController(c HysteriaController) {
@@ -104,12 +133,6 @@ func (s *AdminService) SetCascadeController(c *CascadeController) {
 	s.cascadeCtrl = c
 }
 
-func (s *AdminService) SetCredentialService(svc *CredentialService) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.credentialSvc = svc
-}
-
 func (s *AdminService) CredentialService() *CredentialService {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -122,17 +145,31 @@ func (s *AdminService) CascadeController() *CascadeController {
 	return s.cascadeCtrl
 }
 
+func (s *AdminService) lockConfig(ctx context.Context) (*filelock.Lock, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	held, err := s.cfgManager.Lock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("acquire config lock: %w", err)
+	}
+	return held, nil
+}
+
 // CheckVlessStartupRecovery runs before HTTP serving. A failure is surfaced to
 // startup for read-only mode; the concrete controller repeats this check under
 // the same lock before every subsequent mutation.
 func (s *AdminService) CheckVlessStartupRecovery() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ctrl, ok := s.vlessCtrl.(*SystemVlessController)
-	if !ok || ctrl == nil {
+	if s.vlessCtrl == nil {
 		return nil
 	}
-	return ctrl.withVlessMutationLock(func() error { return nil })
+	ctrl, ok := s.vlessCtrl.(interface{ CheckStartupRecovery() error })
+	if !ok {
+		return nil
+	}
+	return ctrl.CheckStartupRecovery()
 }
 
 // StatusResult maps to OpenAPI StatusResponse schema
@@ -353,6 +390,11 @@ type ApplyResult struct {
 func (s *AdminService) ApplyConfig(ctx context.Context, baseRevision string, candidateMap map[string]any) (*ApplyResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	held, err := s.lockConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer held.Release()
 
 	current, err := s.cfgManager.LoadConfig()
 	if err != nil {
@@ -394,13 +436,12 @@ func (s *AdminService) ApplyConfig(ctx context.Context, baseRevision string, can
 	if err := os.MkdirAll(tempDir, 0755); err != nil {
 		return nil, fmt.Errorf("mkdir tempDir failed: %w", err)
 	}
-	tempFile := filepath.Join(tempDir, fmt.Sprintf(".candidate_%d.json", time.Now().UnixNano()))
 	candJSON, err := candidate.ToJSON()
 	if err != nil {
 		return nil, fmt.Errorf("serialize candidate JSON failed: %w", err)
 	}
-
-	if err := os.WriteFile(tempFile, candJSON, 0600); err != nil {
+	tempFile, err := sys.WriteTempFile(tempDir, ".candidate_*.json", candJSON, 0600)
+	if err != nil {
 		return nil, fmt.Errorf("write candidate temp file failed: %w", err)
 	}
 	defer os.Remove(tempFile)
@@ -410,7 +451,7 @@ func (s *AdminService) ApplyConfig(ctx context.Context, baseRevision string, can
 		if err := s.mitaCtrl.ReplaceConfig(tempFile); err != nil {
 			// Rollback: restore dual backup and restore runtime state
 			var rollbackErr error
-			if rerr := s.cfgManager.RestoreBackup(backupBundle); rerr != nil {
+			if rerr := s.cfgManager.RestoreBackupLocked(backupBundle); rerr != nil {
 				rollbackErr = rerr
 			}
 			if wasProxyRunning || !proxyStatusKnown {
@@ -427,7 +468,7 @@ func (s *AdminService) ApplyConfig(ctx context.Context, baseRevision string, can
 		if wasProxyRunning || !proxyStatusKnown {
 			if err := s.mitaCtrl.Reload(); err != nil {
 				var rollbackErr error
-				if rerr := s.cfgManager.RestoreBackup(backupBundle); rerr != nil {
+				if rerr := s.cfgManager.RestoreBackupLocked(backupBundle); rerr != nil {
 					rollbackErr = rerr
 				}
 				if wasProxyRunning || !proxyStatusKnown {
@@ -445,10 +486,10 @@ func (s *AdminService) ApplyConfig(ctx context.Context, baseRevision string, can
 	}
 
 	// 5. Save to config path (updates both JSON and native .pb)
-	newRev, _, err := s.cfgManager.SaveConfig(candidate, "")
+	newRev, _, err := s.cfgManager.SaveConfigLocked(candidate, "")
 	if err != nil {
 		var rollbackErr error
-		if rerr := s.cfgManager.RestoreBackup(backupBundle); rerr != nil {
+		if rerr := s.cfgManager.RestoreBackupLocked(backupBundle); rerr != nil {
 			rollbackErr = rerr
 		}
 		if wasProxyRunning || !proxyStatusKnown {
@@ -480,6 +521,11 @@ func (s *AdminService) ListUsers(ctx context.Context) ([]domain.UserSummary, err
 func (s *AdminService) AddUser(ctx context.Context, name, password string, allowPrivateIP, allowLoopbackIP *bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	held, err := s.lockConfig(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer held.Release()
 
 	current, err := s.cfgManager.LoadConfig()
 	if err != nil {
@@ -505,6 +551,11 @@ func (s *AdminService) AddUser(ctx context.Context, name, password string, allow
 func (s *AdminService) ResetUserPassword(ctx context.Context, name, newPassword string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	held, err := s.lockConfig(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer held.Release()
 
 	current, err := s.cfgManager.LoadConfig()
 	if err != nil {
@@ -530,6 +581,11 @@ func (s *AdminService) ResetUserPassword(ctx context.Context, name, newPassword 
 func (s *AdminService) DeleteUser(ctx context.Context, name string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	held, err := s.lockConfig(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer held.Release()
 
 	current, err := s.cfgManager.LoadConfig()
 	if err != nil {
@@ -567,16 +623,16 @@ func (s *AdminService) applyLocked(candidate *domain.RawConfig) (*ApplyResult, e
 	if err := os.MkdirAll(tempDir, 0755); err != nil {
 		return nil, fmt.Errorf("mkdir tempDir failed: %w", err)
 	}
-	tempFile := filepath.Join(tempDir, fmt.Sprintf(".cand_%d.json", time.Now().UnixNano()))
 	candJSON, _ := candidate.ToJSON()
-	if err := os.WriteFile(tempFile, candJSON, 0600); err != nil {
+	tempFile, err := sys.WriteTempFile(tempDir, ".cand_*.json", candJSON, 0600)
+	if err != nil {
 		return nil, err
 	}
 	defer os.Remove(tempFile)
 
 	if s.mitaCtrl.IsInstalled() && s.mitaCtrl.IsSystemdActive() {
 		if err := s.mitaCtrl.ReplaceConfig(tempFile); err != nil {
-			_ = s.cfgManager.RestoreBackup(backupBundle)
+			_ = s.cfgManager.RestoreBackupLocked(backupBundle)
 			if wasProxyRunning {
 				_ = s.mitaCtrl.Reload()
 			} else {
@@ -591,9 +647,9 @@ func (s *AdminService) applyLocked(candidate *domain.RawConfig) (*ApplyResult, e
 		}
 	}
 
-	newRev, _, err := s.cfgManager.SaveConfig(candidate, "")
+	newRev, _, err := s.cfgManager.SaveConfigLocked(candidate, "")
 	if err != nil {
-		_ = s.cfgManager.RestoreBackup(backupBundle)
+		_ = s.cfgManager.RestoreBackupLocked(backupBundle)
 		if wasProxyRunning {
 			_ = s.mitaCtrl.Reload()
 		} else {

@@ -89,7 +89,7 @@ func setupCredentialHTTPServerWithDomain(t *testing.T, domain string) (*Server, 
 		service.NewCredentialStore(filepath.Join(dir, "credentials.json")),
 		service.NewSystemCredentialAdapters(cfg, &httpCredentialRunner{}),
 	)
-	srv.SetCredentialService(svc)
+	srv.cfg.CredentialSvc = svc
 	return srv, old.BaseURL, token, svc, dir
 }
 
