@@ -1,6 +1,6 @@
 # Эксплуатация: порты, пути, секреты, проверки, обновление и откат
 
-Дата снимка: **2026-12-29**, версия **3.6.1**.
+Дата снимка: **2026-12-29**, версия **3.6.2**.
 
 Это эксплуатационный минимум и карта ссылок. Детали протоколов — в [`PROTOCOLS.md`](PROTOCOLS.md), развёртывание Control Plane — в [`control-plane/README.md`](../control-plane/README.md), MCP — в [`MCP.md`](MCP.md), архитектура — в [`okf/index.md`](okf/index.md). Лабораторные скрипты `ops/cluster-v2` и отчёты [`archive/cluster-v2`](archive/cluster-v2/README.md) не являются production-runbook.
 
@@ -24,7 +24,7 @@
 go test -race -count=1 ./...
 go vet ./...
 make package          # linux/amd64 tar.gz Gate + systemd unit (совместимый ассет)
-make release-build TAG=v3.6.1 REPO=OstKost/avari-server-gate
+make release-build TAG=v3.6.2 REPO=OstKost/avari-server-gate
                       # все шесть linux/amd64 артефактов + version-манифест, локально, без публикации
 
 # Control Plane
@@ -71,9 +71,9 @@ make check-release    # позитивные/негативные проверк
 - Веб-статика (`web/dist`) поставляется архивом `avari-web-linux-amd64.tar.gz` (или собирается `npm run build`) и раздаётся тем же reverse proxy; mock в production-сборку не входит.
 - Перед обновлением сохраняй текущий бинарник, unit и конфиги вне управляемого каталога; после обновления проверяй не только `systemctl active`, но и readiness протокола.
 
-## Совместимость обновления 3.6.1: CP→Gate и откат
+## Совместимость обновления 3.6.2: CP→Gate и откат
 
-Миграции CP `0015_availability.sql` (таблица `availability_history`), `0016_user_availability_notifications.sql` (таблицы событий/очередей уведомлений, отзывов и настроек), `0017_availability_history_index.sql` (индекс `(audience, slot)`) и `0017_node_probe_tcp_ports.sql` (колонка `nodes.probe_tcp_ports_json`) **аддитивные**: они не переписывают существующие таблицы и данные и не меняют применённые миграции. В БД, обновлённой веткой `cp-probe-ports-m1nas`, `0017_node_probe_tcp_ports` уже применена; при первом старте 3.6.1 применится `0017_availability_history_index`. Повторный запуск `Migrate` безопасен на уровне фреймворка: `schema_migrations` пропускает уже применённые версии; сами SQL-файлы не обязаны быть повторно исполняемыми (в `0015_availability.sql` используется обычный `CREATE TABLE` без `IF NOT EXISTS`). Список и порядок сверяются `make check-repo`.
+Миграции CP `0015_availability.sql` (таблица `availability_history`), `0016_user_availability_notifications.sql` (таблицы событий/очередей уведомлений, отзывов и настроек), `0017_availability_history_index.sql` (индекс `(audience, slot)`) и `0017_node_probe_tcp_ports.sql` (колонка `nodes.probe_tcp_ports_json`) **аддитивные**: они не переписывают существующие таблицы и данные и не меняют применённые миграции. В БД, обновлённой веткой `cp-probe-ports-m1nas`, `0017_node_probe_tcp_ports` уже применена; при первом старте 3.6.1/3.6.2 применится `0017_availability_history_index`. Повторный запуск `Migrate` безопасен на уровне фреймворка: `schema_migrations` пропускает уже применённые версии; сами SQL-файлы не обязаны быть повторно исполняемыми (в `0015_availability.sql` используется обычный `CREATE TABLE` без `IF NOT EXISTS`). Список и порядок сверяются `make check-repo`.
 
 Порядок выката — сначала Control Plane, затем Gate:
 
