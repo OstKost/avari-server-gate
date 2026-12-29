@@ -26,6 +26,7 @@ type ServerConfig struct {
 	TokenValue    string // Optional in-memory override for tests
 	CredentialSvc *service.CredentialService
 	UsageCtl      *service.UsageCollector
+	SplitObserver *service.AWGSplitObserver
 }
 
 type Server struct {
@@ -50,7 +51,7 @@ func NewServer(cfg ServerConfig, adminSvc *service.AdminService) *Server {
 	s := &Server{
 		cfg:      cfg,
 		adminSvc: adminSvc,
-		split:    service.NewAWGSplitObserver(),
+		split:    cfg.SplitObserver,
 		mux:      http.NewServeMux(),
 	}
 	s.registerRoutes()

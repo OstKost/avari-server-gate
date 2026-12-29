@@ -137,10 +137,10 @@ Capabilities, установленность и подтверждённое run
 ## Fixtures
 
 Минимальные fixtures без секретов лежат в
-[`internal/service/testdata/awg-direct-v1`](../../internal/service/testdata/awg-direct-v1/README.md):
+[`internal/protocol/awg/testdata/awg-direct-v1`](../../internal/protocol/awg/testdata/awg-direct-v1/README.md):
 валидная конфигурация с двумя `#_Name`, конфигурация со старым безымянным peer
 и устаревшие `.vpnuri`/`.vpn` sidecar-файлы. Только публичные ключи, без
-закрытых ключей и инфраструктурных данных. Их проверяет `go test ./internal/service`.
+закрытых ключей и инфраструктурных данных. Их проверяет `go test ./internal/protocol/awg`.
 
 ## Зависимости и открытые решения
 

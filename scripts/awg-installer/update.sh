@@ -20,8 +20,8 @@ PATCH_FILE="$SCRIPT_DIR/avari.patch"
 . "$SCRIPT_DIR/manifest.env"
 
 PACKAGED="$ROOT/packaging/scripts/install_amneziawg.sh"
-EMBEDDED="$ROOT/internal/service/scripts/install_amneziawg.sh"
-GO_FILE="$ROOT/internal/service/amneziawg.go"
+EMBEDDED="$ROOT/internal/protocol/awg/scripts/install_amneziawg.sh"
+GO_FILE="$ROOT/internal/protocol/awg/amneziawg.go"
 
 tmpdir=
 cleanup() { [[ -n "$tmpdir" ]] && rm -rf "$tmpdir"; }

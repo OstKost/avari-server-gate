@@ -54,6 +54,10 @@ type AdminDependencies struct {
 // NewAdminServiceWithDependencies constructs AdminService from explicit
 // dependencies without creating system-path controllers or stores internally.
 func NewAdminServiceWithDependencies(deps AdminDependencies) *AdminService {
+	return newAdminService(deps)
+}
+
+func newAdminService(deps AdminDependencies) *AdminService {
 	version := deps.Version
 	if version == "" {
 		version = "1.0.0"
@@ -92,7 +96,7 @@ func NewAdminService(
 	logsSvc *LogsService,
 	version, commit string,
 ) *AdminService {
-	return NewAdminServiceWithDependencies(AdminDependencies{
+	return newAdminService(AdminDependencies{
 		ConfigManager:  cfgManager,
 		MitaController: mitaCtrl,
 		Installer:      installer,

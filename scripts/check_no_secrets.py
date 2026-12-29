@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # public IPv4 ranges/CIDRs. They are not server inventories.
 SKIP_PATHS = {
     "ops/launch/assets/ru.zone",
-    "internal/service/scripts/install_amneziawg.sh",
+    "internal/protocol/awg/scripts/install_amneziawg.sh",
     "packaging/scripts/install_amneziawg.sh",
 }
 

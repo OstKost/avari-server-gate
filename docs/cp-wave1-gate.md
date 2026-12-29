@@ -34,7 +34,7 @@ Control Plane получает только метаданные и транзи
 
 ## Хранилище
 
-`internal/service/credential_store.go` — `/var/lib/avari-server-gate/credentials.json`
+`internal/credential/credential_store.go` — `/var/lib/avari-server-gate/credentials.json`
 (`0600`): атомарная запись temp+fsync+rename, SHA-256 checksum, flock
 (`.lock`, `0600`), запрет symlink/небезопасных прав, optimistic generation.
 Секреты хранятся только локально на узле и никогда не попадают в ответы
@@ -42,7 +42,7 @@ list/observe/operations/logs.
 
 ## Адаптеры и профили
 
-- `internal/service/credential_adapters.go`:
+- `internal/credential/credential_adapters.go`:
   - Mieru direct (`/etc/mita/server_config.json`) и cascade
     (`/etc/avari-cascade/mieru-cascade/server_config.json`, UID 9100, listener
     28500), сохранение bootstrap/service-записей, `mita replace config` с
@@ -56,7 +56,7 @@ list/observe/operations/logs.
     `awg0.conf` + `awg set` без секретов в argv, `.conf` профиль, откат при
     ошибке.
 - `internal/transport/http/hysteria_auth.go` — loopback auth-сервер.
-- `internal/service/cascade_system.go` — `peer_cidr` актуатора принимает
+- `internal/cascade/cascade_system.go` — `peer_cidr` актуатора принимает
   cascade-подсеть `10.66.66.128/25` наряду с legacy `/32`; старые конфиги
   продолжают работать без миграции.
 - `ops/launch/render_configs.py` — режим `managed` (по умолчанию) не создаёт

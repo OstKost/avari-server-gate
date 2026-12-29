@@ -61,7 +61,7 @@ sudo systemctl restart avari-server-gate
 
 ## Ручной standalone-скрипт
 
-`packaging/scripts/install_amneziawg.sh` и встроенная копия `internal/service/scripts/install_amneziawg.sh` побайтно идентичны. Без явных флагов поведение ручного запуска не меняется: `--yes` по-прежнему может обновить систему и автоматически перезагрузить сервер (в v6.8.0 также доступен upstream-флаг `--no-reboot`).
+`packaging/scripts/install_amneziawg.sh` и встроенная копия `internal/protocol/awg/scripts/install_amneziawg.sh` побайтно идентичны. Без явных флагов поведение ручного запуска не меняется: `--yes` по-прежнему может обновить систему и автоматически перезагрузить сервер (в v6.8.0 также доступен upstream-флаг `--no-reboot`).
 
 Явный режим без обновления ядра:
 
@@ -88,7 +88,7 @@ bash scripts/awg-installer/test_reproducible.sh
 Обновление из закреплённого raw URL commit `d73d6a10bb64f46307493e1b7be45328822f8a3c`
 (или из локального файла через `--upstream-file`) обновляет обе копии
 установщика и константу `amneziaWGInstallerSHA256` в
-`internal/service/amneziawg.go`; сам установщик не выполняется. Патч сохраняет
+`internal/protocol/awg/amneziawg.go`; сам установщик не выполняется. Патч сохраняет
 `--skip-system-upgrade`, `AVARI_SKIP_SYSTEM_UPGRADE=1` и
 `AVARI_NO_AUTO_REBOOT=1`; исходники upstream v6.8.0 содержат проверенный
 `--no-reboot` и обновлённые SHA-256 вспомогательных скриптов.

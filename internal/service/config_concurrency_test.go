@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,17 +121,12 @@ func TestConcurrentLegacyAndCredentialMieruMutationPreservesBoth(t *testing.T) {
 	admin.configPath = confPath
 
 	runner := &observedCredentialRunner{replaced: make(chan struct{})}
-	adapter := &MieruCredentialAdapter{Path: confPath, Port: 28443, Domain: "node.example.test", runner: runner}
-	rec := credentialRecord{Credential: Credential{
-		CredentialID:  testCredUUID(901),
-		Protocol:      CredentialProtocolMieru,
-		Route:         CredentialRouteDirect,
-		Kind:          CredentialKindManaged,
-		State:         CredentialStateActive,
-		Revision:      1,
-		SecretVersion: 1,
-		Spec:          CredentialSpec{Username: "cred-user"},
-	}, Secret: credentialSecret{Password: "cred-pass"}}
+	cfg := DefaultCredentialNodeConfig()
+	cfg.Domain = "node.example.test"
+	cfg.MieruDirectPath = confPath
+	cfg.MieruDirectPort = 28443
+	credStore := NewCredentialStore(filepath.Join(dir, "credentials.json"))
+	credSvc := NewCredentialService(credStore, NewSystemCredentialAdapters(cfg, runner))
 
 	legacyDone := make(chan error, 1)
 	go func() {
@@ -147,7 +143,14 @@ func TestConcurrentLegacyAndCredentialMieruMutationPreservesBoth(t *testing.T) {
 	credDone := make(chan error, 1)
 	go func() {
 		close(attempted)
-		credDone <- adapter.Apply(context.Background(), rec, nil)
+		_, _, err := credSvc.CreateCredential(context.Background(), CreateCredentialRequest{
+			CredentialID: testServiceCredUUID(901),
+			OperationID:  testServiceCredUUID(1901),
+			Protocol:     CredentialProtocolMieru,
+			Route:        CredentialRouteDirect,
+			Spec:         CredentialSpec{Username: "cred-user"},
+		})
+		credDone <- err
 	}()
 	<-attempted
 
@@ -172,11 +175,23 @@ func TestConcurrentLegacyAndCredentialMieruMutationPreservesBoth(t *testing.T) {
 		t.Fatal("credential mutation was not blocked while legacy mutation held the config lock")
 	}
 
+	stored, err := credSvc.Store().Load()
+	if err != nil || len(stored.Credentials) != 1 {
+		t.Fatalf("credential state = %+v, %v", stored, err)
+	}
+	expectedCredPass := stored.Credentials[0].Secret.Password
+	if expectedCredPass == "" {
+		t.Fatal("credential password was not generated")
+	}
 	users := readJSONUsers(t, confPath)
-	if users["bootstrap@node"] != "boot" || users["legacy-user"] != "hashed" || users["cred-user"] != "cred-pass" {
+	if users["bootstrap@node"] != "boot" || users["legacy-user"] != "hashed" || users["cred-user"] != expectedCredPass {
 		t.Fatalf("concurrent writers lost an update: %+v", users)
 	}
 	if raw, err := os.ReadFile(confPath); err != nil || !strings.Contains(string(raw), "legacy-user") || !strings.Contains(string(raw), "cred-user") {
 		t.Fatalf("final config does not contain both writers: %v %s", err, raw)
 	}
+}
+
+func testServiceCredUUID(n int) string {
+	return fmt.Sprintf("0192f0a0-7b3c-7d4e-8f60-%012x", n)
 }

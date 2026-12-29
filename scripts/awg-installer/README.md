@@ -34,8 +34,8 @@
 Версия, checksum upstream и checksum патча зафиксированы в
 [`manifest.env`](manifest.env). Обе копии установщика должны быть побайтно
 идентичны: `packaging/scripts/install_amneziawg.sh` и
-`internal/service/scripts/install_amneziawg.sh`. В
-`internal/service/amneziawg.go` меняется только константа
+`internal/protocol/awg/scripts/install_amneziawg.sh`. В
+`internal/protocol/awg/amneziawg.go` меняется только константа
 `amneziaWGInstallerSHA256`.
 
 ## Проверка и обновление
@@ -62,5 +62,5 @@ bash scripts/awg-installer/update.sh --apply --upstream-file /path/to/install_am
 по закреплённому commit (тег в GitHub API может быть аннотированным, поэтому
 raw URL принимает именно peeled commit), перенесите Avari-хуки на новую
 версию, обновите `avari.patch`, `manifest.env` и SHA-256 в
-`internal/service/amneziawg.go`, затем выполните `--check`. Документация для
+`internal/protocol/awg/amneziawg.go`, затем выполните `--check`. Документация для
 оператора — [`docs/awg-installer-resilience.md`](../../docs/awg-installer-resilience.md).

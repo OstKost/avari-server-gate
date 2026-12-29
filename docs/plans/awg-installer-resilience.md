@@ -8,7 +8,7 @@
 
 При установке AmneziaWG на тестовые VPS встроенный установщик `bivlked/amneziawg-installer` v6.3.3 выполнил `apt-get upgrade --with-new-pkgs`, установил новое ядро, запросил перезагрузку, после неё собрал модуль через DKMS и запросил вторую перезагрузку. На одном узле после перезагрузки SSH перестал отвечать. Установка через Gate должна быть предсказуемой и не выводить production-сервер из строя без явного решения оператора.
 
-В рабочем дереве уже есть незакоммиченные изменения по этой теме: в `internal/service/amneziawg.go` Gate передаёт `AVARI_NO_AUTO_REBOOT=1` и распознаёт код выхода 75, во встроенном `internal/service/scripts/install_amneziawg.sh` добавлена обработка этого режима. Перед реализацией необходимо изучить текущий `git diff` и продолжить эти изменения, ничего не откатывая.
+В рабочем дереве уже есть незакоммиченные изменения по этой теме: в `internal/protocol/awg/amneziawg.go` Gate передаёт `AVARI_NO_AUTO_REBOOT=1` и распознаёт код выхода 75, во встроенном `internal/protocol/awg/scripts/install_amneziawg.sh` добавлена обработка этого режима. Перед реализацией необходимо изучить текущий `git diff` и продолжить эти изменения, ничего не откатывая.
 
 ## Проблемы текущего решения
 
@@ -80,7 +80,7 @@
 
 ### 5. Синхронизация вендоренного скрипта
 
-- Обе копии установщика (`packaging/scripts/install_amneziawg.sh` и `internal/service/scripts/install_amneziawg.sh`) должны быть идентичны.
+- Обе копии установщика (`packaging/scripts/install_amneziawg.sh` и `internal/protocol/awg/scripts/install_amneziawg.sh`) должны быть идентичны.
 - Обновить константу SHA-256 встроенного скрипта.
 - Добавить тест, который сравнивает копии и проверяет, что SHA-256 соответствует константе.
 
@@ -128,8 +128,8 @@
 Сначала:
 
 1. Прочитай `AGENTS.md`/README и `docs/plans/awg-installer-resilience.md`.
-2. Изучи текущий `git status` и `git diff`. В рабочем дереве уже есть незакоммиченные изменения по `AVARI_NO_AUTO_REBOOT`, `internal/service/amneziawg.go`, встроенному установщику и другим файлам. Не откатывай, не перезаписывай и не коммить чужие изменения; продолжай их аккуратно.
-3. Найди все места установки AWG: `internal/service/amneziawg.go`, обе копии `install_amneziawg.sh`, HTTP handlers/openapi, TUI, тесты.
+2. Изучи текущий `git status` и `git diff`. В рабочем дереве уже есть незакоммиченные изменения по `AVARI_NO_AUTO_REBOOT`, `internal/protocol/awg/amneziawg.go`, встроенному установщику и другим файлам. Не откатывай, не перезаписывай и не коммить чужие изменения; продолжай их аккуратно.
+3. Найди все места установки AWG: `internal/protocol/awg/amneziawg.go`, обе копии `install_amneziawg.sh`, HTTP handlers/openapi, TUI, тесты.
 
 Реализуй:
 

@@ -87,7 +87,7 @@ func (s *Server) handleListCascades(w http.ResponseWriter, r *http.Request) {
 	entries := make([]cascadeListEntry, 0, len(state.Cascades))
 	for _, cascade := range state.Cascades {
 		entry := cascadeListEntry{Cascade: cascade}
-		if cascade.Protocol == service.CascadeProtocolAmneziaWG {
+		if cascade.Protocol == service.CascadeProtocolAmneziaWG && s.split != nil {
 			status := s.split.Observe(r.Context(), ctrl)
 			entry.SplitStatus = &status
 		}

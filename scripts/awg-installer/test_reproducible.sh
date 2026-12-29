@@ -15,5 +15,5 @@ patch --batch --reverse --fuzz=0 -p1 -d "$TMP/reverse" < "$SCRIPT_DIR/avari.patc
 cp "$TMP/reverse/install_amneziawg.sh" "$TMP/forward/install_amneziawg.sh"
 patch --batch --forward --fuzz=0 -p1 -d "$TMP/forward" < "$SCRIPT_DIR/avari.patch" >/dev/null
 cmp -s "$TMP/forward/install_amneziawg.sh" "$SCRIPT_DIR/../../packaging/scripts/install_amneziawg.sh"
-cmp -s "$SCRIPT_DIR/../../packaging/scripts/install_amneziawg.sh" "$SCRIPT_DIR/../../internal/service/scripts/install_amneziawg.sh"
+cmp -s "$SCRIPT_DIR/../../packaging/scripts/install_amneziawg.sh" "$SCRIPT_DIR/../../internal/protocol/awg/scripts/install_amneziawg.sh"
 echo "awg-installer reproducibility tests passed"

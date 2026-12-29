@@ -31,19 +31,20 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `cmd/avari-server-gate/user_cmd.go` | `user`/`add-user`, экспорт, QR, список |
 | `internal/domain/config.go` | Авторитетный конфиг `mita`, backup/rollback, ревизия SHA256, хеши паролей |
 | `internal/domain/user.go` | Пользователи, TCP-порт, `ClientProfile` |
-| `internal/service/admin.go` | Статус, конфиг, пользователи, сервис, экспорт; зависимости передаются конструктором, без создания системных путей внутри сервиса |
-| `internal/service/mita.go` | `mita replace config`, старт/стоп/рестарт, systemd |
-| `internal/service/installer.go` | Установка официального deb 3.38.0, SHA256 |
-| `internal/service/hysteria.go` | Hysteria 2: установка, конфиг, TLS, сервис, экспорт |
-| `internal/service/amneziawg*.go` | AmneziaWG: установка с resume, статус, клиенты, пулы, сервис |
-| `internal/service/vless*.go` | VLESS + Reality: конфиг, клиенты, миграции, pinned Xray и проверка версии |
-| `internal/service/credential_*.go` | Общий Credential API: модель, хранилище, адаптеры, сервис, операции |
-| `internal/service/cascade*.go` | Durable-состояние, контроллер, политика, failover, Linux actuator/probe, API-операции |
+| `internal/service/admin.go`, `vless_admin.go` | Тонкий admin/orchestration-фасад: статус, конфиг, пользователи, сервис, экспорт, VLESS-клиенты/миграции; зависимости передаются конструктором, без создания системных путей внутри сервиса |
+| `internal/service/facade_*.go` | Временные type-alias/обёртки, сохраняющие внешние импорты `internal/service` для вынесенных пакетов; реализации здесь отсутствуют |
+| `internal/credential/` | Общий Credential API: модель, хранилище, адаптеры, сервис, операции, AWG cascade modes и сборщик трафика (`UsageCollector`) |
+| `internal/cascade/` | Durable-состояние, контроллер, политика, failover, Linux actuator/probe, split-статус, API-операции |
+| `internal/protocol/mieru/` | Mieru: `mita replace config`, старт/стоп/рестарт, systemd, установка официального deb 3.38.0 и SHA256 |
+| `internal/protocol/hysteria/` | Hysteria 2: установка, конфиг, TLS, сервис, экспорт |
+| `internal/protocol/awg/` | AmneziaWG: установка с resume, статус, клиенты, пулы, сервис; встроенный и testdata установщика |
+| `internal/protocol/vless/` | VLESS + Reality: конфиг, клиенты, миграции и журнал, pinned Xray и проверка версии |
+| `internal/architecture/` | Архитектурный тест границ: протокольные пакеты независимы друг от друга и от HTTP-транспорта; резолвит алиасы импортов и проверяет, что реальный wiring конструкторов и системных путей выполняется только в `cmd` |
 | `internal/platform/lock` | Единая блокировка по каноническому пути файла: in-process + flock для CLI/демона, алиасы и явные lock-файлы 0600 |
 | `internal/platform/sys` | Атомарная запись с правами/владельцем, backup/restore, общий exec runner и systemd-операции |
 | `internal/service/logs.go` | `journalctl` с редакцией секретов |
 | `internal/service/selfupdate.go` | Проверка, скачивание, проверка hash, backup, restart/rollback |
-| `internal/transport/http/server.go`, `handlers.go`, `credential_handlers.go`, `cascade_handlers.go` | Маршруты, Bearer-auth, legacy/credentials/cascade API и loopback Hysteria auth |
+| `internal/transport/http/server.go`, `handlers.go`, `credential_handlers.go`, `cascade_handlers.go` | Маршруты, Bearer-auth, legacy/credentials/cascade API и loopback Hysteria auth; зависимости, включая `AWGSplitObserver`, внедряются через `ServerConfig` |
 | `internal/transport/http/client.go` | HTTP-клиент TUI |
 | `internal/tui/` | Bubble Tea: dashboard, мастер, пользователи, протоколы |
 | `api/openapi.yaml`, `api/gate-credentials.openapi.yaml` | Gate-контракты |
@@ -68,7 +69,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 
 ## Потоки
 
-- **Gate и локальный протокол:** TUI/CLI или Control Plane → Gate API → service/domain → адаптер протокола → валидация, backup и атомарное применение → при ошибке откат конфига и состояния службы. Параллельные правки отклоняются конфликтом ревизии; писатели одного файла (`server_config.json`, `awg0.conf`, credential/cascade state) сериализуются канонической блокировкой `internal/platform/lock`, а запись/восстановление идут через `internal/platform/sys`.
+- **Gate и локальный протокол:** TUI/CLI или Control Plane → Gate API → service/domain → internal/credential или internal/protocol/* → валидация, backup и атомарное применение → при ошибке откат конфига и состояния службы. Параллельные правки отклоняются конфликтом ревизии; писатели одного файла (`server_config.json`, `awg0.conf`, credential/cascade state) сериализуются канонической блокировкой `internal/platform/lock`, а запись/восстановление идут через `internal/platform/sys`.
 - **Общий Credential API:** CP создаёт/ротирует/отзывает credential через Gate; Gate хранит метаданные и секреты локально, обновляет конфиг нужного протокола под той же канонической блокировкой, что и legacy-писатель, и отдаёт секрет только по отдельному запросу с `no-store`.
 - **Cascade:** CP/оператор задаёт версионируемое состояние через `/v1/cascades*`; Gate хранит намерение в durable state, применяет Exit через actuator и подтверждает только наблюдением. Split-политика валидируется/вычисляется, но реальная per-adapter split-маршрутизация остаётся ограничением.
 - **Control Plane:** Web/TMA/бот/MCP → CP API → профиль и операция в outbox → идемпотентный вызов Gate по SSH → наблюдение и аудит. Секреты профилей в CP не хранятся.

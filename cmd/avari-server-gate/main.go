@@ -577,6 +577,7 @@ func runServe(args []string) {
 		TokenPath:     *tokenPath,
 		CredentialSvc: credSvc,
 		UsageCtl:      usageCtl,
+		SplitObserver: service.NewAWGSplitObserver(),
 	}, adminSvc)
 	hysteriaAuth := apihttp.NewHysteriaAuthServer(*hysteriaAuthListen, credSvc)
 

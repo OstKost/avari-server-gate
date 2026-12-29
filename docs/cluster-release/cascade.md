@@ -54,8 +54,8 @@
 | ID | Этап | Содержание и критерий | Состояние |
 |---|---|---|---|
 | GATE-CASCADE-01 | 0. Контракт и зависимости | Зафиксировать границы standalone Gate, план и конкретные блокеры OQ-12 / E05-S01-T01. Не выбирать datapath-архитектуру молча | Выполнено 20.12.2026 — этот документ |
-| GATE-CASCADE-02 | 1. Модель и durable state | Локальная модель `mieru`/`hy2`/`awg`, строгая проверка Exit ID/endpoint/priority, фазы и health-поля без секретов, атомарный файл `0600` с checksum, `fsync`, one-writer lock, optimistic generation, идемпотентная запись определения, тесты рестарта/сбоев | Выполнено 20.12.2026 — `internal/service/cascade.go`, `cascade_test.go` |
-| GATE-CASCADE-03 | 2. Контроллер намерения и восстановления | Durable intent до actuator, подтверждение только через observe, потеря ответа, частичный сбой, fail closed target, `Recover` после рестарта, operation lock; без выбора health-политики и без реального datapath | Выполнено 20.12.2026 — `internal/service/cascade_controller.go`, `cascade_controller_test.go`; actuator синтетический |
+| GATE-CASCADE-02 | 1. Модель и durable state | Локальная модель `mieru`/`hy2`/`awg`, строгая проверка Exit ID/endpoint/priority, фазы и health-поля без секретов, атомарный файл `0600` с checksum, `fsync`, one-writer lock, optimistic generation, идемпотентная запись определения, тесты рестарта/сбоев | Выполнено 20.12.2026 — `internal/cascade/cascade.go`, `cascade_test.go` |
+| GATE-CASCADE-03 | 2. Контроллер намерения и восстановления | Durable intent до actuator, подтверждение только через observe, потеря ответа, частичный сбой, fail closed target, `Recover` после рестарта, operation lock; без выбора health-политики и без реального datapath | Выполнено 20.12.2026 — `internal/cascade/cascade_controller.go`, `cascade_controller_test.go`; actuator синтетический |
 | GATE-CASCADE-04 | 3. Три Entry и реальный actuator | Один Entry endpoint на протокол, пользовательские профили отдельно, пул Exit, конкретный datapath-адаптер для Mieru/Hysteria 2/AmneziaWG, сохранение Direct-маршрутов, запрет второго писателя конфигураций | Выполнено 21.12.2026 — системный Linux actuator, provisioning/generation целевых Entry-listener'ов, nftables-map, actuator-конфига и 3 target-профилей; синтетические тесты пройдены. Реальная VM-проверка относится к GATE-CASCADE-07 |
 | GATE-CASCADE-05 | 4. Политика, health/failover и API | Health-политика и split-rules, `RecordHealth` с гистерезисом/cooldown, sticky `Failover` без failback, `ManualSwitch` с break-glass, `ProbeAndFailover` и периодический health-loop, версионируемые `ApplyCascade`/`switch`/`block`/`refresh` с operation log, `/v1/cascades*`, capability `cascade`, OpenAPI и сгенерированный клиент | Выполнено 21.12.2026 — добавлен реальный Linux egress-probe через `SO_MARK`, периодический монитор и синтетические тесты; split-rules валидируются/вычисляются. Реальная per-adapter split-mаршрутизация на datapath остаётся ограничением |
 | GATE-CASCADE-06 | 5. Безопасность и изоляция | Границы служебных credentials, отсутствие секретов в API/логах/state, UFW/nftables, отсутствие WAN-утечки, `no-store` для экспорта | Выполнено 21.12.2026 — проверки секретов/API/no-store, `verify_security.py`, генерация изолирующего UFW-скрипта, fail-closed nftables/routing и синтетические тесты |
@@ -64,7 +64,7 @@
 
 ## GATE-CASCADE-02: что реализовано
 
-Файл `internal/service/cascade.go` содержит независимую от datapath часть:
+Файл `internal/cascade/cascade.go` содержит независимую от datapath часть:
 
 - протоколы только `mieru`, `hy2`, `awg`;
 - Exit: строгий lowercase ID, `host:port` без userinfo/URI/zone, уникальные
@@ -94,7 +94,7 @@
 
 ## GATE-CASCADE-03: что реализовано
 
-Файл `internal/service/cascade_controller.go` добавляет независимый от
+Файл `internal/cascade/cascade_controller.go` добавляет независимый от
 конкретного datapath контроллер:
 
 - `CascadeActuator` — узкая граница `ApplyCascadeRoute(protocol, target)` и
@@ -123,7 +123,7 @@
 
 ## GATE-CASCADE-04: системный actuator
 
-Добавлен `SystemCascadeActuator` (`internal/service/cascade_system.go`), который
+Добавлен `SystemCascadeActuator` (`internal/cascade/cascade_system.go`), который
 применяет выбранный Exit через Linux nftables и policy routing и проверяет
 результат наблюдением:
 
@@ -173,12 +173,12 @@ listener'ов и перевод `ops/cluster-v2` на три целевых ка
 
 Добавлена независимая от конкретного datapath политика и публичный контракт:
 
-- `internal/service/cascade_policy.go` — версионируемая health-политика с
+- `internal/cascade/cascade_policy.go` — версионируемая health-политика с
   параметрами ADR-036 по умолчанию (5 с / 2 с / 3 ошибки / 2 успеха / 30 с),
   упорядоченные split-правила `domain-suffix`/`CIDR`/`port`/`transport` с
   действием `direct`/`cascade`, обязательный default `cascade` и
   `EvaluateCascadeSplit`, отклоняющий невалидную политику (fail closed);
-- `internal/service/cascade_failover.go` — `RecordHealth` с гистерезисом,
+- `internal/cascade/cascade_failover.go` — `RecordHealth` с гистерезисом,
   cooldown и отказом от устаревших наблюдений; `Failover` сохраняет здоровый
   активный Exit (sticky, без автоматического failback), выбирает следующий по
   приоритету здоровый Exit вне cooldown и блокирует каскад при отсутствии
@@ -187,7 +187,7 @@ listener'ов и перевод `ops/cluster-v2` на три целевых ка
   решение; операции изолированы по протоколам;
 - `Cascade` хранит `version`, `health_policy`, `split_policy`,
   `last_switch` (публичная причина/время/ручной или forced признак);
-- `internal/service/cascade_operations.go` — `ApplyCascade(operation_id,
+- `internal/cascade/cascade_operations.go` — `ApplyCascade(operation_id,
   version, ...)`: одинаковый OperationID с тем же содержимым идемпотентен,
   другое содержимое даёт конфликт, устаревшая или конфликтующая версия
   отклоняется, журнал операций ограничен 64 записями и сохраняется атомарно;

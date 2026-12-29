@@ -214,3 +214,15 @@ func TestNewServerDefaultsAndMissingTokenPath(t *testing.T) {
 		t.Fatalf("missing token normal path status=%d body=%s", status, body)
 	}
 }
+
+func TestHTTPServerUsesInjectedSplitObserverWithoutDefaultConstruction(t *testing.T) {
+	observer := service.NewAWGSplitObserverWithPaths("", "")
+	srv := NewServer(ServerConfig{SplitObserver: observer}, nil)
+	if srv.split != observer {
+		t.Fatalf("server split observer = %p, want injected %p", srv.split, observer)
+	}
+	bare := NewServer(ServerConfig{}, nil)
+	if bare.split != nil {
+		t.Fatalf("server constructed a default split observer outside cmd: %p", bare.split)
+	}
+}
