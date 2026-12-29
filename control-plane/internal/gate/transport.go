@@ -19,12 +19,118 @@ import (
 
 var ErrHostKeyMismatch = errors.New("ssh host key mismatch")
 
-// jumpHandshakeDelay — пауза после открытия TCP/direct-tcpip канала через
-// jump-хост перед отправкой клиентского SSH version string. Наблюдалось на
-// M1nas→узел: sshd дропает handshake, если клиент пишет version первым до
-// получения серверного banner; пауза ~250 мс снимает гонку. Переменная,
-// чтобы тесты могли переопределить задержку.
-var jumpHandshakeDelay = 250 * time.Millisecond
+// maxSSHBannerBytes ограничивает размер читаемого server banner (включая
+// возможные строки-комментарии до строки SSH-...); защита от бесконечного
+// потока данных от повреждённого/чужого сервиса на пути jump-канала.
+const maxSSHBannerBytes = 4096
+
+var errSSHBannerTooLong = errors.New("ssh banner too long")
+var errSSHBannerInvalid = errors.New("invalid ssh banner")
+
+// prefixedConn отдаёт уже прочитанный при pre-read префикс (server banner),
+// а затем читает/пишет через underlying net.Conn. Нужен, чтобы
+// ssh.NewClientConn получил banner первым Read и только после этого отправил
+// клиентский version string.
+type prefixedConn struct {
+	net.Conn
+	prefix []byte
+}
+
+func (c *prefixedConn) Read(p []byte) (int, error) {
+	if len(c.prefix) > 0 {
+		n := copy(p, c.prefix)
+		c.prefix = c.prefix[n:]
+		return n, nil
+	}
+	return c.Conn.Read(p)
+}
+
+type sshBannerRead struct {
+	b   byte
+	n   int
+	err error
+}
+
+// readSSHBannerByte читает один байт с учётом общего дедлайна. ssh.Channel
+// (direct-tcpip через jump-хост) не поддерживает SetDeadline, поэтому таймаут
+// дополнительно обеспечивается таймером/select; при ошибке/таймауте caller
+// закрывает conn, разблокируя read-горутину.
+func readSSHBannerByte(ctx context.Context, conn net.Conn, deadline time.Time) (byte, error) {
+	ch := make(chan sshBannerRead, 1)
+	go func() {
+		var buf [1]byte
+		n, err := conn.Read(buf[:])
+		ch <- sshBannerRead{b: buf[0], n: n, err: err}
+	}()
+	d := time.Until(deadline)
+	if d < 0 {
+		d = 0
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case res := <-ch:
+		if res.n > 0 {
+			return res.b, nil
+		}
+		if res.err != nil {
+			return 0, res.err
+		}
+		return 0, errors.New("ssh banner read made no progress")
+	case <-timer.C:
+		return 0, &TransportError{Class: "timeout", Err: errors.New("ssh banner timeout")}
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return 0, &TransportError{Class: "timeout", Err: errors.New("ssh banner timeout")}
+		}
+		return 0, classifyNetErr(ctx, ctx.Err())
+	}
+}
+
+// readSSHBanner читает server SSH banner до конца строки (SSH-...\r\n) с
+// дедлайном. Чтение по одному байту не заглядывает за пределы banner, чтобы
+// не потерять следующие байты KEXINIT для ssh.NewClientConn. При успехе
+// deadline сбрасывается; ошибки классифицируются как timeout/connect_failed.
+func readSSHBanner(ctx context.Context, conn net.Conn, timeout time.Duration) ([]byte, error) {
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	// Best-effort: реальные TCP conn поддерживают deadline, ssh.Channel — нет.
+	_ = conn.SetDeadline(deadline)
+	buf := make([]byte, 0, 64)
+	for len(buf) < maxSSHBannerBytes {
+		b, err := readSSHBannerByte(ctx, conn, deadline)
+		if err != nil {
+			var te *TransportError
+			if errors.As(err, &te) {
+				return nil, te
+			}
+			return nil, classifyNetErr(ctx, err)
+		}
+		buf = append(buf, b)
+		if b != '\n' {
+			continue
+		}
+		line := strings.TrimSuffix(string(buf), "\n")
+		line = strings.TrimSuffix(line, "\r")
+		if idx := strings.LastIndexByte(line, '\n'); idx >= 0 {
+			line = line[idx+1:]
+		}
+		line = strings.TrimSuffix(line, "\r")
+		if strings.HasPrefix(line, "SSH-") {
+			if len(line) < 5 || strings.ContainsAny(line, "\r\n") {
+				return nil, &TransportError{Class: "connect_failed", Err: errSSHBannerInvalid}
+			}
+			_ = conn.SetDeadline(time.Time{})
+			return buf, nil
+		}
+	}
+	return nil, &TransportError{Class: "connect_failed", Err: errSSHBannerTooLong}
+}
 
 // Transport — абстракция канала до Gate (SSH direct-tcpip в проде, HTTP для
 // fake Gate/тестов). Возвращает ответ с уже прочитанным (ограниченным) телом.
@@ -284,16 +390,15 @@ func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint, viaJump b
 		if err != nil {
 			return nil, classifyJumpDialError(ctx, err)
 		}
-		if d := jumpHandshakeDelay; d > 0 {
-			timer := time.NewTimer(d)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				_ = conn.Close()
-				return nil, &TransportError{Class: "timeout", Err: errors.New("jump connect timeout")}
-			case <-timer.C:
-			}
+		// Детерминированно ждём server banner до отправки клиентского version
+		// string: sshd на пути M1nas→узел может дропать handshake, если клиент
+		// пишет version первым. Никакого фиксированного sleep.
+		banner, berr := readSSHBanner(ctx, conn, t.ConnectTimeout)
+		if berr != nil {
+			_ = conn.Close()
+			return nil, berr
 		}
+		conn = &prefixedConn{Conn: conn, prefix: banner}
 	} else {
 		d := &net.Dialer{Timeout: t.ConnectTimeout}
 		conn, err = d.DialContext(ctx, "tcp", addr)

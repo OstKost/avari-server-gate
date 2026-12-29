@@ -115,3 +115,45 @@ diagnostics:
 		t.Fatalf("disabled fallback should load: %v", err)
 	}
 }
+
+func TestHealthThresholdDefaultsAndValidation(t *testing.T) {
+	cfg := Default()
+	if cfg.Gate.HealthFailureThreshold != 3 || cfg.Gate.HealthSuccessThreshold != 2 {
+		t.Fatalf("health thresholds = %d/%d, want 3/2", cfg.Gate.HealthFailureThreshold, cfg.Gate.HealthSuccessThreshold)
+	}
+	path := writeConfigFile(t, `
+gate:
+  use_jump_fallback: false
+`)
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Gate.HealthFailureThreshold != 3 || loaded.Gate.HealthSuccessThreshold != 2 {
+		t.Fatalf("loaded defaults = %d/%d, want 3/2", loaded.Gate.HealthFailureThreshold, loaded.Gate.HealthSuccessThreshold)
+	}
+
+	path = writeConfigFile(t, `
+gate:
+  health_failure_threshold: 5
+  health_success_threshold: 4
+`)
+	loaded, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Gate.HealthFailureThreshold != 5 || loaded.Gate.HealthSuccessThreshold != 4 {
+		t.Fatalf("loaded thresholds = %d/%d, want 5/4", loaded.Gate.HealthFailureThreshold, loaded.Gate.HealthSuccessThreshold)
+	}
+
+	for _, body := range []string{
+		"gate:\n  health_failure_threshold: 0\n",
+		"gate:\n  health_failure_threshold: -1\n",
+		"gate:\n  health_success_threshold: 0\n",
+		"gate:\n  health_success_threshold: -2\n",
+	} {
+		if _, err := Load(writeConfigFile(t, body)); err == nil {
+			t.Fatalf("expected validation error for config:\n%s", body)
+		}
+	}
+}

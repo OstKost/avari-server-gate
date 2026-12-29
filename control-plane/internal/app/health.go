@@ -30,6 +30,125 @@ func (a *App) HealthCheckOnce(ctx context.Context) (int, error) {
 	return checked, nil
 }
 
+type nodeHealthCounter struct {
+	failures  int
+	successes int
+}
+
+func (a *App) healthFailureThreshold() int {
+	n := 0
+	if a.Cfg != nil {
+		n = a.Cfg.Gate.HealthFailureThreshold
+	}
+	if n <= 0 {
+		n = 3
+	}
+	return n
+}
+
+func (a *App) healthSuccessThreshold() int {
+	n := 0
+	if a.Cfg != nil {
+		n = a.Cfg.Gate.HealthSuccessThreshold
+	}
+	if n <= 0 {
+		n = 2
+	}
+	return n
+}
+
+func (a *App) healthCounterLocked(nodeID string) *nodeHealthCounter {
+	if a.healthCounters == nil {
+		a.healthCounters = map[string]*nodeHealthCounter{}
+	}
+	c := a.healthCounters[nodeID]
+	if c == nil {
+		c = &nodeHealthCounter{}
+		a.healthCounters[nodeID] = c
+	}
+	return c
+}
+
+func (a *App) recordHealthFailure(nodeID string) int {
+	a.healthMu.Lock()
+	defer a.healthMu.Unlock()
+	c := a.healthCounterLocked(nodeID)
+	c.failures++
+	c.successes = 0
+	return c.failures
+}
+
+func (a *App) recordHealthSuccess(nodeID string) int {
+	a.healthMu.Lock()
+	defer a.healthMu.Unlock()
+	c := a.healthCounterLocked(nodeID)
+	c.successes++
+	c.failures = 0
+	return c.successes
+}
+
+func (a *App) resetHealthCounter(nodeID string) {
+	a.healthMu.Lock()
+	defer a.healthMu.Unlock()
+	if a.healthCounters != nil {
+		delete(a.healthCounters, nodeID)
+	}
+}
+
+// applyNodeHealthFailure учитывает последовательный сбой health-poll/Gate.
+// Пока узел healthy, одиночные/кратковременные сбои не меняют health и
+// gate_reachable; переход в unhealthy и аудит происходят только на N-м подряд
+// сбое (или сразу при immediate=true, например host_key_mismatch).
+// Возвращает true, если узел сейчас unhealthy (нужно пометить каскады unknown).
+func (a *App) applyNodeHealthFailure(ctx context.Context, node store.Node, class string, now time.Time, immediate, audit bool, action string) bool {
+	if fresh, err := a.Store.GetNode(ctx, node.ID); err == nil {
+		node = *fresh
+	}
+	prevState := node.Health
+	failures := a.recordHealthFailure(node.ID)
+	if !immediate && prevState == "healthy" && failures < a.healthFailureThreshold() {
+		// Кратковременный промах: сохраняем healthy/gate_reachable и последнюю
+		// ошибку, обновляем только время проверки.
+		_ = a.Store.UpdateNodeHealth(ctx, node.ID, node.Health, node.GateReachable, now, node.LastErrorClass)
+		return false
+	}
+	a.clearGateCapabilities(node.ID)
+	_ = a.Store.UpdateNodeHealth(ctx, node.ID, "unhealthy", false, now, class)
+	if audit && prevState != "unhealthy" {
+		meta := auditMeta{"error_class": class, "slug": node.Slug}
+		if action != "" {
+			meta["action"] = action
+		}
+		a.auditSystem(ctx, "node.unreachable", "node", node.ID, "", "failure", meta)
+	}
+	return true
+}
+
+// applyNodeHealthSuccess обрабатывает успешный health-poll. В healthy после
+// N подряд успехов; до этого health/gate_reachable/baseline не меняются.
+// Возвращает true, если узел healthy и можно синхронизировать каскады.
+func (a *App) applyNodeHealthSuccess(ctx context.Context, node store.Node, now time.Time) bool {
+	if fresh, err := a.Store.GetNode(ctx, node.ID); err == nil {
+		node = *fresh
+	}
+	prevState := node.Health
+	if prevState != "healthy" {
+		successes := a.recordHealthSuccess(node.ID)
+		if successes < a.healthSuccessThreshold() {
+			_ = a.Store.UpdateNodeHealth(ctx, node.ID, node.Health, node.GateReachable, now, node.LastErrorClass)
+			return false
+		}
+	}
+	a.resetHealthCounter(node.ID)
+	if err := a.Store.UpdateNodeHealth(ctx, node.ID, "healthy", true, now, ""); err != nil {
+		a.Log.Error("update node health failed", "error", err.Error(), "node_id", node.ID)
+	}
+	if prevState != "healthy" {
+		a.auditSystem(ctx, "node.healthy", "node", node.ID, "", "success", auditMeta{"slug": node.Slug})
+	}
+	return true
+}
+
 func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities, now time.Time) {
 	node := nw.Node
 	entryProtocols := map[string]bool{}
@@ -45,9 +164,9 @@ func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities
 	}
 	ep, err := a.Endpoint(ctx, &node)
 	if err != nil {
-		a.clearGateCapabilities(node.ID)
-		_ = a.Store.UpdateNodeHealth(ctx, node.ID, "unhealthy", false, now, "token_unavailable")
-		a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
+		if a.applyNodeHealthFailure(ctx, node, "token_unavailable", now, false, false, "") {
+			a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
+		}
 		return
 	}
 	caps, capErr := a.Gate.Capabilities(ctx, ep)
@@ -60,33 +179,31 @@ func (a *App) checkNodeHealth(ctx context.Context, nw store.NodeWithCapabilities
 		gerr = statusErr
 	}
 	if gerr != nil {
-		a.clearGateCapabilities(node.ID)
 		if gate.IsCircuitOpen(gerr) {
-			// breaker открыт: не спамим аудит, но фиксируем последнюю проверку
-			_ = a.Store.UpdateNodeHealth(ctx, node.ID, node.Health, false, now, "circuit_open")
+			// breaker открыт: не считаем отдельным сетевым отказом и не трогаем
+			// счётчики последовательных сбоев/успехов; состояние узла сохраняем.
+			_ = a.Store.UpdateNodeHealth(ctx, node.ID, node.Health, node.GateReachable, now, "circuit_open")
 			a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
 			return
 		}
 		class := gate.ErrorCode(gerr)
-		prevState, prevErr := node.Health, node.LastErrorClass
-		_ = a.Store.UpdateNodeHealth(ctx, node.ID, "unhealthy", false, now, class)
 		if gate.IsHostKeyMismatch(gerr) {
+			prevState, prevErr := node.Health, node.LastErrorClass
+			a.applyNodeHealthFailure(ctx, node, "host_key_mismatch", now, true, false, "")
 			if prevErr != "host_key_mismatch" || prevState != "unhealthy" {
 				a.auditSystem(ctx, "node.host_key_changed", "node", node.ID, "", "failure", auditMeta{"error_class": "host_key_mismatch", "slug": node.Slug})
 			}
-		} else if prevState != "unhealthy" || prevErr != class {
-			a.auditSystem(ctx, "node.unreachable", "node", node.ID, "", "failure", auditMeta{"error_class": class, "slug": node.Slug})
+			a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
+			return
 		}
-		a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
+		if a.applyNodeHealthFailure(ctx, node, class, now, false, true, "") {
+			a.markEntryCascadesUnknown(ctx, nw, "GATE_UNREACHABLE", now)
+		}
 		return
 	}
 	a.recordGateCapabilities(node.ID, now, caps)
-	prevState := node.Health
-	if err := a.Store.UpdateNodeHealth(ctx, node.ID, "healthy", true, now, ""); err != nil {
-		a.Log.Error("update node health failed", "error", err.Error(), "node_id", node.ID)
-	}
-	if prevState != "healthy" {
-		a.auditSystem(ctx, "node.healthy", "node", node.ID, "", "success", auditMeta{"slug": node.Slug})
+	if !a.applyNodeHealthSuccess(ctx, node, now) {
+		return
 	}
 	// Синхронизация каскадов для узлов Entry.
 	if len(entryProtocols) > 0 {

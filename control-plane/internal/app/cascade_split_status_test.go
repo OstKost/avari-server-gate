@@ -215,8 +215,10 @@ func TestCascadeSplitStatusOldGateUnreachableAndPublicHidden(t *testing.T) {
 
 	// Unreachable Entry clears the previous green observation.
 	e.fake.SetFail(true, 503)
-	if _, err := e.app.HealthCheckOnce(ctx); err != nil {
-		t.Fatal(err)
+	for i := 0; i < e.cfg.Gate.HealthFailureThreshold; i++ {
+		if _, err := e.app.HealthCheckOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	entries, _ = splitEntriesFromAdmin(t, e, admin.Access)
 	unreachable := entries[node.ID]["split_status"].(map[string]any)

@@ -74,6 +74,9 @@ type App struct {
 	gateCapsMu sync.RWMutex
 	gateCaps   map[string]gateCapabilityObservation
 
+	healthMu       sync.Mutex
+	healthCounters map[string]*nodeHealthCounter
+
 	MCPExports *MCPExportStore
 
 	handler http.Handler
@@ -123,9 +126,10 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 			SaltLength:  16,
 			KeyLength:   32,
 		},
-		workerID:   "worker-" + uuid.NewString(),
-		rates:      map[string]*rateWindow{},
-		MCPExports: NewMCPExportStore(mcpExportTTL, mcpExportMaxEntries),
+		workerID:       "worker-" + uuid.NewString(),
+		rates:          map[string]*rateWindow{},
+		healthCounters: map[string]*nodeHealthCounter{},
+		MCPExports:     NewMCPExportStore(mcpExportTTL, mcpExportMaxEntries),
 	}
 	a.DiagnosticProber = NewDefaultDiagnosticProber(cfg.Diagnostics)
 	if cfg.Diagnostics.ProbeFallback.Enabled {

@@ -110,7 +110,14 @@ SSH jump-хост (M1nas), если прямой путь Moria→узел за�
   127.0.0.1:9081`. Fallback/повтор выполняются только при ошибке подключения до
   отправки HTTP-запроса; после отправки запроса повторов нет (outbox разрешает
   неопределённость по `operation_id`/`GetOperation`). `HTTPTransport`/`gate_url`
-  не меняется.
+  не меняется. На jump-пути CP сначала читает server SSH banner с таймаутом
+  `gate.connect_timeout_ms` и лишь затем запускает SSH handshake (клиентский
+  version string не уходит раньше server banner; фиксированного sleep нет).
+- Health-poll дебаунсится: `healthy → unhealthy` только после
+  `gate.health_failure_threshold` (default 3) подряд сбоев, возврат в `healthy` —
+  после `gate.health_success_threshold` (default 2) подряд успехов;
+  `circuit_open` счётчики не меняет, аудит `node.unreachable`/`node.healthy` — только
+  по фактическому переходу.
 - Диагностика: fallback-проба запускается при `timeout`/`error`/`reset` прямого
   control TCP-probe (не при `ok`/`refused`), идёт к тем же эффективным портам и
   помечается `vantage=m1nas`, `vantage_kind=ru`. Если Moria не видит, а M1nas

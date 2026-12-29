@@ -82,6 +82,8 @@ type GateConfig struct {
 	MaxConcurrency         int    `yaml:"max_concurrency"`
 	HealthIntervalSeconds  int    `yaml:"health_interval_seconds"`
 	ReconcileIntervalSecs  int    `yaml:"reconcile_interval_seconds"`
+	HealthFailureThreshold int    `yaml:"health_failure_threshold"`
+	HealthSuccessThreshold int    `yaml:"health_success_threshold"`
 	BreakerFailureThresh   int    `yaml:"breaker_failure_threshold"`
 	BreakerCooldownSeconds int    `yaml:"breaker_cooldown_seconds"`
 	BreakerSuccessThresh   int    `yaml:"breaker_success_threshold"`
@@ -213,6 +215,8 @@ func Default() *Config {
 			MaxConcurrency:         10,
 			HealthIntervalSeconds:  30,
 			ReconcileIntervalSecs:  60,
+			HealthFailureThreshold: 3,
+			HealthSuccessThreshold: 2,
 			BreakerFailureThresh:   3,
 			BreakerCooldownSeconds: 30,
 			BreakerSuccessThresh:   2,
@@ -389,6 +393,12 @@ func Load(path string) (*Config, error) {
 		if p.TimeoutMS <= 0 {
 			p.TimeoutMS = cfg.Diagnostics.TimeoutMS
 		}
+	}
+	if cfg.Gate.HealthFailureThreshold <= 0 {
+		return nil, fmt.Errorf("gate.health_failure_threshold must be > 0")
+	}
+	if cfg.Gate.HealthSuccessThreshold <= 0 {
+		return nil, fmt.Errorf("gate.health_success_threshold must be > 0")
 	}
 	if cfg.SSHJump.Port <= 0 {
 		cfg.SSHJump.Port = 22

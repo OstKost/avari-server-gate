@@ -150,6 +150,24 @@ key pin → direct-tcpip 127.0.0.1:9081`). После отправки запр�
 pin узла и jump-хоста проверяются всегда; `HTTPTransport` для `gate_url` (fake/dev)
 не меняется. Circuit breaker учитывает итог комбинированного пути.
 
+На jump-пути перед `ssh.NewClientConn` CP детерминированно читает server SSH banner
+(`SSH-2.0-...\r\n`) с таймаутом `gate.connect_timeout_ms` и только затем передаёт
+SSH-клиенту обёртку, которая отдаёт уже прочитанный banner первым `Read`; клиентский
+version string уходит после server banner, поэтому гонка handshake на пути
+M1nas→узел не зависит от фиксированного sleep. Ошибка/таймаут/EOF при чтении banner
+до handshake классифицируются как `timeout`/`connect_failed` (после отправки
+HTTP-запроса повторов и fallback по-прежнему нет).
+
+Health-poll дебаунсится (гистерезис): узел в состоянии `healthy` не переводится в
+`unhealthy`/`gate_reachable=0` по одиночному `connect_failed`/`timeout`, а только
+после `gate.health_failure_threshold` (по умолчанию 3) подряд неуспешных проверок;
+возврат в `healthy` — после `gate.health_success_threshold` (по умолчанию 2) подряд
+успешных. Оба порога должны быть > 0. Ошибка `circuit_open` (открытый breaker) не
+считается отдельным сетевым отказом: она не меняет счётчики и не переводит
+healthy-узел в unhealthy. Аудит `node.unreachable`/`node.healthy` пишется только по
+фактическому переходу состояния, а не на каждый промах; счётчики хранятся в памяти
+CP и сбрасываются при его рестарте.
+
 Ops-шаги на M1nas и узлах (ключи и IP — вне репозитория, потоком/файлами `0600`):
 
 1. На Moria сгенерировать отдельный Ed25519 ключ jump-хоста в

@@ -69,6 +69,12 @@ gate:
   max_concurrency: 10
   health_interval_seconds: 30
   reconcile_interval_seconds: 60
+  # Debounce health-poll: узел становится unhealthy только после N подряд
+  # неуспешных проверок, а возвращается в healthy после M подряд успешных.
+  # Оба значения должны быть > 0. circuit_open не учитывается как отдельный
+  # сетевой отказ и не сбрасывает/не накручивает счётчики.
+  health_failure_threshold: 3
+  health_success_threshold: 2
   breaker_failure_threshold: 3
   breaker_cooldown_seconds: 30
   breaker_success_threshold: 2
