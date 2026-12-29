@@ -2,13 +2,13 @@
 type: "Invariant"
 title: "Доступ и выдача секретов"
 status: draft
-generated: { by: "process:codex", at: "2026-12-28T20:20:11Z" }
+generated: { by: "process:codex", at: "2026-12-29T00:00:00Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/OPERATIONS.md"
 ---
 # Доступ и выдача секретов
 
-Доступ к Gate ограничен loopback и токеном из файла с режимом 0600. Публичные cookie-запросы CP требуют проверок Origin и CSRF. Нельзя использовать токен MCP как сессию Web. Выдача секрета отделена от метаданных и требует Cache-Control no-store. Проверь ошибки, аудит и отсутствие секрета в списках.
+Доступ к Gate ограничен loopback и токеном из файла с режимом 0600. Публичные cookie-запросы CP требуют проверок Origin и CSRF; `internal/httpapi` владеет `OriginPolicy`/`Router`, проверкой cookie Origin/Referer, CSRF cookie `avari_csrf`, заголовком `X-CSRF-Token` и сравнением хэша токена. Домен `internal/domain/auth` проверяет access JWT/сессии/роли/step-up и хранит CSRF-хэш сессии, вызывая транспортные helper для cookie/заголовка/сравнения. Нельзя использовать токен MCP как сессию Web: MCP bearer `avm_` проверяется в `internal/domain/mcp`, сессия Web — `shared.AuthGuard` (`internal/domain/auth`), Bot API HMAC и allowlist — `internal/domain/bot`. Выдача секрета отделена от метаданных и требует Cache-Control no-store. Проверь ошибки, аудит и отсутствие секрета в списках.
 
 Настроенный `Node.ip` отдаётся только административному API CP (`/v1/admin/nodes*`). Внутренний MCP agent API `/agent/v1/admin/nodes` и инструмент `admin_list_nodes` не содержат ключ `ip`; публичные маршруты для IP не добавляются.
 

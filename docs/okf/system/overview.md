@@ -2,7 +2,7 @@
 type: "Architecture Overview"
 title: "Границы системы"
 status: draft
-generated: { by: "process:codex", at: "2026-12-28T20:20:11Z" }
+generated: { by: "process:codex", at: "2026-12-29T00:00:00Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/APP_MAP_SERVER.md"
 ---
@@ -12,4 +12,6 @@ Web и TMA обращаются к CP. Бот и MCP используют отд
 
 Внутри Gate внешние точки входа (CLI, HTTP, TUI) сходятся в composition root `cmd/avari-server-gate`, который передаёт явные зависимости в тонкий `internal/service`. Реализации вынесены в `internal/credential`, `internal/cascade` и `internal/protocol/{mieru,hysteria,awg,vless}`; протокольные пакеты независимы друг от друга и от HTTP-транспорта, а wiring системных контроллеров остаётся только в `cmd` (проверяется `internal/architecture`). Запись управляемых файлов и состояние credentials/каскадов идут через `internal/platform/sys` и `internal/platform/lock`, поэтому legacy- и credential-потоки не обходят общую сериализацию и восстановление.
 
-См. [Доставка операции](../system/operations.md).
+В CP внешние HTTP-запросы приходят в `internal/httpapi.Router` (middleware, request ID, error envelope, CORS/Origin, cookie-origin, CSRF cookie/header и сравнение хэша, rate limit), затем попадают в доменный обработчик соответствующего bounded context (`internal/domain/auth|profiles|billing|diagnostics|cascade|admin|mcp|bot`). Cross-domain вызовы идут через явные интерфейсы, а динамические зависимости `App` (store/Argon2/экспорт MCP) передаются провайдерами из composition root. Домены используют общий kernel `internal/domain/shared` и ролевые интерфейсы `internal/store`, а `internal/app` только собирает зависимости, регистрирует маршруты и предоставляет совместимый surface для `cmd` и существующих тестов. `cmd/avari-control-plane` остаётся composition root фоновых циклов и HTTP-сервера. Внешние маршруты и форматы JSON CP не меняются при переносе границ.
+
+См. [Доставка операции](../system/operations.md), [Control Plane](../components/control-plane.md).

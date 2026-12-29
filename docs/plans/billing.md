@@ -11,7 +11,7 @@
 
 - Централизованный учёт в `cp.db` (миграция `0011_billing.sql`), отдельный
   Go-модуль `control-plane/internal/billing` (чистая формула) и
-  `control-plane/internal/app/billing*.go` (HTTP/задачи).
+  `control-plane/internal/domain/billing/*.go` (HTTP/задачи).
 - Баланс пользователя — целые `Ł` (`int64`), история — неизменяемые проводки
   `billing_transactions`: `topup`, `charge`, `adjustment`. Фонда и двойной
   записи нет, отрицательный баланс разрешён, автоматического отключения VPN нет.

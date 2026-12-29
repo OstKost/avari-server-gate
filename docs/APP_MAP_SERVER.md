@@ -57,11 +57,14 @@ Gate API слушает только loopback и требует Bearer-токе�
 | Путь | Ответственность |
 |---|---|
 | `control-plane/cmd/avari-control-plane/` | CLI: serve, migrate, admin, node, keys, init; composition root фоновых воркеров с отменой и join до закрытия БД/Gate |
-| `control-plane/internal/app/` | HTTP API, auth, профили, availability, админка, Bot/MCP API; одноразовые операции (`ProcessOnce`, health/reconcile/diagnostics/billing/usage once); GET уведомлений/заявок read-only; `diagnostics*.go` — пробы DPI/ТСПУ/IP-блокировок и effective health для пользователей |
+| `control-plane/internal/httpapi/` | HTTP-транспорт CP: `Router`/маршрутизация, middleware, request ID, error envelope, CORS/Origin, cookie-origin, CSRF cookie/header и сравнение хэша, JSON-декодирование, rate limiter, healthz/readyz |
+| `control-plane/internal/domain/` | Bounded contexts CP: `auth`, `profiles` (профили/квоты/outbox/reconcile), `billing` (Ł/LMT/usage), `diagnostics` (пробы DPI/ТСПУ/IP, effective health), `cascade` (availability/topology/каскады), `admin` (заявки/пользователи/узлы/аудит/уведомления), `mcp` (токены/заявки/agent API/экспорт), `bot` (Bot API HMAC и Telegram outbox); общий kernel `internal/domain/shared`; cross-domain зависимости через явные интерфейсы, динамические зависимости `App` — через провайдеры |
+| `control-plane/internal/app/` | Композиционный слой и совместимый surface: `New`/`Handler`, регистрация маршрутов доменов, адаптеры одноразовых операций (`ProcessOnce`, health/reconcile/diagnostics/billing/usage once), harness существующих тестов; `app.go`/`http.go` без доменной логики |
+| `control-plane/internal/testutil/domaintest/` | Изолированная сборка SQLite/runtime/fake-зависимостей для доменных тестов без полного `App` |
 | `control-plane/internal/background/` | Фоновые циклы `Run(ctx)` с узкими зависимостями: outbox, health, availability, diagnostics, reconcile, step-up, MCP cleanup, usage, billing; без зависимостей от `app.App` и композитного `store.Store` |
 | `control-plane/internal/gate/` | SSH/HTTP-транспорт до Gate, circuit breaker, идемпотентные операции, `GetUsage` |
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
-| `control-plane/internal/app/billing*.go` | Баланс, дневные списания, пополнения, реквизиты, usage poller, биллинг-API |
+| `control-plane/internal/domain/billing/` | Баланс, дневные списания, пополнения, реквизиты, usage poller, биллинг-API |
 | `control-plane/internal/store/` | Доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.); композитный `Store` для совместимости и `WithTx`; SQLite WAL в `store/sqlite` |
 | `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0017_availability_history_index.sql` |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов |
@@ -73,7 +76,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 - **Gate и локальный протокол:** TUI/CLI или Control Plane → Gate API → service/domain → internal/credential или internal/protocol/* → валидация, backup и атомарное применение → при ошибке откат конфига и состояния службы. Параллельные правки отклоняются конфликтом ревизии; писатели одного файла (`server_config.json`, `awg0.conf`, credential/cascade state) сериализуются канонической блокировкой `internal/platform/lock`, а запись/восстановление идут через `internal/platform/sys`.
 - **Общий Credential API:** CP создаёт/ротирует/отзывает credential через Gate; Gate хранит метаданные и секреты локально, обновляет конфиг нужного протокола под той же канонической блокировкой, что и legacy-писатель, и отдаёт секрет только по отдельному запросу с `no-store`.
 - **Cascade:** CP/оператор задаёт версионируемое состояние через `/v1/cascades*`; Gate хранит намерение в durable state, применяет Exit через actuator и подтверждает только наблюдением. Split-политика валидируется/вычисляется, но реальная per-adapter split-маршрутизация остаётся ограничением.
-- **Control Plane:** Web/TMA/бот/MCP → CP API → профиль и операция в outbox → идемпотентный вызов Gate по SSH → наблюдение и аудит. Секреты профилей в CP не хранятся.
+- **Control Plane:** Web/TMA/бот/MCP → `internal/httpapi.Router` → доменный обработчик (`internal/domain/*`) → профиль и операция в outbox → идемпотентный вызов Gate по SSH → наблюдение и аудит. Секреты профилей в CP не хранятся; транспортные/auth-границы разделены, внешние маршруты и JSON сохранены.
 - **Биллинг и трафик:** CP опрашивает `GET /v1/usage` узлов → `usage_counter_state`/`usage_daily`; 1-го числа фиксирует план по прошлому месяцу и ежедневно списывает Ł, 20-го сохраняет оценку; реквизиты/формула/наценка/стоимость серверов настраиваются в админке. Пользователь видит только баланс и примерные факторы расчёта без формулы.
 
 ## Безопасность и пути

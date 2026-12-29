@@ -50,7 +50,7 @@
 
 - Заголовок `X-Avari-Bot-Key: hex(HMAC-SHA256(key=bot_token, msg="avari-control-plane:bot-api:v1"))`.
   Bot Token на CP не передаётся и не логируется; ключ уже реализован в
-  `control-plane/internal/app/bot_api.go` и
+  `control-plane/internal/domain/bot/bot_api.go` и
   `internal/telegrambot/controlplane.go`.
 - Заголовок `X-Telegram-User-Id` — числовой Telegram ID из апдейта Telegram.
   Бот никогда не берёт его из текста команды. Для новых deep-link методов

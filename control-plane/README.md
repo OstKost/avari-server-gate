@@ -29,12 +29,19 @@ control-plane/
   internal/store/sqlite/     SQLite WAL-реализация репозитория, включая MCP-токены и заявки
   internal/background/       фоновые циклы Run(ctx) с узкими зависимостями: outbox, health, availability,
                              diagnostics, reconcile, step-up, MCP cleanup, usage, billing; запуск/join в cmd
-  internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, passkey, админ-API,
-                             Bot API, MCP API, аудит, billing (баланс Ł/LMT, дневные списания, пополнения,
-                             реквизиты) и одноразовые операции воркеров; diagnostics*.go — TCP/TLS/внешние
-                             пробы, классификация DPI/ТСПУ/IP и effective health для пользователей
+  internal/httpapi/          HTTP-транспорт CP: Router/маршрутизация, middleware, request ID, error envelope,
+                             CORS/Origin, проверка cookie Origin/Referer, CSRF cookie avari_csrf/заголовок
+                             X-CSRF-Token и сравнение хэша, JSON-декодирование, rate limiter, healthz/readyz
+  internal/domain/           bounded contexts CP: auth (сессии/passkey/step-up/Telegram/восстановление),
+                             profiles (профили/квоты/outbox/reconcile), billing (Ł/LMT/usage), diagnostics
+                             (TCP/TLS/внешние пробы, DPI/ТСПУ/IP, effective health), cascade (availability/
+                             topology/каскады), admin (заявки/пользователи/узлы/аудит/уведомления), mcp
+                             (токены/заявки/agent API/экспорт), bot (Bot API HMAC, доставка outbox);
+                             общий kernel — internal/domain/shared
+  internal/app/              композиционный слой и совместимый surface: New/Handler, регистрация маршрутов
+                             доменов, адаптеры одноразовых операций/воркеров, harness существующих тестов
   internal/billing/          чистая формула «Лимит» (basis points, целые Ł, без float)
-  internal/testutil/         тестовые векторы WebAuthn (только для тестов)
+  internal/testutil/         тестовые векторы WebAuthn и domaintest (изолированная сборка доменов без App)
   ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
   docs/openapi-discrepancies.md  исторические решения волны 1/2 по OpenAPI (статус: история;
                                  актуальные контракты — api/*.openapi.yaml)
@@ -51,6 +58,9 @@ control-plane/
 0014_node_country_codes.sql, 0015_availability.sql,
 0016_user_availability_notifications.sql, 0017_availability_history_index.sql
 <!-- migrations:end -->
+
+
+Поток HTTP-запроса CP: `internal/httpapi.Router` → middleware/request ID/Origin/cookie-origin/CSRF → доменный обработчик (`internal/domain/*`, auth guard/rate limit) → `store`/`gate` → JSON envelope. `internal/httpapi` владеет CSRF cookie/заголовком и сравнением хэша, `internal/domain/auth` хранит сессию/хэш и вызывает его helper; домены не импортируют `internal/app` и зависят от cross-domain границ через явные интерфейсы; транспортные/auth-границы (сессия Web, bearer MCP `avm_`, HMAC Bot API) разделены, внешние маршруты/JSON не изменены. Доменные тесты собираются через `internal/testutil/domaintest` без полного `App`; существующие интеграционные тесты остаются в `internal/app`.
 
 MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/) и описан в [`docs/MCP.md`](../docs/MCP.md); реализация в CP не хранит секреты MCP-токенов в открытом виде.
 

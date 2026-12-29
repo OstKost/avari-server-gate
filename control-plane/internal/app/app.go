@@ -1,91 +1,73 @@
-// Package app реализует HTTP API Control Plane, бизнес-логику онбординга,
-// профилей, outbox-воркера, reconcile и health-loop.
+// Package app is the Control Plane composition root. Transport lives in
+// internal/httpapi, bounded-context handlers/services live in internal/domain/*
+// and this package only wires dependencies, lifecycle adapters and the legacy
+// package surface used by existing CP tests and command wiring.
 package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"math"
-	"net"
 	"net/http"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
-	"avari-control-plane/internal/auth"
+	authcore "avari-control-plane/internal/auth"
 	"avari-control-plane/internal/config"
 	"avari-control-plane/internal/cpsec"
+	"avari-control-plane/internal/domain/admin"
+	authdomain "avari-control-plane/internal/domain/auth"
+	"avari-control-plane/internal/domain/billing"
+	"avari-control-plane/internal/domain/bot"
+	"avari-control-plane/internal/domain/cascade"
+	"avari-control-plane/internal/domain/diagnostics"
+	"avari-control-plane/internal/domain/mcp"
+	"avari-control-plane/internal/domain/profiles"
+	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/gate"
+	"avari-control-plane/internal/httpapi"
 	"avari-control-plane/internal/store"
 )
-
-// Notifier доставляет OTP через Telegram-бота (в тестах — fake).
-type Notifier interface {
-	SendRecoveryCode(ctx context.Context, tgID int64, code string, ttl time.Duration) error
-	SendStepUpCode(ctx context.Context, tgID int64, code string, ttl time.Duration, summary, challengeID string) (int64, error)
-	DeleteMessage(ctx context.Context, chatID, messageID int64) error
-	EditMessageFailure(ctx context.Context, chatID, messageID int64) error
-	EditMessageConfirmed(ctx context.Context, chatID, messageID int64) error
-	SendBillingMessage(ctx context.Context, tgID int64, text string) error
-}
-
-type NoopNotifier struct{}
-
-func (NoopNotifier) SendRecoveryCode(context.Context, int64, string, time.Duration) error { return nil }
-func (NoopNotifier) SendStepUpCode(context.Context, int64, string, time.Duration, string, string) (int64, error) {
-	return 0, errors.New("telegram notifier is not configured")
-}
-func (NoopNotifier) DeleteMessage(context.Context, int64, int64) error        { return nil }
-func (NoopNotifier) EditMessageFailure(context.Context, int64, int64) error   { return nil }
-func (NoopNotifier) EditMessageConfirmed(context.Context, int64, int64) error { return nil }
-func (NoopNotifier) SendBillingMessage(context.Context, int64, string) error  { return nil }
 
 type App struct {
 	Cfg      *config.Config
 	Store    store.Store
 	Gate     *gate.Client
 	Cipher   *cpsec.TokenCipher
-	JWT      *auth.JWT
-	Notifier Notifier
+	JWT      *authcore.JWT
+	Notifier shared.Notifier
 	Log      *slog.Logger
 
-	// DiagnosticProber выполняет активные пробы доступности узлов.
-	// В тестах подменяется детерминированной реализацией.
-	DiagnosticProber DiagnosticProber
+	// DiagnosticProber performs active node availability probes. Tests replace
+	// it with a deterministic implementation through the provider closure
+	// wired into the diagnostics domain.
+	DiagnosticProber diagnostics.DiagnosticProber
 
-	Now      func() time.Time
-	Argon2   cpsec.Argon2Params
-	workerID string
+	Now        func() time.Time
+	Argon2     cpsec.Argon2Params
+	MCPExports *mcp.MCPExportStore
 
-	rateMu sync.Mutex
-	rates  map[string]*rateWindow
-
-	splitMu           sync.RWMutex
-	splitObservations map[string]entrySplitObservation
-
-	gateCapsMu sync.RWMutex
-	gateCaps   map[string]gateCapabilityObservation
-
-	MCPExports *MCPExportStore
+	runtime     *shared.Runtime
+	authSvc     *authdomain.Service
+	profilesSvc *profiles.Service
+	billingSvc  *billing.Service
+	diagSvc     *diagnostics.Service
+	cascadeSvc  *cascade.Service
+	adminSvc    *admin.Service
+	mcpSvc      *mcp.Service
+	botSvc      *bot.Service
 
 	handler http.Handler
 }
 
-// New создаёт приложение. cipher/jwt/notifier могут быть nil для CLI-режима.
-func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *auth.JWT, notifier Notifier, logger *slog.Logger) *App {
+// New creates the Control Plane application and wires transport + domains.
+func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *authcore.JWT, notifier shared.Notifier, logger *slog.Logger) *App {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	if notifier == nil {
-		notifier = NoopNotifier{}
+		notifier = shared.NoopNotifier{}
 	}
 	var gc *gate.Client
 	if cipher != nil {
@@ -118,25 +100,47 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 			SaltLength:  16,
 			KeyLength:   32,
 		},
-		workerID:   "worker-" + uuid.NewString(),
-		rates:      map[string]*rateWindow{},
-		MCPExports: NewMCPExportStore(mcpExportTTL, mcpExportMaxEntries),
 	}
-	a.DiagnosticProber = NewDefaultDiagnosticProber(cfg.Diagnostics)
+	a.DiagnosticProber = diagnostics.NewDefaultDiagnosticProber(cfg.Diagnostics)
+
+	deps := shared.NewDeps(cfg, st, cipher, jwtSvc, notifier, logger)
+	deps.StoreProvider = func() store.Store { return a.Store }
+	deps.Argon2Provider = func() cpsec.Argon2Params { return a.Argon2 }
+	deps.Gate = gc
+	deps.Clock = func() time.Time { return a.Now() }
+	deps.Limiter = httpapi.NewRateLimiter(func() time.Time { return a.Now() })
+	deps.Origins = httpapi.NewOriginPolicy(cfg.AllowedOrigins)
+	deps.Argon2 = a.Argon2
+	deps.WorkerID = "worker-" + uuid.NewString()
+	rt := shared.NewRuntime(deps)
+	a.runtime = rt
+
+	a.authSvc = authdomain.New(rt)
+	a.cascadeSvc = cascade.New(rt, a.authSvc)
+	a.profilesSvc = profiles.New(rt, a.authSvc, a.cascadeSvc)
+	a.billingSvc = billing.New(rt, a.authSvc)
+	a.diagSvc = diagnostics.New(rt, a.authSvc, func() diagnostics.DiagnosticProber { return a.DiagnosticProber })
+	a.diagSvc.Cascade = a.cascadeSvc
+	a.adminSvc = admin.New(rt, a.authSvc, a.profilesSvc)
+	a.diagSvc.Notifier = a.adminSvc
+	a.authSvc.Admin = a.adminSvc
+	a.MCPExports = mcp.NewDefaultMCPExportStore()
+	a.mcpSvc = mcp.New(rt, a.authSvc, a.profilesSvc, a.cascadeSvc, a.MCPExports)
+	a.mcpSvc.ExportProvider = func() *mcp.MCPExportStore { return a.MCPExports }
+	a.botSvc = bot.New(rt, a.authSvc, a.adminSvc, a.mcpSvc)
+	a.authSvc.Recovery = a.botSvc
+
+	rt.Serializer.EffectiveCascadeMode = cascade.EffectiveCascadeMode
+	rt.Serializer.DiagnosticsSummary = func(ctx context.Context, node store.Node) any {
+		return a.diagSvc.SummaryFor(ctx, node)
+	}
+
 	a.handler = a.routes()
 	return a
 }
 
-func (a *App) now() time.Time { return a.Now().UTC() }
-
-func newID() string {
-	if id, err := uuid.NewV7(); err == nil {
-		return id.String()
-	}
-	return uuid.NewString()
-}
-
-// hybridTransport: если у узла задан gate_url (fake/dev) — HTTP, иначе SSH.
+// hybridTransport uses HTTP for nodes with an explicit gate_url (fake/dev) and
+// SSH otherwise.
 type hybridTransport struct {
 	http *gate.HTTPTransport
 	ssh  *gate.SSHTransport
@@ -154,363 +158,54 @@ func (h *hybridTransport) Close(nodeID string) {
 	h.ssh.Close(nodeID)
 }
 
-// SeedNode создаёт/обновляет узел (идемпотентно по slug). Токен шифруется AES-GCM.
+// SeedNode creates or updates a node idempotently by slug.
 func (a *App) SeedNode(ctx context.Context, n *store.Node, token string, caps []store.NodeCapability) (*store.Node, error) {
-	now := a.now()
-	if n.ID == "" {
-		n.ID = newID()
-	}
-	if n.TokenVersion <= 0 {
-		n.TokenVersion = 1
-	}
-	if n.Revision <= 0 {
-		n.Revision = 1
-	}
-	if n.Health == "" {
-		n.Health = "unknown"
-	}
-	if n.SSHPort <= 0 {
-		n.SSHPort = 22
-	}
-	if n.SSHUser == "" {
-		n.SSHUser = "avari-cp"
-	}
-	if n.GateExitID == "" {
-		// Fallback mapping CP node -> Gate exit_id: slug узла.
-		n.GateExitID = n.Slug
-	}
-	if token != "" {
-		if a.Cipher == nil {
-			return nil, errors.New("token cipher is not configured")
-		}
-		ct, err := a.Cipher.EncryptToken(n.ID, n.TokenVersion, token, "")
-		if err != nil {
-			return nil, err
-		}
-		n.GateTokenCiphertext = ct
-	}
-	existing, err := a.Store.GetNodeBySlug(ctx, n.Slug)
-	if err == nil {
-		n.ID = existing.ID
-		if token != "" {
-			ct, e := a.Cipher.EncryptToken(n.ID, existing.TokenVersion, token, "")
-			if e != nil {
-				return nil, e
-			}
-			n.GateTokenCiphertext = ct
-		} else {
-			n.GateTokenCiphertext = existing.GateTokenCiphertext
-		}
-		n.TokenVersion = existing.TokenVersion
-		n.CreatedAt = existing.CreatedAt
-		n.UpdatedAt = now
-		if err := a.Store.UpdateSeedNode(ctx, n, caps); err != nil {
-			return nil, err
-		}
-	} else if errors.Is(err, store.ErrNotFound) {
-		n.CreatedAt = now
-		n.UpdatedAt = now
-		if err := a.Store.InsertNode(ctx, n, caps); err != nil {
-			return nil, err
-		}
-	} else {
-		return nil, err
-	}
-	return a.Store.GetNodeBySlug(ctx, n.Slug)
+	return a.runtime.SeedNode(ctx, n, token, caps)
 }
 
-// Endpoint расшифровывает токен Gate и возвращает параметры подключения.
-// Расшифрованный токен живёт только в памяти на время запроса.
+// Endpoint decrypts a node Gate token and returns connection parameters.
 func (a *App) Endpoint(ctx context.Context, n *store.Node) (gate.NodeEndpoint, error) {
-	if a.Gate == nil || a.Cipher == nil {
-		return gate.NodeEndpoint{}, errors.New("gate client is not configured")
-	}
-	if len(n.GateTokenCiphertext) == 0 {
-		return gate.NodeEndpoint{}, errors.New("node has no gate token")
-	}
-	token, err := a.Cipher.DecryptToken(n.ID, n.TokenVersion, n.GateTokenCiphertext)
-	if err != nil {
-		return gate.NodeEndpoint{}, err
-	}
-	return gate.NodeEndpoint{
-		NodeID:     n.ID,
-		GateURL:    n.GateURL,
-		SSHHost:    n.SSHHost,
-		SSHPort:    n.SSHPort,
-		SSHUser:    n.SSHUser,
-		SSHKeyRef:  n.SSHKeyRef,
-		HostKeyPin: n.HostKeyPin,
-		Token:      token,
-	}, nil
+	return a.runtime.Endpoint(ctx, n)
 }
 
-func (a *App) settingInt(ctx context.Context, key string, fallback int) int {
-	if v, ok, err := a.Store.GetSetting(ctx, key); err == nil && ok {
-		var n int
-		if _, err := fmt.Sscanf(v, "%d", &n); err == nil {
-			return n
-		}
-	}
-	return fallback
+// Lifecycle/background adapters keep cmd and internal/background bound to the
+// existing App surface while actual domain logic lives in internal/domain/*.
+func (a *App) ProcessOnce(ctx context.Context) (int, error) {
+	return a.profilesSvc.ProcessOnce(ctx)
 }
 
-// --- audit ---
-
-type auditMeta map[string]any
-
-func (a *App) audit(ctx context.Context, r *http.Request, ac *authContext, action, targetType, targetID, opID, result string, meta auditMeta) {
-	ev := &store.AuditEvent{
-		ID:          newID(),
-		At:          a.now(),
-		Action:      action,
-		TargetType:  targetType,
-		TargetID:    targetID,
-		OperationID: opID,
-		Result:      result,
-		RequestID:   requestIDFrom(ctx),
-	}
-	if ac != nil && ac.User != nil {
-		ev.ActorID = ac.User.ID
-		ev.ActorLogin = ac.User.Login
-		ev.ActorRole = ac.User.Role
-	}
-	if meta != nil {
-		if b, err := json.Marshal(meta); err == nil {
-			ev.MetadataJSON = string(b)
-		}
-	}
-	if ev.MetadataJSON == "" {
-		ev.MetadataJSON = "{}"
-	}
-	if err := a.Store.InsertAudit(ctx, ev); err != nil {
-		a.Log.Error("audit insert failed", "error", err.Error(), "action", action)
-	}
+func (a *App) ReconcileOnce(ctx context.Context) (int, error) {
+	return a.profilesSvc.ReconcileOnce(ctx)
 }
 
-func (a *App) auditSystem(ctx context.Context, action, targetType, targetID, opID, result string, meta auditMeta) {
-	ev := &store.AuditEvent{ID: newID(), At: a.now(), Action: action, TargetType: targetType, TargetID: targetID, OperationID: opID, Result: result, RequestID: requestIDFrom(ctx)}
-	if meta != nil {
-		if b, err := json.Marshal(meta); err == nil {
-			ev.MetadataJSON = string(b)
-		}
-	}
-	if ev.MetadataJSON == "" {
-		ev.MetadataJSON = "{}"
-	}
-	if err := a.Store.InsertAudit(ctx, ev); err != nil {
-		a.Log.Error("audit insert failed", "error", err.Error(), "action", action)
-	}
+func (a *App) HealthCheckOnce(ctx context.Context) (int, error) {
+	return a.cascadeSvc.HealthCheckOnce(ctx)
 }
 
-// --- API errors ---
-
-type apiError struct {
-	Status     int
-	Code       string
-	Message    string
-	Details    any
-	RetryAfter int
+func (a *App) RecordAvailability(ctx context.Context, slot int64) error {
+	return a.cascadeSvc.RecordAvailability(ctx, slot)
 }
 
-func (e *apiError) Error() string { return e.Code + ": " + e.Message }
-
-func errf(status int, code, msg string) *apiError {
-	return &apiError{Status: status, Code: code, Message: msg}
+func (a *App) RunNodeDiagnostics(ctx context.Context, nodeID, source string, refreshGate bool) (*store.NodeDiagnostic, error) {
+	return a.diagSvc.RunNodeDiagnostics(ctx, nodeID, source, refreshGate)
 }
 
-func badRequest(msg string) *apiError { return errf(http.StatusBadRequest, "VALIDATION_ERROR", msg) }
-
-func errNotFound(code string) *apiError { return errf(http.StatusNotFound, code, "Resource not found") }
-
-type ctxKey string
-
-const ctxReqID ctxKey = "req_id"
-
-func requestIDFrom(ctx context.Context) string {
-	if v, ok := ctx.Value(ctxReqID).(string); ok {
-		return v
-	}
-	return ""
+func (a *App) RunDiagnosticsOnce(ctx context.Context) (int, error) {
+	return a.diagSvc.RunDiagnosticsOnce(ctx)
 }
 
-func (a *App) writeError(w http.ResponseWriter, r *http.Request, e *apiError) {
-	if e.Status == 0 {
-		e.Status = http.StatusInternalServerError
-	}
-	if e.Code == "" {
-		e.Code = "INTERNAL_ERROR"
-	}
-	if e.RetryAfter > 0 {
-		w.Header().Set("Retry-After", fmt.Sprint(e.RetryAfter))
-	}
-	if e.Status == http.StatusUnauthorized {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="avari-cp", error="invalid_token"`)
-	}
-	reqID := requestIDFrom(r.Context())
-	if reqID == "" {
-		reqID = "req_" + newID()
-	}
-	writeJSON(w, e.Status, map[string]any{
-		"error": map[string]any{
-			"code":       e.Code,
-			"message":    e.Message,
-			"request_id": reqID,
-			"details":    e.Details,
-		},
-	})
+func (a *App) RunBillingOnce(ctx context.Context, now time.Time) (BillingRunResult, error) {
+	return a.billingSvc.RunBillingOnce(ctx, now)
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	if v == nil {
-		return
-	}
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
+func (a *App) PollUsageOnce(ctx context.Context, now time.Time) (int, error) {
+	return a.billingSvc.PollUsageOnce(ctx, now)
 }
 
-func setNoStore(w http.ResponseWriter) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Pragma", "no-cache")
+func (a *App) ExpireMCPActionsOnce(ctx context.Context) error {
+	return a.mcpSvc.ExpireMCPActionsOnce(ctx)
 }
 
-// --- JSON decoding ---
-
-func decodeJSONBody(r *http.Request, dst any, allowEmpty bool) ([]byte, *apiError) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))
-	if err != nil {
-		return nil, badRequest("unable to read request body")
-	}
-	if len(body) > 1<<20 {
-		return nil, errf(http.StatusRequestEntityTooLarge, "VALIDATION_ERROR", "request body too large")
-	}
-	trimmed := strings.TrimSpace(string(body))
-	if trimmed == "" {
-		if allowEmpty {
-			return body, nil
-		}
-		return body, badRequest("request body is required")
-	}
-	dec := json.NewDecoder(strings.NewReader(string(body)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return body, badRequest("invalid JSON body")
-	}
-	if dec.More() {
-		return body, badRequest("invalid JSON body")
-	}
-	return body, nil
-}
-
-func hashRequest(r *http.Request, body []byte) string {
-	h := sha256.New()
-	h.Write([]byte(r.Method))
-	h.Write([]byte(" "))
-	h.Write([]byte(r.URL.Path))
-	h.Write([]byte("\n"))
-	h.Write(body)
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// --- rate limiting ---
-
-type rateWindow struct {
-	start time.Time
-	count int
-}
-
-func (a *App) allowRate(key string, limit int, window time.Duration) (bool, int) {
-	if limit <= 0 {
-		return true, 0
-	}
-	now := a.now()
-	a.rateMu.Lock()
-	defer a.rateMu.Unlock()
-	if len(a.rates) > 50000 {
-		for k, v := range a.rates {
-			if now.Sub(v.start) > window*2 {
-				delete(a.rates, k)
-			}
-		}
-	}
-	w, ok := a.rates[key]
-	if !ok || now.Sub(w.start) >= window {
-		a.rates[key] = &rateWindow{start: now, count: 1}
-		return true, 0
-	}
-	if w.count >= limit {
-		remaining := window - now.Sub(w.start)
-		secs := int(math.Ceil(remaining.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		return false, secs
-	}
-	w.count++
-	return true, 0
-}
-
-func rateError(retry int) *apiError {
-	e := errf(http.StatusTooManyRequests, "RATE_LIMITED", "Too many requests")
-	e.RetryAfter = retry
-	return e
-}
-
-func clientIP(r *http.Request) string {
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		peer = r.RemoteAddr
-	}
-	if ip := net.ParseIP(peer); ip != nil && ip.IsLoopback() {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if first != "" {
-				return first
-			}
-		}
-		if xr := r.Header.Get("X-Real-IP"); xr != "" {
-			return xr
-		}
-	}
-	return peer
-}
-
-func (a *App) generalRateLimit(w http.ResponseWriter, r *http.Request, userID string) *apiError {
-	limit := a.Cfg.Settings.GeneralRequestsPerUserPerMin
-	if userID != "" {
-		if ok, retry := a.allowRate("general:user:"+userID, limit, time.Minute); !ok {
-			return rateError(retry)
-		}
-	}
-	if ok, retry := a.allowRate("general:ip:"+clientIP(r), limit*4, time.Minute); !ok {
-		return rateError(retry)
-	}
-	return nil
-}
-
-// --- misc helpers ---
-
-func (a *App) argonParams() cpsec.Argon2Params { return a.Argon2 }
-
-func parseTimeValue(s string) (time.Time, error) {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		t, err = time.Parse(time.RFC3339, s)
-	}
-	return t, err
-}
-
-func ptr[T any](v T) *T { return &v }
-
-func toJSONMap(v any) map[string]any {
-	b, _ := json.Marshal(v)
-	var m map[string]any
-	_ = json.Unmarshal(b, &m)
-	if m == nil {
-		m = map[string]any{}
-	}
-	return m
+func (a *App) ExpireStepUpOnce(ctx context.Context) error {
+	return a.authSvc.ExpireStepUpOnce(ctx)
 }
