@@ -92,6 +92,11 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 		connectTimeout := time.Duration(cfg.Gate.ConnectTimeoutMS) * time.Millisecond
 		httpT := &gate.HTTPTransport{MaxBytes: cfg.Gate.ResponseMaxBytes}
 		sshT := gate.NewSSHTransport(cfg.Gate.RemoteAddr, connectTimeout, cfg.Gate.ResponseMaxBytes)
+		if cfg.Gate.UseJumpFallback {
+			if jd := newJumpDialer(cfg.SSHJump); jd != nil {
+				sshT = gate.NewSSHTransportWithFallback(cfg.Gate.RemoteAddr, connectTimeout, cfg.Gate.ResponseMaxBytes, jd)
+			}
+		}
 		tr := &hybridTransport{http: httpT, ssh: sshT}
 		gc = gate.NewClient(tr, gate.Options{
 			RequestTimeout:       time.Duration(cfg.Gate.RequestTimeoutMS) * time.Millisecond,
@@ -123,11 +128,49 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 		MCPExports: NewMCPExportStore(mcpExportTTL, mcpExportMaxEntries),
 	}
 	a.DiagnosticProber = NewDefaultDiagnosticProber(cfg.Diagnostics)
+	if cfg.Diagnostics.ProbeFallback.Enabled {
+		if jd := newJumpDialer(cfg.SSHJump); jd != nil {
+			a.DiagnosticProber = NewDefaultDiagnosticProberWithFallback(cfg.Diagnostics, jd)
+		}
+	}
 	a.handler = a.routes()
 	return a
 }
 
 func (a *App) now() time.Time { return a.Now().UTC() }
+
+// newJumpDialer создаёт jump dialer только при полном наборе обязательных
+// полей (host/key_file/host_key_pin). Неполный конфиг = fallback выключен.
+func newJumpDialer(cfg config.SSHJumpConfig) *gate.JumpDialer {
+	if strings.TrimSpace(cfg.Host) == "" || strings.TrimSpace(cfg.KeyFile) == "" || strings.TrimSpace(cfg.HostKeyPin) == "" {
+		return nil
+	}
+	return gate.NewJumpDialer(gate.JumpConfig{
+		Host: cfg.Host, Port: cfg.Port, User: cfg.User, KeyFile: cfg.KeyFile,
+		HostKeyPin: cfg.HostKeyPin, ConnectTimeout: time.Duration(cfg.ConnectTimeoutMS) * time.Millisecond,
+	})
+}
+
+// normalizeProbeTCPPorts валидирует per-node список портов, сохраняя
+// tri-state: nil = глобальный fallback, непустой указатель на [] = явный пустой.
+func normalizeProbeTCPPorts(in *[]int) (*[]int, error) {
+	if in == nil {
+		return nil, nil
+	}
+	seen := map[int]bool{}
+	out := make([]int, 0, len(*in))
+	for _, port := range *in {
+		if port < 1 || port > 65535 {
+			return nil, fmt.Errorf("probe_tcp_ports must contain ports 1..65535")
+		}
+		if seen[port] {
+			continue
+		}
+		seen[port] = true
+		out = append(out, port)
+	}
+	return &out, nil
+}
 
 func newID() string {
 	if id, err := uuid.NewV7(); err == nil {
@@ -179,6 +222,11 @@ func (a *App) SeedNode(ctx context.Context, n *store.Node, token string, caps []
 		// Fallback mapping CP node -> Gate exit_id: slug узла.
 		n.GateExitID = n.Slug
 	}
+	ports, err := normalizeProbeTCPPorts(n.ProbeTCPPorts)
+	if err != nil {
+		return nil, err
+	}
+	n.ProbeTCPPorts = ports
 	if token != "" {
 		if a.Cipher == nil {
 			return nil, errors.New("token cipher is not configured")

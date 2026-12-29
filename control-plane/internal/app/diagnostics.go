@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/config"
+	"avari-control-plane/internal/gate"
 	"avari-control-plane/internal/store"
 )
 
@@ -41,6 +42,10 @@ type DiagnosticTarget struct {
 	IP           string
 	Domain       string
 	Capabilities []store.NodeCapability
+	// ProbeTCPPorts — per-node список TCP-портов диагностики из узла.
+	// nil = используется глобальный diagnostics.tcp_ports; явный [] = TCP-пробы
+	// для узла не выполняются.
+	ProbeTCPPorts *[]int
 	// SkipTCPPorts перечисляет TCP-порты, которые для этого узла штатно
 	// простаивают (например, Mieru Direct при lazy-idle mita с 0 пользователей)
 	// и не должны проверяться ни control-пробой, ни внешними сенсорами.
@@ -74,12 +79,25 @@ type DiagnosticProber interface {
 	Probe(ctx context.Context, target DiagnosticTarget) ([]ProbeCheck, error)
 }
 
+// TCPDialer — минимальный интерфейс dialer для fallback-пробы (в проде —
+// gate.JumpDialer через SSH jump-хост, в тестах — fake).
+type TCPDialer interface {
+	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
 type NetworkDiagnosticProber struct {
 	Cfg config.DiagnosticsConfig
+	// FallbackDialer не nil включает дополнительную контрольную пробу через
+	// jump-хост (например M1nas) при timeout/error/reset прямого TCP-probe.
+	FallbackDialer TCPDialer
 }
 
 func NewDefaultDiagnosticProber(cfg config.DiagnosticsConfig) *NetworkDiagnosticProber {
 	return &NetworkDiagnosticProber{Cfg: cfg}
+}
+
+func NewDefaultDiagnosticProberWithFallback(cfg config.DiagnosticsConfig, fallback TCPDialer) *NetworkDiagnosticProber {
+	return &NetworkDiagnosticProber{Cfg: cfg, FallbackDialer: fallback}
 }
 
 func (p *NetworkDiagnosticProber) timeout() time.Duration {
@@ -98,13 +116,25 @@ func (p *NetworkDiagnosticProber) Probe(ctx context.Context, target DiagnosticTa
 		host = strings.TrimSpace(target.Domain)
 	}
 	checks := []ProbeCheck{}
-	ports := tcpPortsForTarget(p.Cfg.TCPPorts, target.SkipTCPPorts)
+	ports := tcpPortsForTarget(p.Cfg.TCPPorts, target.ProbeTCPPorts, target.SkipTCPPorts)
 	if host != "" {
+		directChecks := []ProbeCheck{}
 		for _, port := range ports {
 			if port <= 0 || port > 65535 {
 				continue
 			}
-			checks = append(checks, probeTCP(ctx, timeout, host, port, now))
+			c := probeTCP(ctx, timeout, host, port, now)
+			directChecks = append(directChecks, c)
+			checks = append(checks, c)
+		}
+		if p.FallbackDialer != nil && len(ports) > 0 && needsFallbackProbe(directChecks) {
+			fbTimeout := p.fallbackTimeout()
+			for _, port := range ports {
+				if port <= 0 || port > 65535 {
+					continue
+				}
+				checks = append(checks, p.probeTCPFallback(ctx, fbTimeout, host, port, now))
+			}
 		}
 		seenTLS := map[int]bool{}
 		for _, tp := range p.Cfg.TLSProbes {
@@ -146,10 +176,18 @@ func hasMieruCapability(caps []store.NodeCapability) bool {
 	return hasProtocolCap(caps, "mieru")
 }
 
-func tcpPortsForTarget(cfgPorts, skipPorts []int) []int {
-	ports := cfgPorts
-	if len(ports) == 0 {
-		ports = []int{28443}
+// tcpPortsForTarget вычисляет эффективный список TCP-портов диагностики:
+// явный per-node список (включая пустой) имеет приоритет над глобальным;
+// nil-указатель означает fallback на diagnostics.tcp_ports.
+func tcpPortsForTarget(cfgPorts []int, probePorts *[]int, skipPorts []int) []int {
+	var ports []int
+	if probePorts != nil {
+		ports = append([]int(nil), (*probePorts)...)
+	} else {
+		ports = append([]int(nil), cfgPorts...)
+		if len(ports) == 0 {
+			ports = []int{28443}
+		}
 	}
 	if len(skipPorts) == 0 {
 		return ports
@@ -171,6 +209,65 @@ func tcpPortsForTarget(cfgPorts, skipPorts []int) []int {
 		out = append(out, port)
 	}
 	return out
+}
+
+func needsFallbackProbe(checks []ProbeCheck) bool {
+	for _, c := range checks {
+		if c.Layer != "tcp" {
+			continue
+		}
+		// refused/ok означают, что путь с Moria до узла работает; fallback нужен
+		// только при timeout/host_unreachable/error (и прочих не-ok/refused).
+		if c.Outcome != "ok" && c.Outcome != "refused" {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *NetworkDiagnosticProber) fallbackTimeout() time.Duration {
+	if p.Cfg.ProbeFallback.TimeoutMS > 0 {
+		return time.Duration(p.Cfg.ProbeFallback.TimeoutMS) * time.Millisecond
+	}
+	return p.timeout()
+}
+
+func (p *NetworkDiagnosticProber) probeTCPFallback(ctx context.Context, timeout time.Duration, host string, port int, checkedAt time.Time) ProbeCheck {
+	vantageID := strings.TrimSpace(p.Cfg.ProbeFallback.ID)
+	if vantageID == "" {
+		vantageID = "m1nas"
+	}
+	vantageKind := strings.TrimSpace(p.Cfg.ProbeFallback.VantageKind)
+	if vantageKind == "" {
+		vantageKind = "ru"
+	}
+	addr := net.JoinHostPort(host, fmt.Sprint(port))
+	start := time.Now()
+	dialCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	conn, err := p.FallbackDialer.DialContext(dialCtx, "tcp", addr)
+	latency := time.Since(start).Milliseconds()
+	check := ProbeCheck{
+		Vantage: vantageID, VantageKind: vantageKind, Layer: "tcp", Target: addr,
+		LatencyMS: latency, CheckedAt: checkedAt,
+	}
+	if err != nil {
+		var je *gate.JumpError
+		if errors.As(err, &je) {
+			// Проблема самого jump-хоста/ключа не является отказом узла:
+			// фиксируем как ошибку сенсора (layer=sensor), классификация её
+			// игнорирует, но админ видит причину.
+			check.Layer = "sensor"
+			check.Outcome = "error"
+			check.ErrorClass = "fallback_" + je.Class
+			return check
+		}
+		check.Outcome, check.ErrorClass = classifyNetError(err)
+		return check
+	}
+	_ = conn.Close()
+	check.Outcome = "ok"
+	return check
 }
 
 func portFromTarget(target string) (int, bool) {
@@ -569,6 +666,17 @@ func ClassifyNodeDiagnostic(gateHealthy bool, checks []ProbeCheck) (verdict, blo
 	if tspuSummary != "" {
 		return "degraded", "tspu", tspuConfidence, tspuSummary
 	}
+	// Мориа (control) не видит узел, но другая точка (например M1nas/RU)
+	// видит его порт: это проблема пути/блокировки со стороны Moria, а не
+	// блокировка узла по IP.
+	if control != nil && control.tcpChecks > 0 && control.tcpOK == 0 && control.tcpFail > 0 {
+		for kind, st := range byKind {
+			if kind == "control" || st.tcpOK == 0 {
+				continue
+			}
+			return "degraded", "unknown", "medium", "Контрольная точка (Moria) не достучалась до узла, но другая точка видит порт — проблема пути/блокировки со стороны Moria; узел частично доступен"
+		}
+	}
 	// DPI: TCP соединяется, но TLS/протокол частично или полностью режется.
 	if totalTCPOK > 0 && totalProtoFail > 0 {
 		conf := "medium"
@@ -740,17 +848,26 @@ func (a *App) RunNodeDiagnostics(ctx context.Context, nodeID, source string, ref
 		if hasMieruCapability(nw.Capabilities) {
 			a.Log.Warn("diagnostic mita status unavailable", "error", merr.Error(), "node_id", node.ID)
 		}
-	} else if hasMieruCapability(nw.Capabilities) && mita != nil && mita.LazyIdle() {
+	} else if mita != nil && mita.LazyIdle() {
 		port := mita.Port
 		if port <= 0 || port > 65535 {
 			port = 28443
 		}
-		skipTCPPorts = append(skipTCPPorts, port)
+		// Пропускаем только порт, который реально входит в эффективный список
+		// проверяемых TCP-портов этого узла (или в глобальный fallback).
+		effective := tcpPortsForTarget(a.Cfg.Diagnostics.TCPPorts, node.ProbeTCPPorts, nil)
+		for _, p := range effective {
+			if p == port {
+				skipTCPPorts = append(skipTCPPorts, port)
+				break
+			}
+		}
 	}
 	target := DiagnosticTarget{
 		NodeID: node.ID, Slug: node.Slug, DisplayName: node.DisplayName,
 		IP: node.IP, Domain: node.Domain, Capabilities: nw.Capabilities,
-		SkipTCPPorts: skipTCPPorts,
+		ProbeTCPPorts: node.ProbeTCPPorts,
+		SkipTCPPorts:  skipTCPPorts,
 	}
 	checks := []ProbeCheck{}
 	if a.DiagnosticProber != nil {

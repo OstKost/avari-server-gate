@@ -151,6 +151,11 @@ type Node struct {
 	LastErrorClass      string
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+
+	// ProbeTCPPorts — per-node список TCP-портов диагностики.
+	// nil = не задан (используется глобальный diagnostics.tcp_ports);
+	// непустой указатель на пустой slice = явный [] (TCP-пробы не выполняются).
+	ProbeTCPPorts *[]int
 }
 
 type NodeCapability struct {

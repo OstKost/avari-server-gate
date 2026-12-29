@@ -63,7 +63,7 @@ python3 scripts/check_docs.py
 | Конфиг системного cascade actuator | `/etc/avari-server-gate/cascade-actuator.json`, `0600`, без секретов |
 | Состояние установки AWG | `/var/lib/avari-server-gate/awg-install-state.json`, `0600` |
 | Конфиг `mita` | `/etc/mita/server_config.json` и авторитетный `/etc/mita/server.conf.pb` |
-| Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key` — `0600`; токены внешних probe-сенсоров — отдельные файлы `0600` в `/etc/avari-control-plane/probes/` (`diagnostics.external_probes[].token_file`) |
+| Конфиг и ключи CP | `/etc/avari-control-plane/config.yaml`, `master.key`, `jwt.key`, `ssh/<slug>.key`, `ssh/jump.key` (fallback/jump-хост) — `0600`; токены внешних probe-сенсоров — отдельные файлы `0600` в `/etc/avari-control-plane/probes/` (`diagnostics.external_probes[].token_file`) |
 | Сенсор | бинарь `/usr/local/bin/avari-probe-sensor`, unit `avari-probe-sensor.service`, токен `/etc/avari-probe-sensor/token` (`0600`); наружу — только nginx `location = /probe` |
 | База CP | `/var/lib/avari-control-plane/cp.db` (SQLite WAL) |
 | MCP-шлюз | своего состояния и секретов не хранит |
@@ -88,10 +88,62 @@ python3 scripts/check_docs.py
 | Control Plane | `/healthz` (liveness), `/readyz` (проверка БД); health-loop и состояние узлов видны в админ-API |
 | MCP | запрос `POST /mcp` без токена → 401; `/agent/v1/*` снаружи → 404 |
 | Доступность профиля | `GET /v1/profiles/{id}` / availability в CP; не путать `active` профиля с доступностью узла |
-| Диагностика блокировки узла | Админка `GET /v1/admin/nodes/{id}/diagnostics`, ручной recheck `POST .../diagnostics/recheck`, состояние сенсоров `GET /v1/admin/diagnostics`; типы `ip`/`dpi`/`tspu`/`service`, статусы `healthy` (зелёный) / `degraded` (жёлтый, частично доступен) / `unhealthy` (красный, только при полном отказе); пользователи видят только итоговый `health`. Настройка точек — `diagnostics` в `config.yaml`, блок «Диагностика и сенсоры» на странице «Узлы и каскады»; подробности и установка сенсора — [`DIAGNOSTICS.md`](DIAGNOSTICS.md) |
+| Диагностика блокировки узла | Админка `GET /v1/admin/nodes/{id}/diagnostics`, ручной recheck `POST .../diagnostics/recheck`, состояние сенсоров `GET /v1/admin/diagnostics`; типы `ip`/`dpi`/`tspu`/`service`, статусы `healthy` (зелёный) / `degraded` (жёлтый, частично доступен) / `unhealthy` (красный, только при полном отказе); пользователи видят только итоговый `health`. TCP-порты — per-node `probe_tcp_ports` в `nodes.yaml` (omitted → глобальный `diagnostics.tcp_ports`, `[]` → TCP-пробы отключены), fallback через `diagnostics.probe_fallback`/`ssh_jump`; блок «Диагностика и сенсоры» на странице «Узлы и каскады»; подробности и установка сенсора — [`DIAGNOSTICS.md`](DIAGNOSTICS.md) |
 | Внешний probe-сенсор | На узле: `systemctl is-active avari-probe-sensor`, локально `curl http://127.0.0.1:9100/healthz`; через nginx `POST /probe` без токена → 401, с токеном из файла → 200 `{"checks":...}`; в CP — `GET /v1/admin/diagnostics` (`status=ok`, `last_ok_at`, `error_class`) |
+| Fallback через M1nas (SSH jump) | С Moria: `ssh -i /etc/avari-control-plane/ssh/jump.key avari-cp@<M1NAS_IP>` не даёт shell; health-poll и диагностика видят узел `vantage=m1nas` при `gate.use_jump_fallback`/`diagnostics.probe_fallback.enabled`; в `nodes.yaml` у Hy2-only Rivendell `probe_tcp_ports: []`, у остальных `[28443]` |
 
 `systemctl is-active` недостаточен: сервис может быть запущен со старым конфигом или не принимать клиентов. Для новых протоколов критерий готовности должен включать реальную проверку, а не только флаг установки.
+
+## Fallback-транспорт и пробы через M1nas
+
+Транспорт health-poll/Gate API и диагностические пробы могут идти через отдельный
+SSH jump-хост (M1nas), если прямой путь Moria→узел заблокирован по IP/протоколу.
+Условия и ограничения:
+
+- Конфиг: `ssh_jump` (host/port/user/key_file/host_key_pin/connect_timeout_ms),
+  `gate.use_jump_fallback: true` и/или `diagnostics.probe_fallback.enabled: true`.
+  IP/ключи в коде не зашиты; ключ только файлом `0600` (symlink/group/other
+  отклоняются), host key pin обязателен для jump-хоста и для каждого узла,
+  auto-accept запрещён.
+- Gate API: прямой SSH пробуется первым; fallback открывает
+  `CP → M1nas → direct-tcpip node:22 → SSH узла (pin + ключ узла) → direct-tcpip
+  127.0.0.1:9081`. Fallback/повтор выполняются только при ошибке подключения до
+  отправки HTTP-запроса; после отправки запроса повторов нет (outbox разрешает
+  неопределённость по `operation_id`/`GetOperation`). `HTTPTransport`/`gate_url`
+  не меняется.
+- Диагностика: fallback-проба запускается при `timeout`/`error`/`reset` прямого
+  control TCP-probe (не при `ok`/`refused`), идёт к тем же эффективным портам и
+  помечается `vantage=m1nas`, `vantage_kind=ru`. Если Moria не видит, а M1nas
+  видит — это проблема пути/блокировки со стороны Moria (`degraded`, не
+  `blocked/ip`); если не видит и M1nas — основание для `blocked/ip`/недоступности.
+
+Ops-шаги (выполняет эксплуатация/координатор; в репозитории только примеры с
+заполнителями):
+
+```bash
+# 1) Moria: отдельный ключ jump-хоста, 0600, без пароля
+install -d -o avari-control-plane -g avari-control-plane -m 0700 /etc/avari-control-plane/ssh
+ssh-keygen -t ed25519 -N '' -f /etc/avari-control-plane/ssh/jump.key
+chmod 0600 /etc/avari-control-plane/ssh/jump.key
+# host key pin M1nas — из ssh-keyscan/известного ключа, не auto-accept
+ssh-keyscan -t ed25519 <M1NAS_IP>    # сверить отпечаток, прописать ssh_jump.host_key_pin
+
+# 2) M1nas: публичный ключ CP (jump.key.pub) в ~avari-cp/.ssh/authorized_keys
+#    restrict,port-forwarding,permitopen="<NODE_IP>:22",permitopen="<NODE_IP>:<PROBE_PORT>"
+#    (по строке/набору permitopen на каждый узел; shell/pty/agent/X11 запрещены)
+
+# 3) Узел: вторая строка в authorized_keys с тем же публичным ключом CP (ключа узла)
+#    restrict,port-forwarding,permitopen="127.0.0.1:9081",from="<M1NAS_IP>" ssh-ed25519 AAAA... <slug>
+#    (первая строка с from="<MORIA_IP>" остаётся для прямого пути)
+
+# 4) Moria: применить конфиг (gate.use_jump_fallback / diagnostics.probe_fallback)
+#    и перезапустить avari-control-plane; проверить health-poll и node diagnostics.
+```
+
+Проверка: `GET /v1/admin/nodes/{id}/diagnostics` показывает checks с
+`vantage=m1nas`; при ошибке jump-хоста появляется `layer=sensor`,
+`outcome=error`, `error_class=fallback_*`, который не классифицирует узел как
+заблокированный. Токены и приватные ключи не передаются в argv, URL и логи.
 
 ## Изменение, откат и восстановление
 

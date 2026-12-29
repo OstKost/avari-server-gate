@@ -292,6 +292,7 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 		"country":           nw.Node.Country,
 		"ip":                nilIfEmpty(nw.Node.IP),
 		"gate_exit_id":      nw.Node.GateExitID,
+		"probe_tcp_ports":   probeTCPPortsJSON(nw.Node.ProbeTCPPorts),
 		"enabled":           nw.Node.Enabled,
 		"admin_only":        nw.Node.AdminOnly,
 		"billing_exclusive": nw.Node.BillingExclusive,
@@ -307,6 +308,16 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 		"revision":     nw.Node.Revision,
 		"updated_at":   fmtTS(nw.Node.UpdatedAt),
 	}
+}
+
+func probeTCPPortsJSON(ports *[]int) any {
+	if ports == nil {
+		return nil
+	}
+	if *ports == nil {
+		return []int{}
+	}
+	return append([]int{}, (*ports)...)
 }
 
 func nilIfEmpty(s string) any {

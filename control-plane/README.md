@@ -16,7 +16,7 @@
 control-plane/
   cmd/avari-control-plane/   CLI: serve, migrate, admin add, node seed/set-token, keys reencrypt, init
   migrations/                встроенные SQL-миграции (go:embed, применяются при старте и `migrate`):
-                             0001_init … 0010_step_up, 0011_billing
+                             0001_init … 0016_user_availability_notifications, 0017_node_probe_tcp_ports
   internal/config/           YAML-конфиг + env overlays (без секретов в конфиге)
   internal/cpsec/            AES-256-GCM токенов Gate (key_id, AAD node_id+token_version), Argon2id, коды/хэши
   internal/auth/             JWT HS256, проверка Telegram initData HMAC-SHA256, WebAuthn verify (ES256/EdDSA)
@@ -42,7 +42,7 @@ MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/)
 ## Модель данных и статусы
 
 SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
-`0013_node_diagnostic_notifications.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`0013_node_diagnostic_notifications.sql`, `0017_node_probe_tcp_ports.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
 `refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
@@ -69,7 +69,10 @@ SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные мигр
   каждой заявки; `GET /v1/me/registration` для pending отдаёт `not_started`.
 - Узел: `gate_exit_id` — mapping на `exit_id` Gate (берётся из `nodes.yaml`/seed, fallback
   `slug`), доступен в admin GET/PATCH (`expected_revision`/`confirm`/step-up, пустая
-  строка сбрасывает явный mapping на fallback `slug`).
+  строка сбрасывает явный mapping на fallback `slug`). `probe_tcp_ports` — per-node
+  TCP-порты диагностики (seed/GET/PATCH): не задано (`null`) → глобальный
+  `diagnostics.tcp_ports`; `[]` → TCP-пробы для узла не выполняются (Hy2-only);
+  явный список → только эти порты. В admin PATCH `null` сбрасывает override.
 - `POST /v1/admin/registrations/{id}/bootstrap` при переполнении ёмкости возвращает
   `422 NODE_CAPACITY_EXCEEDED` (как `POST /v1/profiles`). `capacity_warning_percent` —
   порог, warning клиент вычисляет по `current_credentials`/`max_credentials`.
@@ -114,6 +117,8 @@ half-open → 2 успеха → healthy), host key pin/смена ключа, s
 - `/etc/avari-control-plane/jwt.key` (`0600`) — ≥32 байт случайной строки (например hex).
 - Telegram bot token: файл `0600` (`telegram_bot_token_file`) или env `AVARI_CP_TELEGRAM_BOT_TOKEN`.
 - SSH-ключи узлов: `/etc/avari-control-plane/ssh/<slug>.key` (`0600`).
+- Ключ SSH jump-хоста (M1nas): `/etc/avari-control-plane/ssh/jump.key` (`0600`,
+  symlink/group/other запрещены) + `ssh_jump.host_key_pin`.
 - Токены Gate: файл `0600`, импортируются `node set-token`/`node seed` и в БД попадают только зашифрованными.
 
 Сгенерировать ключи (не перезаписывает существующие):
@@ -132,7 +137,9 @@ avari-control-plane init --config /etc/avari-control-plane/config.yaml
 3. `avari-control-plane init` (создаст `master.key`, `jwt.key`, `0600`).
 4. На каждом узле добавить публичный SSH-ключ CP в `authorized_keys` с
    `restrict,port-forwarding,permitopen="127.0.0.1:9081",from="<MORIA_IP>"` (`ops/ssh/authorized_keys.example`),
-   снять host key pin узла, положить токен Gate в файл `0600` на Moria.
+   снять host key pin узла, положить токен Gate в файл `0600` на Moria. Для fallback
+   через M1nas добавить вторую строку с тем же ключом CP и `from="<M1NAS_IP>"`, а на
+   M1nas — ключ jump-хоста с `permitopen` на узлы; см. `docs/OPERATIONS.md`.
 5. Заполнить `ops/nodes.example.yaml` реальными адресами/pin (вне репозитория) и выполнить:
    ```sh
    avari-control-plane node seed --config /etc/avari-control-plane/config.yaml --file /etc/avari-control-plane/nodes.yaml
@@ -220,11 +227,19 @@ approve/reject/bootstrap/reset-code/revoke-sessions/update user/node/capabilitie
 
 - SSH внутри процесса CP: отдельный ключ на узел, host key pin (пустой/несовпадающий pin → отказ,
   auto-accept запрещён; смена ключа → узел `unhealthy`/`unavailable` + аудит `node.host_key_changed`),
-  `direct-tcpip` к `127.0.0.1:9081` без локальных портов.
+  `direct-tcpip` к `127.0.0.1:9081` без локальных портов. Опционально
+  `ssh_jump` + `gate.use_jump_fallback: true`: при connect/timeout ошибке до отправки
+  запроса тот же запрос идёт через jump-хост (например M1nas) с pin обоих SSH-хостов;
+  после отправки запроса повторов/fallback нет (защита мутаций от дублей). Ключ
+  jump-хоста — только файл `0600`; `HTTPTransport`/`gate_url` не меняется.
 - Таймауты: connect 3с, запрос 10с, секрет/создание 15с; лимит ответа 1 MiB; конкурентность 10/узел;
   circuit breaker 3 ошибки → open 30с → half-open 1 проба → 2 успеха → healthy.
 - Health-poll раз в 30с ±20% jitter: `capabilities`, `status`, для Entry — `cascades`; синхронизация
   активного Exit и аудит `cascade.failover_observed`.
+- Диагностика: per-node `probe_tcp_ports` (tri-state, см. `nodes.yaml`), lazy-idle Mieru
+  skip, опциональная fallback-проба через `ssh_jump` (`diagnostics.probe_fallback`,
+  vantage `m1nas`/`ru`) при timeout/error/reset прямого TCP-probe; «Moria timeout +
+  M1nas ok» — `degraded`, а не `blocked/ip`. Подробности — `docs/DIAGNOSTICS.md`.
 - Outbox-воркер: lease 30с, single-flight по credential, retry с backoff+jitter; при потере ответа
   проверяет `GET /v1/operations/{operation_id}` и/или повторяет идемпотентный вызов с тем же `operation_id`;
   без открытой транзакции БД на время HTTP-вызовов.

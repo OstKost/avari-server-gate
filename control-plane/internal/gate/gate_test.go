@@ -154,6 +154,7 @@ type fakeSSH struct {
 	hostKeys []ssh.Signer
 	listener net.Listener
 	target   string
+	rewrite  func(string) string
 }
 
 func newEd25519Signer(t *testing.T) ssh.Signer {
@@ -202,8 +203,13 @@ func newFakeSSH(t *testing.T, target string) *fakeSSH {
 
 func newFakeSSHWithHostKeys(t *testing.T, target string, hostKeys ...ssh.Signer) *fakeSSH {
 	t.Helper()
+	return newFakeSSHWithRewrite(t, target, nil, hostKeys...)
+}
+
+func newFakeSSHWithRewrite(t *testing.T, target string, rewrite func(string) string, hostKeys ...ssh.Signer) *fakeSSH {
+	t.Helper()
 	if len(hostKeys) == 0 {
-		t.Fatal("at least one host key is required")
+		hostKeys = []ssh.Signer{newEd25519Signer(t)}
 	}
 	cfg := &ssh.ServerConfig{
 		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
@@ -217,7 +223,7 @@ func newFakeSSHWithHostKeys(t *testing.T, target string, hostKeys ...ssh.Signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &fakeSSH{addr: ln.Addr().String(), hostKey: hostKeys[0], hostKeys: hostKeys, listener: ln, target: target}
+	s := &fakeSSH{addr: ln.Addr().String(), hostKey: hostKeys[0], hostKeys: hostKeys, listener: ln, target: target, rewrite: rewrite}
 	go s.serve(cfg)
 	t.Cleanup(func() { _ = ln.Close() })
 	return s
@@ -255,6 +261,9 @@ func (s *fakeSSH) serve(cfg *ssh.ServerConfig) {
 				dest := net.JoinHostPort(target.Host, itoa(int(target.Port)))
 				if target.Host == "127.0.0.1" && target.Port == 9081 {
 					dest = s.target
+				}
+				if s.rewrite != nil {
+					dest = s.rewrite(dest)
 				}
 				up, err := net.Dial("tcp", dest)
 				if err != nil {

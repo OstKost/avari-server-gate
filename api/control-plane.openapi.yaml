@@ -5341,6 +5341,17 @@ components:
             Значение по умолчанию берётся из `nodes.yaml`/seed; пустая строка означает
             fallback на `slug` узла.
           example: bree
+        probe_tcp_ports:
+          type: [array, 'null']
+          description: |
+            Per-node список TCP-портов диагностики из `probe_tcp_ports`. `null` —
+            поле не задано (используется глобальный `diagnostics.tcp_ports`);
+            `[]` — явный пустой список (TCP-пробы для узла не выполняются).
+          items:
+            type: integer
+            minimum: 1
+            maximum: 65535
+          example: [28443]
         enabled:
           type: boolean
         admin_only:
@@ -5415,6 +5426,16 @@ components:
           type: integer
           format: int64
           minimum: 0
+        probe_tcp_ports:
+          type: [array, 'null']
+          description: |
+            Per-node TCP-порты диагностики. Не передан — не меняется; `[]` — явный
+            пустой список (TCP-пробы отключены, например Hy2-only); `null` — сбросить
+            override на глобальный `diagnostics.tcp_ports`; список — валидные порты 1..65535.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 65535
     NodeCapabilityInput:
       type: object
       additionalProperties: false

@@ -9,7 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"time"
@@ -110,15 +110,19 @@ func (t *HTTPTransport) Close(string) {}
 
 // SSHTransport — production-транспорт: SSH-клиент внутри процесса CP, отдельный
 // ключ на узел, pin host key (auto-accept запрещён), direct-tcpip канал к
-// 127.0.0.1:9081 без локальных TCP-портов.
+// 127.0.0.1:9081 без локальных TCP-портов. Опционально Fallback позволяет
+// открыть SSH-соединение к узлу через jump-хост (например M1nas), если прямой
+// путь недоступен до отправки запроса.
 type SSHTransport struct {
 	RemoteAddr     string
 	ConnectTimeout time.Duration
 	MaxBytes       int64
+	Fallback       *JumpDialer
 
-	mu      sync.Mutex
-	clients map[string]*ssh.Client
-	locks   map[string]*sync.Mutex
+	mu              sync.Mutex
+	clients         map[string]*ssh.Client
+	fallbackClients map[string]*ssh.Client
+	locks           map[string]*sync.Mutex
 }
 
 func NewSSHTransport(remoteAddr string, connectTimeout time.Duration, maxBytes int64) *SSHTransport {
@@ -128,7 +132,26 @@ func NewSSHTransport(remoteAddr string, connectTimeout time.Duration, maxBytes i
 	if connectTimeout <= 0 {
 		connectTimeout = 3 * time.Second
 	}
-	return &SSHTransport{RemoteAddr: remoteAddr, ConnectTimeout: connectTimeout, MaxBytes: maxBytes, clients: map[string]*ssh.Client{}, locks: map[string]*sync.Mutex{}}
+	return &SSHTransport{
+		RemoteAddr: remoteAddr, ConnectTimeout: connectTimeout, MaxBytes: maxBytes,
+		clients: map[string]*ssh.Client{}, fallbackClients: map[string]*ssh.Client{}, locks: map[string]*sync.Mutex{},
+	}
+}
+
+// NewSSHTransportWithFallback создаёт транспорт с альтернативным путём через
+// jump-хост (direct-tcpip). Fallback используется только при ошибке прямого
+// подключения до отправки HTTP-запроса.
+func NewSSHTransportWithFallback(remoteAddr string, connectTimeout time.Duration, maxBytes int64, fallback *JumpDialer) *SSHTransport {
+	t := NewSSHTransport(remoteAddr, connectTimeout, maxBytes)
+	t.Fallback = fallback
+	return t
+}
+
+func (t *SSHTransport) clientMapKey(nodeID string, viaJump bool) string {
+	if viaJump {
+		return nodeID + "\x00jump"
+	}
+	return nodeID
 }
 
 func (t *SSHTransport) nodeLock(id string) *sync.Mutex {
@@ -142,14 +165,26 @@ func (t *SSHTransport) nodeLock(id string) *sync.Mutex {
 	return l
 }
 
-func (t *SSHTransport) drop(nodeID string) {
+func (t *SSHTransport) dropClient(nodeID string, viaJump bool) {
+	key := t.clientMapKey(nodeID, viaJump)
 	t.mu.Lock()
-	c := t.clients[nodeID]
-	delete(t.clients, nodeID)
+	var c *ssh.Client
+	if viaJump {
+		c = t.fallbackClients[key]
+		delete(t.fallbackClients, key)
+	} else {
+		c = t.clients[key]
+		delete(t.clients, key)
+	}
 	t.mu.Unlock()
 	if c != nil {
 		_ = c.Close()
 	}
+}
+
+func (t *SSHTransport) drop(nodeID string) {
+	t.dropClient(nodeID, false)
+	t.dropClient(nodeID, true)
 }
 
 func (t *SSHTransport) Close(nodeID string) { t.drop(nodeID) }
@@ -202,20 +237,16 @@ func isHostKeyAlgorithmError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no common algorithm for host key")
 }
 
-func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint) (*ssh.Client, error) {
+func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint, viaJump bool) (*ssh.Client, error) {
 	if node.SSHHost == "" {
 		return nil, &TransportError{Class: "connect_failed", Err: errors.New("ssh_host is empty")}
 	}
 	if node.SSHKeyRef == "" {
 		return nil, &TransportError{Class: "connect_failed", Err: errors.New("ssh key is not configured")}
 	}
-	keyData, err := os.ReadFile(node.SSHKeyRef)
+	signer, err := readPrivateKeyFile(node.SSHKeyRef)
 	if err != nil {
-		return nil, &TransportError{Class: "connect_failed", Err: errors.New("ssh key unreadable")}
-	}
-	signer, err := ssh.ParsePrivateKey(keyData)
-	if err != nil {
-		return nil, &TransportError{Class: "connect_failed", Err: errors.New("ssh key invalid")}
+		return nil, &TransportError{Class: "connect_failed", Err: err}
 	}
 	cb, algorithms, err := hostKeyCallback(node.HostKeyPin)
 	if err != nil {
@@ -237,10 +268,21 @@ func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint) (*ssh.Cli
 		Timeout:           t.ConnectTimeout,
 	}
 	addr := net.JoinHostPort(node.SSHHost, fmt.Sprint(port))
-	d := &net.Dialer{Timeout: t.ConnectTimeout}
-	conn, err := d.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return nil, classifyNetErr(ctx, err)
+	var conn net.Conn
+	if viaJump {
+		if t.Fallback == nil || !t.Fallback.Configured() {
+			return nil, &TransportError{Class: "connect_failed", Err: errors.New("jump host is not configured")}
+		}
+		conn, err = t.Fallback.DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return nil, classifyJumpDialError(ctx, err)
+		}
+	} else {
+		d := &net.Dialer{Timeout: t.ConnectTimeout}
+		conn, err = d.DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return nil, classifyNetErr(ctx, err)
+		}
 	}
 	_ = conn.SetDeadline(time.Now().Add(t.ConnectTimeout))
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
@@ -255,77 +297,161 @@ func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint) (*ssh.Cli
 	return ssh.NewClient(cc, chans, reqs), nil
 }
 
-func (t *SSHTransport) getClient(ctx context.Context, node NodeEndpoint) (*ssh.Client, error) {
+func classifyJumpDialError(ctx context.Context, err error) error {
+	var je *JumpError
+	if errors.As(err, &je) {
+		switch je.Class {
+		case "host_key_mismatch":
+			return &TransportError{Class: "host_key_mismatch", Err: ErrHostKeyMismatch}
+		case "timeout":
+			return &TransportError{Class: "timeout", Err: errors.New("jump connect timeout")}
+		default:
+			return &TransportError{Class: "connect_failed", Err: errors.New("jump connect failed")}
+		}
+	}
+	return classifyNetErr(ctx, err)
+}
+
+func (t *SSHTransport) getClient(ctx context.Context, node NodeEndpoint, viaJump bool) (*ssh.Client, error) {
+	key := t.clientMapKey(node.NodeID, viaJump)
 	t.mu.Lock()
-	c := t.clients[node.NodeID]
+	var c *ssh.Client
+	if viaJump {
+		c = t.fallbackClients[key]
+	} else {
+		c = t.clients[key]
+	}
 	t.mu.Unlock()
 	if c != nil {
 		return c, nil
 	}
-	l := t.nodeLock(node.NodeID)
+	l := t.nodeLock(key)
 	l.Lock()
 	defer l.Unlock()
 	t.mu.Lock()
-	c = t.clients[node.NodeID]
+	if viaJump {
+		c = t.fallbackClients[key]
+	} else {
+		c = t.clients[key]
+	}
 	t.mu.Unlock()
 	if c != nil {
 		return c, nil
 	}
-	c, err := t.connect(ctx, node)
+	c, err := t.connect(ctx, node, viaJump)
 	if err != nil {
 		return nil, err
 	}
 	t.mu.Lock()
-	t.clients[node.NodeID] = c
+	if viaJump {
+		t.fallbackClients[key] = c
+	} else {
+		t.clients[key] = c
+	}
 	t.mu.Unlock()
 	return c, nil
 }
 
-func (t *SSHTransport) Do(ctx context.Context, node NodeEndpoint, method, path string, body []byte) (*http.Response, []byte, error) {
-	for attempt := 0; attempt < 2; attempt++ {
-		client, err := t.getClient(ctx, node)
-		if err != nil {
-			return nil, nil, err
-		}
-		tr := &http.Transport{
-			DisableKeepAlives: true,
-			DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
-				return client.Dial("tcp", t.RemoteAddr)
-			},
-		}
-		hc := &http.Client{
-			Transport: tr,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		}
-		req, err := http.NewRequestWithContext(ctx, method, "http://127.0.0.1:9081"+path, bytes.NewReader(body))
-		if err != nil {
-			return nil, nil, &TransportError{Class: "bad_response", Err: err}
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json")
-		if node.Token != "" {
-			req.Header.Set("Authorization", "Bearer "+node.Token)
-		}
-		resp, err := hc.Do(req)
-		if err != nil {
-			tr.CloseIdleConnections()
-			// Соединение могло устареть: переподключаемся один раз (до отправки
-			// запроса; повторная отправка safety-net только для установления канала).
-			if attempt == 0 && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				t.drop(node.NodeID)
-				continue
-			}
-			return nil, nil, classifyNetErr(ctx, err)
-		}
-		data, rerr := readLimited(resp.Body, t.MaxBytes)
-		resp.Body.Close()
+func (t *SSHTransport) request(ctx context.Context, client *ssh.Client, node NodeEndpoint, method, path string, body []byte) (*http.Response, []byte, bool, error) {
+	var wrote bool
+	trace := &httptrace.ClientTrace{
+		WroteHeaders: func() { wrote = true },
+		WroteRequest: func(httptrace.WroteRequestInfo) { wrote = true },
+	}
+	tr := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
+			return client.Dial("tcp", t.RemoteAddr)
+		},
+	}
+	hc := &http.Client{
+		Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), method, "http://127.0.0.1:9081"+path, bytes.NewReader(body))
+	if err != nil {
 		tr.CloseIdleConnections()
-		if rerr != nil {
-			return nil, nil, rerr
-		}
+		return nil, nil, false, &TransportError{Class: "bad_response", Err: err}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if node.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+node.Token)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		tr.CloseIdleConnections()
+		return nil, nil, wrote, err
+	}
+	data, rerr := readLimited(resp.Body, t.MaxBytes)
+	resp.Body.Close()
+	tr.CloseIdleConnections()
+	if rerr != nil {
+		return nil, nil, true, rerr
+	}
+	return resp, data, true, nil
+}
+
+// doOnPath выполняет запрос по одному пути (direct или через jump). При
+// ошибке до отправки запроса (WroteHeaders/WroteRequest не сработали) один раз
+// пересоздаёт соединение и повторяет запрос. После отправки повтор запрещён,
+// чтобы не создавать дублей мутаций при потерянном ответе.
+func (t *SSHTransport) doOnPath(ctx context.Context, node NodeEndpoint, viaJump bool, method, path string, body []byte) (*http.Response, []byte, bool, error) {
+	client, err := t.getClient(ctx, node, viaJump)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	resp, data, wrote, err := t.request(ctx, client, node, method, path, body)
+	if err == nil {
+		return resp, data, false, nil
+	}
+	if wrote {
+		return nil, nil, true, classifyNetErr(ctx, err)
+	}
+	t.dropClient(node.NodeID, viaJump)
+	client, err = t.getClient(ctx, node, viaJump)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	resp, data, wrote, err = t.request(ctx, client, node, method, path, body)
+	if err == nil {
+		return resp, data, false, nil
+	}
+	if wrote {
+		return nil, nil, true, classifyNetErr(ctx, err)
+	}
+	return nil, nil, false, classifyNetErr(ctx, err)
+}
+
+func fallbackEligible(err error) bool {
+	var te *TransportError
+	if !errors.As(err, &te) {
+		return true
+	}
+	switch te.Class {
+	case "host_key_mismatch", "circuit_open", "response_too_large", "bad_response":
+		return false
+	default:
+		return true
+	}
+}
+
+func (t *SSHTransport) Do(ctx context.Context, node NodeEndpoint, method, path string, body []byte) (*http.Response, []byte, error) {
+	resp, data, wrote, err := t.doOnPath(ctx, node, false, method, path, body)
+	if err == nil {
 		return resp, data, nil
 	}
-	return nil, nil, &TransportError{Class: "connect_failed"}
+	if wrote || ctx.Err() != nil || !fallbackEligible(err) {
+		return nil, nil, err
+	}
+	if t.Fallback != nil && t.Fallback.Configured() {
+		resp2, data2, _, ferr := t.doOnPath(ctx, node, true, method, path, body)
+		if ferr == nil {
+			return resp2, data2, nil
+		}
+		return nil, nil, ferr
+	}
+	return nil, nil, err
 }
