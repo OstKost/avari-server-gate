@@ -1,6 +1,6 @@
 # GATE-AWG-03 · совместимость и перенос AWG Direct
 
-> **Статус: отчёт по задаче GATE-AWG-03 (20.12.2026).** Не является текущей спецификацией всех протоколов; актуальная матрица — [`../PROTOCOLS.md`](../PROTOCOLS.md), навигация — [`../README.md`](../README.md).
+> **Статус: отчёт по задаче GATE-AWG-03 (20.12.2026).** Не является текущей спецификацией всех протоколов; актуальная матрица — [`../PROTOCOLS.md`](../../PROTOCOLS.md), навигация — [`../README.md`](../../README.md).
 
 **Статус:** проверено ревью 20 декабря 2026 по коду Gate, синтетическим тестам
 (`go test -race ./...`, `go vet ./...`) и прогону
@@ -137,7 +137,7 @@ Capabilities, установленность и подтверждённое run
 ## Fixtures
 
 Минимальные fixtures без секретов лежат в
-[`internal/protocol/awg/testdata/awg-direct-v1`](../../internal/protocol/awg/testdata/awg-direct-v1/README.md):
+[`internal/protocol/awg/testdata/awg-direct-v1`](../../../internal/protocol/awg/testdata/awg-direct-v1/README.md):
 валидная конфигурация с двумя `#_Name`, конфигурация со старым безымянным peer
 и устаревшие `.vpnuri`/`.vpn` sidecar-файлы. Только публичные ключи, без
 закрытых ключей и инфраструктурных данных. Их проверяет `go test ./internal/protocol/awg`.

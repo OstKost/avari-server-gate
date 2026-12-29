@@ -1,8 +1,9 @@
 ---
 type: "Architecture Overview"
 title: "Границы системы"
-status: draft
+status: stable
 generated: { by: "process:codex", at: "2026-12-29T00:00:00Z" }
+verified: { by: "process:codex", at: "2026-12-29T14:21:02Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/APP_MAP_SERVER.md"
 ---
@@ -14,4 +15,6 @@ Web и TMA обращаются к CP. Бот и MCP используют отд
 
 В CP внешние HTTP-запросы приходят в `internal/httpapi.Router` (middleware, request ID, error envelope, CORS/Origin, cookie-origin, CSRF cookie/header и сравнение хэша, rate limit), затем попадают в доменный обработчик соответствующего bounded context (`internal/domain/auth|profiles|billing|diagnostics|cascade|admin|mcp|bot`). Cross-domain вызовы идут через явные интерфейсы, а динамические зависимости `App` (store/Argon2/экспорт MCP) передаются провайдерами из composition root. Домены используют общий kernel `internal/domain/shared` и ролевые интерфейсы `internal/store`, а `internal/app` только собирает зависимости, регистрирует маршруты и предоставляет совместимый surface для `cmd` и существующих тестов. `cmd/avari-control-plane` остаётся composition root фоновых циклов и HTTP-сервера. Внешние маршруты и форматы JSON CP не меняются при переносе границ.
 
-См. [Доставка операции](../system/operations.md), [Control Plane](../components/control-plane.md).
+Релизный контур собирает шесть компонентов (Gate, CP, MCP, bot, probe-sensor, web) и version-манифест локально через `make release-build` без публикации; tag-only workflow сначала выполняет полный `make check`. Активная документация находится в `docs/`, исторические планы и отчёты — в `docs/archive/`, архитектурная база — в `docs/okf/`.
+
+См. [Доставка операции](../system/operations.md), [Control Plane](../components/control-plane.md), [Подготовка выпуска](../development/release.md).

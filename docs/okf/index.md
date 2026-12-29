@@ -1,7 +1,7 @@
 ---
 okf_version: "0.3"
 title: "Avari Server Gate"
-description: "Архитектура и проверка изменений Gate, CP и клиентов."
+description: "Архитектура, проверки, выпуск и изменения Gate, CP и клиентов."
 ---
 # Avari Server Gate
 

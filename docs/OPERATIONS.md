@@ -1,8 +1,8 @@
-# Эксплуатация: порты, пути, секреты, проверки
+# Эксплуатация: порты, пути, секреты, проверки, обновление и откат
 
-Дата снимка: **2026-12-29**.
+Дата снимка: **2026-12-29**, версия **3.6.0**.
 
-Это эксплуатационный минимум и карта ссылок. Детали протоколов — в [`PROTOCOLS.md`](PROTOCOLS.md), развёртывание Control Plane — в [`control-plane/README.md`](../control-plane/README.md), MCP — в [`MCP.md`](MCP.md). Лабораторные скрипты `ops/cluster-v2` и отчёты `docs/cluster-v2` не являются production-runbook.
+Это эксплуатационный минимум и карта ссылок. Детали протоколов — в [`PROTOCOLS.md`](PROTOCOLS.md), развёртывание Control Plane — в [`control-plane/README.md`](../control-plane/README.md), MCP — в [`MCP.md`](MCP.md), архитектура — в [`okf/index.md`](okf/index.md). Лабораторные скрипты `ops/cluster-v2` и отчёты [`archive/cluster-v2`](archive/cluster-v2/README.md) не являются production-runbook.
 
 ## Компоненты и слушающие адреса
 
@@ -17,13 +17,15 @@
 
 Публичного bind у Gate API нет. Доступ к узлу — через SSH-туннель или настроенный Control Plane-клиент; не открывай `9081` в интернет.
 
-## Сборка и проверки
+## Сборка, артефакты и проверки
 
 ```bash
 # Gate (корневой Go-модуль)
 go test -race -count=1 ./...
 go vet ./...
-make package          # linux/amd64 tar.gz + systemd unit
+make package          # linux/amd64 tar.gz Gate + systemd unit (совместимый ассет)
+make release-build TAG=v3.6.0 REPO=OstKost/avari-server-gate
+                      # все шесть linux/amd64 артефактов + version-манифест, локально, без публикации
 
 # Control Plane
 make cp-build
@@ -34,21 +36,30 @@ make probe-build
 go test -race -count=1 ./internal/probesensor ./cmd/avari-probe-sensor
 go vet ./internal/probesensor ./cmd/avari-probe-sensor
 
+# Bot
+make bot-build
+
 # MCP-шлюз
 make mcp-build
 cd mcp && go test -race -count=1 ./... && go vet ./...
 
 # Web (если менялся интерфейс)
-cd web && npm test && npm run build
+cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
+
+`make release-build` собирает Gate, CP, MCP, bot, probe-sensor и web для `linux/amd64` в `dist/`, нормализует архивы и пишет `dist/latest-avari-server-gate.json` (сохраняет поля `version`, `url`, `sha256`, `notes` для self-update и добавляет `artifacts` с SHA-256/URL всех шести архивов). Версия берётся из корневого `VERSION`; `scripts/release.py` в обоих режимах (`build` и `--manifest-only`) до любой записи проверяет, что переданные `--version`/`VERSION` совпадают с корневым `VERSION`, а `--tag`/`TAG` строго равен `vX.Y.Z`. Команда не обращается к GitHub API, не пушь и не публикуй её результат без явного разрешения. Полный CI-релиз `.github/workflows/release.yml` запускается только тегом `v*`, до любых `make` проверяет точное равенство `GITHUB_REF_NAME == v$(cat VERSION)`, не переопределяет `VERSION` из тега, затем выполняет полный `make check`, `make release-build` и публикует все шесть архивов и манифест.
 
 Проверка документации и согласованности выполняется из корня:
 
 ```bash
 make sync-version     # обновить сгенерированные версии из VERSION
 make fmt-check        # gofmt всех модулей; ошибка gofmt роняет проверку
-python3 scripts/check_docs.py
-make check-repo
+make check-generated  # drift-check генератов + synthetic contracts_integration (после npm ci)
+make check-docs      # ссылки + негативные тесты malformed Markdown-ссылок
+python3 scripts/check_no_secrets.py
+make check-okf        # OKF-бандл docs/okf (концепты stable, ссылки и sources)
+make check-repo       # VERSION, web-метаданные, Makefile, миграции и release-контракт
+make check-release    # позитивные/негативные проверки release-манифеста
 ```
 
 ## Установка и обновление: общие правила
@@ -57,7 +68,25 @@ make check-repo
 - Gate остаётся единственным писателем своих конфигов. Не редактируй одновременно `mita`, Hysteria, AWG или VLESS-конфиги вручную, пока Gate управляет сервисом. Legacy- и credential-писатели одного файла сериализуются единой канонической блокировкой (`internal/platform/lock`, in-process + flock), а запись, права/владелец, backup и восстановление выполняются через `internal/platform/sys`.
 - Control Plane разворачивается по шагам из [`control-plane/README.md`](../control-plane/README.md): `init`, миграции, SSH-ключи и токены узлов, systemd, nginx, backup. Миграции аддитивные и применяются при старте/`migrate`.
 - MCP включается отдельным флагом `mcp.enabled` и не обязателен для работы Gate/CP. Порядок включения и откат — в [`MCP.md`](MCP.md).
+- Веб-статика (`web/dist`) поставляется архивом `avari-web-linux-amd64.tar.gz` (или собирается `npm run build`) и раздаётся тем же reverse proxy; mock в production-сборку не входит.
 - Перед обновлением сохраняй текущий бинарник, unit и конфиги вне управляемого каталога; после обновления проверяй не только `systemctl active`, но и readiness протокола.
+
+## Совместимость обновления 3.6.0: CP→Gate и откат
+
+Миграции CP `0015_availability.sql` (таблица `availability_history`), `0016_user_availability_notifications.sql` (таблицы событий/очередей уведомлений, отзывов и настроек) и `0017_availability_history_index.sql` (индекс `(audience, slot)`) **аддитивные**: они не переписывают существующие таблицы и данные и не меняют применённые миграции. Повторный запуск `Migrate` безопасен на уровне фреймворка: `schema_migrations` пропускает уже применённые версии; сами SQL-файлы не обязаны быть повторно исполняемыми (в `0015_availability.sql` используется обычный `CREATE TABLE` без `IF NOT EXISTS`). Список и порядок сверяются `make check-repo`.
+
+Порядок выката — сначала Control Plane, затем Gate:
+
+1. **Резервная копия.** Останови или согласованно зафиксируй CP, сохрани копию `cp.db` (с WAL) и проверь её восстановление на отдельной копии; сохрани текущие бинарники, unit-файлы, конфиги и ключи CP и Gate вне управляемого каталога. Зафиксируй версии, ревизии и SHA-256 артефактов.
+2. **Control Plane.** Установи новый бинарник CP и примени миграции (`avari-control-plane migrate --config …` либо штатный запуск). Убедись, что 0015/0016/0017 применились, `/healthz` и `/readyz` отвечают, существующие пользователи/профили/операции читаются, а старые данные и outbox не повреждены. Старый бинарник CP совместим с новой аддитивной схемой; не откатывай применённые миграции вручную.
+3. **Gate.** После успешного CP обнови Gate на узлах новым пакетом/бинарником (с сохранением конфигов, токена, unit и прав), перезапусти сервис и проверь `GET /v1/status`, `GET /v1/capabilities`, готовность протоколов и реальный экспорт/подключение. CP проверяет capability узла и деградирует безопасно, если старый Gate ещё не обновлён.
+4. **Клиенты.** После CP и Gate обнови Web/TMA/MCP/бота при необходимости; включи уведомления о доступности и проверь создание/ротацию/отзыв профиля и доставку операции. Наблюдай ошибки outbox, lease, health и уведомлений.
+
+Откат:
+
+- **Откат CP.** Останови CP, верни предыдущий бинарник, unit и конфиг из резервной копии и запусти его. Аддитивные таблицы/индекс 0015–0017 можно оставить — старый CP их игнорирует; применённые миграции не редактируй и не удаляй вручную. Восстанавливай `cp.db` из резервной копии только при повреждении данных, понимая потерю изменений после снимка, и только при остановленном CP. После запуска проверь `/readyz`, вход, список профилей и операции.
+- **Откат Gate.** Останови Gate, верни предыдущий бинарник/пакет, unit и конфиги из резервной копии, перезапусти и проверь активные сервисы протоколов, `capabilities`, `/v1/status` и экспорт. CP остаётся совместимым: он опирается на capability и не должен считать отсутствие нового поля ошибкой. Не откатывай CP и Gate одновременно без проверки согласованности операций; не восстанавливай устаревшие секреты/профили поверх новых отзывов и ротаций.
+- **Артефакты.** Для отката используй предыдущий подписанный/сохранённый релизный архив и сверь его SHA-256 с `latest-avari-server-gate.json`; новые релизные ассеты и теги не перезаписывай.
 
 ## Пути и состояние
 
@@ -114,5 +143,6 @@ make check-repo
 - Протоколы и ограничения: [`PROTOCOLS.md`](PROTOCOLS.md)
 - Код и модули: [`APP_MAP_SERVER.md`](APP_MAP_SERVER.md)
 - API: [`API.md`](API.md)
+- Архитектура и инварианты: [`okf/index.md`](okf/index.md)
 - Решения: [`adr/`](adr/)
-- История и доказательства: [`cluster-release/`](cluster-release/), [`cluster-v2/`](cluster-v2/)
+- История и доказательства: [`archive/cluster-release/`](archive/cluster-release/), [`archive/cluster-v2/`](archive/cluster-v2/), [`archive/`](archive/README.md)

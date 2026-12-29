@@ -149,6 +149,7 @@ func Validate(root string) Result {
 	validateWebMetadata(root, result.Version, addError)
 	validateMakefile(root, addError)
 	validateMigrationDocs(root, &result, addError)
+	validateRelease(root, addError)
 	return result
 }
 
@@ -351,6 +352,133 @@ func validateMigrationDocs(root string, result *Result, addError func(string, ..
 		latest := migrations[len(migrations)-1]
 		if !strings.Contains(string(appMapData), latest) {
 			addError("docs/APP_MAP_SERVER.md: missing latest migration %s", latest)
+		}
+	}
+}
+
+var releaseAssets = []string{
+	"avari-server-gate-linux-amd64.tar.gz",
+	"avari-control-plane-linux-amd64.tar.gz",
+	"avari-server-gate-mcp-linux-amd64.tar.gz",
+	"avari-bot-linux-amd64.tar.gz",
+	"avari-probe-sensor-linux-amd64.tar.gz",
+	"avari-web-linux-amd64.tar.gz",
+	"latest-avari-server-gate.json",
+}
+
+func validateRelease(root string, addError func(string, ...any)) {
+	workflowPath := filepath.Join(root, ".github", "workflows", "release.yml")
+	workflowData, err := os.ReadFile(workflowPath)
+	if err != nil {
+		addError(".github/workflows/release.yml: %v", err)
+	} else {
+		workflow := string(workflowData)
+		if !regexp.MustCompile(`(?m)^\s*tags:\s*\[\s*"?v\*"?\s*\]\s*$`).MatchString(workflow) {
+			addError(".github/workflows/release.yml: must be gated on tags [\"v*\"]")
+		}
+		if regexp.MustCompile(`(?m)^\s*(pull_request|workflow_dispatch|branches):`).MatchString(workflow) {
+			addError(".github/workflows/release.yml: release workflow must stay tag-gated without branch/pull_request triggers")
+		}
+		if !regexp.MustCompile(`(?m)^\s*contents:\s*write\s*$`).MatchString(workflow) {
+			addError(".github/workflows/release.yml: permissions contents: write is required for release assets")
+		}
+		if strings.Contains(workflow, "GITHUB_REF_NAME#v") {
+			addError(".github/workflows/release.yml: must not override VERSION from the tag")
+		}
+		for _, line := range strings.Split(workflow, "\n") {
+			if strings.Contains(line, "make release-build") && regexp.MustCompile(`(?:^|\s)VERSION\s*=`).MatchString(line) {
+				addError(".github/workflows/release.yml: must not override VERSION in make release-build")
+			}
+		}
+		gateRE := regexp.MustCompile(`(?m)^\s*expected="v\$\((?:cat VERSION|tr[^)]*< VERSION)\)"\s*$`)
+		gateMatch := gateRE.FindStringIndex(workflow)
+		if gateMatch == nil || !strings.Contains(workflow, "GITHUB_REF_NAME") || !strings.Contains(workflow, `!= "${expected}"`) {
+			addError(".github/workflows/release.yml: must verify exact tag v$(cat VERSION) before make")
+		}
+		checkIndex := strings.Index(workflow, "make check")
+		buildIndex := strings.Index(workflow, "make release-build")
+		if checkIndex < 0 {
+			addError(".github/workflows/release.yml: must run full make check before building release assets")
+		}
+		if buildIndex < 0 {
+			addError(".github/workflows/release.yml: must build release assets with make release-build")
+		}
+		if gateMatch != nil && checkIndex >= 0 && gateMatch[0] > checkIndex {
+			addError(".github/workflows/release.yml: tag/VERSION gate must run before make check")
+		}
+		if checkIndex >= 0 && buildIndex >= 0 && checkIndex > buildIndex {
+			addError(".github/workflows/release.yml: make check must run before make release-build")
+		}
+		for _, asset := range releaseAssets {
+			if !strings.Contains(workflow, asset) {
+				addError(".github/workflows/release.yml: missing release asset %s", asset)
+			}
+		}
+		if !strings.Contains(workflow, "softprops/action-gh-release@v2") {
+			addError(".github/workflows/release.yml: missing softprops/action-gh-release@v2 publication step")
+		}
+	}
+
+	makefileData, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	if err != nil {
+		addError("Makefile: %v", err)
+	} else {
+		recipe := makeTargetRecipe(string(makefileData), "release-build")
+		if recipe == "" {
+			addError("Makefile: target release-build is missing")
+		} else {
+			for _, required := range []string{"scripts/release.py", "$(VERSION)"} {
+				if !strings.Contains(recipe, required) {
+					addError("Makefile: target release-build must contain %s", required)
+				}
+			}
+			for _, forbidden := range []string{"git push", "git tag", "gh release", "npm publish"} {
+				if strings.Contains(recipe, forbidden) {
+					addError("Makefile: target release-build must stay local and not publish (%s)", forbidden)
+				}
+			}
+		}
+		checkRecipe := makeTargetRecipe(string(makefileData), "check-release")
+		if !strings.Contains(checkRecipe, "test_release.py") {
+			addError("Makefile: target check-release must run scripts/test_release.py")
+		}
+		if !regexp.MustCompile(`(?m)^check:.*\bcheck-release\b`).MatchString(string(makefileData)) {
+			addError("Makefile: target check must include check-release")
+		}
+	}
+
+	releaseScript, err := os.ReadFile(filepath.Join(root, "scripts", "release.py"))
+	if err != nil {
+		addError("scripts/release.py: %v", err)
+	} else {
+		script := string(releaseScript)
+		for _, asset := range releaseAssets {
+			if !strings.Contains(script, asset) {
+				addError("scripts/release.py: missing release asset %s", asset)
+			}
+		}
+		for _, required := range []string{"sha256", "avari-web", "GOOS", "linux", "--manifest-only", "release_version", "validate_tag", "does not match root VERSION"} {
+			if !strings.Contains(script, required) {
+				addError("scripts/release.py: missing release build contract %q", required)
+			}
+		}
+		for _, forbidden := range []string{"requests.", "urllib.request", "http.client", "git push", "gh release"} {
+			if strings.Contains(script, forbidden) {
+				addError("scripts/release.py: local release builder must not use network/publication API %q", forbidden)
+			}
+		}
+	}
+
+	skillPath := filepath.Join(root, ".cursor", "skills", "release", "SKILL.md")
+	skillData, err := os.ReadFile(skillPath)
+	if err != nil {
+		addError(".cursor/skills/release/SKILL.md: %v", err)
+	} else {
+		skill := string(skillData)
+		for _, required := range append([]string{"make check", "make release-build"}, releaseAssets...) {
+			if !strings.Contains(skill, required) {
+				addError(".cursor/skills/release/SKILL.md: missing release instruction %q", required)
+			}
 		}
 	}
 }

@@ -1,6 +1,6 @@
 # Руководство по развертыванию сервера Mieru (mita) на VPS
 
-> **Статус: исторический отчёт (датированная установка Mieru на тестовый VPS).** Документ сохраняет контекст проверки, но не является текущим production-runbook и не покрывает Hysteria 2, AmneziaWG, VLESS, Control Plane или новые протоколы. Актуальная эксплуатация — [`OPERATIONS.md`](OPERATIONS.md), поддержка протоколов — [`PROTOCOLS.md`](PROTOCOLS.md), навигация — [`README.md`](README.md).
+> **Статус: исторический отчёт (датированная установка Mieru на тестовый VPS).** Документ сохраняет контекст проверки, но не является текущим production-runbook и не покрывает Hysteria 2, AmneziaWG, VLESS, Control Plane или новые протоколы. Актуальная эксплуатация — [`OPERATIONS.md`](../OPERATIONS.md), поддержка протоколов — [`PROTOCOLS.md`](../PROTOCOLS.md), навигация — [`README.md`](../README.md).
 
 ## 1. Исходные условия и параметры окружения
 

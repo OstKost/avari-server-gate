@@ -12,17 +12,40 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
-      - run: go test -race ./...
-      - run: make package VERSION="${GITHUB_REF_NAME#v}"
-      - name: Generate update manifest
+          cache-dependency-path: |
+            go.sum
+            control-plane/go.sum
+            mcp/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Verify tag matches VERSION
+        run: |
+          set -eu
+          expected="v$(tr -d '\r\n' < VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "${expected}" ]; then
+            echo "::error::release tag ${GITHUB_REF_NAME} does not match VERSION (${expected})"
+            exit 1
+          fi
+      - name: Run full checks
+        run: make check
+      - name: Build release assets and version manifest
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        run: |
-          python3 -c 'import hashlib,json,os,pathlib; p=pathlib.Path("dist/avari-server-gate-linux-amd64.tar.gz"); tag=os.environ["TAG"]; repo=os.environ["REPO"]; pathlib.Path("dist/latest-avari-server-gate.json").write_text(json.dumps({"version":tag.removeprefix("v"),"url":f"https://github.com/{repo}/releases/download/{tag}/{p.name}","sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"notes":""},indent=2)+"\n")'
+        run: make release-build
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/avari-server-gate-linux-amd64.tar.gz
+            dist/avari-control-plane-linux-amd64.tar.gz
+            dist/avari-server-gate-mcp-linux-amd64.tar.gz
+            dist/avari-bot-linux-amd64.tar.gz
+            dist/avari-probe-sensor-linux-amd64.tar.gz
+            dist/avari-web-linux-amd64.tar.gz
             dist/latest-avari-server-gate.json

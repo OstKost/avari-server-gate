@@ -18,6 +18,7 @@
 | `avari-control-plane` | `control-plane/` | Пользователи, профили, доступность узлов, квоты, outbox, админка, Bot API, MCP API |
 | `avari-server-gate-mcp` | `mcp/` | Опциональный MCP-шлюз для AI-агентов; включается флагом CP |
 | `avari-bot` | `cmd/avari-bot`, `internal/telegrambot/` | Telegram-бот Avari Keys |
+| `avari-probe-sensor` | `cmd/avari-probe-sensor`, `internal/probesensor/` | Внешний probe-сенсор диагностики CP (`POST /probe`) |
 | Web-кабинет | `web/` | ЛК, TMA и админский интерфейс |
 | Воспроизводимые стенды | `ops/cluster-v2/`, `ops/launch/` | Лабораторное развёртывание и проверки; не production-runbook |
 
@@ -44,6 +45,7 @@ make vet
 # Все Go-команды с версией из VERSION
 make sync-version     # обновить сгенерированные версии и web package/lock из VERSION
 make build-all        # Gate, CP, MCP, bot, probe
+make release-build    # все шесть linux/amd64 артефактов + version-манифест, локально без публикации
 make fmt-check        # проверка форматирования всех модулей (ошибка gofmt роняет проверку)
 
 # Control Plane
@@ -60,7 +62,7 @@ python3 scripts/check_docs.py
 make check-repo
 ```
 
-Версия проекта хранится в `VERSION`. `make sync-version` детерминированно обновляет сгенерированные файлы `internal/buildinfo/version.go` в каждом Go-модуле и версии в `web/package.json`/`package-lock.json`; Makefile передаёт её в Go-команды через `-X`, а `make check-repo` проверяет дрейф и значения по умолчанию для `go run`. Релизная сборка Gate выполняется через `make package`.
+Версия проекта (**3.6.0**) хранится в `VERSION`. `make sync-version` детерминированно обновляет сгенерированные файлы `internal/buildinfo/version.go` в каждом Go-модуле и версии в `web/package.json`/`package-lock.json`; Makefile передаёт её в Go-команды через `-X`, а `make check-repo` проверяет дрейф и значения по умолчанию для `go run`. Совместимый ассет Gate собирается через `make package`; полная локальная сборка всех шести компонентов (Gate, CP, MCP, bot, probe-sensor, web) и version-манифеста `latest-avari-server-gate.json` без публикации и без обращения к GitHub — `make release-build TAG=v3.6.0 REPO=<owner>/<repo>` (версия берётся из `VERSION`; переданные `VERSION`/`TAG` обязаны точно совпадать с корневым `VERSION` и `vX.Y.Z`). CI-релиз `.github/workflows/release.yml` запускается только тегом `v*`, до `make` проверяет точное равенство тега `v$(cat VERSION)`, не переопределяет `VERSION` из тега, затем выполняет полный `make check`, `make release-build` и публикует все шесть архивов и манифест. Обновление CP→Gate и откат описаны в [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
 
 ## Быстрый старт Gate
 
@@ -114,7 +116,7 @@ internal/                  domain/service/transport/TUI Gate и бот
 control-plane/             отдельный Go-модуль Control Plane и миграции
 mcp/                       отдельный Go-модуль MCP-шлюза
 api/                       OpenAPI-спецификации
-docs/                      документация, ADR, планы и исторические evidence
+docs/                      актуальная документация, OKF, ADR, планы и архив исторических отчётов/evidence
 ops/                       воспроизводимые стенды и эксплуатационные материалы
 packaging/                 systemd-юниты и примеры конфигов
 web/                       web-кабинет, TMA и админка
@@ -126,4 +128,5 @@ web/                       web-кабинет, TMA и админка
 - Разобраться в коде и потоках — [`docs/APP_MAP_SERVER.md`](docs/APP_MAP_SERVER.md).
 - Развернуть или проверить сервер — [`docs/OPERATIONS.md`](docs/OPERATIONS.md) и [`control-plane/README.md`](control-plane/README.md).
 - Добавить протокол — [`docs/templates/protocol-checklist.md`](docs/templates/protocol-checklist.md).
-- Посмотреть исторические отчёты и стенды — [`docs/cluster-release/`](docs/cluster-release/) и [`docs/cluster-v2/`](docs/cluster-v2/).
+- Посмотреть исторические отчёты и стенды — [`docs/archive/`](docs/archive/README.md) (включая [`archive/cluster-release/`](docs/archive/cluster-release/) и [`archive/cluster-v2/`](docs/archive/cluster-v2/)).
+- Архитектурная база и журнал изменений — [`docs/okf/index.md`](docs/okf/index.md) и [`docs/okf/log.md`](docs/okf/log.md).

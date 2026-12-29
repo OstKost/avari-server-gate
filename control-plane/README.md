@@ -9,6 +9,7 @@
 
 > В этом репозитории только код, тесты, миграции и примеры конфигов/ops.
 > Реальные VPS/Moria не изменяются; все identifiers/токены/ключи/адреса в коде и примерах — фиктивные.
+> Версия проекта — 3.6.0 из корневого `VERSION` (`make sync-version`).
 
 ## Структура
 
@@ -47,11 +48,11 @@ control-plane/
   internal/billing/          чистая формула «Лимит» (basis points, целые Ł, без float)
   internal/testutil/         тестовые векторы WebAuthn и domaintest (изолированная сборка доменов без App)
   ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
-  docs/openapi-discrepancies.md  исторические решения волны 1/2 по OpenAPI (статус: история;
-                                 актуальные контракты — api/*.openapi.yaml)
 ```
 
-Канонический упорядоченный список встроенных SQL-миграций (сверяется с `migrations/` через `make check-repo`):
+Исторические решения волны 1/2 по OpenAPI перенесены в [`../docs/archive/openapi-discrepancies.md`](../docs/archive/openapi-discrepancies.md); актуальные контракты — `api/*.openapi.yaml`.
+
+Канонический упорядоченный список встроенных SQL-миграций (сверяется с `migrations/` через `make check-repo`). Миграции `0015_availability.sql`, `0016_user_availability_notifications.sql` и `0017_availability_history_index.sql` аддитивные; не меняй применённые файлы. Порядок выката CP→Gate и откат описаны в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-360-cpgate-и-откат):
 
 <!-- migrations:start -->
 0001_init.sql, 0002_telegram_bot_login.sql, 0003_telegram_recovery_outbox.sql,
@@ -71,7 +72,7 @@ MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/)
 ## Модель данных и статусы
 
 SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
-`0017_availability_history_index.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`0017_availability_history_index.sql` (0015/0016/0017 только добавляют таблицы/индекс и совместимы с прежним бинарником CP; порядок обновления CP→Gate и откат — в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-360-cpgate-и-откат)): `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
 `refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
@@ -121,11 +122,11 @@ SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные мигр
 ```sh
 cd control-plane
 go build ./cmd/avari-control-plane
-go test ./...
+go test -race -count=1 ./...
 go vet ./...
 ```
 
-Из корня: `make generate-contracts` перегенерирует протокольные константы, CP→Gate клиент, Gate-клиент и web-типы; `make check-generated` (входит в `make check` и CI) падает при любом дрейфе. На свежем checkout сначала выполни `cd web && npm ci` — генератору нужен `web/node_modules/.bin/openapi-typescript`; `oapi-codegen v2.5.1` берётся через `go run` из Go module cache/прокси, а `make check` сам ставит web-зависимости до drift-check. Локальный helper-тест `internal/gate/generated` проверяет сгенерированный клиент против strict HTTP double без skip; сквозной контракт запускается из root `internal/transport/http`: реальный Gate HTTP handler в `httptest` loopback с временными файлами и fake-зависимостями и scoped `go test` CP-клиента в подпроцессе (`-tags gate_contract_integration`), URL и синтетический bearer передаются только через env. Обёртка `internal/gate` сохраняет SSH/HTTP-транспорт, breaker и таймауты.
+Из корня: `make cp-build` собирает бинарник CP; `make release-build TAG=v3.6.0` (версия строго из корневого `VERSION`) включает `avari-control-plane-linux-amd64.tar.gz` (бинарник, systemd unit, примеры конфигов, README) и version-манифест всех шести компонентов без публикации. `make generate-contracts` перегенерирует протокольные константы, CP→Gate клиент, Gate-клиент и web-типы; `make check-generated` (входит в `make check` и CI) падает при любом дрейфе. На свежем checkout сначала выполни `cd web && npm ci` — генератору нужен `web/node_modules/.bin/openapi-typescript`; `oapi-codegen v2.5.1` берётся через `go run` из Go module cache/прокси, а `make check` сам ставит web-зависимости до drift-check. Локальный helper-тест `internal/gate/generated` проверяет сгенерированный клиент против strict HTTP double без skip; сквозной контракт запускается из root `internal/transport/http`: реальный Gate HTTP handler в `httptest` loopback с временными файлами и fake-зависимостями и scoped `go test` CP-клиента в подпроцессе (`-tags gate_contract_integration`), URL и синтетический bearer передаются только через env. Обёртка `internal/gate` сохраняет SSH/HTTP-транспорт, breaker и таймауты.
 
 Тесты (unit + httptest с fake Gate и fake SSH) покрывают матрицу roadmap: initData
 (валидный/невалидный/просроченный/повтор/чужой user/подмена), JWT (expiry, ротация refresh,
@@ -333,4 +334,4 @@ pending-заявки проецируются как `expired` с сохране
   (attestation `none`); challenge одноразовый, TTL 5 мин.
 - PostgreSQL: слой репозитория абстрагирован ролевыми интерфейсами `store` и композитным `store.Store`; реализация пока SQLite WAL.
 - Ручной switch Exit использует существующий Gate API каскадов (`api/openapi.yaml`), т.к.
-  `api/gate-credentials.openapi.yaml` не описывает cascade state/switch — см. `docs/openapi-discrepancies.md`.
+  `api/gate-credentials.openapi.yaml` не описывает cascade state/switch — см. [`docs/archive/openapi-discrepancies.md`](../docs/archive/openapi-discrepancies.md).

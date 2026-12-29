@@ -1,6 +1,6 @@
 # Протоколы и маршруты
 
-Дата снимка: **2026-12-26**.
+Дата снимка: **2026-12-29**, версия **3.6.0**.
 
 Канонический машинный каталог — [`api/protocols.yaml`](../api/protocols.yaml): ID протоколов, маршруты, capabilities, форматы, квоты по умолчанию и probe-порты. Из него генерируются константы Gate, CP, MCP (immutable getter'ы/копии), `web/src/generated/protocols.ts` (включая метки/расширения/content-type форматов и `CASCADE_ROUTE` из routes каталога), все enum'ы OpenAPI (включая inline `Cascade.protocol`/`SecretResponse.format`; cascade-enum'ы используют только cascade-маршруты) и protocol/route-части MCP-манифестов v1/v2 без добавления новых публичных tools; `make check-generated` падает при дрейфе, а тест согласованности сверяет слои. CP/MCP проверяют допустимость пары protocol+route, cascade API/представления и `ListCascadeStates` используют cascade-подмножество, а Web-метки/форматы/подписи/расширения и справка TMA берутся из сгенерированных метаданных. `/v1/availability` и `/v1/public/topology` включают direct-доступность для каждого credential-протокола и не содержат cascade-блок для direct-only; agent availability CP делает то же, а Web не предлагает cascade для direct-only протоколов. Локально перед генерацией нужен `cd web && npm ci`. Этот документ — единая документационная матрица поддержки протоколов. Точные поля и ошибки HTTP-контрактов находятся в OpenAPI; реализация — в коде и тестах. При добавлении или изменении протокола обнови каталог и эту матрицу по [`templates/protocol-checklist.md`](templates/protocol-checklist.md).
 
@@ -10,7 +10,7 @@
 |---|---|---:|---:|---:|---|---|
 | Mieru (`mita`) | `mieru` | да | Entry + Exit | да, `direct` и `cascade` | `mieru_json` | `credential_api`, `mieru_cascade`, `cascade` |
 | Hysteria 2 | `hy2` | да | Entry + Exit | да, `direct` и `cascade` | `hysteria2_uri`, `hysteria2_yaml` | `credential_api`, `hysteria_http_auth`, `cascade` |
-| AmneziaWG | `awg` | да | Entry + Exit | да, `direct` и `cascade` | `awg_conf` | `credential_api`, `awg_pools`, `awg_direct_clients`, `cascade` |
+| AmneziaWG | `awg` | да | Entry + Exit | да, `direct` и `cascade` | `awg_conf` | `credential_api`, `awg_pools`, `awg_cascade_modes`, `awg_direct_clients`, `cascade` |
 | VLESS + REALITY | `vless` | да | нет | нет, отдельный API `/v1/vless/clients` | `vless://` через `/v1/vless/export` | `vless_clients`, `vless_empty_clients` |
 | Qeli | `qeli` (план) | план | нет | план | план: `qeli_uri` | пока нет |
 | TrustTunnel | `trusttunnel` (план) | план | нет | план | план: `trusttunnel_deeplink`, `trusttunnel_toml` | пока нет |
@@ -18,7 +18,7 @@
 Обозначения:
 
 - **Direct** — пользовательский профиль подключается к узлу и выходит в сеть с этого узла.
-- **Cascade** — Entry принимает пользователя, а исходящий трафик уходит через выбранный Exit; модель и API описаны в [`cluster-release/cascade.md`](cluster-release/cascade.md).
+- **Cascade** — Entry принимает пользователя, а исходящий трафик уходит через выбранный Exit; модель и API описаны в историческом [`archive/cluster-release/cascade.md`](archive/cluster-release/cascade.md) и актуальных OpenAPI/тестах.
 - **Общий Credential API** — `/v1/credentials*` и `/v1/operations/*`; именно его использует Control Plane для профилей `mieru`, `hy2`, `awg`.
 - **Форматы экспорта** — значения `ProfileFormat` для общего Credential API. VLESS использует отдельный legacy-контур и в этот enum не входит.
 
@@ -53,6 +53,7 @@
 | `hysteria_http_auth` | Loopback HTTP auth для Hysteria 2 |
 | `mieru_cascade` | Отдельный Gate-managed экземпляр Mieru для каскада |
 | `awg_pools` | Пулы адресов и split-правила AWG |
+| `awg_cascade_modes` | Режимы AWG Cascade Split/Full и подтверждение режима |
 | `cascade` | Версия контракта `ApplyCascade` / `ObserveCascade` |
 | `awg_direct_clients` | Standalone lifecycle клиентов AWG Direct |
 | `vless_clients` | Per-client lifecycle VLESS |
@@ -83,7 +84,7 @@ Qeli и TrustTunnel **не реализованы** в Gate и Control Plane. Д
 
 ## Если меняешь протокол
 
-1. Определи протокол, маршруты, capability-флаги, credential-модель, форматы и квоту по умолчанию в `api/protocols.yaml`.
+1. Определи протокол, маршруты, capability-флаги, credential-модель, форматы, probe-порт и квоту по умолчанию в `api/protocols.yaml`.
 2. Реализуй адаптер и маршрутизацию в Gate/Control Plane; не дублируй наборы протоколов вручную — слои используют сгенерированные getter'ы/копии. VLESS остаётся вне `credential_api` и профильного контура CP; Qeli/TrustTunnel не добавляй, пока нет реализации и плана.
 3. Выполни `make generate-contracts` и обнови только тесты/адаптеры, которых требует новый протокол; OpenAPI enum'ы (включая inline), MCP-манифесты v1/v2, клиенты и web-типы перегенерируются. Direct-only протокол не попадает в cascade-enum'ы, а legacy v1 сохраняет прежний набор tools.
 4. Добавь проверки повторного создания, ротации, отзыва и отказа при неподдерживаемом маршруте; тест согласованности наборов и drift-check должны оставаться зелёными.

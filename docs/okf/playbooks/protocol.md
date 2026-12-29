@@ -1,8 +1,9 @@
 ---
 type: "Playbook"
 title: "Добавление протокола"
-status: draft
+status: stable
 generated: { by: "process:codex", at: "2026-12-29T13:40:00Z" }
+verified: { by: "process:codex", at: "2026-12-29T14:21:02Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/templates/protocol-checklist.md"
 ---

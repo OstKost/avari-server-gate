@@ -1,6 +1,6 @@
 # Avari Keys — Web + Telegram Mini App
 
-Пользовательский интерфейс Avari Server Gate: `https://keys.avari.dev` (основной публичный адрес) и `https://cp.avari.dev` (второй адрес того же приложения; на нём доступны passkey). Бренд для пользователей — **Avari Keys**; Avari Gate — отдельное приложение-клиент. Веб-онбординг, кабинет с ключами/QR/секретами, Telegram Mini App и админ-панель. Работает на мок-версии Control Plane (фикстуры, без реального CP) и готов к подключению к реальному API по контракту `api/control-plane.openapi.yaml`.
+Пользовательский интерфейс Avari Server Gate: `https://keys.avari.dev` (основной публичный адрес) и `https://cp.avari.dev` (второй адрес того же приложения; на нём доступны passkey). Бренд для пользователей — **Avari Keys**; Avari Gate — отдельное приложение-клиент. Версия пакета синхронизируется с корневым `VERSION` (**3.6.0**) через `make sync-version`. Веб-онбординг, кабинет с ключами/QR/секретами, Telegram Mini App и админ-панель. Работает на мок-версии Control Plane (фикстуры, без реального CP) и готов к подключению к реальному API по контракту `api/control-plane.openapi.yaml`.
 
 > Все значения в фикстурах, тестах и примерах — фиктивные (`EXAMPLE_ONLY_...`). Реальных секретов, токенов, ключей и адресов узлов в репозитории нет. Секреты профилей в браузере не сохраняются: только память вкладки и очистка при закрытии карточки.
 
@@ -24,10 +24,11 @@ web/
     generated/control-plane.d.ts  # сгенерировано openapi-typescript (не редактировать)
     lib/                     # router, QR, download, telegram SDK, WebAuthn, cookies, форматирование
     security/csp.ts          # CSP и security-заголовки (используются Vite-конфигом и тестами)
-    components/              # UI, ProfileWorkspace, ProfileDetailPanel, SecretModal, OnboardingStatus, AppLayout, AdminLayout, StepUpDialog
-    pages/                   # Start, Login, Forgot, Reset, Cabinet, Profile, Security, Tma, admin/*
-    hooks/                   # useOperationPolling, useAdminAction
-  tests/                     # Vitest + RTL: mock-сервер, протоколы, UI, безопасность, границы mock и дизайн-системы
+    components/              # UI, ds/*, portal/*, lk/*, tma/*, landing/*, admin/infra/*, admin/monitoring/*
+    pages/                   # Start, Login, Forgot, Reset, Cabinet, Profile, Security, Tma, Agents, admin/*
+    hooks/                   # useOperationPolling, useAdminAction, usePageActive, ...
+    ds/                      # единственный рантайм-источник дизайн-системы (токены, шрифты, иконки, компоненты)
+  tests/                     # Vitest + RTL: mock-сервер, протоколы, UI, безопасность, границы mock, дизайн-система и структура админки
 ```
 
 ## Запуск
@@ -46,7 +47,7 @@ npm run preview        # http://localhost:4173 — статика dist/ + тот
 ```
 
 - `typescript` закреплён на `5.9.x`: `openapi-typescript@7` использует TypeScript Compiler API 5.x.
-- Прод-сборка (`npm run build`) не содержит mock-рантайма: `dist/` ожидает реальный CP на том же origin (`https://keys.avari.dev` или `https://cp.avari.dev`). `node scripts/generate-static-pages.mjs` после Vite собирает `dist/mcp-guide.html` с отдельными title/OG и проверяет наличие иконок, manifest и OG-картинок. `vite preview` удобен для локальной демонстрации, т.к. плагин поднимает mock на том же origin.
+- Прод-сборка (`npm run build`) не содержит mock-рантайма: `dist/` ожидает реальный CP на том же origin (`https://keys.avari.dev` или `https://cp.avari.dev`). `node scripts/generate-static-pages.mjs` после Vite собирает `dist/mcp-guide.html` с отдельными title/OG и проверяет наличие иконок, manifest и OG-картинок. `vite preview` удобен для локальной демонстрации, т.к. плагин поднимает mock на том же origin. Релизная сборка `make release-build` (локально, без публикации) упаковывает `web/dist` в `dist/avari-web-linux-amd64.tar.gz` и добавляет SHA-256 в `latest-avari-server-gate.json`.
 - `VITE_API_BASE_URL` — опциональный базовый URL API (по умолчанию same-origin `''`). Для реального CP рекомендуется same-origin за reverse proxy, чтобы refresh cookie (`Path=/v1/auth`) работала без CORS.
 - `VITE_MOCK=1` включает dev-подсказки mock-режима (например, кнопки имитации Telegram initData на `/tma`) в собранном бандле: `VITE_MOCK=1 npm run build`.
 
@@ -112,21 +113,7 @@ TMA:
 
 ## Скриншоты основных экранов
 
-Сняты Playwright (системный Chrome, headless) против `npm run dev` с mock CP; файлы в `docs/screenshots/`:
-
-| Файл | Экран |
-|---|---|
-| `docs/screenshots/01-start.png` | `/start` — регистрация без Telegram (логин/пароль, note, telegram-контакт) |
-| `docs/screenshots/02-cabinet-profiles.png` | `/app` — кабинет: сводка каскада (degraded «1 Exit», общий маршрут `Mirkwood → Bree`), создание профиля по availability, 5 профилей demo со статусами `active`/`unavailable`/`revoked` |
-| `docs/screenshots/03-profile-page.png` | `/app/profiles/{id}` — защищённая страница профиля (без секрета в URL) |
-| `docs/screenshots/04-secret-modal-qr.png` | Модалка секрета: self-hosted QR, payload только в памяти, badge `no-store`, `POST /v1/profiles/{id}/secret`, скачивание `.conf`/QR SVG, «Скрыть секрет» |
-| `docs/screenshots/05-security-telegram-link.png` | `/app/security` — passkey, привязка Telegram, одноразовый код привязки (no-store) |
-| `docs/screenshots/06-admin-registrations.png` | `/admin/registrations` — очередь заявок (pending `waiting_user`, approve/reject, bootstrap) |
-| `docs/screenshots/07-admin-nodes.png` | `/admin/nodes` — узлы, health/gate, capabilities, ёмкость (82% ≥ 80%), Mithlond `admin_only` |
-| `docs/screenshots/08-admin-cascades.png` | `/admin/cascades` — активный Exit по протоколам, пул Exit, ручной switch, read-only политика Gate |
-| `docs/screenshots/09-tma-entry.png` | `/tma` — entry в mock/dev без Telegram (кнопки имитации сырого initData; скрипт telegram.org в тестовом браузере заблокирован) |
-| `docs/screenshots/10-tma-cabinet.png` | `/tma` (desktop) — тот же список/статусы/каскад после mock-входа по сырому initData |
-| `docs/screenshots/11-tma-mobile.png` | `/tma` (390×844) — мобильный вид Mini App |
+Исторические скриншоты не входят в отслеживаемый каталог `docs/`; актуальные экраны можно проверить локально через `npm run dev` с mock CP (`/start`, `/login`, `/app`, `/app/security`, `/admin/*`, `/tma`). UI-сценарии закреплены компонентными интеграционными тестами в `web/tests/`.
 
 ## Безопасность и заголовки
 
@@ -151,7 +138,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 
 ## Вопросы и ограничения после обновления контракта (wave 2)
 
-Контракт `api/control-plane.openapi.yaml` обновлён по решениям `docs/cp-wave1-decisions.md`; клиент перегенерирован `npm run generate:api`, сгенерированный файл вручную не правился. Закрыто в контракте/клиенте:
+Контракт `api/control-plane.openapi.yaml` обновлён по решениям [`docs/archive/cp-wave1-decisions.md`](../docs/archive/cp-wave1-decisions.md); клиент перегенерирован через `make generate-contracts` (или `npm run generate:api`), сгенерированный файл вручную не правился. Закрыто в контракте/клиенте:
 
 1. **CSRF cookie `avari_csrf`.** Контракт фиксирует non-HttpOnly cookie `avari_csrf` (`Secure; SameSite=Lax; Path=/`, double-submit), её установку на login/passkey login verify/telegram initdata/refresh и очистку на logout/reuse-detection/invalid refresh. Клиент по-прежнему читает токен из памяти или cookie; mock выставляет обе cookie.
 2. **`Idempotency-Key`.** Контракт перечисляет обязательные мутации и исключения (`POST /v1/auth/step-up`, passkey options/verify, `POST /v1/me/telegram/link-code`, `POST /v1/profiles/{id}/secret`, опционально `DELETE /v1/me/telegram`); `POST /v1/admin/users/{id}/reset-code` валидирует ключ, но не кэширует/не реплеит тело с одноразовым кодом. Клиент шлёт ключ только туда, где он обязателен/осмыслен.
@@ -179,19 +166,15 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 
 ## Тесты и сборка
 
-`npm test` — Vitest + RTL (включая `mock-boundary.test.ts`, `mock-direct-only.test.ts` и `design-system.test.ts`):
+`npm ci && npm run typecheck && npm test && npm run build` — обязательная локальная проверка Web (входит в `make check` и CI). Набор Vitest + RTL покрывает:
 - `mock-server.test.ts` — cookie/CSRF/refresh rotation/reuse detection, 429 Retry-After, идемпотентность, `202` + polling операций, секрет только POST + `no-store` и 409/503, IDOR, RBAC, Mithlond, availability (degraded 1 Exit / нет Entry / gate unknown), onboarding approve/reject/bootstrap awaiting_node/not_started/failed, bootstrap в админ-списке, Telegram initData/привязка, passkey, восстановление пароля, админ-узлы/каскады/аудит.
-- `auth.test.tsx` — формы входа, ошибка неверных данных, passkey, 401 → refresh → retry, истёкшая сессия, logout, pending→APPROVAL_REQUIRED, forgot/reset.
-- `onboarding.test.tsx` — валидация регистрации, polling `pending → approved/rejected` (причина), bootstrap `provisioning → ready`, «Ожидает доступный узел» без частичных записей, остановка polling после отказа, inline QR/`.conf`/`vpn://` при готовности.
-- `vpn-uri.test.ts` — сборка `vpn://` из AWG `.conf` (zlib + base64url, length prefix, поля last_config, IPv6-сток, обязательные параметры).
-- `secret-modal.test.tsx` — POST секрета, `no-store`, QR, payload, скачивание `.conf`/QR SVG, копирование, очистка при закрытии/Escape, повторный POST, 429 Retry-After, offline/503.
-- `profiles.test.tsx` — список/статусы/имена узлов, degraded «1 Exit», недоступный каскад → Direct, создание с явным узлом/меткой, Idempotency-Key, Mithlond скрыт/доступен админу, ротация/отзыв, `revocation_pending` на offline-узле, 503 availability и 429 create.
-- `rbac-admin.test.tsx` — скрытие админки для user, 403-экран без admin-запросов, очередь заявок (approve/reject с причиной, статусы bootstrap not_started/failed/awaiting_node, retry только для awaiting_node/failed, fallback без поля bootstrap), 401→refresh→403 step-up→диалог→retry, пользователи (код восстановления no-store/очистка, квоты, отзыв сессий), узлы (переименование без смены credential_id, capabilities), каскады (gate unknown, ручной switch 202+polling, независимость протоколов), операции/аудит.
-- `tma.test.tsx` — `ready()/expand()`, сырой `initData` в login/link, отсутствие обращения к `initDataUnsafe`, отсутствие SDK в вебе, привязка по коду, скрытие админ-функций от user, админ-ссылка для admin, direct-предложение, код привязки в вебе.
-- `security.test.tsx` — passkey add/delete, отвязка Telegram.
-- `csp-security.test.ts` — CSP/Referrer-Policy/заголовки, только `https://telegram.org` как внешний источник, сгенерированный клиент не редактировался, фикстуры/секреты только `EXAMPLE_*`, в состоянии mock нет секретов.
+- `mock-boundary.test.ts`, `mock-direct-only.test.ts` — mock-модули только в `web/mock`, production-граф от `src/main.tsx` не достигает mock, Vite-плагин подключается только вне build; mock фильтрует direct-only через `supportsRoute` и берёт форматы из каталога.
+- `design-system.test.ts`, `brand-assets.test.ts`, `public-urls.test.ts` — единственный рантайм-источник `web/src/ds`, ссылки архива `docs/design` на `web/src/ds`, отсутствие дублей шрифтов/токенов и корректность публичных URL.
+- `protocols.test.ts`, `protocol-metadata.test.ts`, `direct-only.test.tsx`, `csp-security.test.ts` — инварианты сгенерированного `src/generated/protocols.ts`, метаданные форматов/маршрутов, отсутствие cascade для direct-only, CSP/заголовки, сгенерированный клиент и фикстуры только `EXAMPLE_*`.
+- `auth.test.tsx`, `onboarding.test.tsx`, `vpn-uri.test.ts`, `secret-modal.test.tsx`, `profiles.test.tsx`, `rbac-admin.test.tsx`, `tma.test.tsx`, `security.test.tsx` — основные пользовательские и админские сценарии, включая `vpn://` из AWG `.conf`, no-store секреты, Direct при недоступном каскаде, step-up и Telegram initData.
+- `admin-pages-structure.test.ts`, `admin-mcp.test.tsx`, `admin-pult.test.tsx`, `agents.test.tsx`, `billing.test.tsx`, `diagnostics.test.tsx`, `cascade-mode.test.tsx`, `split-status.test.tsx`, `notifications-search.test.tsx`, `usage-traffic.test.tsx`, `availability-chart.test.tsx`, `sheet-scroll.test.tsx`, `use-operation.test.tsx`, `snowfall.test.tsx`, `landing.test.tsx`, `server-art.test.tsx`, `flags.test.tsx`, `awg-reimport.test.tsx`, `mcp-guide.test.tsx`, `create-key.test.tsx` — секции крупных страниц, новые экраны, виртуальные часы AWG-сценария и регрессии поведения.
 
-Результаты прогонов (зафиксированы в отчёте воркера): `npm test` — 20 файлов / 101 тест passed; `npm run build` — успешно (`tsc --noEmit` + `vite build` + `generate-static-pages`), в `dist/index.html` и `dist/mcp-guide.html` присутствуют CSP, title/description/OG и Referrer-Policy мета.
+`npm run build` выполняет `tsc --noEmit`, `vite build` и `node scripts/generate-static-pages.mjs`; в `dist/index.html` и `dist/mcp-guide.html` присутствуют CSP, title/description/OG и Referrer-Policy мета. Актуальное число тестов печатает `npm test` и `make check`.
 
 ### Ограничения / что не входит
 
@@ -224,29 +207,10 @@ Escape, блокировкой фона), `Badge`, `Chip`, `Meter`, `NoticeBox`,
 - **Auth/onboarding** (`/start`, `/login`, `/forgot`, `/reset`, `/app/security`) переведены на токены и компоненты
   дизайн-системы; логика и тексты сохранены.
 
-### Блоки-заглушки (lorem ipsum / 444444)
+### Ограничения UI и история заглушек
 
-API Control Plane пока не покрывает следующие блоки — они свёрстаны по макету и заполнены заглушками
-`Lorem ipsum` и `444444`, чтобы UI не выглядел пустым:
+Исторический аудит заглушек `444444`/`Lorem ipsum` сохранён в [`docs/archive/plans/ui-placeholders-audit.md`](../docs/archive/plans/ui-placeholders-audit.md). Биллинг, уведомления о доступности, диагностика, MCP-раздел и часть счётчиков уже подключены к API CP; если API не отдаёт поле, UI использует нейтральное состояние и не показывает выдуманные значения. Оставшиеся ограничения (глобальный поиск по кластеру, часть телеметрии TMA, серверные счётчики сайдбара, резервные Exit в пользовательском каскаде) не являются контрактом API и при добавлении полей должны опираться на `api/control-plane.openapi.yaml`.
 
-- биллинг/оплата в ЛК и TMA: сумма к оплате, разбиение взноса, история платежей, реквизиты, напоминания,
-  лимиты трафика, отправка платежа (только toast «API оплаты не реализован»);
-- трафик за месяц и статистика использования (в карточках/hero/сводке — `444444 ГБ`);
-- детальные probe-проверки узлов и ручной recheck в админ-мониторинге (таблица проверок и трекер операций);
-- глобальный поиск по кластеру, лента уведомлений, счётчики заявок/операций в сайдбаре админки;
-- ёмкость узлов в пользовательской «Архитектуре» и TMA (в админке ёмкость реальная из `capabilities`);
-- Passkey/MCP-счётчики в сводке ЛК и профиле TMA, MCP-раздел, «Отображаемое имя» (PATCH профиля),
-  «Восстановить стартовый URL», сервер TMA в шапке (нет поля в API);
-- телеметрия для выбора «самого быстрого» ключа в TMA (health/latency/speed) и резервные Exit в общем каскаде ЛК.
-
-### Что нужно доработать в API/функционале
-
-1. Биллинг: баланс, тариф, история платежей, реквизиты, создание платежа и напоминания.
-2. Статистика трафика по профилям/пользователю и метрики телеметрии для активного подключения TMA.
-3. Узлы: история probe-проверок, ручной recheck операцией, ёмкость в пользовательском `/v1/availability`.
-4. Профиль: изменение отображаемого имени, MCP-токены, счётчики passkey в `/v1/me`.
-5. Админка: глобальный поиск, лента уведомлений, серверные счётчики для бейджей сайдбара.
-6. TMA: сервер/bootstrap-информация для шапки и восстановление стартового URL.
-7. Разделение «названия ключа» и технического имени профиля реализовано: `label` — отображаемое имя (до 64
-   символов), `technical_name` — короткое имя `{node}-{proto}-{route}-{dev}{nn}` (до 15 ASCII-символов),
-   генерируется и хранится в CP, используется для имени файла и импорта в клиентах.
+Разделение «названия ключа» и технического имени профиля реализовано: `label` — отображаемое имя (до 64
+символов), `technical_name` — короткое имя `{node}-{proto}-{route}-{dev}{nn}` (до 15 ASCII-символов),
+генерируется и хранится в CP, используется для имени файла и импорта в клиентах.

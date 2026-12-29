@@ -3,7 +3,7 @@
 - Статус: Proposed
 - Дата: 2026-12-25
 - Затрагивает: Control Plane (Moria), Gate-узлы, транспорт CP → Gate
-- Связанные документы: `control-plane/README.md`, `docs/cp-wave1-decisions.md`,
+- Связанные документы: `control-plane/README.md`, `docs/archive/cp-wave1-decisions.md`,
   `api/control-plane.openapi.yaml`, `api/gate-credentials.openapi.yaml`
 
 ## Контекст

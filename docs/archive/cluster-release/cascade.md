@@ -1,12 +1,12 @@
 # Каскады в standalone Gate: три Entry с пулом Exit
 
-> **Статус: план и отчёт по каскадам standalone Gate (декабрь 2026).** Актуальная сводка поддержки и ограничений — [`../PROTOCOLS.md`](../PROTOCOLS.md), текущее состояние задач — [`README.md`](README.md), эксплуатация — [`../OPERATIONS.md`](../OPERATIONS.md). Исторические ссылки на соседний `avari-cluster` — внешние.
+> **Статус: план и отчёт по каскадам standalone Gate (декабрь 2026).** Актуальная сводка поддержки и ограничений — [`../PROTOCOLS.md`](../../PROTOCOLS.md), текущее состояние задач — [`README.md`](README.md), эксплуатация — [`../OPERATIONS.md`](../../OPERATIONS.md). Исторические ссылки на соседний `avari-cluster` — внешние.
 
-[Data Plane](../../../avari-cluster/_docs/v0.7/data-plane.md) · [OQ-12 и решения](../../../avari-cluster/_docs/v0.7/decisions.md) · [План продукта и E05](../../../avari-cluster/_docs/development/release/cascade-single-entry-plan.md) · [E05 и E04](../../../avari-cluster/_docs/development/release/connectivity.md)
+[Data Plane](../../../../avari-cluster/_docs/v0.7/data-plane.md) · [OQ-12 и решения](../../../../avari-cluster/_docs/v0.7/decisions.md) · [План продукта и E05](../../../../avari-cluster/_docs/development/release/cascade-single-entry-plan.md) · [E05 и E04](../../../../avari-cluster/_docs/development/release/connectivity.md)
 
 Статус: план зафиксирован 20 декабря 2026. OQ-12 (A1) и Data Plane ADR-036
 утверждены 20 декабря 2026 в
-[`data-plane-adr.md`](../../../avari-cluster/_docs/development/data-plane-adr.md);
+[`data-plane-adr.md`](../../../../avari-cluster/_docs/development/data-plane-adr.md);
 этапы GATE-CASCADE-04/05 разблокированы для реализации, POC-001/004/005 и
 продуктовый runtime остаются отдельными проверками. Применим только к
 `avari-server-gate`; продуктовый `avari-runtime`, Node, Vault и кластерный
@@ -33,7 +33,7 @@
 
 На 20 декабря 2026:
 
-- **OQ-12 закрыт вариантом A1** и зафиксирован в [ADR-036](../../../avari-cluster/_docs/development/data-plane-adr.md):
+- **OQ-12 закрыт вариантом A1** и зафиксирован в [ADR-036](../../../../avari-cluster/_docs/development/data-plane-adr.md):
   явный admin provisioning на пару Entry→Exit, секреты локально на сторонах
   (Vault runtime / защищённые файлы Gate), Node хранит только метаданные.
   Gate по-прежнему не возвращает секреты через API и не хранит их в state.

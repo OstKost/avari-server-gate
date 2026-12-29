@@ -2,4 +2,4 @@
 
 package buildinfo
 
-const Default = "3.5.0"
+const Default = "3.6.0"

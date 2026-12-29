@@ -6,8 +6,12 @@ LDFLAGS_CP := -X main.version=$(VERSION)
 LDFLAGS_BOT := -X main.version=$(VERSION)
 LDFLAGS_PROBE := -X main.version=$(VERSION)
 LDFLAGS_MCP := -X main.version=$(VERSION) -X avari-mcp/internal/server.serverVersion=$(VERSION) -X avari-mcp/internal/cpclient.clientVersion=$(VERSION)
-.PHONY: build build-all cp-build bot-build probe-build mcp-build package fmt fmt-check test vet \
-	sync-version generate-contracts check-generated check-repo check-secrets check-okf check
+TAG ?= v$(VERSION)
+REPO ?= OstKost/avari-server-gate
+RELEASE_OUTPUT ?= dist
+.PHONY: build build-all cp-build bot-build probe-build mcp-build package release-build release-manifest \
+	fmt fmt-check test vet sync-version generate-contracts check-generated check-repo check-release \
+	check-docs check-secrets check-okf check
 
 build:
 	mkdir -p dist
@@ -73,6 +77,19 @@ package:
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w -buildid= $(LDFLAGS_GATE)" -o dist/avari-server-gate ./cmd/avari-server-gate
 	tar -czf dist/avari-server-gate-linux-amd64.tar.gz -C dist avari-server-gate -C ../packaging avari-server-gate.service README.md
 
+release-build:
+	python3 scripts/release.py --version "$(VERSION)" --tag "$(TAG)" --repo "$(REPO)" --output "$(RELEASE_OUTPUT)"
+
+release-manifest:
+	python3 scripts/release.py --manifest-only --version "$(VERSION)" --tag "$(TAG)" --repo "$(REPO)" --output "$(RELEASE_OUTPUT)"
+
+check-release:
+	python3 -m unittest discover -s scripts -p 'test_release.py'
+
+check-docs:
+	python3 -m unittest discover -s scripts -p 'test_check_docs.py'
+	python3 scripts/check_docs.py
+
 mcp-test:
 	cd mcp && $(GO) test -race -count=1 ./...
 
@@ -86,7 +103,7 @@ check-okf:
 	$(GO) test -count=1 ./scripts/check_okf
 	$(GO) run ./scripts/check_okf docs/okf
 
-check: check-okf check-repo fmt-check
+check: check-okf check-repo check-release check-docs fmt-check
 	$(GO) test -race -count=1 ./...
 	$(GO) vet ./...
 	cd mcp && $(GO) test -race -count=1 ./...
@@ -98,7 +115,6 @@ check: check-okf check-repo fmt-check
 	cd web && npm run typecheck
 	cd web && npm test
 	cd web && npm run build
-	python3 scripts/check_docs.py
 	python3 scripts/check_no_secrets.py
 	bash -n packaging/scripts/install_amneziawg.sh
 	scripts/awg-installer/test_reproducible.sh

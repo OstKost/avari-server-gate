@@ -1,6 +1,6 @@
 # GATE-AWG-01 · standalone Gate v1
 
-> **Статус: отчёт по задаче GATE-AWG-01.** Актуальная матрица протоколов и ограничений — [`../PROTOCOLS.md`](../PROTOCOLS.md), эксплуатация — [`../OPERATIONS.md`](../OPERATIONS.md), навигация — [`../README.md`](../README.md).
+> **Статус: отчёт по задаче GATE-AWG-01.** Актуальная матрица протоколов и ограничений — [`../PROTOCOLS.md`](../../PROTOCOLS.md), эксплуатация — [`../OPERATIONS.md`](../../OPERATIONS.md), навигация — [`../README.md`](../../README.md).
 
 ## Контракт для E04-S02 и E04-S03
 

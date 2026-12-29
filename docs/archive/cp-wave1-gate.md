@@ -1,6 +1,6 @@
 # CP-2: Gate per-user credential API
 
-> **Статус: исторический отчёт о реализации волны 1.** Текущий контракт — [`api/gate-credentials.openapi.yaml`](../api/gate-credentials.openapi.yaml), актуальная матрица протоколов — [`PROTOCOLS.md`](PROTOCOLS.md); навигация — [`README.md`](README.md).
+> **Статус: исторический отчёт о реализации волны 1.** Текущий контракт — [`api/gate-credentials.openapi.yaml`](../../api/gate-credentials.openapi.yaml), актуальная матрица протоколов — [`PROTOCOLS.md`](../PROTOCOLS.md); навигация — [`README.md`](../README.md).
 
 Реализация волны 1 (Gate) по контракту `api/gate-credentials.openapi.yaml`.
 Gate остаётся единственным писателем пользовательских credentials на узле;

@@ -82,8 +82,54 @@ var (
 			"\tpython3 scripts/sync_version.py",
 			"check-repo:",
 			"\tpython3 scripts/sync_version.py --check",
+			"release-build:",
+			"\tpython3 scripts/release.py --version \"$(VERSION)\" --output dist",
+			"check-release:",
+			"\tpython3 -m unittest discover -s scripts -p 'test_release.py'",
+			"check: check-release",
+			"\ttrue",
 			"",
 		}, "\n"),
+		".github/workflows/release.yml": "name: Server release\n" +
+			"on:\n  push:\n    tags: [\"v*\"]\n" +
+			"permissions:\n  contents: write\n" +
+			"jobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n" +
+			"      - name: Verify tag matches VERSION\n" +
+			"        run: |\n" +
+			"          set -eu\n" +
+			"          expected=\"v$(tr -d '\\r\\n' < VERSION)\"\n" +
+			"          if [ \"${GITHUB_REF_NAME}\" != \"${expected}\" ]; then\n" +
+			"            exit 1\n" +
+			"          fi\n" +
+			"      - run: make check\n" +
+			"      - run: make release-build\n" +
+			"      - uses: softprops/action-gh-release@v2\n" +
+			"        with:\n          files: |\n" +
+			"            dist/avari-server-gate-linux-amd64.tar.gz\n" +
+			"            dist/avari-control-plane-linux-amd64.tar.gz\n" +
+			"            dist/avari-server-gate-mcp-linux-amd64.tar.gz\n" +
+			"            dist/avari-bot-linux-amd64.tar.gz\n" +
+			"            dist/avari-probe-sensor-linux-amd64.tar.gz\n" +
+			"            dist/avari-web-linux-amd64.tar.gz\n" +
+			"            dist/latest-avari-server-gate.json\n",
+		"scripts/release.py": "# local release builder\nGOOS = \"linux\"\nsha256\n--manifest-only\n" +
+			"release_version\nvalidate_tag\ndoes not match root VERSION\n" +
+			"avari-server-gate-linux-amd64.tar.gz\n" +
+			"avari-control-plane-linux-amd64.tar.gz\n" +
+			"avari-server-gate-mcp-linux-amd64.tar.gz\n" +
+			"avari-bot-linux-amd64.tar.gz\n" +
+			"avari-probe-sensor-linux-amd64.tar.gz\n" +
+			"avari-web-linux-amd64.tar.gz\n" +
+			"latest-avari-server-gate.json\n",
+		".cursor/skills/release/SKILL.md": "# release\n" +
+			"make check\nmake release-build\n" +
+			"avari-server-gate-linux-amd64.tar.gz\n" +
+			"avari-control-plane-linux-amd64.tar.gz\n" +
+			"avari-server-gate-mcp-linux-amd64.tar.gz\n" +
+			"avari-bot-linux-amd64.tar.gz\n" +
+			"avari-probe-sensor-linux-amd64.tar.gz\n" +
+			"avari-web-linux-amd64.tar.gz\n" +
+			"latest-avari-server-gate.json\n",
 		"control-plane/migrations/0001_init.sql":                            "CREATE TABLE t(id TEXT);\n",
 		"control-plane/migrations/0016_user_availability_notifications.sql": "CREATE TABLE n(id TEXT);\n",
 		"control-plane/README.md": "Narrative mention: `0001_init.sql`, `0016_user_availability_notifications.sql`.\n\n" +
@@ -308,6 +354,132 @@ func TestNegativeFixtures(t *testing.T) {
 				replaceFixtureFile(t, root, "docs/APP_MAP_SERVER.md", "0016_user_availability_notifications.sql", "0013_node_diagnostic_notifications.sql")
 			},
 			want: "docs/APP_MAP_SERVER.md: missing latest migration 0016_user_availability_notifications.sql",
+		},
+		{
+			name: "release workflow missing full make check",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "      - run: make check\n", "")
+			},
+			want: ".github/workflows/release.yml: must run full make check before building release assets",
+		},
+		{
+			name: "release workflow checks after release build",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "      - run: make check\n      - run: make release-build\n", "      - run: make release-build\n      - run: make check\n")
+			},
+			want: ".github/workflows/release.yml: make check must run before make release-build",
+		},
+		{
+			name: "release workflow overrides VERSION from tag",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "      - run: make release-build\n", "      - run: make release-build VERSION=\"${GITHUB_REF_NAME#v}\"\n")
+			},
+			want: "must not override VERSION",
+		},
+		{
+			name: "release workflow overrides VERSION explicitly",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "      - run: make release-build\n", "      - run: make release-build VERSION=3.6.1\n")
+			},
+			want: "must not override VERSION in make release-build",
+		},
+		{
+			name: "release workflow missing exact tag VERSION gate",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "          expected=\"v$(tr -d '\\r\\n' < VERSION)\"\n", "")
+			},
+			want: "must verify exact tag v$(cat VERSION) before make",
+		},
+		{
+			name: "release workflow missing web artifact",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "            dist/avari-web-linux-amd64.tar.gz\n", "")
+			},
+			want: ".github/workflows/release.yml: missing release asset avari-web-linux-amd64.tar.gz",
+		},
+		{
+			name: "release workflow missing existing gate asset",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "            dist/avari-server-gate-linux-amd64.tar.gz\n", "")
+			},
+			want: ".github/workflows/release.yml: missing release asset avari-server-gate-linux-amd64.tar.gz",
+		},
+		{
+			name: "release workflow missing manifest",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "            dist/latest-avari-server-gate.json\n", "")
+			},
+			want: ".github/workflows/release.yml: missing release asset latest-avari-server-gate.json",
+		},
+		{
+			name: "release workflow ungated branch trigger",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "    tags: [\"v*\"]", "    branches: [main]")
+			},
+			want: "must stay tag-gated",
+		},
+		{
+			name: "release workflow missing tag trigger",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "    tags: [\"v*\"]", "    tags: [\"latest\"]")
+			},
+			want: "must be gated on tags [\"v*\"]",
+		},
+		{
+			name: "release workflow missing publish permissions",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".github/workflows/release.yml", "  contents: write", "  contents: read")
+			},
+			want: "permissions contents: write is required",
+		},
+		{
+			name: "Makefile release-build missing",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, "Makefile", "release-build:", "release-old:")
+			},
+			want: "Makefile: target release-build is missing",
+		},
+		{
+			name: "Makefile release-build missing version",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, "Makefile", "python3 scripts/release.py --version \"$(VERSION)\" --output dist", "python3 scripts/release.py --output dist")
+			},
+			want: "Makefile: target release-build must contain $(VERSION)",
+		},
+		{
+			name: "Makefile release-build tries to publish",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, "Makefile", "\tpython3 scripts/release.py --version \"$(VERSION)\" --output dist", "\tgit push origin main && python3 scripts/release.py --version \"$(VERSION)\" --output dist")
+			},
+			want: "target release-build must stay local and not publish",
+		},
+		{
+			name: "Makefile check omits check-release",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, "Makefile", "check: check-release", "check:")
+			},
+			want: "Makefile: target check must include check-release",
+		},
+		{
+			name: "release script missing artifact",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, "scripts/release.py", "avari-web-linux-amd64.tar.gz\n", "")
+			},
+			want: "scripts/release.py: missing release asset avari-web-linux-amd64.tar.gz",
+		},
+		{
+			name: "release script uses network publication API",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, "scripts/release.py", "# local release builder", "# local release builder\nimport urllib.request\n")
+			},
+			want: "scripts/release.py: local release builder must not use network/publication API",
+		},
+		{
+			name: "release skill missing workflow checks",
+			mutate: func(t *testing.T, root string) {
+				replaceFixtureFile(t, root, ".cursor/skills/release/SKILL.md", "make check\n", "")
+			},
+			want: ".cursor/skills/release/SKILL.md: missing release instruction \"make check\"",
 		},
 	}
 	for _, tt := range tests {

@@ -1,6 +1,6 @@
 # Factual Smoke Report: Mieru Admin (mieru-admin)
 
-> **Статус: исторический отчёт (2026-11-12).** Это результат проверки старого среза `mieru-admin`, а не актуальная инструкция по smoke-проверке и не описание текущей поддержки протоколов. Актуальная навигация — [`docs/README.md`](docs/README.md), протоколы — [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md), эксплуатация — [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
+> **Статус: исторический отчёт (2026-11-12).** Это результат проверки старого среза `mieru-admin`, а не актуальная инструкция по smoke-проверке и не описание текущей поддержки протоколов. Актуальная навигация — [`docs/README.md`](../README.md), протоколы — [`docs/PROTOCOLS.md`](../PROTOCOLS.md), эксплуатация — [`docs/OPERATIONS.md`](../OPERATIONS.md).
 
 Date: 2026-11-12
 Host: macOS darwin/arm64
