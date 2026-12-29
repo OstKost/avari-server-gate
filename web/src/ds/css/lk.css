@@ -1028,9 +1028,9 @@
 .lk-sheet-form .field { gap: 7px; }
 .lk-sheet-form .notice { font-size: 12.5px; padding: 11px 12px; }
 
-.lk-config-grid { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; align-items: start; }
+.lk-config-grid { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
 .lk-qr {
-  background: #F6F1E4;
+  background: #FFFFFF;
   border-radius: 18px;
   padding: 10px;
   border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
@@ -1158,7 +1158,7 @@
   .lk-billing-hero .gold-frame__inner { padding: 18px 18px; }
   .lk-hero__inner { padding: 18px 16px 14px; }
   .lk-config-grid { grid-template-columns: minmax(0, 1fr); }
-  .lk-qr { width: 200px; max-width: 100%; margin: 0 auto; }
+  .lk-qr { width: min(360px, 100%); max-width: 100%; margin: 0 auto; }
 }
 @media (max-width: 640px) {
   .lk-sheet-form .form-row .field__hint { display: none; }

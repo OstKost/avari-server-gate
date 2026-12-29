@@ -6,7 +6,7 @@ import { downloadText } from '../lib/download';
 import { formatDateTime, secretDownloadExtension } from '../lib/format';
 import { qrSvgDataUrl } from '../lib/qr';
 import { buildAwgVpnUri } from '../lib/vpnUri';
-import { buildProfileName, guessDevice } from './portal/names';
+import { buildProfileName, guessDevice, sanitizeAwgImportBaseName } from './portal/names';
 import { Badge, Button, ErrorBanner, FileIcon, Notice, Spinner } from './ui';
 
 const BOOTSTRAP_REASON_TEXT: Record<string, string> = {
@@ -179,7 +179,7 @@ export function OnboardingStatus({
   const handleDownload = () => {
     if (!secret || !data) return;
     const extension = secretDownloadExtension(secret.format);
-    const baseName =
+    const rawBaseName =
       data.bootstrap.technical_name ||
       buildProfileName({
         serverName: data.bootstrap.node_display_name ?? 'Node',
@@ -188,6 +188,7 @@ export function OnboardingStatus({
         route: data.bootstrap.route,
         device: guessDevice(null),
       });
+    const baseName = secret.format === 'awg_conf' ? sanitizeAwgImportBaseName(rawBaseName) : rawBaseName;
     downloadText(`${baseName}.${extension}`, secret.payload, secret.content_type, { forceDownload: true });
   };
 
@@ -342,7 +343,7 @@ export function OnboardingStatus({
                         <div className="onboarding-secret-grid">
                           <div className="secret-qr-col">
                             {qrDataUrl ? (
-                              <img src={qrDataUrl} alt="QR-код профиля" className="qr-image" width={256} height={256} />
+                              <img src={qrDataUrl} alt="QR-код профиля" className="qr-image" width={360} height={360} />
                             ) : qrError !== null ? (
                               <ErrorBanner error="Не удалось построить QR-код" />
                             ) : (

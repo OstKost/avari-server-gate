@@ -60,6 +60,7 @@ describe('profile secret modal: POST only, no-store, QR, downloads, cleanup', ()
     const dialog = screen.getByRole('dialog', { name: 'QR и секрет профиля' });
     expect(within(dialog).getByText('no-store')).toBeInTheDocument();
     expect(within(dialog).getByText(new RegExp(`POST /v1/profiles/${IDS.profileLaptop}/secret`))).toBeInTheDocument();
+    expect(within(dialog).getByTestId('awg-import-name-hint')).toHaveTextContent('br-awg-d-lt01.conf');
 
     // Секрет не попал в URL, storage и cookie
     expect(window.location.href).not.toContain('EXAMPLE_ONLY_NOT_A_REAL_SECRET');

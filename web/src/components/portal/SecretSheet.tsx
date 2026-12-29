@@ -5,7 +5,7 @@ import { downloadText } from '../../lib/download';
 import { secretDownloadExtension } from '../../lib/format';
 import { qrSvgDataUrl } from '../../lib/qr';
 import { Badge, Btn, Chip, ErrorBanner, Icon, NoticeBox, Sheet, copyToClipboard } from '../../ds/ui';
-import { PROTO_LABEL, profileTechnicalName } from './names';
+import { PROTO_LABEL, profileDownloadBaseName, profileTechnicalName } from './names';
 import { activeExitFor, cascadeEntryFor } from './usePortal';
 import { profileCascadeModeLabel } from '../../lib/cascadeMode';
 import {
@@ -38,6 +38,7 @@ export function SecretSheet({
   const [actionError, setActionError] = useState<unknown>(null);
   const extension = secretDownloadExtension(secret.format);
   const techName = profileTechnicalName(profile);
+  const fileBaseName = profileDownloadBaseName(profile);
   const supportsLink = FORMAT_LINK_SUPPORTED[secret.format] ?? false;
   const isHttpsLink = /^https?:\/\//i.test(secret.payload);
   const linkAvailable = supportsLink && isHttpsLink;
@@ -62,14 +63,14 @@ export function SecretSheet({
   }, [secret.payload]);
 
   const handleDownload = () => {
-    downloadText(`${techName}.${extension}`, secret.payload, secret.content_type, { forceDownload: true });
+    downloadText(`${fileBaseName}.${extension}`, secret.payload, secret.content_type, { forceDownload: true });
   };
 
   const handleDownloadQr = () => {
     if (!qrDataUrl) return;
     const comma = qrDataUrl.indexOf(',');
     const svg = comma >= 0 ? decodeURIComponent(qrDataUrl.slice(comma + 1)) : '';
-    downloadText(`${techName}-qr.svg`, svg, 'image/svg+xml');
+    downloadText(`${fileBaseName}-qr.svg`, svg, 'image/svg+xml');
   };
 
   useEffect(() => () => {
@@ -132,7 +133,7 @@ export function SecretSheet({
       <div className="lk-config-grid">
         <div className="lk-qr">
           {qrDataUrl ? (
-            <img src={qrDataUrl} alt="QR-код профиля" width={220} height={220} />
+            <img src={qrDataUrl} alt="QR-код профиля" width={360} height={360} />
           ) : qrError ? (
             <ErrorBanner error="Не удалось построить QR-код" />
           ) : (
@@ -232,6 +233,12 @@ export function SecretSheet({
                 : `В ответе нет ссылки — используйте файл .${extension} и QR.`
               : `Для ${PROTO_LABEL[profile.protocol]} ссылка не предусмотрена — используйте файл .${extension} или QR.`}
           </p>
+          {secret.format === 'awg_conf' && (
+            <p className="field__hint" data-testid="awg-import-name-hint">
+              Файл: <code>{fileBaseName}.{extension}</code>. Для AmneziaWG имя до <code>.conf</code> — 1–15 символов{' '}
+              <code>A–Z a–z 0–9 _ = + . -</code>; если браузер добавил <code>(1)</code> или пробел, переименуйте файл.
+            </p>
+          )}
           {copied && <Badge tone="success">Скопировано</Badge>}
           {actionError !== null && <ErrorBanner error={actionError} />}
           <NoticeBox tone="gold" title="Секрет показывается по запросу" icon="shield-check">

@@ -154,6 +154,29 @@ export function profileTechnicalName(profile: Profile): string {
   });
 }
 
+/**
+ * Безопасная база имени файла для импорта в AmneziaWG/WireGuard:
+ * до расширения `.conf` допустимы 1–15 ASCII-символов `A-Za-z0-9_=+.-`.
+ * Браузер может добавить к повторной загрузке ` (1)` — это уже за пределами
+ * имени, поэтому в UI показываем ожидаемое имя файла и правило переименования.
+ */
+export const AWG_CLIENT_NAME_MAX = 15;
+
+export function sanitizeAwgImportBaseName(raw: string): string {
+  const safe = raw
+    .trim()
+    .replace(/[^A-Za-z0-9_=+.-]+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, AWG_CLIENT_NAME_MAX)
+    .replace(/[-.]+$/g, '');
+  return safe || 'avari-awg';
+}
+
+export function profileDownloadBaseName(profile: Profile): string {
+  const base = profileTechnicalName(profile);
+  return profile.protocol === 'awg' ? sanitizeAwgImportBaseName(base) : base;
+}
+
 export function suggestProfileNames(
   parts: ProfileNameParts,
   existingNames: string[],

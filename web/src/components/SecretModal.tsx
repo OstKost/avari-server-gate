@@ -3,7 +3,7 @@ import type { Profile, SecretResponse } from '../api/types';
 import { downloadText } from '../lib/download';
 import { secretDownloadExtension } from '../lib/format';
 import { qrSvgDataUrl } from '../lib/qr';
-import { profileTechnicalName } from './portal/names';
+import { profileDownloadBaseName } from './portal/names';
 import { profileCascadeModeLabel } from '../lib/cascadeMode';
 import { Badge, Button, ErrorBanner, Modal, Notice } from './ui';
 import { FORMAT_LABELS } from '../generated/protocols';
@@ -28,7 +28,7 @@ export function SecretModal({
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const extension = secretDownloadExtension(secret.format);
-  const baseName = profileTechnicalName(profile);
+  const baseName = profileDownloadBaseName(profile);
   const modeLabel = profileCascadeModeLabel(profile);
 
   useEffect(() => {
@@ -98,7 +98,7 @@ export function SecretModal({
       <div className="secret-grid">
         <div className="secret-qr-col">
           {qrDataUrl ? (
-            <img src={qrDataUrl} alt="QR-код профиля" className="qr-image" width={256} height={256} />
+            <img src={qrDataUrl} alt="QR-код профиля" className="qr-image" width={360} height={360} />
           ) : qrError ? (
             <ErrorBanner error="Не удалось построить QR-код" />
           ) : (
@@ -129,6 +129,12 @@ export function SecretModal({
           <p className="muted small">
             Файл: <code>{baseName}.{extension}</code>
           </p>
+          {secret.format === 'awg_conf' && (
+            <p className="muted small" data-testid="awg-import-name-hint">
+              Для AmneziaWG имя до <code>.conf</code> — 1–15 символов <code>A–Z a–z 0–9 _ = + . -</code>. Если
+              браузер добавил <code>(1)</code> или пробел, переименуйте файл.
+            </p>
+          )}
         </div>
       </div>
     </Modal>

@@ -149,7 +149,7 @@ func (s *Service) buildProfileExportArtifact(ctx context.Context, user *store.Us
 		return nil, httpapi.ErrF(http.StatusConflict, "SECRET_UNAVAILABLE", "Secret is too large for export")
 	}
 	var qrPNG []byte
-	if png, qerr := qrcode.Encode(sec.Payload, qrcode.Low, 256); qerr == nil && len(png) <= 64<<10 {
+	if png, qerr := qrcode.Encode(sec.Payload, qrcode.Low, 1024); qerr == nil && len(png) <= 64<<10 {
 		qrPNG = png
 	}
 	cfg := []byte(sec.Payload)

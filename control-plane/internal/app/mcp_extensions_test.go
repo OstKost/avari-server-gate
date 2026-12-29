@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -133,7 +134,7 @@ func TestMCPProfileActionsRotateRevokeExport(t *testing.T) {
 		t.Fatalf("bad config payload: %q err=%v", string(cfg), err)
 	}
 	qr, err := base64.StdEncoding.DecodeString(cm["qr_png_base64"].(string))
-	if err != nil || len(qr) < 8 || string(qr[:8]) != "\x89PNG\r\n\x1a\n" {
+	if err != nil || len(qr) < 24 || string(qr[:8]) != "\x89PNG\r\n\x1a\n" || binary.BigEndian.Uint32(qr[16:20]) < 1024 {
 		t.Fatalf("bad qr png: err=%v len=%d", err, len(qr))
 	}
 	// Повторное чтение — 404.

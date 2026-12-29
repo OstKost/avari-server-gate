@@ -8,6 +8,7 @@ import { OnboardingStatus } from '../components/OnboardingStatus';
 import { ErrorBanner, Field as LegacyField, Notice as LegacyNotice, Spinner as LegacySpinner } from '../components/ui';
 import { CreateKeySheet } from '../components/portal/CreateKeySheet';
 import { SecretSheet, profileTechnicalName } from '../components/portal/SecretSheet';
+import { profileDownloadBaseName } from '../components/portal/names';
 import {
   activeExitFor,
   cascadeEntryFor,
@@ -452,7 +453,7 @@ export function TmaPage() {
     const res = await secret.request(profile, { show: false });
     if (!res) return;
     const extension = secretDownloadExtension(res.data.format);
-    const filename = `${profileTechnicalName(profile)}.${extension}`;
+    const filename = `${profileDownloadBaseName(profile)}.${extension}`;
     downloadText(filename, res.data.payload, res.data.content_type, { forceDownload: true });
     showToast(`Файл ${filename} скачивается`, 'download');
   };

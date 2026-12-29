@@ -288,7 +288,7 @@
 .onboarding-secret { display: grid; gap: 12px; margin-top: 8px; }
 .onboarding-secret-grid {
   display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -298,7 +298,7 @@
 .qr-image {
   display: block;
   width: 100%;
-  max-width: 220px;
+  max-width: 360px;
   height: auto;
   aspect-ratio: 1;
   padding: 10px;
@@ -331,7 +331,7 @@
 .secret-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .secret-grid {
   display: grid;
-  grid-template-columns: minmax(0, 230px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
