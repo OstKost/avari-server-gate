@@ -16,10 +16,12 @@ describe('admin access groups', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Новая группа' });
     await user.type(within(dialog).getByLabelText('Название'), 'Семья');
-    expect(within(dialog).queryByRole('checkbox', { name: /Mithlond/ })).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole('checkbox', { name: /Mirkwood/ }));
-    await user.click(within(dialog).getByRole('checkbox', { name: /demo\b/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    expect(within(dialog).queryByRole('button', { name: 'Добавить сервер Mithlond' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Добавить сервер Mirkwood' }));
+    expect(within(dialog).getByRole('button', { name: 'Убрать сервер Mirkwood' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('tab', { name: /Участники/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Добавить участника demo' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить группу' }));
 
     expect(await screen.findByText(/Группа «Семья» создана/)).toBeInTheDocument();
     const created = await screen.findByTestId('group-Семья');

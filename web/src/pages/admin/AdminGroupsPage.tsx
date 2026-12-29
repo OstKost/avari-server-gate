@@ -2,10 +2,53 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ConfirmDialog, EmptyState, ErrorBanner, Spinner } from '../../components/ui';
-import { Badge, Btn, NoticeBox, Sheet } from '../../ds/ui';
+import { Badge, Btn, Icon, NoticeBox, Sheet } from '../../ds/ui';
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { formatDateTime } from '../../lib/format';
 import type { AccessGroup, AdminUser, Node } from '../../api/types';
+
+type EditorTab = 'servers' | 'members';
+
+const NODE_HEALTH_LABELS: Record<string, string> = {
+  healthy: 'доступен',
+  degraded: 'частично доступен',
+  unhealthy: 'недоступен',
+  unknown: 'статус неизвестен',
+};
+
+const USER_STATUS_LABELS: Record<string, string> = {
+  pending_approval: 'ожидает одобрения',
+  active: 'активен',
+  rejected: 'отклонён',
+  suspended: 'приостановлен',
+};
+
+function userStatusTone(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
+  if (status === 'active') return 'success';
+  if (status === 'pending_approval') return 'warning';
+  if (status === 'rejected' || status === 'suspended') return 'danger';
+  return 'neutral';
+}
+
+function nodeProtocols(node: Node): string {
+  const protocols = [...new Set(node.capabilities.map((cap) => cap.protocol.toUpperCase()))];
+  return protocols.length > 0 ? protocols.join(' · ') : 'без протоколов';
+}
+
+function nodeSubtitle(node: Node): string {
+  const health = node.enabled ? NODE_HEALTH_LABELS[node.health.state] ?? node.health.state : 'выключен';
+  return [node.country, nodeProtocols(node), health].filter(Boolean).join(' · ');
+}
+
+function matchesQuery(values: string[], query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return values.join(' ').toLowerCase().includes(q);
+}
+
+function TransferEmpty({ text }: { text: string }) {
+  return <div className="group-transfer__empty">{text}</div>;
+}
 
 export function AdminGroupsPage() {
   const { api } = useAuth();
@@ -20,6 +63,9 @@ export function AdminGroupsPage() {
   const [description, setDescription] = useState('');
   const [nodeIds, setNodeIds] = useState<string[]>([]);
   const [userIds, setUserIds] = useState<string[]>([]);
+  const [editorTab, setEditorTab] = useState<EditorTab>('servers');
+  const [serverQuery, setServerQuery] = useState('');
+  const [memberQuery, setMemberQuery] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<AccessGroup | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -58,9 +104,34 @@ export function AdminGroupsPage() {
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.node_id, n])), [nodes]);
   const userById = useMemo(() => new Map(users.map((u) => [u.user_id, u])), [users]);
   const selectableNodes = useMemo(() => nodes.filter((n) => !n.admin_only), [nodes]);
+  const selectableIds = useMemo(() => new Set(selectableNodes.map((n) => n.node_id)), [selectableNodes]);
+
+  const selectedNodes = useMemo(
+    () => nodeIds.map((id) => nodeById.get(id)).filter((n): n is Node => Boolean(n && !n.admin_only)),
+    [nodeById, nodeIds],
+  );
+  const selectedUsers = useMemo(
+    () => userIds.map((id) => userById.get(id)).filter((u): u is AdminUser => Boolean(u)),
+    [userById, userIds],
+  );
+  const availableNodes = useMemo(() => {
+    const selected = new Set(nodeIds);
+    return selectableNodes.filter(
+      (n) => !selected.has(n.node_id) && matchesQuery([n.display_name, n.slug, n.country, n.health.state, ...n.capabilities.map((c) => c.protocol)], serverQuery),
+    );
+  }, [nodeIds, selectableNodes, serverQuery]);
+  const availableUsers = useMemo(() => {
+    const selected = new Set(userIds);
+    return users.filter(
+      (u) => !selected.has(u.user_id) && matchesQuery([u.login, u.status, u.telegram?.telegram_username ?? ''], memberQuery),
+    );
+  }, [memberQuery, userIds, users]);
 
   const openEditor = (group: AccessGroup | 'new') => {
     setNotice(null);
+    setEditorTab('servers');
+    setServerQuery('');
+    setMemberQuery('');
     if (group === 'new') {
       setEditing('new');
       setName('');
@@ -72,11 +143,23 @@ export function AdminGroupsPage() {
     setEditing(group);
     setName(group.name);
     setDescription(group.description);
-    setNodeIds([...group.node_ids]);
+    // admin_only nodes cannot belong to a group; drop stale links from the form.
+    setNodeIds(group.node_ids.filter((id) => selectableIds.has(id)));
     setUserIds([...group.user_ids]);
   };
 
-  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const addNode = (id: string) => setNodeIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  const removeNode = (id: string) => setNodeIds((prev) => prev.filter((x) => x !== id));
+  const addUser = (id: string) => setUserIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  const removeUser = (id: string) => setUserIds((prev) => prev.filter((x) => x !== id));
+  const addVisibleNodes = () => {
+    const ids = availableNodes.map((n) => n.node_id);
+    setNodeIds((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))]);
+  };
+  const addVisibleUsers = () => {
+    const ids = availableUsers.map((u) => u.user_id);
+    setUserIds((prev) => [...prev, ...ids.filter((id) => !prev.includes(id))]);
+  };
 
   const save = () => {
     if (!editing) return;
@@ -173,52 +256,228 @@ export function AdminGroupsPage() {
           onClose={() => setEditing(null)}
           title={editing === 'new' ? 'Новая группа' : `Группа ${editing.name}`}
           eyebrow="Доступ к серверам"
-          subtitle={editing === 'new' ? 'Серверы и участники можно изменить позже' : `Ревизия ${editing.revision}`}
+          subtitle={editing === 'new' ? 'Выберите серверы и участников' : `Ревизия ${editing.revision}`}
           variant="center"
           wide
           footer={
             <>
               <Btn variant="secondary" onClick={() => setEditing(null)}>Отмена</Btn>
-              <Btn onClick={save} busy={action.busy} disabled={!name.trim()}>Сохранить</Btn>
+              <Btn icon="check" onClick={save} busy={action.busy} disabled={!name.trim()}>Сохранить группу</Btn>
             </>
           }
         >
-          <div className="form-grid">
-            <div className="field">
-              <label className="field__label" htmlFor="group-name">Название</label>
-              <input id="group-name" className="input" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Например: Семья или Команда" />
+          <div className="group-designer">
+            <div className="group-designer__identity">
+              <div className="field">
+                <label className="field__label" htmlFor="group-name">Название</label>
+                <input id="group-name" className="input" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Например: Семья или Команда" />
+              </div>
+              <div className="field">
+                <label className="field__label" htmlFor="group-description">Описание</label>
+                <input id="group-description" className="input" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Необязательно" />
+              </div>
             </div>
-            <div className="field">
-              <label className="field__label" htmlFor="group-description">Описание</label>
-              <input id="group-description" className="input" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Необязательно" />
+
+            <div className="group-designer__bar">
+              <div className="group-designer__summary">
+                <span className="group-stat"><Icon name="server" /> <strong>{selectedNodes.length}</strong> серверов</span>
+                <span className="group-stat"><Icon name="users" /> <strong>{selectedUsers.length}</strong> участников</span>
+              </div>
+              <div className="group-tabs" role="tablist" aria-label="Что настроить в группе">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editorTab === 'servers'}
+                  className={`group-tab${editorTab === 'servers' ? ' is-active' : ''}`}
+                  onClick={() => setEditorTab('servers')}
+                >
+                  <Icon name="server" /> Серверы <span>{selectedNodes.length}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editorTab === 'members'}
+                  className={`group-tab${editorTab === 'members' ? ' is-active' : ''}`}
+                  onClick={() => setEditorTab('members')}
+                >
+                  <Icon name="users" /> Участники <span>{selectedUsers.length}</span>
+                </button>
+              </div>
             </div>
-          </div>
 
-          <h3 className="section-title">Серверы</h3>
-          <p className="small muted">Администраторские серверы (admin_only) нельзя назначить группе — они всегда доступны только роли admin.</p>
-          <div className="ad-check-list">
-            {selectableNodes.map((n) => (
-              <label className="ad-check-row" key={n.node_id}>
-                <input type="checkbox" checked={nodeIds.includes(n.node_id)} onChange={() => setNodeIds((prev) => toggle(prev, n.node_id))} />
-                <span>
-                  <strong>{n.display_name}</strong> <span className="small muted">{n.country} · {n.enabled ? n.health.state : 'выключен'}</span>
-                  {n.billing_exclusive && <Badge tone="neutral">эксклюзивный</Badge>}
-                </span>
-              </label>
-            ))}
-            {selectableNodes.length === 0 && <p className="muted small">Нет доступных для групп серверов.</p>}
-          </div>
+            {editorTab === 'servers' ? (
+              <div className="group-transfer" role="tabpanel" aria-label="Серверы группы">
+                <section className="group-transfer__panel">
+                  <header className="group-transfer__head">
+                    <div>
+                      <h3>Доступные серверы</h3>
+                      <p>Нажмите на сервер, чтобы добавить его в группу.</p>
+                    </div>
+                    <Badge tone="neutral">{availableNodes.length}</Badge>
+                  </header>
+                  <div className="group-transfer__search">
+                    <Icon name="search" />
+                    <input
+                      className="input"
+                      type="search"
+                      aria-label="Поиск доступных серверов"
+                      placeholder="Название, страна или протокол"
+                      value={serverQuery}
+                      onChange={(e) => setServerQuery(e.target.value)}
+                    />
+                  </div>
+                  <div className="group-transfer__list">
+                    {availableNodes.map((n) => (
+                      <button
+                        key={n.node_id}
+                        type="button"
+                        className="group-pick"
+                        aria-label={`Добавить сервер ${n.display_name}`}
+                        onClick={() => addNode(n.node_id)}
+                      >
+                        <span className="group-pick__main">
+                          <span className="group-pick__title">
+                            <strong>{n.display_name}</strong>
+                            {!n.enabled && <Badge tone="warning">выключен</Badge>}
+                            {n.billing_exclusive && <Badge tone="neutral">вне общего пула</Badge>}
+                          </span>
+                          <span className="group-pick__meta">{nodeSubtitle(n)}</span>
+                        </span>
+                        <span className="group-pick__action" aria-hidden="true"><Icon name="plus" /></span>
+                      </button>
+                    ))}
+                    {availableNodes.length === 0 && (
+                      <TransferEmpty text={serverQuery.trim() ? 'Ничего не найдено. Измените запрос.' : selectableNodes.length === 0 ? 'Нет серверов, доступных для групп.' : 'Все доступные серверы уже в группе.'} />
+                    )}
+                  </div>
+                  <footer className="group-transfer__foot">
+                    <Btn size="sm" variant="secondary" icon="plus" onClick={addVisibleNodes} disabled={availableNodes.length === 0}>Добавить все</Btn>
+                    <span className="small muted">Серверы с admin_only сюда не попадают.</span>
+                  </footer>
+                </section>
 
-          <h3 className="section-title">Участники</h3>
-          <p className="small muted">Пользователь получает объединение серверов всех своих групп. Без групп новые ключи не выдаются, существующие продолжают работать.</p>
-          <div className="ad-check-list">
-            {users.map((u) => (
-              <label className="ad-check-row" key={u.user_id}>
-                <input type="checkbox" checked={userIds.includes(u.user_id)} onChange={() => setUserIds((prev) => toggle(prev, u.user_id))} />
-                <span><strong>{u.login}</strong> <span className="small muted">{u.status}</span></span>
-              </label>
-            ))}
-            {users.length === 0 && <p className="muted small">Нет обычных пользователей.</p>}
+                <section className="group-transfer__panel group-transfer__panel--selected">
+                  <header className="group-transfer__head">
+                    <div>
+                      <h3>В группе</h3>
+                      <p>Участники получат доступ к этим серверам.</p>
+                    </div>
+                    <Badge tone={selectedNodes.length > 0 ? 'success' : 'warning'}>{selectedNodes.length}</Badge>
+                  </header>
+                  <div className="group-transfer__list group-transfer__list--selected">
+                    {selectedNodes.map((n) => (
+                      <button
+                        key={n.node_id}
+                        type="button"
+                        className="group-pick group-pick--selected"
+                        aria-label={`Убрать сервер ${n.display_name}`}
+                        onClick={() => removeNode(n.node_id)}
+                      >
+                        <span className="group-pick__main">
+                          <span className="group-pick__title">
+                            <strong>{n.display_name}</strong>
+                            {!n.enabled && <Badge tone="warning">выключен</Badge>}
+                            {n.billing_exclusive && <Badge tone="neutral">вне общего пула</Badge>}
+                          </span>
+                          <span className="group-pick__meta">{nodeSubtitle(n)}</span>
+                        </span>
+                        <span className="group-pick__action" aria-hidden="true"><Icon name="close" /></span>
+                      </button>
+                    ))}
+                    {selectedNodes.length === 0 && <TransferEmpty text="Серверы ещё не выбраны. Добавьте их из списка слева." />}
+                  </div>
+                  <footer className="group-transfer__foot">
+                    <Btn size="sm" variant="ghost" icon="trash" onClick={() => setNodeIds([])} disabled={selectedNodes.length === 0}>Убрать все</Btn>
+                  </footer>
+                </section>
+              </div>
+            ) : (
+              <div className="group-transfer" role="tabpanel" aria-label="Участники группы">
+                <section className="group-transfer__panel">
+                  <header className="group-transfer__head">
+                    <div>
+                      <h3>Доступные пользователи</h3>
+                      <p>Нажмите на пользователя, чтобы добавить его в группу.</p>
+                    </div>
+                    <Badge tone="neutral">{availableUsers.length}</Badge>
+                  </header>
+                  <div className="group-transfer__search">
+                    <Icon name="search" />
+                    <input
+                      className="input"
+                      type="search"
+                      aria-label="Поиск доступных пользователей"
+                      placeholder="Логин, статус или Telegram"
+                      value={memberQuery}
+                      onChange={(e) => setMemberQuery(e.target.value)}
+                    />
+                  </div>
+                  <div className="group-transfer__list">
+                    {availableUsers.map((u) => (
+                      <button
+                        key={u.user_id}
+                        type="button"
+                        className="group-pick"
+                        aria-label={`Добавить участника ${u.login}`}
+                        onClick={() => addUser(u.user_id)}
+                      >
+                        <span className="group-pick__avatar" aria-hidden="true">{(u.login[0] ?? 'U').toUpperCase()}</span>
+                        <span className="group-pick__main">
+                          <span className="group-pick__title">
+                            <strong>{u.login}</strong>
+                            <Badge tone={userStatusTone(u.status)}>{USER_STATUS_LABELS[u.status] ?? u.status}</Badge>
+                          </span>
+                          {u.telegram?.telegram_username && <span className="group-pick__meta">@{u.telegram.telegram_username}</span>}
+                        </span>
+                        <span className="group-pick__action" aria-hidden="true"><Icon name="plus" /></span>
+                      </button>
+                    ))}
+                    {availableUsers.length === 0 && (
+                      <TransferEmpty text={memberQuery.trim() ? 'Ничего не найдено. Измените запрос.' : users.length === 0 ? 'Нет обычных пользователей.' : 'Все пользователи уже в группе.'} />
+                    )}
+                  </div>
+                  <footer className="group-transfer__foot">
+                    <Btn size="sm" variant="secondary" icon="plus" onClick={addVisibleUsers} disabled={availableUsers.length === 0}>Добавить всех</Btn>
+                    <span className="small muted">Администраторы видят все серверы без групп.</span>
+                  </footer>
+                </section>
+
+                <section className="group-transfer__panel group-transfer__panel--selected">
+                  <header className="group-transfer__head">
+                    <div>
+                      <h3>В группе</h3>
+                      <p>Без групп новые ключи не выдаются, старые продолжают работать.</p>
+                    </div>
+                    <Badge tone={selectedUsers.length > 0 ? 'success' : 'warning'}>{selectedUsers.length}</Badge>
+                  </header>
+                  <div className="group-transfer__list group-transfer__list--selected">
+                    {selectedUsers.map((u) => (
+                      <button
+                        key={u.user_id}
+                        type="button"
+                        className="group-pick group-pick--selected"
+                        aria-label={`Убрать участника ${u.login}`}
+                        onClick={() => removeUser(u.user_id)}
+                      >
+                        <span className="group-pick__avatar" aria-hidden="true">{(u.login[0] ?? 'U').toUpperCase()}</span>
+                        <span className="group-pick__main">
+                          <span className="group-pick__title">
+                            <strong>{u.login}</strong>
+                            <Badge tone={userStatusTone(u.status)}>{USER_STATUS_LABELS[u.status] ?? u.status}</Badge>
+                          </span>
+                          {u.telegram?.telegram_username && <span className="group-pick__meta">@{u.telegram.telegram_username}</span>}
+                        </span>
+                        <span className="group-pick__action" aria-hidden="true"><Icon name="close" /></span>
+                      </button>
+                    ))}
+                    {selectedUsers.length === 0 && <TransferEmpty text="Участники ещё не выбраны. Добавьте их из списка слева." />}
+                  </div>
+                  <footer className="group-transfer__foot">
+                    <Btn size="sm" variant="ghost" icon="trash" onClick={() => setUserIds([])} disabled={selectedUsers.length === 0}>Убрать всех</Btn>
+                  </footer>
+                </section>
+              </div>
+            )}
           </div>
         </Sheet>
       )}
