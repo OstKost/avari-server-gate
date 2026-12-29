@@ -332,7 +332,7 @@ func (a *App) handleAgentAdminNodes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(nodes))
 	for i := range nodes {
-		out = append(out, a.nodeJSON(ctx, nodes[i]))
+		out = append(out, a.agentNodeJSON(ctx, nodes[i]))
 	}
 	a.auditAgent(r, ag, "mcp_agent.call", "agent_api", "admin.nodes", "", "success", nil)
 	setNoStore(w)

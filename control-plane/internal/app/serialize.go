@@ -264,6 +264,14 @@ func operationJSON(op *store.Operation) map[string]any {
 }
 
 func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[string]any {
+	return a.nodeJSONWithIP(ctx, nw, true)
+}
+
+func (a *App) agentNodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[string]any {
+	return a.nodeJSONWithIP(ctx, nw, false)
+}
+
+func (a *App) nodeJSONWithIP(ctx context.Context, nw store.NodeWithCapabilities, includeIP bool) map[string]any {
 	caps := make([]map[string]any, 0, len(nw.Capabilities))
 	for _, c := range nw.Capabilities {
 		cur, _ := a.Store.CountNodeProfiles(ctx, nw.Node.ID, c.Protocol)
@@ -285,12 +293,11 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 		}
 		caps = append(caps, item)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"node_id":           nw.Node.ID,
 		"slug":              nw.Node.Slug,
 		"display_name":      nw.Node.DisplayName,
 		"country":           nw.Node.Country,
-		"ip":                nilIfEmpty(nw.Node.IP),
 		"gate_exit_id":      nw.Node.GateExitID,
 		"enabled":           nw.Node.Enabled,
 		"admin_only":        nw.Node.AdminOnly,
@@ -307,6 +314,10 @@ func (a *App) nodeJSON(ctx context.Context, nw store.NodeWithCapabilities) map[s
 		"revision":     nw.Node.Revision,
 		"updated_at":   fmtTS(nw.Node.UpdatedAt),
 	}
+	if includeIP {
+		out["ip"] = nilIfEmpty(nw.Node.IP)
+	}
+	return out
 }
 
 func nilIfEmpty(s string) any {

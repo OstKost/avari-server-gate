@@ -152,6 +152,7 @@ func cmdServe(args []string) error {
 	}
 	go a.RunReconcileLoop(ctx)
 	go a.RunStepUpLoop(ctx)
+	go a.RunMCPActionsLoop(ctx)
 	go a.RunUsageLoop(ctx)
 	go a.RunBillingLoop(ctx)
 

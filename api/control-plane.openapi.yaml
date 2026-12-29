@@ -92,6 +92,10 @@ info:
       дублируется в `api/gate-credentials.openapi.yaml`.
     - `gate_exit_id` узла — mapping CP node на `exit_id` Gate: значение берётся из
       `nodes.yaml`/seed, fallback — `slug` узла; поле доступно в admin GET/PATCH узла.
+    - `Node.ip` (настроенный IP сервера) возвращается только административным
+      маршрутам CP `/v1/admin/nodes*` при чтении и изменении узлов. Внутренний
+      MCP agent API `GET /agent/v1/admin/nodes` не содержит ключ `ip`; новые публичные
+      маршруты для выдачи IP не добавляются.
     - Статусы узла: `NodeHealth.state`/`NodeDisplay.health` — `healthy|degraded|unhealthy|unknown`;
       `degraded` — жёлтый статус «частично доступен» (часть проверок/протоколов/точек
       работает, часть нет); `unhealthy` — красный, только когда не работает ничего.
@@ -5331,7 +5335,10 @@ components:
           example: NL
         ip:
           type: [string, 'null']
-          description: IP сервера из конфигурации узла. Null, если адрес не задан.
+          description: |
+            IP сервера из конфигурации узла. Null, если адрес не задан.
+            Возвращается только в административном API CP (`/v1/admin/nodes*`);
+            внутренний MCP agent API (`/agent/v1/admin/nodes`) ключ `ip` не отдаёт.
           example: 192.0.2.10
         gate_exit_id:
           type: string

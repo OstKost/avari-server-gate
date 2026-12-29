@@ -158,13 +158,25 @@ func (s *DB) GetMCPActionByClientRequestID(ctx context.Context, userID, requestI
 	return a, mapErr(err)
 }
 
-func (s *DB) ListMCPActions(ctx context.Context, userID, status string, limit int) ([]store.MCPAction, error) {
+// ListMCPActions — read-only список заявок с эффективным статусом на момент now.
+// Просроченные pending-строки проецируются как expired без записи в БД;
+// фильтр статуса применяется до LIMIT, поэтому пагинация сохраняет семантику.
+func (s *DB) ListMCPActions(ctx context.Context, userID, status string, limit int, now time.Time) ([]store.MCPAction, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
+	nowTS := fmtTime(now)
 	where := []string{"user_id=?"}
 	args := []any{userID}
-	if status != "" {
+	switch status {
+	case "":
+	case "pending":
+		where = append(where, "status='pending' AND expires_at>?")
+		args = append(args, nowTS)
+	case "expired":
+		where = append(where, "(status='expired' OR (status='pending' AND expires_at<=?))")
+		args = append(args, nowTS)
+	default:
 		where = append(where, "status=?")
 		args = append(args, status)
 	}
@@ -179,6 +191,12 @@ func (s *DB) ListMCPActions(ctx context.Context, userID, status string, limit in
 		a, err := scanMCPAction(rows)
 		if err != nil {
 			return nil, err
+		}
+		if a.Status == "pending" && !a.ExpiresAt.After(now) {
+			a.Status = "expired"
+			d := now
+			a.DecidedAt = &d
+			a.DecidedBy = "system"
 		}
 		out = append(out, *a)
 	}
@@ -195,6 +213,13 @@ func (s *DB) ExpireOverdueMCPActions(ctx context.Context, userID string, now tim
 	_, err := s.q().ExecContext(ctx,
 		`UPDATE mcp_actions SET status='expired', decided_at=?, decided_by='system' WHERE user_id=? AND status='pending' AND expires_at<=?`,
 		fmtTime(now), userID, fmtTime(now))
+	return err
+}
+
+func (s *DB) ExpireOverdueMCPActionsAll(ctx context.Context, now time.Time) error {
+	_, err := s.q().ExecContext(ctx,
+		`UPDATE mcp_actions SET status='expired', decided_at=?, decided_by='system' WHERE status='pending' AND expires_at<=?`,
+		fmtTime(now), fmtTime(now))
 	return err
 }
 

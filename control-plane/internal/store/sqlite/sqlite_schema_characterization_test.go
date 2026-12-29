@@ -140,7 +140,7 @@ func TestSQLiteMigratedSchema0015AndWAL(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantVersions := embeddedMigrationVersions(t)
-	requiredVersions := []string{"0015_availability", "0016_user_availability_notifications"}
+	requiredVersions := []string{"0015_availability", "0016_user_availability_notifications", "0017_availability_history_index"}
 	for _, required := range requiredVersions {
 		if !containsString(wantVersions, required) {
 			t.Fatalf("embedded migrations %v do not include required %s", wantVersions, required)
@@ -198,6 +198,93 @@ func TestSQLiteMigratedSchema0015AndWAL(t *testing.T) {
 	history, err := db.AvailabilityHistory(ctx, "all", 999)
 	if err != nil || len(history) != 1 || history[0] != point {
 		t.Fatalf("AvailabilityHistory = %+v, %v; want [%+v]", history, err, point)
+	}
+}
+
+func TestSQLiteAvailabilityHistoryIndex0017(t *testing.T) {
+	ctx := context.Background()
+	db, path := openCharacterizationDB(t)
+	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+
+	wantVersions := embeddedMigrationVersions(t)
+	if len(wantVersions) == 0 || wantVersions[len(wantVersions)-1] != "0017_availability_history_index" {
+		t.Fatalf("embedded migrations last = %v, want 0017_availability_history_index", wantVersions)
+	}
+	var applied []string
+	rows, err := raw.QueryContext(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var version string
+		if err := rows.Scan(&version); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		applied = append(applied, version)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(applied, wantVersions) {
+		t.Fatalf("schema_migrations = %v, want %v", applied, wantVersions)
+	}
+	if !containsString(applied, "0016_user_availability_notifications") {
+		t.Fatalf("applied migrations lost 0016: %v", applied)
+	}
+	// Existing migration order of availability_history columns must be preserved.
+	requireColumns(t, raw, "availability_history", []sqliteColumn{
+		{name: "slot", typ: "INTEGER", notNull: 1, pk: 1},
+		{name: "audience", typ: "TEXT", notNull: 1, pk: 2},
+		{name: "healthy", typ: "INTEGER", notNull: 1},
+		{name: "degraded", typ: "INTEGER", notNull: 1},
+		{name: "unhealthy", typ: "INTEGER", notNull: 1},
+		{name: "unknown", typ: "INTEGER", notNull: 1},
+	})
+
+	var indexSQL string
+	if err := raw.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_availability_history_audience_slot'`).Scan(&indexSQL); err != nil {
+		t.Fatalf("availability_history index 0017 missing: %v", err)
+	}
+	indexRows, err := raw.QueryContext(ctx, `PRAGMA index_info(idx_availability_history_audience_slot)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer indexRows.Close()
+	var indexColumns []string
+	var seq int
+	var cid int
+	var name string
+	for indexRows.Next() {
+		if err := indexRows.Scan(&seq, &cid, &name); err != nil {
+			t.Fatal(err)
+		}
+		if seq != len(indexColumns) {
+			t.Fatalf("index_info seq = %d, want %d", seq, len(indexColumns))
+		}
+		indexColumns = append(indexColumns, name)
+	}
+	if err := indexRows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(indexColumns, []string{"audience", "slot"}) {
+		t.Fatalf("idx_availability_history_audience_slot columns = %v, want [audience slot]", indexColumns)
+	}
+
+	point := store.AvailabilityPoint{Slot: 2000, Healthy: 2, Degraded: 1, Unhealthy: 1, Unknown: 0}
+	if err := db.SaveAvailability(ctx, "user", point); err != nil {
+		t.Fatalf("SaveAvailability: %v", err)
+	}
+	history, err := db.AvailabilityHistory(ctx, "user", 1999)
+	if err != nil || len(history) != 1 || history[0] != point {
+		t.Fatalf("AvailabilityHistory after 0017 = %+v, %v", history, err)
 	}
 }
 

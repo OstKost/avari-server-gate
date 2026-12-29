@@ -10,4 +10,8 @@ sources:
 
 Доступ к Gate ограничен loopback и токеном из файла с режимом 0600. Публичные cookie-запросы CP требуют проверок Origin и CSRF. Нельзя использовать токен MCP как сессию Web. Выдача секрета отделена от метаданных и требует Cache-Control no-store. Проверь ошибки, аудит и отсутствие секрета в списках.
 
+Настроенный `Node.ip` отдаётся только административному API CP (`/v1/admin/nodes*`). Внутренний MCP agent API `/agent/v1/admin/nodes` и инструмент `admin_list_nodes` не содержат ключ `ip`; публичные маршруты для IP не добавляются.
+
+Проверка WebAuthn assertion в CP: ES256 проверяет ASN.1 подпись по SHA-256 digest от `authData || SHA-256(clientDataJSON)`, EdDSA проверяет Ed25519 по исходному сообщению. Независимый фиксированный known-answer тест (`internal/auth/webauthn_kat_test.go` и `testdata/webauthn_kat`) воспроизводится через Python `webauthn` 3.1.0 отдельно от `internal/testutil` и покрывает оба алгоритма.
+
 См. [Границы OpenAPI](../architecture/api.md).

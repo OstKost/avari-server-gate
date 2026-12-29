@@ -2873,6 +2873,8 @@ export interface components {
             country: string;
             /**
              * @description IP сервера из конфигурации узла. Null, если адрес не задан.
+             *     Возвращается только в административном API CP (`/v1/admin/nodes*`);
+             *     внутренний MCP agent API (`/agent/v1/admin/nodes`) ключ `ip` не отдаёт.
              * @example 192.0.2.10
              */
             ip?: string | null;

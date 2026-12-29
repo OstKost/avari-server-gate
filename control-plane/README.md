@@ -46,7 +46,7 @@ control-plane/
 0009_profile_technical_name.sql, 0010_step_up.sql, 0011_billing.sql,
 0012_node_diagnostics.sql, 0013_node_diagnostic_notifications.sql,
 0014_node_country_codes.sql, 0015_availability.sql,
-0016_user_availability_notifications.sql
+0016_user_availability_notifications.sql, 0017_availability_history_index.sql
 <!-- migrations:end -->
 
 MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/) и описан в [`docs/MCP.md`](../docs/MCP.md); реализация в CP не хранит секреты MCP-токенов в открытом виде.
@@ -54,7 +54,7 @@ MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/)
 ## Модель данных и статусы
 
 SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
-`0016_user_availability_notifications.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`0017_availability_history_index.sql`: `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
 `refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров
@@ -293,6 +293,13 @@ MCP MVP реализован отдельным шлюзом `avari-server-gate-
 `/v1/me/mcp/tokens*`, `/v1/me/mcp/actions*` и внутренний `/agent/v1/*`,
 который не проксируется nginx наружу. Агент может читать свои данные и
 подготовить заявку на создание профиля; подтверждение выполняет владелец в Web ЛК.
+GET `/v1/me/notifications` и `/v1/me/mcp/actions` не пишут в БД: просроченные
+pending-заявки проецируются как `expired` с сохранением фильтров и пагинации,
+`CountPendingMCPActions` считает только неистёкшие. Внутренний agent endpoint
+`/agent/v1/admin/nodes` не отдаёт ключ `ip`; административный API CP
+`/v1/admin/nodes*` сохраняет настроенный IP. Истечение выполняет фоновый
+цикл `RunMCPActionsLoop` (один проход `ExpireMCPActionsOnce`) под context
+завершения процесса; пути approve/reject/отзыв токена по-прежнему меняют статус.
 Подробности, токены, инструменты и откат — в [`docs/MCP.md`](../docs/MCP.md).
 
 ## Известные ограничения

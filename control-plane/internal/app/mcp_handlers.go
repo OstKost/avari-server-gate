@@ -208,13 +208,12 @@ func (a *App) handleListMCPActions(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	now := a.now()
-	_ = a.Store.ExpireOverdueMCPActions(ctx, ac.User.ID, now)
 	status := r.URL.Query().Get("status")
 	if status != "" && status != "pending" && status != "accepted" && status != "failed" && status != "rejected" && status != "expired" {
 		a.writeError(w, r, badRequest("status must be pending|accepted|failed|rejected|expired"))
 		return
 	}
-	items, err := a.Store.ListMCPActions(ctx, ac.User.ID, status, parseLimit(r.URL.Query().Get("limit"), 20))
+	items, err := a.Store.ListMCPActions(ctx, ac.User.ID, status, parseLimit(r.URL.Query().Get("limit"), 20), now)
 	if err != nil {
 		a.writeError(w, r, errf(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
 		return
@@ -583,9 +582,9 @@ func (a *App) handleAgentGetAction(w http.ResponseWriter, r *http.Request) {
 	}
 	now := a.now()
 	if act.Status == "pending" && !act.ExpiresAt.After(now) {
-		_, _ = a.Store.ResolveMCPAction(ctx, act.ID, "pending", "expired", "system", now, "", "", "", "")
 		act.Status = "expired"
 		act.DecidedAt = ptr(now)
+		act.DecidedBy = "system"
 	}
 	a.auditAgent(r, ag, "mcp_agent.call", "agent_api", "action.get", act.ID, "success", nil)
 	setNoStore(w)

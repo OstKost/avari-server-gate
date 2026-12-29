@@ -242,9 +242,10 @@ type Store interface {
 	CreateMCPAction(ctx context.Context, a *MCPAction) error
 	GetMCPAction(ctx context.Context, id string) (*MCPAction, error)
 	GetMCPActionByClientRequestID(ctx context.Context, userID, requestID string) (*MCPAction, error)
-	ListMCPActions(ctx context.Context, userID, status string, limit int) ([]MCPAction, error)
+	ListMCPActions(ctx context.Context, userID, status string, limit int, now time.Time) ([]MCPAction, error)
 	CountPendingMCPActions(ctx context.Context, userID string, now time.Time) (int, error)
 	ExpireOverdueMCPActions(ctx context.Context, userID string, now time.Time) error
+	ExpireOverdueMCPActionsAll(ctx context.Context, now time.Time) error
 	ResolveMCPAction(ctx context.Context, id, fromStatus, toStatus, decidedBy string, now time.Time, profileID, operationID, errorCode, errorMessage string) (bool, error)
 	ListAdminMCPTokens(ctx context.Context, now time.Time) ([]MCPAdminToken, error)
 	CountMCPUsageSince(ctx context.Context, since time.Time) (calls int, actions int, err error)

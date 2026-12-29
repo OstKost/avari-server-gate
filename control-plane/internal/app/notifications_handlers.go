@@ -70,7 +70,6 @@ func (a *App) handleGetMyNotifications(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	_ = a.Store.ExpireOverdueMCPActions(ctx, ac.User.ID, now)
 	if pending, err := a.Store.CountPendingMCPActions(ctx, ac.User.ID, now); err == nil && pending > 0 {
 		items = append(items, notificationItem(
 			"mcp_actions_pending", "mcp", "warning",

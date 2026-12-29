@@ -48,12 +48,16 @@ MVP-контур: пользователь создаёт персональны
 | `prepare_export_profile` | `profile_id`, `request_id?` | pending-заявка на одноразовый экспорт конфигурации и QR |
 | `admin_get_metrics` | — (только role=admin) | метрики MCP: токены, запросы, заявки, использование методов |
 | `admin_list_users` | `role?`, `status?`, `limit?` (только admin) | безопасный список пользователей |
-| `admin_list_nodes` | — (только admin) | узлы, health, capabilities |
+| `admin_list_nodes` | — (только admin) | узлы, health, capabilities (без ключа `ip`) |
 | `admin_list_operations` | `status?`, `user_id?`, `type?`, `limit?` (только admin) | последние операции |
 
 Все `prepare_*` ничего не меняют: они создают заявку в `mcp_actions`
 (TTL 10 минут, не больше 5 pending на пользователя, `request_id` — идемпотентность
-по `(user_id, request_id)` и digest параметров). Подтверждение — в Web ЛК
+по `(user_id, request_id)` и digest параметров). Просроченные pending-заявки
+переводит в `expired` фоновый цикл CP (`RunMCPActionsLoop`), а GET
+`/v1/me/mcp/actions` и `/v1/me/notifications` остаются read-only: overdue
+pending проецируется как `expired` в фильтрах `pending`/`expired`/all с
+пагинацией, а `CountPendingMCPActions` учитывает только неистёкшие заявки. Подтверждение — в Web ЛК
 (`/app/agents`) или inline-кнопкой в Telegram, если аккаунт привязан к боту.
 При подтверждении CP в одной транзакции переводит заявку `pending → accepted`
 и выполняет действие теми же проверками, что обычный API (квоты, доступность,
@@ -224,6 +228,12 @@ API: `GET /v1/admin/mcp/overview` возвращает `{generated_at, stats, it
 `0008_mcp_notifications.sql` добавляет `mcp_actions.notified_at` для
 Telegram-доставки. Эти же метрики доступны админскому агенту через
 `admin_get_metrics`.
+
+Внутренний agent API `GET /agent/v1/admin/nodes` (и инструмент
+`admin_list_nodes`) намеренно не содержит ключ `ip` в элементах узлов. Настроенный
+IP сервера по-прежнему возвращается только в административном API CP
+`/v1/admin/nodes*` при чтении и изменении узлов; отдельные публичные
+маршруты для IP не добавляются.
 
 ## Telegram Mini App (TMA) без новых вкладок
 
