@@ -69,7 +69,7 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `control-plane/internal/protocolcatalog/` | Сгенерированные константы протоколов/маршрутов/capabilities/квот CP из `api/protocols.yaml` |
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
 | `control-plane/internal/store/` | Доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.); композитный `Store` для совместимости и `WithTx`; SQLite WAL в `store/sqlite` |
-| `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0017_availability_history_index.sql`; 0015/0016/0017 аддитивные, порядок обновления CP→Gate и откат — в [`OPERATIONS.md`](OPERATIONS.md) |
+| `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0017_node_probe_tcp_ports.sql`; 0015/0016/0017 аддитивные, порядок обновления CP→Gate и откат — в [`OPERATIONS.md`](OPERATIONS.md) |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов; enum'ы и описание инструментов берутся из `mcp/internal/protocolcatalog/`, а манифесты v1/v2 (legacy v1 без новых tools) синхронизируются генератором |
 | `web/src/generated/protocols.ts` | Сгенерированные наборы протоколов, маршрутов, меток, форматов, content-type и `CASCADE_ROUTE` из `api/protocols.yaml`; Web-тест проверяет инварианты без hardcoded списка каталога |
 | `web/mock/` | Mock Control Plane (`engine.ts`, `fixtures.ts`, `mockFetch.ts`), Vite-плагин dev/preview и standalone Node-сервер; вне `web/src` и production-графа, использует `supportsRoute` и метаданные форматов каталога |

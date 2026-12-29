@@ -2891,6 +2891,15 @@ export interface components {
              * @example bree
              */
             gate_exit_id?: string;
+            /**
+             * @description Per-node список TCP-портов диагностики из `probe_tcp_ports`. `null` —
+             *     поле не задано (используется глобальный `diagnostics.tcp_ports`);
+             *     `[]` — явный пустой список (TCP-пробы для узла не выполняются).
+             * @example [
+             *       28443
+             *     ]
+             */
+            probe_tcp_ports?: number[] | null;
             enabled: boolean;
             /** @description true для Mithlond; запрещён не-админам и не fallback. */
             admin_only: boolean;
@@ -2925,6 +2934,12 @@ export interface components {
              * @example bree
              */
             gate_exit_id?: string;
+            /**
+             * @description Per-node TCP-порты диагностики. Не передан — не меняется; `[]` — явный
+             *     пустой список (TCP-пробы отключены, например Hy2-only); `null` — сбросить
+             *     override на глобальный `diagnostics.tcp_ports`; список — валидные порты 1..65535.
+             */
+            probe_tcp_ports?: number[] | null;
             enabled?: boolean;
             admin_only?: boolean;
             billing_exclusive?: boolean;

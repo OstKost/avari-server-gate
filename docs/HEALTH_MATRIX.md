@@ -212,15 +212,15 @@
 
 ### 11.1. Текущее покрытие реализации
 
-**Текущее покрытие:** первая реализация покрывает TCP-пробу порта Mieru Direct `28443` (control-точка CP и TCP-подключения внешнего сенсора `avari-probe-sensor` с allowlist портов и lazy-idle исключением по Gate `/v1/status`) и Gate health-poll (`layer=gate`, `vantage=control`, интервал по умолчанию 30 с); дополнительно есть опциональный TLS-каркас из `diagnostics.tls_probes` (по умолчанию пусто). Также уже есть классификатор `verdict`/`block_type`/`confidence`, агрегат сенсоров `/v1/admin/diagnostics` (`status`, `working`, `last_error_at`, `error_class`) и уведомления по полному отказу.
+**Текущее покрытие:** первая реализация покрывает TCP-пробы по эффективному per-node списку `probe_tcp_ports` (по умолчанию глобальный `diagnostics.tcp_ports`, для Hy2-only узлов допустим явный `[]`) — control-точка CP и TCP-подключения внешнего сенсора `avari-probe-sensor` с allowlist портов и lazy-idle исключением по Gate `/v1/status`, плюс fallback-пробу тех же портов через SSH jump-хост (`diagnostics.probe_fallback`, например M1nas) при `timeout`/`error`/`reset` прямого пути; Gate health-poll (`layer=gate`, `vantage=control`, интервал по умолчанию 30 с) с опциональным fallback-транспортом через тот же `ssh_jump` (`gate.use_jump_fallback`, с сохранением host key pin узла и jump-хоста). Дополнительно есть опциональный TLS-каркас из `diagnostics.tls_probes` (по умолчанию пусто). Также уже есть классификатор `verdict`/`block_type`/`confidence`, различение «Moria timeout + M1nas ok ≠ IP-блокировка узла», агрегат сенсоров `/v1/admin/diagnostics` (`status`, `working`, `last_error_at`, `error_class`) и уведомления по полному отказу.
 
 **Остальное — план первой/второй фазы:** QUIC-проба Hy2 на UDP/8443, UDP-проба AWG с различением ICMP unreachable/timeout и handshake через probe-пира, проверка срока сертификатов, DNS-сверка, ресурсы хоста и systemd, полная матрица egress/каскадов/ёмкости, инвентарь/OneDash, UI-статус 🟢⚠ с указанной доступностью и расширенный контракт сенсоров ниже.
 
 | Группа показателей | Текущая реализация | План |
 |---|---|---|
-| Mieru TCP 28443 | Да: CP TCP-проба + TCP-сенсоры; lazy-idle skip | — |
+| Mieru TCP 28443 / per-node порты | Да: per-node `probe_tcp_ports` (явный `[]` отключает TCP-пробы), CP TCP-проба + TCP-сенсоры; lazy-idle skip; fallback через M1nas при timeout/error | — |
 | TLS-пробы | Каркас CP (`tls_probes`, по умолчанию пусто) | Срок/валидность сертификатов, SNI `cp.avari.dev`, пороги 14 дней |
-| Gate health-poll | Да: 30 с, `healthy/degraded/unhealthy` | Свежесть >3× интервала как ⚠, единая агрегация |
+| Gate health-poll | Да: 30 с, `healthy/degraded/unhealthy`; прямой SSH первым, fallback через `ssh_jump` до отправки запроса | Свежесть >3× интервала как ⚠, единая агрегация |
 | Hy2 QUIC 8443 | Нет (сенсор умеет только TCP) | Фаза 1: QUIC Initial с SNI |
 | AWG UDP / handshake | Нет | UDP-проба фаза 1; handshake через probe-пира — фаза 2 |
 | Сеть: DNS, TLS, latency | Частично (TLS-каркас, latency в checks) | DNS-резолверы/сверка, пороги latency, полная матрица A |

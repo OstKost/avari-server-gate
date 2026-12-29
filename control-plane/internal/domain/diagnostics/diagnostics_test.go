@@ -214,10 +214,10 @@ func TestNetworkDiagnosticProberLocalAndExternal(t *testing.T) {
 	if !hasProtocolCap([]store.NodeCapability{{Protocol: "awg"}}, "awg") || hasMieruCapability(nil) {
 		t.Fatal("capability helpers failed")
 	}
-	if ports := tcpPortsForTarget(nil, nil); len(ports) != 1 || ports[0] != 28443 {
+	if ports := tcpPortsForTarget(nil, nil, nil); len(ports) != 1 || ports[0] != 28443 {
 		t.Fatalf("default ports = %v", ports)
 	}
-	if ports := tcpPortsForTarget([]int{1, 2, 3}, []int{2}); len(ports) != 2 || ports[1] != 3 {
+	if ports := tcpPortsForTarget([]int{1, 2, 3}, nil, []int{2}); len(ports) != 2 || ports[1] != 3 {
 		t.Fatalf("skip ports = %v", ports)
 	}
 	if _, ok := portFromTarget("127.0.0.1:443"); !ok {

@@ -140,7 +140,7 @@ func TestSQLiteMigratedSchema0015AndWAL(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantVersions := embeddedMigrationVersions(t)
-	requiredVersions := []string{"0015_availability", "0016_user_availability_notifications", "0017_availability_history_index"}
+	requiredVersions := []string{"0015_availability", "0016_user_availability_notifications", "0017_availability_history_index", "0017_node_probe_tcp_ports"}
 	for _, required := range requiredVersions {
 		if !containsString(wantVersions, required) {
 			t.Fatalf("embedded migrations %v do not include required %s", wantVersions, required)
@@ -211,8 +211,8 @@ func TestSQLiteAvailabilityHistoryIndex0017(t *testing.T) {
 	t.Cleanup(func() { _ = raw.Close() })
 
 	wantVersions := embeddedMigrationVersions(t)
-	if len(wantVersions) == 0 || wantVersions[len(wantVersions)-1] != "0017_availability_history_index" {
-		t.Fatalf("embedded migrations last = %v, want 0017_availability_history_index", wantVersions)
+	if len(wantVersions) == 0 || wantVersions[len(wantVersions)-1] != "0017_node_probe_tcp_ports" {
+		t.Fatalf("embedded migrations last = %v, want 0017_node_probe_tcp_ports", wantVersions)
 	}
 	var applied []string
 	rows, err := raw.QueryContext(ctx, `SELECT version FROM schema_migrations ORDER BY version`)

@@ -70,6 +70,10 @@ func NewDefaultDiagnosticProber(cfg config.DiagnosticsConfig) *NetworkDiagnostic
 	return diagnostics.NewDefaultDiagnosticProber(cfg)
 }
 
+func NewDefaultDiagnosticProberWithFallback(cfg config.DiagnosticsConfig, fallback diagnostics.TCPDialer) *NetworkDiagnosticProber {
+	return diagnostics.NewDefaultDiagnosticProberWithFallback(cfg, fallback)
+}
+
 func NewMCPExportStore(ttl time.Duration, max int) *MCPExportStore {
 	return mcp.NewMCPExportStore(ttl, max)
 }
@@ -82,6 +86,9 @@ func ClassifyNodeDiagnostic(gateHealthy bool, checks []ProbeCheck) (verdict, blo
 
 func DecodeProbeChecks(raw string) []ProbeCheck { return diagnostics.DecodeProbeChecks(raw) }
 func portFromTarget(target string) (int, bool)  { return diagnostics.PortFromTarget(target) }
+func tcpPortsForTarget(cfgPorts []int, probePorts *[]int, skipPorts []int) []int {
+	return diagnostics.TCPPortsForTarget(cfgPorts, probePorts, skipPorts)
+}
 func decodeProbeChecks(raw string) []ProbeCheck { return diagnostics.DecodeProbeChecks(raw) }
 func effectiveHealthFor(node store.Node, d *store.NodeDiagnostic) string {
 	return shared.EffectiveHealthFor(node, d)

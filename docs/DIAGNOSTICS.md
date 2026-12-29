@@ -59,25 +59,128 @@ TCP/TLS/протокольные пробы и данные внешних то�
 ## Точки наблюдения
 
 Встроенный `NetworkDiagnosticProber` с Control Plane проверяет:
-- TCP-порт Mieru Direct `28443` из `diagnostics.tcp_ports` (по умолчанию `[28443]`);
+- TCP-порты узла из эффективного per-node списка `probe_tcp_ports`; если поле у узла
+  не задано — глобальный `diagnostics.tcp_ports` (по умолчанию `[28443]`);
 - TLS-handshake с SNI домена узла для `diagnostics.tls_probes` (по умолчанию пусто;
   указывайте только реальный TLS-over-TCP порт — Hysteria 2 использует UDP/QUIC 8443
   и проверяется внешним `protocol`-сенсором);
-- Gate через существующий health-poll (`layer=gate`, `vantage=control`).
+- Gate через существующий health-poll (`layer=gate`, `vantage=control`);
+- при `timeout`/`error`/`reset` прямого control TCP-probe — дополнительную контрольную
+  пробу тех же портов через `diagnostics.probe_fallback` (SSH jump-хост, например M1nas).
+
+### Per-node список TCP-портов (`probe_tcp_ports`)
+
+У каждого узла в `nodes.yaml`/БД есть опциональное поле `probe_tcp_ports` (tri-state):
+
+| Значение | Смысл |
+|---|---|
+| поле не задано (`nil` / `null` в admin API) | Используется глобальный `diagnostics.tcp_ports` |
+| явный список, например `[28443]` | Проверяются только эти TCP-порты |
+| явный пустой список `[]` | TCP-пробы для узла не выполняются (например Hy2-only узел: TCP-порта протокола нет, UDP/QUIC 8443 проверяется отдельным сенсором) |
+
+Эффективный список применяется и к встроенному `NetworkDiagnosticProber`, и к
+`externalProbeRequest.ports`, отправляемому внешним сенсорам. Наличие порта `28443`
+больше не выводится из capability `mieru`: узел с Hy2-only и `probe_tcp_ports: []`
+не получает ложный `refused` по 28443. `nodes.yaml` для всех узлов Moria должен
+содержать явное значение: `[]` для Rivendell (Direct Hysteria2 only), `[28443]`
+для остальных узлов с Mieru Direct. Админ может изменить список через
+`PATCH /v1/admin/nodes/{id}` (`probe_tcp_ports`; `null` сбрасывает override на
+глобальный fallback).
 
 ### Mieru Direct lazy-idle
 
 Перед пробами CP для каждого узла запрашивает Gate `GET /v1/status` и использует
 только блок `mita` (без секретов); ошибка запроса статуса не прерывает диагностику.
-Если у узла есть capability `mieru`, а mita установлена/готова (`daemon_running=true`
-или `installed && systemd_active`), `proxy_running=false` и `users_count=0`, это
-штатный lazy-idle: mita не запускает прокси без пользователей. В таком состоянии
-TCP-порт Mieru Direct (`mita.port`, по умолчанию `28443`) исключается из
-control-пробы и из списка `ports` для внешних сенсоров; пропуск не добавляет
-`ok`/`fail` check, а остальные порты, TLS-пробы и сенсоры проверяются как обычно.
-При `proxy_running=true` или `users_count>0`, а также если статус Gate получить не
+Если mita установлена/готова (`daemon_running=true` или `installed && systemd_active`),
+`proxy_running=false` и `users_count=0`, это штатный lazy-idle: mita не запускает
+прокси без пользователей. В таком состоянии TCP-порт Mieru Direct (`mita.port`,
+по умолчанию `28443`) исключается из control-пробы и из списка `ports` для внешних
+сенсоров, но только если он входит в эффективный список `probe_tcp_ports`/глобальный
+`diagnostics.tcp_ports` этого узла. Пропуск не добавляет `ok`/`fail` check, а
+остальные порты, TLS-пробы и сенсоры проверяются как обычно. При
+`proxy_running=true` или `users_count>0`, а также если статус Gate получить не
 удалось, порт проверяется штатно — отказ по-прежнему классифицируется как
 `degraded/service`.
+
+### Fallback-проба через M1nas (подозрение на IP-блокировку Moria)
+
+Если прямой control TCP-probe с Moria вернул `timeout`/`host_unreachable`/`error`/
+`reset` (не `ok` и не `refused`), CP дополнительно проверяет **те же эффективные
+TCP-порты** через SSH jump-хост (`ssh_jump`, например M1nas): CP открывает SSH к
+jump-хосту и делает `direct-tcpip` к `ip:port` узла. Порт на M1nas публиковать не
+нужно; секреты — только файл ключа `0600`, host key pin jump-хоста обязателен,
+auto-accept запрещён. Результат помечается отдельной точкой `vantage=m1nas`,
+`vantage_kind=ru` (id/kind настраиваются). Ошибка самого jump-хоста (недоступен,
+неверный pin/ключ, запрет forwarding) фиксируется как `layer=sensor`,
+`outcome=error`, `error_class=fallback_*` и не считается отказом узла.
+
+Правила вердикта:
+
+- Moria (`control`) timeout, а `m1nas` видит порт (`ok`) — это **не** `blocked/ip`,
+  а `degraded` с `block_type=unknown` и пояснением «проблема пути/блокировки со
+  стороны Moria»; узел остаётся частично доступным.
+- И Moria, и `m1nas` не видят порт (`timeout`/`error`/`refused`) и Gate недоступен —
+  основание для `blocked/ip`/недоступности; если Gate доступен — `degraded/service`.
+- `refused` и `ok` прямой пробы fallback не запускают.
+
+```yaml
+ssh_jump:
+  host: 192.0.2.40            # например M1nas; реальный адрес — вне репозитория
+  port: 22
+  user: avari-cp
+  key_file: /etc/avari-control-plane/ssh/jump.key   # 0600, не symlink
+  host_key_pin: "ssh-ed25519 AAAAC3... example"
+  connect_timeout_ms: 3000
+diagnostics:
+  probe_fallback:
+    enabled: true
+    id: m1nas
+    vantage_kind: ru
+    timeout_ms: 2000
+```
+
+### Health-poll/Gate API через M1nas
+
+Тот же `ssh_jump` может использоваться как альтернативный транспорт Gate API:
+`gate.use_jump_fallback: true`. Прямой SSH-путь Moria→узел пробуется первым; только
+при ошибке подключения/таймауте **до отправки HTTP-запроса** CP открывает канал
+через jump-хост (`CP → M1nas SSH → direct-tcpip node:22 → SSH узла с прежним host
+key pin → direct-tcpip 127.0.0.1:9081`). После отправки запроса повторов и fallback
+нет (защита от дублей мутаций; outbox по-прежнему сверяет `operation_id`). Host key
+pin узла и jump-хоста проверяются всегда; `HTTPTransport` для `gate_url` (fake/dev)
+не меняется. Circuit breaker учитывает итог комбинированного пути.
+
+На jump-пути перед `ssh.NewClientConn` CP детерминированно читает server SSH banner
+(`SSH-2.0-...\r\n`) с таймаутом `gate.connect_timeout_ms` и только затем передаёт
+SSH-клиенту обёртку, которая отдаёт уже прочитанный banner первым `Read`; клиентский
+version string уходит после server banner, поэтому гонка handshake на пути
+M1nas→узел не зависит от фиксированного sleep. Ошибка/таймаут/EOF при чтении banner
+до handshake классифицируются как `timeout`/`connect_failed` (после отправки
+HTTP-запроса повторов и fallback по-прежнему нет).
+
+Health-poll дебаунсится (гистерезис): узел в состоянии `healthy` не переводится в
+`unhealthy`/`gate_reachable=0` по одиночному `connect_failed`/`timeout`, а только
+после `gate.health_failure_threshold` (по умолчанию 3) подряд неуспешных проверок;
+возврат в `healthy` — после `gate.health_success_threshold` (по умолчанию 2) подряд
+успешных. Оба порога должны быть > 0. Ошибка `circuit_open` (открытый breaker) не
+считается отдельным сетевым отказом: она не меняет счётчики и не переводит
+healthy-узел в unhealthy. Аудит `node.unreachable`/`node.healthy` пишется только по
+фактическому переходу состояния, а не на каждый промах; счётчики хранятся в памяти
+CP и сбрасываются при его рестарте.
+
+Ops-шаги на M1nas и узлах (ключи и IP — вне репозитория, потоком/файлами `0600`):
+
+1. На Moria сгенерировать отдельный Ed25519 ключ jump-хоста в
+   `/etc/avari-control-plane/ssh/jump.key` (`0600`), прописать `ssh_jump` и pin
+   host key M1nas (из `ssh-keyscan`/известного ключа, без auto-accept).
+2. На M1nas добавить публичный ключ CP в `authorized_keys` с
+   `restrict,port-forwarding` и `permitopen` только на нужные пары
+   `node_ip:22` (health/Gate API) и `node_ip:<probe_tcp_port>` (fallback-проба).
+3. На каждом узле добавить в `authorized_keys` вторую строку с тем же публичным
+   ключом CP: `restrict,port-forwarding,permitopen="127.0.0.1:9081",from="<M1NAS_IP>"`.
+4. Проверить с Moria: `ssh -i ... -p 22 avari-cp@<M1NAS_IP>` не даёт shell
+   (`restrict`), а health-poll/диагностика видят узел через `m1nas`; токены и
+   приватные ключи не попадают в argv/логи.
 
 Внешние точки задаются в конфиге CP и вызываются по HTTP POST. Это позволяет сравнить
 российскую и внешнюю сеть для определения ТСПУ:
@@ -111,7 +214,7 @@ diagnostics:
   "ip": "192.0.2.12",
   "domain": "bree.example.invalid",
   "protocols": ["mieru", "hy2", "awg"],
-  "ports": [28443, 8443],
+  "ports": [28443],
   "timeout_ms": 1500
 }
 ```
@@ -214,6 +317,8 @@ diagnostics:
 - Миграции `0012_node_diagnostics.sql` и `0013_node_diagnostic_notifications.sql`:
   `node_diagnostics` (последний снимок на узел), `node_diagnostic_runs` (история,
   `source=auto|manual`) и `node_diagnostic_notify_state` (антиспам уведомлений).
+  Миграция `0017_node_probe_tcp_ports.sql` добавляет `nodes.probe_tcp_ports_json`
+  (NULL = глобальный fallback, `[]` = TCP-пробы отключены).
 - `internal/background.DiagnosticsLoop` запускается в `serve` при `diagnostics.enabled: true`
   (`interval_seconds` ± jitter); ручной recheck обновляет Gate health и выполняет пробы
   синхронно.
@@ -248,10 +353,15 @@ cd control-plane && go test ./...
 cd web && npm test -- diagnostics.test.tsx && npm run build
 ```
 
-Покрыто: чистая классификация IP/DPI/ТСПУ/service/degraded, включая пограничные
-случаи partial/жёлтый (Gate ok + `refused` со всех точек, смешанные `ok`/`refused` по
-портам, часть vantage-точек видит узел, Gate down при работающих пробах и красный только
-при полном отказе), реальные TCP/TLS-пробы через локальный TLS-listener и DPI-reset сразу
+Покрыто: per-node `probe_tcp_ports` (omitted → глобальный, явный список, явный `[]`,
+сериализация в admin API и внешний `ports`, seed/store round-trip), fallback-проба
+через `m1nas` (успех/таймаут/недоступность jump-хоста/отсутствие конфига/`refused`
+не триггерит) и итоговый вердикт (Moria timeout + M1nas ok → не `blocked/ip`; оба
+не видят → `blocked/ip` при недоступном Gate), SSH jump-транспорт с pin обоих хостов,
+запрет повторной отправки мутации после отправки запроса, чистая классификация
+IP/DPI/ТСПУ/service/degraded, включая пограничные случаи partial/жёлтый (Gate ok +
+`refused` со всех точек, смешанные `ok`/`refused` по портам, часть vantage-точек видит
+узел, Gate down при работающих пробах и красный только при полном отказе), реальные TCP/TLS-пробы через локальный TLS-listener и DPI-reset сразу
 после TCP-connect, effective health (`degraded` в пользовательской доступности и
 топологии) без утечки `block_type`/probe-деталей, админский GET/recheck и история,
 контракт внешнего сенсора и `GET /v1/admin/diagnostics` без утечки токенов/`token_file`,

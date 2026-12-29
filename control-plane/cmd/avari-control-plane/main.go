@@ -374,23 +374,24 @@ type nodeSeedFile struct {
 }
 
 type nodeSeed struct {
-	Slug         string        `yaml:"slug"`
-	DisplayName  string        `yaml:"display_name"`
-	Country      string        `yaml:"country"`
-	Domain       string        `yaml:"domain"`
-	IP           string        `yaml:"ip"`
-	WANIface     string        `yaml:"wan_iface"`
-	Enabled      *bool         `yaml:"enabled"`
-	AdminOnly    bool          `yaml:"admin_only"`
-	GateURL      string        `yaml:"gate_url"`
-	SSHHost      string        `yaml:"ssh_host"`
-	SSHPort      int           `yaml:"ssh_port"`
-	SSHUser      string        `yaml:"ssh_user"`
-	SSHKeyRef    string        `yaml:"ssh_key_ref"`
-	HostKeyPin   string        `yaml:"host_key_pin"`
-	GateExitID   string        `yaml:"gate_exit_id"`
-	TokenFile    string        `yaml:"token_file"`
-	Capabilities []nodeSeedCap `yaml:"capabilities"`
+	Slug          string        `yaml:"slug"`
+	DisplayName   string        `yaml:"display_name"`
+	Country       string        `yaml:"country"`
+	Domain        string        `yaml:"domain"`
+	IP            string        `yaml:"ip"`
+	WANIface      string        `yaml:"wan_iface"`
+	Enabled       *bool         `yaml:"enabled"`
+	AdminOnly     bool          `yaml:"admin_only"`
+	GateURL       string        `yaml:"gate_url"`
+	SSHHost       string        `yaml:"ssh_host"`
+	SSHPort       int           `yaml:"ssh_port"`
+	SSHUser       string        `yaml:"ssh_user"`
+	SSHKeyRef     string        `yaml:"ssh_key_ref"`
+	HostKeyPin    string        `yaml:"host_key_pin"`
+	GateExitID    string        `yaml:"gate_exit_id"`
+	TokenFile     string        `yaml:"token_file"`
+	ProbeTCPPorts *[]int        `yaml:"probe_tcp_ports"`
+	Capabilities  []nodeSeedCap `yaml:"capabilities"`
 }
 
 type nodeSeedCap struct {
@@ -452,6 +453,7 @@ func cmdNode(args []string) error {
 				IP: n.IP, WANIface: n.WANIface, Enabled: enabled, AdminOnly: n.AdminOnly,
 				GateURL: n.GateURL, SSHHost: n.SSHHost, SSHPort: n.SSHPort, SSHUser: n.SSHUser,
 				SSHKeyRef: n.SSHKeyRef, HostKeyPin: n.HostKeyPin, GateExitID: n.GateExitID,
+				ProbeTCPPorts: n.ProbeTCPPorts,
 			}
 			var caps []store.NodeCapability
 			for _, c := range n.Capabilities {

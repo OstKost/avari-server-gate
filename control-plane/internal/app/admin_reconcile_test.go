@@ -652,8 +652,10 @@ func TestHostKeyChangeAndNodeUnavailableAudit(t *testing.T) {
 	e.fake.SetFail(true, 503)
 	e.addNode("narsil", "Narsil", "US", false, "healthy", capDirect("awg", 100))
 	e.fake.SetFail(true, 503)
-	if _, err := e.app.HealthCheckOnce(ctx); err != nil {
-		t.Fatal(err)
+	for i := 0; i < e.cfg.Gate.HealthFailureThreshold; i++ {
+		if _, err := e.app.HealthCheckOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	n2, _ := e.st.GetNodeBySlug(ctx, "narsil")
 	if n2.Health != "unhealthy" || n2.GateReachable {
@@ -663,8 +665,16 @@ func TestHostKeyChangeAndNodeUnavailableAudit(t *testing.T) {
 		t.Fatalf("missing node.unreachable audit: %v", e.auditActions())
 	}
 	e.fake.SetFail(false, 0)
-	if _, err := e.app.HealthCheckOnce(ctx); err != nil {
-		t.Fatal(err)
+	// После серии сбоев breaker открыт; в тесте эмулируем истёкший cooldown.
+	if nodes, err := e.st.ListNodesWithCapabilities(ctx); err == nil {
+		for i := range nodes {
+			e.app.Gate.ResetNode(nodes[i].Node.ID)
+		}
+	}
+	for i := 0; i < e.cfg.Gate.HealthSuccessThreshold; i++ {
+		if _, err := e.app.HealthCheckOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	n2, _ = e.st.GetNodeBySlug(ctx, "narsil")
 	if n2.Health != "healthy" || !n2.GateReachable {

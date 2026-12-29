@@ -6,7 +6,14 @@
 # Host key pin берётся из `ssh-keyscan`/известного ключа узла и проверяется constant-time;
 # auto-accept запрещён. На узле authorized_keys:
 #   restrict,port-forwarding,permitopen="127.0.0.1:9081",from="<MORIA_IP>" ssh-ed25519 AAAA... <slug>
+# При наличии jump-хоста (M1nas) для health/fallback пробы на узле добавляется
+# вторая строка authorized_keys с тем же публичным ключом CP и from="<M1NAS_IP>".
 # Токен Gate: файл 0600 (одна строка), шифруется AES-256-GCM (AAD node_id+token_version).
+#
+# probe_tcp_ports:
+#   [28443] — явный per-node список TCP-портов диагностики (Mieru Direct);
+#   []      — TCP-пробы для узла не выполняются (например Hy2-only, UDP/QUIC 8443);
+#   поле не задано (omitted) — используется глобальный diagnostics.tcp_ports.
 
 nodes:
   - slug: rivendell
@@ -14,6 +21,7 @@ nodes:
     country: RO
     domain: rivendell.example.invalid
     ip: 192.0.2.11
+    probe_tcp_ports: [] # Hy2-only: TCP-порт протокола отсутствует
     enabled: true
     admin_only: false
     gate_url: "" # пусто = SSH внутри процесса CP
@@ -24,16 +32,17 @@ nodes:
     host_key_pin: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEONLYREPLACEHOSTKEYPIN0000000000000 example"
     gate_exit_id: rivendell
     token_file: /etc/avari-control-plane/gate-tokens/rivendell.token
+    # Rivendell переведён на Direct Hysteria2 only (UDP/QUIC 8443): mita/AWG
+    # остановлены, поэтому TCP-порт протокола отсутствует (probe_tcp_ports: []).
     capabilities:
-      - {protocol: mieru, direct: true, cascade_entry: true, cascade_exit: false, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
-      - {protocol: hy2, direct: true, cascade_entry: true, cascade_exit: false, split_enabled: true, max_credentials: 500, capacity_warning_percent: 80}
-      - {protocol: awg, direct: true, cascade_entry: true, cascade_exit: false, split_enabled: true, max_credentials: 100, capacity_warning_percent: 80}
+      - {protocol: hy2, direct: true, cascade_entry: false, cascade_exit: false, split_enabled: false, max_credentials: 500, capacity_warning_percent: 80}
 
   - slug: bree
     display_name: Bree
     country: DE
     domain: bree.example.invalid
     ip: 192.0.2.12
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: false
     ssh_host: 192.0.2.12
@@ -51,6 +60,7 @@ nodes:
     country: DE
     domain: isengard.example.invalid
     ip: 192.0.2.13
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: false
     ssh_host: 192.0.2.13
@@ -68,6 +78,7 @@ nodes:
     country: NL
     domain: narsil.example.invalid
     ip: 192.0.2.14
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: false
     ssh_host: 192.0.2.14
@@ -85,6 +96,7 @@ nodes:
     country: FI
     domain: angmar.example.invalid
     ip: 192.0.2.15
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: false
     ssh_host: 192.0.2.15
@@ -102,6 +114,7 @@ nodes:
     country: NL
     domain: mithlond.example.invalid
     ip: 192.0.2.16
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: true # только администраторы; не fallback для role=user
     ssh_host: 192.0.2.16
@@ -119,6 +132,7 @@ nodes:
     country: RU
     domain: mirkwood.example.invalid
     ip: 192.0.2.17
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: false
     ssh_host: 192.0.2.17
@@ -136,6 +150,7 @@ nodes:
     country: US
     domain: dolguldur.example.invalid
     ip: 192.0.2.18
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: false
     ssh_host: 192.0.2.18
@@ -153,6 +168,7 @@ nodes:
     country: CZ
     domain: fangorn.example.invalid
     ip: 192.0.2.19
+    probe_tcp_ports: [28443]
     enabled: true
     admin_only: false
     ssh_host: 192.0.2.19

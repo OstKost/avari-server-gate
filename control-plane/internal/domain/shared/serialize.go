@@ -330,6 +330,7 @@ func (s *Serializer) nodeJSONWithIP(ctx context.Context, nw store.NodeWithCapabi
 		"display_name":      nw.Node.DisplayName,
 		"country":           nw.Node.Country,
 		"gate_exit_id":      nw.Node.GateExitID,
+		"probe_tcp_ports":   probeTCPPortsJSON(nw.Node.ProbeTCPPorts),
 		"enabled":           nw.Node.Enabled,
 		"admin_only":        nw.Node.AdminOnly,
 		"billing_exclusive": nw.Node.BillingExclusive,
@@ -349,6 +350,16 @@ func (s *Serializer) nodeJSONWithIP(ctx context.Context, nw store.NodeWithCapabi
 		out["ip"] = NilIfEmpty(nw.Node.IP)
 	}
 	return out
+}
+
+func probeTCPPortsJSON(ports *[]int) any {
+	if ports == nil {
+		return nil
+	}
+	if *ports == nil {
+		return []int{}
+	}
+	return append([]int{}, (*ports)...)
 }
 
 func AuditJSON(e *store.AuditEvent) map[string]any {

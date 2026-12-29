@@ -698,15 +698,16 @@ func (s *Service) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Confirm          bool    `json:"confirm"`
-		ExpectedRevision int64   `json:"expected_revision"`
-		DisplayName      *string `json:"display_name"`
-		Country          *string `json:"country"`
-		GateExitID       *string `json:"gate_exit_id"`
-		Enabled          *bool   `json:"enabled"`
-		AdminOnly        *bool   `json:"admin_only"`
-		BillingExclusive *bool   `json:"billing_exclusive"`
-		MonthlyCostLMT   *int64  `json:"monthly_cost_lmt"`
+		Confirm          bool            `json:"confirm"`
+		ExpectedRevision int64           `json:"expected_revision"`
+		DisplayName      *string         `json:"display_name"`
+		Country          *string         `json:"country"`
+		GateExitID       *string         `json:"gate_exit_id"`
+		Enabled          *bool           `json:"enabled"`
+		AdminOnly        *bool           `json:"admin_only"`
+		BillingExclusive *bool           `json:"billing_exclusive"`
+		MonthlyCostLMT   *int64          `json:"monthly_cost_lmt"`
+		ProbeTCPPorts    json.RawMessage `json:"probe_tcp_ports"`
 	}
 	body, e := httpapi.DecodeJSONBody(r, &req, false)
 	if e != nil {
@@ -737,6 +738,29 @@ func (s *Service) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) 
 	if req.MonthlyCostLMT != nil && (*req.MonthlyCostLMT < 0 || *req.MonthlyCostLMT > 1_000_000_000) {
 		httpapi.WriteError(w, r, httpapi.BadRequest("monthly_cost_lmt must be between 0 and 1000000000"))
 		return
+	}
+	var probePortsSet bool
+	var probePorts *[]int
+	if len(req.ProbeTCPPorts) > 0 {
+		probePortsSet = true
+		if strings.TrimSpace(string(req.ProbeTCPPorts)) == "null" {
+			probePorts = nil
+		} else {
+			var raw []int
+			if err := json.Unmarshal(req.ProbeTCPPorts, &raw); err != nil {
+				httpapi.WriteError(w, r, httpapi.BadRequest("probe_tcp_ports must be an array of ports or null"))
+				return
+			}
+			if raw == nil {
+				raw = []int{}
+			}
+			normalized, nerr := shared.NormalizeProbeTCPPorts(&raw)
+			if nerr != nil {
+				httpapi.WriteError(w, r, httpapi.BadRequest(nerr.Error()))
+				return
+			}
+			probePorts = normalized
+		}
 	}
 	if !s.Guard.RequireStepUp(w, r, ac, req.Confirm) {
 		return
@@ -777,6 +801,9 @@ func (s *Service) handleAdminUpdateNode(w http.ResponseWriter, r *http.Request) 
 			}
 			if req.MonthlyCostLMT != nil {
 				n.MonthlyCostLMT = *req.MonthlyCostLMT
+			}
+			if probePortsSet {
+				n.ProbeTCPPorts = probePorts
 			}
 			n.Revision++
 			n.UpdatedAt = now

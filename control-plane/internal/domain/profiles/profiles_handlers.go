@@ -656,7 +656,9 @@ func (s *Service) handleGetOperation(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandleGateFailure отражает transport-ошибку Gate в состоянии узла/аудите
-// (без секретов). Смена host key немедленно помечает узел unavailable.
+// (без секретов). Смена host key немедленно помечает узел unavailable;
+// одиночные retryable-сбои дебаунсятся тем же счётчиком, что и health-poll,
+// чтобы reconcile/outbox запрос не переводил healthy-узел в unhealthy.
 func (s *Service) HandleGateFailure(ctx context.Context, node *store.Node, err error, action string) {
 	if err == nil {
 		return
@@ -671,6 +673,11 @@ func (s *Service) HandleGateFailure(ctx context.Context, node *store.Node, err e
 	if gate.IsCircuitOpen(err) || !gate.IsRetryable(err) {
 		return
 	}
-	_ = s.DB().UpdateNodeHealth(ctx, node.ID, "unhealthy", false, now, class)
-	s.AuditSystem(ctx, "node.unreachable", "node", node.ID, "", "failure", shared.AuditMeta{"error_class": class, "action": action})
+	// ApplyNodeHealthFailure сам аудитит node.unreachable только по фактическому
+	// переходу в unhealthy.
+	if s.ApplyNodeHealthFailure(ctx, *node, class, now, false, true, action) && s.Cascade != nil {
+		if clearer, ok := s.Cascade.(interface{ ClearGateCapabilities(string) }); ok {
+			clearer.ClearGateCapabilities(node.ID)
+		}
+	}
 }

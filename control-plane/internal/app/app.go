@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,6 +75,11 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 		connectTimeout := time.Duration(cfg.Gate.ConnectTimeoutMS) * time.Millisecond
 		httpT := &gate.HTTPTransport{MaxBytes: cfg.Gate.ResponseMaxBytes}
 		sshT := gate.NewSSHTransport(cfg.Gate.RemoteAddr, connectTimeout, cfg.Gate.ResponseMaxBytes)
+		if cfg.Gate.UseJumpFallback {
+			if jd := newJumpDialer(cfg.SSHJump); jd != nil {
+				sshT = gate.NewSSHTransportWithFallback(cfg.Gate.RemoteAddr, connectTimeout, cfg.Gate.ResponseMaxBytes, jd)
+			}
+		}
 		tr := &hybridTransport{http: httpT, ssh: sshT}
 		gc = gate.NewClient(tr, gate.Options{
 			RequestTimeout:       time.Duration(cfg.Gate.RequestTimeoutMS) * time.Millisecond,
@@ -102,6 +108,11 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 		},
 	}
 	a.DiagnosticProber = diagnostics.NewDefaultDiagnosticProber(cfg.Diagnostics)
+	if cfg.Diagnostics.ProbeFallback.Enabled {
+		if jd := newJumpDialer(cfg.SSHJump); jd != nil {
+			a.DiagnosticProber = diagnostics.NewDefaultDiagnosticProberWithFallback(cfg.Diagnostics, jd)
+		}
+	}
 
 	deps := shared.NewDeps(cfg, st, cipher, jwtSvc, notifier, logger)
 	deps.StoreProvider = func() store.Store { return a.Store }
@@ -137,6 +148,18 @@ func New(cfg *config.Config, st store.Store, cipher *cpsec.TokenCipher, jwtSvc *
 
 	a.handler = a.routes()
 	return a
+}
+
+// newJumpDialer создаёт jump dialer только при полном наборе обязательных
+// полей (host/key_file/host_key_pin). Неполный конфиг = fallback выключен.
+func newJumpDialer(cfg config.SSHJumpConfig) *gate.JumpDialer {
+	if strings.TrimSpace(cfg.Host) == "" || strings.TrimSpace(cfg.KeyFile) == "" || strings.TrimSpace(cfg.HostKeyPin) == "" {
+		return nil
+	}
+	return gate.NewJumpDialer(gate.JumpConfig{
+		Host: cfg.Host, Port: cfg.Port, User: cfg.User, KeyFile: cfg.KeyFile,
+		HostKeyPin: cfg.HostKeyPin, ConnectTimeout: time.Duration(cfg.ConnectTimeoutMS) * time.Millisecond,
+	})
 }
 
 // hybridTransport uses HTTP for nodes with an explicit gate_url (fake/dev) and

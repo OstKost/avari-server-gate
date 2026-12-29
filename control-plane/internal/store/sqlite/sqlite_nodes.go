@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -10,22 +11,31 @@ import (
 	"avari-control-plane/internal/store"
 )
 
-const nodeCols = `id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at`
+const nodeCols = `id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, probe_tcp_ports_json, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at`
 
 func scanNode(sc interface{ Scan(...any) error }) (*store.Node, error) {
 	var n store.Node
 	var enabled, adminOnly, billingExclusive, gateReach int
-	var domain, ip, wan, gateURL, sshHost, sshUser, keyRef, hostPin, exitID, lastErr, lastChecked sql.NullString
+	var domain, ip, wan, gateURL, sshHost, sshUser, keyRef, hostPin, exitID, probePorts, lastErr, lastChecked sql.NullString
 	var token []byte
 	var created, updated string
 	err := sc.Scan(&n.ID, &n.Slug, &n.DisplayName, &n.Country, &domain, &ip, &wan, &enabled, &adminOnly, &billingExclusive, &n.MonthlyCostLMT, &gateURL,
-		&sshHost, &n.SSHPort, &sshUser, &keyRef, &hostPin, &exitID, &token, &n.TokenVersion, &n.Revision, &n.Health, &gateReach,
+		&sshHost, &n.SSHPort, &sshUser, &keyRef, &hostPin, &exitID, &probePorts, &token, &n.TokenVersion, &n.Revision, &n.Health, &gateReach,
 		&lastChecked, &lastErr, &created, &updated)
 	if err != nil {
 		return nil, err
 	}
 	n.Domain, n.IP, n.WANIface, n.GateURL = domain.String, ip.String, wan.String, gateURL.String
 	n.SSHHost, n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID = sshHost.String, sshUser.String, keyRef.String, hostPin.String, exitID.String
+	if probePorts.Valid {
+		var ports []int
+		if err := json.Unmarshal([]byte(probePorts.String), &ports); err == nil {
+			if ports == nil {
+				ports = []int{}
+			}
+			n.ProbeTCPPorts = &ports
+		}
+	}
 	n.Enabled, n.AdminOnly, n.BillingExclusive, n.GateReachable = enabled == 1, adminOnly == 1, billingExclusive == 1, gateReach == 1
 	n.GateTokenCiphertext = token
 	n.LastErrorClass = lastErr.String
@@ -35,16 +45,16 @@ func scanNode(sc interface{ Scan(...any) error }) (*store.Node, error) {
 	return &n, nil
 }
 
-const nodeSelect = `SELECT id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at FROM nodes`
+const nodeSelect = `SELECT id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, probe_tcp_ports_json, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at FROM nodes`
 
 func (s *DB) InsertNode(ctx context.Context, n *store.Node, caps []store.NodeCapability) error {
 	return s.WithTx(ctx, func(tx store.Store) error {
 		db := tx.(*DB)
 		_, err := db.q().ExecContext(ctx, `INSERT INTO nodes
-			(id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			(id, slug, display_name, country, domain, ip, wan_iface, enabled, admin_only, billing_exclusive, monthly_cost_lmt, gate_url, ssh_host, ssh_port, ssh_user, ssh_key_ref, host_key_pin, gate_exit_id, probe_tcp_ports_json, gate_token_ciphertext, token_version, revision, health, gate_reachable, last_checked_at, last_error_class, created_at, updated_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			n.ID, n.Slug, n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), boolInt(n.BillingExclusive), n.MonthlyCostLMT, n.GateURL,
-			n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, n.GateTokenCiphertext, maxRev(int64(n.TokenVersion)), maxRev(n.Revision),
+			n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, probePortsValue(n.ProbeTCPPorts), n.GateTokenCiphertext, maxRev(int64(n.TokenVersion)), maxRev(n.Revision),
 			defaultStr(n.Health, "unknown"), boolInt(n.GateReachable), optTime(n.LastCheckedAt), n.LastErrorClass, fmtTime(n.CreatedAt), fmtTime(n.UpdatedAt))
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -90,8 +100,8 @@ func insertCapability(ctx context.Context, db *DB, nodeID string, c store.NodeCa
 func (s *DB) UpdateSeedNode(ctx context.Context, n *store.Node, caps []store.NodeCapability) error {
 	return s.WithTx(ctx, func(tx store.Store) error {
 		db := tx.(*DB)
-		_, err := db.q().ExecContext(ctx, `UPDATE nodes SET display_name=?, country=?, domain=?, ip=?, wan_iface=?, enabled=?, admin_only=?, gate_url=?, ssh_host=?, ssh_port=?, ssh_user=?, ssh_key_ref=?, host_key_pin=?, gate_exit_id=?, revision=revision+1, updated_at=? WHERE id=?`,
-			n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), n.GateURL, n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, fmtTime(n.UpdatedAt), n.ID)
+		_, err := db.q().ExecContext(ctx, `UPDATE nodes SET display_name=?, country=?, domain=?, ip=?, wan_iface=?, enabled=?, admin_only=?, gate_url=?, ssh_host=?, ssh_port=?, ssh_user=?, ssh_key_ref=?, host_key_pin=?, gate_exit_id=?, probe_tcp_ports_json=?, revision=revision+1, updated_at=? WHERE id=?`,
+			n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), n.GateURL, n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, probePortsValue(n.ProbeTCPPorts), fmtTime(n.UpdatedAt), n.ID)
 		if err != nil {
 			return err
 		}
@@ -177,8 +187,8 @@ func (s *DB) ListNodesWithCapabilities(ctx context.Context) ([]store.NodeWithCap
 }
 
 func (s *DB) UpdateNode(ctx context.Context, n *store.Node, expectedRevision int64) error {
-	res, err := s.q().ExecContext(ctx, `UPDATE nodes SET display_name=?, country=?, domain=?, ip=?, wan_iface=?, enabled=?, admin_only=?, billing_exclusive=?, monthly_cost_lmt=?, gate_url=?, ssh_host=?, ssh_port=?, ssh_user=?, ssh_key_ref=?, host_key_pin=?, gate_exit_id=?, revision=?, updated_at=? WHERE id=? AND revision=?`,
-		n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), boolInt(n.BillingExclusive), n.MonthlyCostLMT, n.GateURL, n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, n.Revision, fmtTime(n.UpdatedAt), n.ID, expectedRevision)
+	res, err := s.q().ExecContext(ctx, `UPDATE nodes SET display_name=?, country=?, domain=?, ip=?, wan_iface=?, enabled=?, admin_only=?, billing_exclusive=?, monthly_cost_lmt=?, gate_url=?, ssh_host=?, ssh_port=?, ssh_user=?, ssh_key_ref=?, host_key_pin=?, gate_exit_id=?, probe_tcp_ports_json=?, revision=?, updated_at=? WHERE id=? AND revision=?`,
+		n.DisplayName, n.Country, n.Domain, n.IP, n.WANIface, boolInt(n.Enabled), boolInt(n.AdminOnly), boolInt(n.BillingExclusive), n.MonthlyCostLMT, n.GateURL, n.SSHHost, portOr22(n.SSHPort), n.SSHUser, n.SSHKeyRef, n.HostKeyPin, n.GateExitID, probePortsValue(n.ProbeTCPPorts), n.Revision, fmtTime(n.UpdatedAt), n.ID, expectedRevision)
 	if err != nil {
 		return err
 	}
@@ -337,4 +347,19 @@ func (s *DB) AvailabilityHistory(ctx context.Context, audience string, after int
 		points = append(points, p)
 	}
 	return points, rows.Err()
+}
+
+func probePortsValue(ports *[]int) any {
+	if ports == nil {
+		return nil
+	}
+	list := *ports
+	if list == nil {
+		list = []int{}
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return nil
+	}
+	return string(b)
 }

@@ -221,6 +221,11 @@ func (d *Deps) SeedNode(ctx context.Context, n *store.Node, token string, caps [
 		// Fallback mapping CP node -> Gate exit_id: node slug.
 		n.GateExitID = n.Slug
 	}
+	ports, err := NormalizeProbeTCPPorts(n.ProbeTCPPorts)
+	if err != nil {
+		return nil, err
+	}
+	n.ProbeTCPPorts = ports
 	if token != "" {
 		if d.Cipher == nil {
 			return nil, errors.New("token cipher is not configured")
@@ -268,12 +273,14 @@ type Runtime struct {
 	*Deps
 	*Serializer
 	*Idempotency
+	Health *HealthTracker
 }
 
 func NewRuntime(d *Deps) *Runtime {
 	r := &Runtime{Deps: d}
 	r.Serializer = &Serializer{Deps: d}
 	r.Idempotency = &Idempotency{Deps: d}
+	r.Health = NewHealthTracker()
 	return r
 }
 

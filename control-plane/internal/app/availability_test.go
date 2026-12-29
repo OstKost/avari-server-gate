@@ -367,8 +367,10 @@ func TestCascadeAutonomousFailoverAndManualSwitch(t *testing.T) {
 
 	// Gate недоступен → gate_state=unknown, GATE_UNREACHABLE, active_exit null
 	e.fake.SetFail(true, 503)
-	if _, err := e.app.HealthCheckOnce(ctx); err != nil {
-		t.Fatal(err)
+	for i := 0; i < e.cfg.Gate.HealthFailureThreshold; i++ {
+		if _, err := e.app.HealthCheckOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	awg = e.availability(user.Access, "awg")
 	cascade := awg["cascade"].(map[string]any)
@@ -390,8 +392,16 @@ func TestCascadeAutonomousFailoverAndManualSwitch(t *testing.T) {
 	}
 	// восстановление
 	e.fake.SetFail(false, 0)
-	if _, err := e.app.HealthCheckOnce(ctx); err != nil {
-		t.Fatal(err)
+	// После серии сбоев breaker открыт; в тесте эмулируем истёкший cooldown.
+	if nodes, err := e.st.ListNodesWithCapabilities(ctx); err == nil {
+		for i := range nodes {
+			e.app.Gate.ResetNode(nodes[i].Node.ID)
+		}
+	}
+	for i := 0; i < e.cfg.Gate.HealthSuccessThreshold; i++ {
+		if _, err := e.app.HealthCheckOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if e.availability(user.Access, "awg")["cascade"].(map[string]any)["gate_state"] != "known" {
 		t.Fatal("cascade state not restored")

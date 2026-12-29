@@ -31,6 +31,7 @@ type Config struct {
 	MCP                      MCPConfig         `yaml:"mcp"`
 	Billing                  BillingConfig     `yaml:"billing"`
 	Diagnostics              DiagnosticsConfig `yaml:"diagnostics"`
+	SSHJump                  SSHJumpConfig     `yaml:"ssh_jump"`
 
 	// Не сериализуются в YAML; заполняются Load.
 	TelegramBotToken string `yaml:"-"`
@@ -81,10 +82,28 @@ type GateConfig struct {
 	MaxConcurrency         int    `yaml:"max_concurrency"`
 	HealthIntervalSeconds  int    `yaml:"health_interval_seconds"`
 	ReconcileIntervalSecs  int    `yaml:"reconcile_interval_seconds"`
+	HealthFailureThreshold int    `yaml:"health_failure_threshold"`
+	HealthSuccessThreshold int    `yaml:"health_success_threshold"`
 	BreakerFailureThresh   int    `yaml:"breaker_failure_threshold"`
 	BreakerCooldownSeconds int    `yaml:"breaker_cooldown_seconds"`
 	BreakerSuccessThresh   int    `yaml:"breaker_success_threshold"`
 	PollJitterPercent      int    `yaml:"poll_jitter_percent"`
+	// UseJumpFallback разрешает альтернативный SSH-транспорт к узлам через
+	// ssh_jump (например M1nas) при ошибке прямого подключения до отправки запроса.
+	UseJumpFallback bool `yaml:"use_jump_fallback"`
+}
+
+// SSHJumpConfig описывает опциональный jump-хост (SSH), через который CP
+// открывает direct-tcpip каналы к узлам: для health-poll/Gate API и/или
+// диагностических TCP-проб. Секреты — только key_file (0600), host key pin
+// обязателен, auto-accept запрещён.
+type SSHJumpConfig struct {
+	Host             string `yaml:"host"`
+	Port             int    `yaml:"port"`
+	User             string `yaml:"user"`
+	KeyFile          string `yaml:"key_file"`
+	HostKeyPin       string `yaml:"host_key_pin"`
+	ConnectTimeoutMS int    `yaml:"connect_timeout_ms"`
 }
 
 type WorkerConfig struct {
@@ -126,6 +145,17 @@ type DiagnosticsConfig struct {
 	TCPPorts              []int                 `yaml:"tcp_ports"`
 	TLSProbes             []TLSProbeConfig      `yaml:"tls_probes"`
 	ExternalProbes        []ExternalProbeConfig `yaml:"external_probes"`
+	ProbeFallback         ProbeFallbackConfig   `yaml:"probe_fallback"`
+}
+
+// ProbeFallbackConfig — дополнительная контрольная проба тех же TCP-портов
+// через ssh_jump, если прямой TCP-probe с Moria завершился timeout/error/reset
+// (не ok и не refused). Результаты помечаются отдельным vantage (id).
+type ProbeFallbackConfig struct {
+	Enabled     bool   `yaml:"enabled"`
+	ID          string `yaml:"id"`
+	VantageKind string `yaml:"vantage_kind"`
+	TimeoutMS   int    `yaml:"timeout_ms"`
 }
 
 type TLSProbeConfig struct {
@@ -185,6 +215,8 @@ func Default() *Config {
 			MaxConcurrency:         10,
 			HealthIntervalSeconds:  30,
 			ReconcileIntervalSecs:  60,
+			HealthFailureThreshold: 3,
+			HealthSuccessThreshold: 2,
 			BreakerFailureThresh:   3,
 			BreakerCooldownSeconds: 30,
 			BreakerSuccessThresh:   2,
@@ -220,6 +252,11 @@ func Default() *Config {
 			// поэтому TCP/TLS-проба по 8443 по умолчанию не выполняется.
 			TCPPorts:  []int{28443},
 			TLSProbes: []TLSProbeConfig{},
+		},
+		SSHJump: SSHJumpConfig{
+			Port:             22,
+			User:             "avari-cp",
+			ConnectTimeoutMS: 3000,
 		},
 	}
 }
@@ -355,6 +392,44 @@ func Load(path string) (*Config, error) {
 		}
 		if p.TimeoutMS <= 0 {
 			p.TimeoutMS = cfg.Diagnostics.TimeoutMS
+		}
+	}
+	if cfg.Gate.HealthFailureThreshold <= 0 {
+		return nil, fmt.Errorf("gate.health_failure_threshold must be > 0")
+	}
+	if cfg.Gate.HealthSuccessThreshold <= 0 {
+		return nil, fmt.Errorf("gate.health_success_threshold must be > 0")
+	}
+	if cfg.SSHJump.Port <= 0 {
+		cfg.SSHJump.Port = 22
+	}
+	if cfg.SSHJump.User == "" {
+		cfg.SSHJump.User = "avari-cp"
+	}
+	if cfg.SSHJump.ConnectTimeoutMS <= 0 {
+		cfg.SSHJump.ConnectTimeoutMS = 3000
+	}
+	fallbackProbe := &cfg.Diagnostics.ProbeFallback
+	if fallbackProbe.Enabled {
+		if fallbackProbe.ID == "" {
+			fallbackProbe.ID = "m1nas"
+		}
+		if len(fallbackProbe.ID) > 64 {
+			return nil, fmt.Errorf("diagnostics.probe_fallback.id must be 1..64 characters")
+		}
+		if fallbackProbe.VantageKind == "" {
+			fallbackProbe.VantageKind = "ru"
+		}
+		if fallbackProbe.VantageKind != "ru" && fallbackProbe.VantageKind != "global" {
+			return nil, fmt.Errorf("diagnostics.probe_fallback.vantage_kind must be ru or global")
+		}
+		if fallbackProbe.TimeoutMS <= 0 {
+			fallbackProbe.TimeoutMS = cfg.Diagnostics.TimeoutMS
+		}
+	}
+	if cfg.Gate.UseJumpFallback || fallbackProbe.Enabled {
+		if strings.TrimSpace(cfg.SSHJump.Host) == "" || strings.TrimSpace(cfg.SSHJump.KeyFile) == "" || strings.TrimSpace(cfg.SSHJump.HostKeyPin) == "" {
+			return nil, fmt.Errorf("ssh_jump.host, ssh_jump.key_file and ssh_jump.host_key_pin are required when jump fallback is enabled")
 		}
 	}
 	return cfg, nil

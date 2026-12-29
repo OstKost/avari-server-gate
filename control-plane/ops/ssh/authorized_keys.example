@@ -3,3 +3,8 @@
 # Никаких shell/pty/agent/X11/local port forwarding; from ограничивает IP Moria.
 # ЗАМЕНИТЬ: <MORIA_IP> и публичный ключ (фиктивные значения).
 restrict,port-forwarding,permitopen="127.0.0.1:9081",from="203.0.113.10" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEONLYREPLACECLIENTPUBKEY0000000000 cp-rivendell
+# При использовании fallback/jump-хоста (M1nas) для health-poll/Gate API на узле
+# добавляется вторая строка с тем же публичным ключом CP, но from=M1nas:
+# restrict,port-forwarding,permitopen="127.0.0.1:9081",from="203.0.113.20" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEONLYREPLACECLIENTPUBKEY0000000000 cp-rivendell
+# На самом M1nas ключ CP (jump.key.pub) ограничивается permitopen на node_ip:22 и
+# node_ip:<probe_tcp_port>; shell/pty/agent/X11 запрещены.
