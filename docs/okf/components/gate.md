@@ -3,7 +3,7 @@ type: "Component"
 title: "Gate и TUI"
 status: stable
 generated: { by: "process:codex", at: "2026-12-28T20:20:11Z" }
-verified: { by: "process:codex", at: "2026-12-29T14:21:02Z" }
+verified: { by: "process:codex", at: "2026-12-29T16:44:00Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/APP_MAP_SERVER.md"
 ---
@@ -27,6 +27,6 @@ TUI и HTTP обращаются к `internal/service`; внешние конт�
 
 HTTP-слой `internal/transport/http` получает зависимости через `ServerConfig` (`CredentialSvc`, `UsageCtl`, `SplitObserver`, `TokenValue`, `TokenPath`) и `AdminService`; он не создаёт credential/usage-сервисы, split-наблюдатель или системные пути самостоятельно. `AWGSplitObserver` создаётся в `cmd/avari-server-gate` и передаётся в `ServerConfig`; при отсутствии зависимости split-статус не строится внутри транспорта. При отсутствии внедрённой зависимости обработчики отвечают fail-closed (`401` без токена/доступа, `500` без credential service, `503` без usage collector или при ошибке снимка). При смене пути файла проверь оба способа записи, канонический lock, backup/restore и отсутствие секретов в ответах.
 
-Версия Gate берётся из `VERSION` (3.6.0) при сборке Makefile через `-X main.Version`. Значение по умолчанию для прямого `go run` инициализируется из сгенерированного `internal/buildinfo/version.go` (`buildinfo.Default`), который обновляет `make sync-version` и проверяет `make check-repo`. Релизная сборка `make release-build` включает Gate в `avari-server-gate-linux-amd64.tar.gz` (бинарник, systemd unit, README) и version-манифест; `make package` сохраняет совместимый ассет Gate.
+Версия Gate берётся из `VERSION` (3.6.1) при сборке Makefile через `-X main.Version`. Значение по умолчанию для прямого `go run` инициализируется из сгенерированного `internal/buildinfo/version.go` (`buildinfo.Default`), который обновляет `make sync-version` и проверяет `make check-repo`. Релизная сборка `make release-build` включает Gate в `avari-server-gate-linux-amd64.tar.gz` (бинарник, systemd unit, README) и version-манифест; `make package` сохраняет совместимый ассет Gate.
 
 См. [Владение файлами Gate](../architecture/state.md).

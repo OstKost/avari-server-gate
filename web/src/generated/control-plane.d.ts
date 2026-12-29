@@ -2934,17 +2934,17 @@ export interface components {
              * @example bree
              */
             gate_exit_id?: string;
+            enabled?: boolean;
+            admin_only?: boolean;
+            billing_exclusive?: boolean;
+            /** Format: int64 */
+            monthly_cost_lmt?: number;
             /**
              * @description Per-node TCP-порты диагностики. Не передан — не меняется; `[]` — явный
              *     пустой список (TCP-пробы отключены, например Hy2-only); `null` — сбросить
              *     override на глобальный `diagnostics.tcp_ports`; список — валидные порты 1..65535.
              */
             probe_tcp_ports?: number[] | null;
-            enabled?: boolean;
-            admin_only?: boolean;
-            billing_exclusive?: boolean;
-            /** Format: int64 */
-            monthly_cost_lmt?: number;
         };
         NodeCapabilityInput: {
             protocol: components["schemas"]["Protocol"];

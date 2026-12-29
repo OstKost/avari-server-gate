@@ -2,7 +2,7 @@
 
 [Документация](README.md) · [OKF](okf/index.md) · [Протоколы](PROTOCOLS.md) · [API](API.md) · [Эксплуатация](OPERATIONS.md)
 
-Снимок: **2026-12-29**, версия **3.6.0**. Перед изменением серверного кода прочитай эту карту. После задачи обнови затронутые модули, API-спецификации, матрицу протоколов, OKF-концепты и журнал знаний.
+Снимок: **2026-12-29**, версия **3.6.1**. Перед изменением серверного кода прочитай эту карту. После задачи обнови затронутые модули, API-спецификации, матрицу протоколов, OKF-концепты и журнал знаний.
 
 ## Область
 
@@ -122,7 +122,7 @@ make check-okf        # валидация OKF-бандла docs/okf
 python3 scripts/check_docs.py
 ```
 
-`make release-build TAG=v3.6.0 REPO=<owner>/<repo>` собирает Gate, CP, MCP, bot, probe-sensor и web в `dist/` и пишет version-манифест `dist/latest-avari-server-gate.json` локально, без GitHub API и публикации. Версия и тег проверяются по корневому `VERSION` до любой записи в обоих режимах `scripts/release.py`. В CI релиз запускается только тегом `v*` из `.github/workflows/release.yml`, который до `make` требует точного `v$(cat VERSION)` и не переопределяет `VERSION` из тега, затем выполняет полный `make check`.
+`make release-build TAG=v3.6.1 REPO=<owner>/<repo>` собирает Gate, CP, MCP, bot, probe-sensor и web в `dist/` и пишет version-манифест `dist/latest-avari-server-gate.json` локально, без GitHub API и публикации. Версия и тег проверяются по корневому `VERSION` до любой записи в обоих режимах `scripts/release.py`. В CI релиз запускается только тегом `v*` из `.github/workflows/release.yml`, который до `make` требует точного `v$(cat VERSION)` и не переопределяет `VERSION` из тега, затем выполняет полный `make check`.
 
 Для локальной генерации на свежем checkout сначала выполни `cd web && npm ci` (нужен `openapi-typescript`); `make check` ставит web-зависимости сам.
 
