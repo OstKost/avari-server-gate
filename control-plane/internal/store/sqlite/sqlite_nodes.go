@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -244,7 +245,7 @@ func (s *DB) GetCascadeState(ctx context.Context, protocol string) (*store.Casca
 
 func (s *DB) ListCascadeStates(ctx context.Context) ([]store.CascadeState, error) {
 	var out []store.CascadeState
-	for _, p := range []string{"mieru", "hy2", "awg"} {
+	for _, p := range protocolcatalog.CascadeProtocolIDs() {
 		c, err := s.GetCascadeState(ctx, p)
 		if err == store.ErrNotFound {
 			continue

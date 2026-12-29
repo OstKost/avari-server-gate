@@ -21,6 +21,17 @@ import { PASSKEY_ORIGIN } from '../../lib/publicUrls';
 import { passkeySummaryText, useSecuritySummary } from '../../hooks/useSecuritySummary';
 import { ConfirmDialog } from '../ui';
 import { PROTO_LABEL, deviceIcon } from '../portal/names';
+import {
+  CASCADE_ROUTE,
+  FORMAT_EXTENSIONS,
+  FORMAT_LABELS,
+  FORMAT_LINK_SUPPORTED,
+  PROTOCOLS,
+  PROTOCOL_FORMATS,
+  PROTOCOL_ROUTES,
+  type Format,
+  type Route,
+} from '../../generated/protocols';
 import { activeExitFor, cascadeEntryFor, keyServerIssue, keyServerIssueNote, keyStatusViewFor, type AvailabilityNodeInfo } from '../portal/usePortal';
 import { profileTechnicalName } from '../portal/SecretSheet';
 import { CascadeModePicker } from '../portal/CascadeModePicker';
@@ -33,10 +44,74 @@ export function formatForProfile(profile: Pick<Profile, 'protocol' | 'route'>): 
   label: string;
   link: boolean;
 } {
-  if (profile.protocol === 'awg') return { format: 'awg_conf', ext: 'conf', label: 'AmneziaWG .conf', link: false };
-  if (profile.protocol === 'mieru') return { format: 'mieru_json', ext: 'json', label: 'Mieru JSON', link: false };
-  if (profile.route === 'cascade') return { format: 'hysteria2_yaml', ext: 'yaml', label: 'Hysteria 2 YAML', link: false };
-  return { format: 'hysteria2_uri', ext: 'uri', label: 'Hysteria 2 URI', link: true };
+  const formats = PROTOCOL_FORMATS[profile.protocol] ?? [];
+  const selected =
+    profile.route === CASCADE_ROUTE
+      ? (formats.find((format) => FORMAT_EXTENSIONS[format] === 'yaml') ?? formats[0] ?? '')
+      : (formats.find((format) => ['uri', 'json', 'conf'].includes(FORMAT_EXTENSIONS[format])) ??
+        formats[0] ??
+        '');
+  if (!selected) {
+    return {
+      format: '' as SecretResponse['format'],
+      ext: '',
+      label: PROTO_LABEL[profile.protocol] ?? profile.protocol,
+      link: false,
+    };
+  }
+  const ext = FORMAT_EXTENSIONS[selected] || 'txt';
+  return {
+    format: selected as SecretResponse['format'],
+    ext,
+    label: FORMAT_LABELS[selected] ?? PROTO_LABEL[profile.protocol] ?? profile.protocol,
+    link: FORMAT_LINK_SUPPORTED[selected] ?? ext === 'uri',
+  };
+}
+
+export interface TmaFormatHelpRow {
+  protocol: Protocol;
+  format: Format;
+  routes: Route[];
+  routeTitle: string;
+  label: string;
+  ext: string;
+  link: boolean;
+}
+
+function formatRouteTitle(route: Route): string {
+  return route === CASCADE_ROUTE ? 'каскад' : 'прямой';
+}
+
+/** Строки справки TMA строятся только из сгенерированных метаданных каталога. */
+export function tmaFormatHelpRows(): TmaFormatHelpRow[] {
+  const rows: TmaFormatHelpRow[] = [];
+  for (const protocol of PROTOCOLS) {
+    const byFormat = new Map<Format, Route[]>();
+    for (const route of PROTOCOL_ROUTES[protocol] ?? []) {
+      const selected = formatForProfile({ protocol, route });
+      if (!selected.format) continue;
+      const format = selected.format as Format;
+      const routes = byFormat.get(format) ?? [];
+      if (!routes.includes(route)) routes.push(route);
+      byFormat.set(format, routes);
+    }
+    for (const [format, routes] of byFormat) {
+      const selected = formatForProfile({ protocol, route: routes[0]! });
+      const titles = routes.map(formatRouteTitle);
+      const routeTitle =
+        titles.length > 1 ? `${titles.slice(0, -1).join(', ')} и ${titles[titles.length - 1]}` : (titles[0] ?? '');
+      rows.push({
+        protocol,
+        format,
+        routes,
+        routeTitle,
+        label: PROTO_LABEL[protocol],
+        ext: selected.ext,
+        link: selected.link,
+      });
+    }
+  }
+  return rows;
 }
 
 /* ------------------------------------------------------------------ */
@@ -248,34 +323,20 @@ export function TmaKeySheet({
             <Icon name="chevron-down" />
           </summary>
           <div className="tma-formats__body">
-            <div className="tma-format-row">
-              <strong>AmneziaWG · прямой и каскад</strong>
-              <span>
-                QR · файл <code>.conf</code> · копировать конфиг. Ссылка не предусмотрена.
-              </span>
-            </div>
-            <div className="tma-format-row">
-              <strong>Hy2 · прямой</strong>
-              <span>
-                QR · файл <code>.uri</code> · копировать конфиг · копировать ссылку <code>hy2://</code> (это один и тот
-                же payload).
-              </span>
-            </div>
-            <div className="tma-format-row">
-              <strong>Hy2 · каскад</strong>
-              <span>
-                QR · файл <code>.yaml</code> · копировать конфиг. Ссылка не предусмотрена.
-              </span>
-            </div>
-            <div className="tma-format-row">
-              <strong>Mieru</strong>
-              <span>
-                QR · файл <code>.json</code> · копировать конфиг. Ссылка не предусмотрена.
-              </span>
-            </div>
+            {tmaFormatHelpRows().map((row) => (
+              <div className="tma-format-row" key={`${row.protocol}-${row.format}`}>
+                <strong>
+                  {row.label} · {row.routeTitle}
+                </strong>
+                <span>
+                  QR · файл <code>.{row.ext}</code> · копировать конфиг
+                  {row.link ? ' · копировать ссылку (это один и тот же payload).' : '. Ссылка не предусмотрена.'}
+                </span>
+              </div>
+            ))}
             <p className="tma-formats__note">
-              QR кодирует тот же payload, что и файл. Для Hy2 · прямой «Копировать конфиг» и «Копировать ссылку» дают
-              один и тот же URI.
+              QR кодирует тот же payload, что и файл. Для форматов со ссылкой «Копировать конфиг» и «Копировать ссылку»
+              дают один и тот же URI.
             </p>
           </div>
         </AnimatedDetails>

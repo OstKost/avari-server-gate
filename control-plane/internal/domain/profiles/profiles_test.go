@@ -479,3 +479,23 @@ func TestProfileReconcileOrphanAndMissingCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProfileRejectsDirectOnlyProtocolCascadeRoute(t *testing.T) {
+	e := newProfileTestEnv(t, false)
+	const synthetic = "test-direct-only"
+	shared.ValidProtocols[synthetic] = true
+	shared.DefaultMaxCredentials[synthetic] = 25
+	t.Cleanup(func() {
+		delete(shared.ValidProtocols, synthetic)
+		delete(shared.DefaultMaxCredentials, synthetic)
+	})
+	e.asUser()
+	rec := domaintest.Request(e.http, "POST", "/v1/profiles", map[string]any{"protocol": synthetic, "route": "cascade"}, map[string]string{"Idempotency-Key": shared.NewID()})
+	if rec.Code != 400 {
+		t.Fatalf("unsupported protocol/route status = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = domaintest.Request(e.http, "GET", "/v1/profiles?protocol="+synthetic+"&route=cascade", nil, nil)
+	if rec.Code != 400 {
+		t.Fatalf("unsupported protocol/route filter status = %d %s", rec.Code, rec.Body.String())
+	}
+}

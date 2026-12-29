@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"avari-control-plane/internal/protocolcatalog"
 )
 
 // MaxLen — максимальная длина технического имени (без расширения файла).
@@ -25,12 +27,6 @@ var nodeCodes = map[string]string{
 	"mithlond":  "mt",
 }
 
-var protocolCodes = map[string]string{
-	"awg":   "awg",
-	"hy2":   "hy2",
-	"mieru": "mi",
-}
-
 var deviceCodes = map[string]string{
 	"phone":  "ph",
 	"laptop": "lt",
@@ -42,7 +38,7 @@ var deviceCodes = map[string]string{
 
 var (
 	tvWord  = regexp.MustCompile(`(^|[^a-z])tv([^a-z]|$)`)
-	validRe = regexp.MustCompile(`^[a-z0-9]{2}-(awg|hy2|mi)-[dc]-(ph|lt|pc|tb|rt|tv)[0-9]{2,3}$`)
+	validRe = regexp.MustCompile(`^[a-z0-9]{2}-(` + protocolcatalog.ProfileCodePattern + `)-[dc]-(ph|lt|pc|tb|rt|tv)[0-9]{2,3}$`)
 )
 
 // NodeCode возвращает 2-буквенный код узла. Для известных узлов используется
@@ -71,9 +67,9 @@ func NodeCode(displayName string) string {
 	}
 }
 
-// ProtocolCode возвращает код протокола: awg, hy2 или mi.
+// ProtocolCode возвращает код протокола из канонического каталога.
 func ProtocolCode(protocol string) string {
-	if code, ok := protocolCodes[strings.ToLower(strings.TrimSpace(protocol))]; ok {
+	if code, ok := protocolcatalog.CredentialProfileCode(strings.ToLower(strings.TrimSpace(protocol))); ok {
 		return code
 	}
 	return "xx"

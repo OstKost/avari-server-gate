@@ -9,6 +9,7 @@ import (
 	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/gate"
 	"avari-control-plane/internal/httpapi"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -448,6 +449,19 @@ func (s *Service) DirectAvailability(protocol string, nodes []store.NodeWithCapa
 	}
 }
 
+func (s *Service) availabilityProtocolEntry(ctx context.Context, proto string, nodes []store.NodeWithCapabilities, allowAdminOnly bool, now time.Time) map[string]any {
+	entry := map[string]any{
+		"protocol": proto,
+		"direct":   s.DirectAvailability(proto, nodes, allowAdminOnly),
+	}
+	if protocolcatalog.IsCascadeProtocol(proto) {
+		state, _ := s.DB().GetCascadeState(ctx, proto)
+		comp := s.ComputeCascade(ctx, proto, nodes, state, allowAdminOnly, now)
+		entry["cascade"] = comp.AvailabilityJSON()
+	}
+	return entry
+}
+
 func (s *Service) handleAvailability(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.Guard.RequireAuth(w, r)
 	if !ok {
@@ -475,14 +489,8 @@ func (s *Service) handleAvailability(w http.ResponseWriter, r *http.Request) {
 	}
 	nodes = visibleNodes
 	protocols := []map[string]any{}
-	for _, proto := range []string{"mieru", "hy2", "awg"} {
-		state, _ := s.DB().GetCascadeState(ctx, proto)
-		comp := s.ComputeCascade(ctx, proto, nodes, state, allowAdminOnly, now)
-		protocols = append(protocols, map[string]any{
-			"protocol": proto,
-			"direct":   s.DirectAvailability(proto, nodes, allowAdminOnly),
-			"cascade":  comp.AvailabilityJSON(),
-		})
+	for _, proto := range protocolcatalog.CredentialProtocolIDs() {
+		protocols = append(protocols, s.availabilityProtocolEntry(ctx, proto, nodes, allowAdminOnly, now))
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"generated_at": shared.FmtTS(now),
@@ -511,14 +519,8 @@ func (s *Service) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 	}
 	nodes = publicNodes
 	protocols := []map[string]any{}
-	for _, proto := range []string{"mieru", "hy2", "awg"} {
-		state, _ := s.DB().GetCascadeState(ctx, proto)
-		comp := s.ComputeCascade(ctx, proto, nodes, state, false, now)
-		protocols = append(protocols, map[string]any{
-			"protocol": proto,
-			"direct":   s.DirectAvailability(proto, nodes, false),
-			"cascade":  comp.AvailabilityJSON(),
-		})
+	for _, proto := range protocolcatalog.CredentialProtocolIDs() {
+		protocols = append(protocols, s.availabilityProtocolEntry(ctx, proto, nodes, false, now))
 	}
 	w.Header().Set("Cache-Control", "public, max-age=10")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
@@ -534,7 +536,7 @@ func (s *Service) CascadeProtocolViews(ctx context.Context, now time.Time) []map
 	nodes, _ := s.DB().ListNodesWithCapabilities(ctx)
 	nodes = s.EffectiveNodeList(ctx, nodes)
 	out := []map[string]any{}
-	for _, proto := range []string{"mieru", "hy2", "awg"} {
+	for _, proto := range protocolcatalog.CascadeProtocolIDs() {
 		state, _ := s.DB().GetCascadeState(ctx, proto)
 		comp := s.ComputeCascade(ctx, proto, nodes, state, true, now)
 		var reason any
@@ -602,7 +604,7 @@ func (s *Service) handleAdminSwitchCascade(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	protocol := r.PathValue("protocol")
-	if !shared.ValidProtocols[protocol] {
+	if !protocolcatalog.IsCascadeProtocol(protocol) {
 		httpapi.WriteError(w, r, httpapi.BadRequest("invalid protocol"))
 		return
 	}

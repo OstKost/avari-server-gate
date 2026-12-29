@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"avari-control-plane/internal/protocolcatalog"
 )
 
 type Credential struct {
@@ -126,7 +128,7 @@ func New() *Server {
 		CreateKeys:  map[string]string{},
 		DropNextOps: map[string]bool{},
 	}
-	for _, p := range []string{"mieru", "hy2", "awg"} {
+	for _, p := range protocolcatalog.CascadeProtocolIDs() {
 		s.Cascades[p] = &Cascade{
 			Protocol: p, Version: 1, Exits: []map[string]any{}, Phase: "active", UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 			ExitHealth: []CascadeExitHealth{},
@@ -177,7 +179,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		caps := map[string]any{
 			"credential_api": 1, "hysteria_http_auth": 1, "mieru_cascade": 1, "awg_pools": 1,
 			"cascade": 1, "awg_direct_clients": 1, "vless_clients": 1, "vless_empty_clients": 1, "usage_counters": 1,
-			"gate_version": "fake-1.1.0", "supported_formats": []string{"mieru_json", "hysteria2_uri", "hysteria2_yaml", "awg_conf"},
+			"gate_version": "fake-1.1.0", "supported_formats": protocolcatalog.CredentialFormats(),
 		}
 		s.mu.Lock()
 		if s.AWGCascadeModes > 0 {
@@ -214,7 +216,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && path == "/v1/cascades":
 		s.mu.Lock()
 		list := make([]*Cascade, 0, len(s.Cascades))
-		for _, p := range []string{"mieru", "hy2", "awg"} {
+		for _, p := range protocolcatalog.CascadeProtocolIDs() {
 			list = append(list, s.Cascades[p])
 		}
 		gen := 1
@@ -368,8 +370,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 					writeErr(w, 409, "SECRET_UNAVAILABLE", "secret unavailable")
 					return
 				}
-				format := map[string]string{"mieru": "mieru_json", "hy2": "hysteria2_uri", "awg": "awg_conf"}[c.Protocol]
-				ct := map[string]string{"mieru_json": "application/json", "hysteria2_uri": "text/plain; charset=utf-8", "awg_conf": "text/plain; charset=utf-8"}[format]
+				format := protocolcatalog.DefaultFormatFor(c.Protocol)
+				ct := protocolcatalog.FormatContentType(format)
 				payload := fmt.Sprintf("FAKE_PROFILE_PAYLOAD_%s_v%d", id, c.SecretVersion)
 				s.mu.Unlock()
 				w.Header().Set("Cache-Control", "no-store")

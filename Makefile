@@ -7,7 +7,7 @@ LDFLAGS_BOT := -X main.version=$(VERSION)
 LDFLAGS_PROBE := -X main.version=$(VERSION)
 LDFLAGS_MCP := -X main.version=$(VERSION) -X avari-mcp/internal/server.serverVersion=$(VERSION) -X avari-mcp/internal/cpclient.clientVersion=$(VERSION)
 .PHONY: build build-all cp-build bot-build probe-build mcp-build package fmt fmt-check test vet \
-	sync-version check-repo check-secrets check-okf check
+	sync-version generate-contracts check-generated check-repo check-secrets check-okf check
 
 build:
 	mkdir -p dist
@@ -56,6 +56,13 @@ vet:
 sync-version:
 	python3 scripts/sync_version.py
 
+generate-contracts:
+	$(GO) run ./scripts/contracts
+
+check-generated:
+	$(GO) run ./scripts/contracts -check
+	$(GO) test -race -count=1 -tags contracts_integration ./scripts/contracts
+
 check-repo:
 	python3 scripts/sync_version.py --check
 	$(GO) test -count=1 ./scripts/check_repo
@@ -87,6 +94,7 @@ check: check-okf check-repo fmt-check
 	cd control-plane && $(GO) test -race -count=1 ./...
 	cd control-plane && $(GO) vet ./...
 	cd web && npm ci
+	$(MAKE) check-generated
 	cd web && npm run typecheck
 	cd web && npm test
 	cd web && npm run build

@@ -15,6 +15,7 @@ import {
 } from '../api/types';
 import { useOperationPolling } from '../hooks/useOperation';
 import { formatDateTime, quotaLabel, shortId } from '../lib/format';
+import { CASCADE_ROUTE, PROTOCOL_ROUTES, ROUTES } from '../generated/protocols';
 import { OperationProgress } from './OperationProgress';
 import { ProfileDetailPanel } from './ProfileDetailPanel';
 import { CascadeModePicker } from './portal/CascadeModePicker';
@@ -39,17 +40,28 @@ import {
   StatusBadge,
 } from './ui';
 
+const DEFAULT_ROUTE: Route = ROUTES.find((route) => route !== CASCADE_ROUTE) ?? ROUTES[0] ?? 'direct';
+
+function routesForProtocol(protocol: Protocol): Route[] {
+  return PROTOCOL_ROUTES[protocol] ?? [];
+}
+
 function cascadeEntryName(availability: AvailabilityResponse, protocol: Protocol): string {
   const pa = availability.protocols.find((p) => p.protocol === protocol);
-  return pa?.cascade.entry_nodes[0]?.display_name ?? 'Entry';
+  return pa?.cascade?.entry_nodes[0]?.display_name ?? 'Entry';
 }
 
 export function CascadeStateSummary({ availability }: { availability: AvailabilityResponse }) {
-  const data = availability.protocols.map((pa) => ({
-    protocol: pa.protocol,
-    cascade: pa.cascade,
-    entryName: pa.cascade.entry_nodes[0]?.display_name ?? 'Entry',
-  }));
+  const data = availability.protocols.flatMap((pa) => {
+    if (!pa.cascade || !routesForProtocol(pa.protocol).includes(CASCADE_ROUTE)) return [];
+    return [
+      {
+        protocol: pa.protocol,
+        cascade: pa.cascade,
+        entryName: pa.cascade.entry_nodes[0]?.display_name ?? 'Entry',
+      },
+    ];
+  });
   if (data.length === 0) return null;
   const allGatewayKnown = data.every((d) => d.cascade.gate_state === 'known');
   const availableOnes = data.filter((d) => d.cascade.available && d.cascade.active_exit);
@@ -151,7 +163,7 @@ export function ProfileWorkspace({
   const [availabilityError, setAvailabilityError] = useState<unknown>(null);
 
   const [protocol, setProtocol] = useState<Protocol>('awg');
-  const [route, setRoute] = useState<Route>('direct');
+  const [route, setRoute] = useState<Route>(DEFAULT_ROUTE);
   const [nodeId, setNodeId] = useState('');
   const [cascadeMode, setCascadeMode] = useState<CascadeMode>('split');
   const [label, setLabel] = useState('');
@@ -198,15 +210,25 @@ export function ProfileWorkspace({
     setCascadeMode('split');
   }, [protocol, route]);
 
+  useEffect(() => {
+    const routes = routesForProtocol(protocol);
+    if (routes.length > 0 && !routes.includes(route)) {
+      setRoute(routes[0]!);
+    }
+  }, [protocol, route]);
+
   const selectedProtocolAvailability = availability?.protocols.find((p) => p.protocol === protocol) ?? null;
+  const routeOptions = routesForProtocol(protocol);
+  const supportsCascade = routeOptions.includes(CASCADE_ROUTE);
   const directInfo = selectedProtocolAvailability?.direct ?? null;
-  const cascadeInfo = selectedProtocolAvailability?.cascade ?? null;
-  const canChooseCreateMode = canChooseCascadeModeForCreate(availability, protocol, route);
+  const cascadeInfo = supportsCascade ? (selectedProtocolAvailability?.cascade ?? null) : null;
+  const canChooseCreateMode =
+    supportsCascade && canChooseCascadeModeForCreate(availability, protocol, route);
   const nodeChoices = useMemo(() => {
     if (!selectedProtocolAvailability) return [];
     return route === 'direct'
       ? selectedProtocolAvailability.direct.nodes
-      : selectedProtocolAvailability.cascade.entry_nodes;
+      : (selectedProtocolAvailability.cascade?.entry_nodes ?? []);
   }, [route, selectedProtocolAvailability]);
 
   const directLabel = directInfo?.available
@@ -307,9 +329,9 @@ export function ProfileWorkspace({
     !createBusy;
 
   const activeExitFor = (profile: Profile) => {
-    if (!availability || profile.route !== 'cascade') return null;
+    if (!availability || profile.route !== CASCADE_ROUTE) return null;
     const pa = availability.protocols.find((p) => p.protocol === profile.protocol);
-    return pa?.cascade.active_exit ?? null;
+    return pa?.cascade?.active_exit ?? null;
   };
 
   return (
@@ -359,13 +381,15 @@ export function ProfileWorkspace({
                 {PROTOCOLS.map((p) => {
                   const pa = availability?.protocols.find((x) => x.protocol === p);
                   const pDirect = pa?.direct.available ? 'direct ✓' : 'direct —';
-                  const pCascade = !pa
-                    ? ''
-                    : pa.cascade.gate_state === 'unknown'
-                      ? 'cascade ?'
-                      : pa.cascade.available
-                        ? `cascade ✓${pa.cascade.degraded ? ' (1 Exit)' : ''}`
-                        : 'cascade —';
+                  const pSupportsCascade = routesForProtocol(p).includes(CASCADE_ROUTE);
+                  const pCascade =
+                    !pa || !pSupportsCascade || !pa.cascade
+                      ? ''
+                      : pa.cascade.gate_state === 'unknown'
+                        ? 'cascade ?'
+                        : pa.cascade.available
+                          ? `cascade ✓${pa.cascade.degraded ? ' (1 Exit)' : ''}`
+                          : 'cascade —';
                   return (
                     <label key={p} className={`segmented-option ${protocol === p ? 'selected' : ''}`}>
                       <input
@@ -389,28 +413,30 @@ export function ProfileWorkspace({
             <fieldset className="segmented-fieldset">
               <legend>Маршрут</legend>
               <div className="segmented-row">
-                <label className={`segmented-option ${route === 'direct' ? 'selected' : ''}`}>
-                  <input
-                    type="radio"
-                    name="route"
-                    value="direct"
-                    checked={route === 'direct'}
-                    onChange={() => setRoute('direct')}
-                  />
-                  <span className="segmented-title">Direct</span>
-                  <span className="segmented-sub">{directInfo ? directLabel : '—'}</span>
-                </label>
-                <label className={`segmented-option ${route === 'cascade' ? 'selected' : ''}`}>
-                  <input
-                    type="radio"
-                    name="route"
-                    value="cascade"
-                    checked={route === 'cascade'}
-                    onChange={() => setRoute('cascade')}
-                  />
-                  <span className="segmented-title">Cascade</span>
-                  <span className="segmented-sub">{cascadeInfo ? cascadeLabel : '—'}</span>
-                </label>
+                {routeOptions.map((option) => (
+                  <label
+                    key={option}
+                    className={`segmented-option ${route === option ? 'selected' : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name="route"
+                      value={option}
+                      checked={route === option}
+                      onChange={() => setRoute(option)}
+                    />
+                    <span className="segmented-title">{ROUTE_LABELS[option]}</span>
+                    <span className="segmented-sub">
+                      {option === CASCADE_ROUTE
+                        ? cascadeInfo
+                          ? cascadeLabel
+                          : '—'
+                        : directInfo
+                          ? directLabel
+                          : '—'}
+                    </span>
+                  </label>
+                ))}
               </div>
             </fieldset>
 
@@ -431,20 +457,23 @@ export function ProfileWorkspace({
               </Notice>
             )}
 
-            {cascadeInfo && !cascadeInfo.available && cascadeInfo.gate_state === 'known' && route === 'cascade' && (
-              <Notice tone="warning" title="Каскад недоступен">
-                {cascadeInfo.reason?.message ?? 'Нет здорового Entry или Exit.'}{' '}
-                <span className="muted">Код: {cascadeInfo.reason?.code ?? 'CASCADE_UNAVAILABLE'}.</span> Можно создать
-                прямой (Direct) профиль.
-                <div className="notice-actions">
-                  <Button variant="secondary" size="sm" onClick={() => setRoute('direct')}>
-                    Создать Direct
-                  </Button>
-                </div>
-              </Notice>
-            )}
+            {cascadeInfo &&
+              !cascadeInfo.available &&
+              cascadeInfo.gate_state === 'known' &&
+              route === CASCADE_ROUTE && (
+                <Notice tone="warning" title="Каскад недоступен">
+                  {cascadeInfo.reason?.message ?? 'Нет здорового Entry или Exit.'}{' '}
+                  <span className="muted">Код: {cascadeInfo.reason?.code ?? 'CASCADE_UNAVAILABLE'}.</span> Можно создать
+                  прямой (Direct) профиль.
+                  <div className="notice-actions">
+                    <Button variant="secondary" size="sm" onClick={() => setRoute(DEFAULT_ROUTE)}>
+                      Создать Direct
+                    </Button>
+                  </div>
+                </Notice>
+              )}
 
-            {route === 'cascade' && cascadeInfo?.available && (
+            {route === CASCADE_ROUTE && cascadeInfo?.available && (
               <Notice tone={cascadeInfo.degraded ? 'warning' : 'info'} title="Общий каскад">
                 {cascadeInfo.degraded ? '1 Exit — резервный Exit недоступен. ' : ''}
                 Entry:{' '}
@@ -499,7 +528,7 @@ export function ProfileWorkspace({
               <div className="inline-error">
                 <ErrorBanner error={createError} title="Профиль не создан:" />
                 {isApiError(createError) && (createError.code === 'CASCADE_UNAVAILABLE' || createError.code === 'NO_ELIGIBLE_NODE') && (
-                  <Button variant="secondary" size="sm" onClick={() => setRoute('direct')}>
+                  <Button variant="secondary" size="sm" onClick={() => setRoute(DEFAULT_ROUTE)}>
                     Создать Direct
                   </Button>
                 )}
@@ -599,7 +628,7 @@ export function ProfileWorkspace({
                         <dd>{formatDateTime(p.updated_at)}</dd>
                       </div>
                     </dl>
-                    {p.route === 'cascade' && (
+                    {p.route === CASCADE_ROUTE && (
                       <p className="cascade-route small">
                         Маршрут каскада:{' '}
                         {activeExit ? (

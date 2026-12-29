@@ -607,15 +607,17 @@ export interface paths {
         };
         /**
          * Доступность direct/cascade, узлов, пула Exit и активного Exit
-         * @description Возвращает для протоколов `mieru|hy2|awg`: direct-доступность и узлы,
-         *     cascade-доступность, здоровый пул Exit, активный Exit по протоколу, флаги
-         *     `degraded`, причины и отображаемые имена узлов/страны. Учитывает роль:
-         *     для `role=user` узел Mithlond (`admin_only`) исключён и не является fallback.
-         *     Наличие одного здорового Exit допустимо: `degraded=true` и предупреждение
-         *     `SINGLE_EXIT_NO_RESERVE`. Нет здорового Entry или Exit — cascade недоступен,
-         *     direct-ключ при этом доступен. Если Gate недоступен, состояние каскада
-         *     показывается как `unknown` (`GATE_UNREACHABLE`) без выдуманного состояния.
-         *     Секреты и внутренние адреса узлов не возвращаются.
+         * @description Возвращает для credential-протоколов direct-доступность и узлы, а для
+         *     протоколов с маршрутом `cascade` — cascade-доступность, здоровый пул Exit,
+         *     активный Exit по протоколу, флаги `degraded`, причины и отображаемые имена
+         *     узлов/страны. Direct-only протоколы возвращаются с `direct` без блока
+         *     `cascade`. Учитывает роль: для `role=user` узел Mithlond (`admin_only`)
+         *     исключён и не является fallback. Наличие одного здорового Exit допустимо:
+         *     `degraded=true` и предупреждение `SINGLE_EXIT_NO_RESERVE`. Нет здорового
+         *     Entry или Exit — cascade недоступен, direct-ключ при этом доступен. Если
+         *     Gate недоступен, состояние каскада показывается как `unknown`
+         *     (`GATE_UNREACHABLE`) без выдуманного состояния. Секреты и внутренние адреса
+         *     узлов не возвращаются.
          */
         get: operations["getAvailability"];
         put?: never;
@@ -2661,7 +2663,11 @@ export interface components {
         ProtocolAvailability: {
             protocol: components["schemas"]["Protocol"];
             direct: components["schemas"]["DirectAvailability"];
-            cascade: components["schemas"]["CascadeAvailability"];
+            /**
+             * @description Доступность каскада; присутствует только у протоколов с маршрутом
+             *     `cascade`. Direct-only протоколы отдают только `direct`.
+             */
+            cascade?: components["schemas"]["CascadeAvailability"];
         };
         AvailabilityResponse: {
             /** Format: date-time */

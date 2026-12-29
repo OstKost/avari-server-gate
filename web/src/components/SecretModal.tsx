@@ -6,13 +6,7 @@ import { qrSvgDataUrl } from '../lib/qr';
 import { profileTechnicalName } from './portal/names';
 import { profileCascadeModeLabel } from '../lib/cascadeMode';
 import { Badge, Button, ErrorBanner, Modal, Notice } from './ui';
-
-const FORMAT_LABELS: Record<SecretResponse['format'], string> = {
-  awg_conf: 'AmneziaWG .conf',
-  mieru_json: 'Mieru JSON',
-  hysteria2_uri: 'Hysteria 2 URI',
-  hysteria2_yaml: 'Hysteria 2 YAML',
-};
+import { FORMAT_LABELS } from '../generated/protocols';
 
 /**
  * Модалка секрета профиля. Payload живёт только в памяти React и очищается при закрытии

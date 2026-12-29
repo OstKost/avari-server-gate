@@ -693,11 +693,13 @@ export function AdminInfraPage() {
   const [editBillingExclusive, setEditBillingExclusive] = useState(false);
   const [editMonthlyCost, setEditMonthlyCost] = useState('0');
   const [capTarget, setCapTarget] = useState<Node | null>(null);
-  const [capForm, setCapForm] = useState<Record<Protocol, CapFormRow>>(() => ({
-    mieru: capToForm(undefined),
-    hy2: capToForm(undefined),
-    awg: capToForm(undefined),
-  }));
+  const [capForm, setCapForm] = useState<Record<Protocol, CapFormRow>>(
+    () =>
+      Object.fromEntries(PROTOCOLS.map((protocol) => [protocol, capToForm(undefined)])) as Record<
+        Protocol,
+        CapFormRow
+      >,
+  );
   const [selectedProtocol, setSelectedProtocol] = useState<Protocol | null>(null);
   const [confirmSwitch, setConfirmSwitch] = useState<{ view: CascadeProtocolView; targetId: string; reason: string } | null>(null);
 
@@ -782,11 +784,14 @@ export function AdminInfraPage() {
 
   const openCaps = (node: Node) => {
     setCapTarget(node);
-    setCapForm({
-      mieru: capToForm(node.capabilities.find((c) => c.protocol === 'mieru')),
-      hy2: capToForm(node.capabilities.find((c) => c.protocol === 'hy2')),
-      awg: capToForm(node.capabilities.find((c) => c.protocol === 'awg')),
-    });
+    setCapForm(
+      Object.fromEntries(
+        PROTOCOLS.map((protocol) => [
+          protocol,
+          capToForm(node.capabilities.find((c) => c.protocol === protocol)),
+        ]),
+      ) as Record<Protocol, CapFormRow>,
+    );
   };
 
   const updateCapRow = (protocol: Protocol, patch: Partial<CapFormRow>) => {

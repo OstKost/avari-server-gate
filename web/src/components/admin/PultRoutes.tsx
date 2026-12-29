@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CascadeOverviewResponse, CascadeProtocolView, Node, NodeDiagnostic, Protocol } from '../../api/types';
-import { PROTOCOL_LABELS } from '../../api/types';
+import { PROTOCOLS, PROTOCOL_LABELS } from '../../api/types';
+import { PROTOCOL_SHORT_LABELS } from '../../generated/protocols';
 import { CountryFlag, countryName } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
 import { blockTypeLabel, isUsableHealth, nodeEffectiveHealth } from '../../lib/diagnostics';
@@ -62,7 +63,7 @@ export interface PultModel {
   directTone: 'ok' | 'warn' | 'bad';
 }
 
-const PROTO_ORDER: Protocol[] = ['awg', 'hy2', 'mieru'];
+const PROTO_ORDER: Protocol[] = [...PROTOCOLS].reverse();
 const EMPTY_MODEL: PultModel = {
   loaded: false,
   observedAt: null,
@@ -668,8 +669,8 @@ function healthWord(h: PultHealth): string {
 function nodeHealthClass(h: PultHealth): string {
   return ` is-${healthClass(h)}`;
 }
-function protoShort(p: Protocol): string {
-  return p === 'awg' ? 'AWG' : p === 'hy2' ? 'HY2' : 'Mieru';
+export function protoShort(p: Protocol): string {
+  return PROTOCOL_SHORT_LABELS[p] ?? p;
 }
 
 function flagEmoji(cc: string): string {

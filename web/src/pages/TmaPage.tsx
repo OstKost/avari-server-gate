@@ -655,7 +655,7 @@ export function TmaPage() {
               )}
 
               {(portal.availability?.protocols ?? []).some(
-                (pa) => pa.cascade.gate_state === 'known' && pa.cascade.available && pa.cascade.degraded,
+                (pa) => pa.cascade?.gate_state === 'known' && pa.cascade.available && pa.cascade.degraded,
               ) && (
                 <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен" icon="alert">
                   Каскад работает в degraded-режиме: в пуле один здоровый Exit. Клиентские профили менять не нужно.

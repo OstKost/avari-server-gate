@@ -8,6 +8,7 @@ import (
 
 	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/gate"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 	"avari-control-plane/internal/testutil/domaintest"
 )
@@ -223,14 +224,56 @@ func TestAvailabilityEndpointsAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.asUser()
+	assertAvailabilityProtocols := func(body map[string]any) {
+		t.Helper()
+		items, ok := body["protocols"].([]any)
+		if !ok {
+			t.Fatalf("protocols missing: %v", body)
+		}
+		byProtocol := map[string]map[string]any{}
+		for _, item := range items {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				t.Fatalf("protocol entry type = %T", item)
+			}
+			byProtocol[entry["protocol"].(string)] = entry
+		}
+		for _, protocol := range protocolcatalog.CredentialProtocolIDs() {
+			entry, ok := byProtocol[protocol]
+			if !ok {
+				t.Fatalf("availability missing credential protocol %q: %v", protocol, byProtocol)
+			}
+			direct, ok := entry["direct"].(map[string]any)
+			if !ok {
+				t.Fatalf("%s direct availability missing: %#v", protocol, entry["direct"])
+			}
+			if _, ok := direct["available"].(bool); !ok {
+				t.Fatalf("%s direct availability malformed: %#v", protocol, direct)
+			}
+			cascade, hasCascade := entry["cascade"]
+			if protocolcatalog.IsCascadeProtocol(protocol) {
+				if !hasCascade || cascade == nil {
+					t.Fatalf("%s cascade availability missing", protocol)
+				}
+			} else if hasCascade {
+				t.Fatalf("%s direct-only unexpectedly exposes cascade: %#v", protocol, cascade)
+			}
+		}
+	}
 	rec := domaintest.Request(e.http, "GET", "/v1/availability", nil, nil)
-	if rec.Code != 200 || domaintest.Decode(t, rec)["protocols"] == nil {
+	if rec.Code != 200 {
 		t.Fatalf("availability failed: %d %s", rec.Code, rec.Body.String())
 	}
+	assertAvailabilityProtocols(domaintest.Decode(t, rec))
 	rec = domaintest.Request(e.http, "GET", "/v1/public/topology", nil, nil)
-	if rec.Code != 200 || domaintest.Decode(t, rec)["role"] != "user" {
+	if rec.Code != 200 {
 		t.Fatalf("public topology failed: %d %s", rec.Code, rec.Body.String())
 	}
+	topology := domaintest.Decode(t, rec)
+	if topology["role"] != "user" {
+		t.Fatalf("public topology role = %v", topology["role"])
+	}
+	assertAvailabilityProtocols(topology)
 	rec = domaintest.Request(e.http, "GET", "/v1/availability/history?days=7", nil, nil)
 	if rec.Code != 200 {
 		t.Fatalf("history failed: %d %s", rec.Code, rec.Body.String())
@@ -370,5 +413,30 @@ func TestHealthAndAvailabilityHistoryWithDiagnostics(t *testing.T) {
 	}
 	if e.svc.HealthPollDelay() <= 0 {
 		t.Fatal("health poll delay must be positive")
+	}
+}
+
+func TestCascadeSwitchRejectsDirectOnlyProtocol(t *testing.T) {
+	e := newCascadeTestEnv(t)
+	const synthetic = "test-direct-only"
+	shared.ValidProtocols[synthetic] = true
+	t.Cleanup(func() { delete(shared.ValidProtocols, synthetic) })
+	e.asAdmin()
+	rec := domaintest.Request(e.http, "POST", "/v1/admin/cascades/"+synthetic+"/switch", map[string]any{
+		"confirm": true, "expected_revision": 1, "target_exit_node_id": "missing", "reason": "test",
+	}, map[string]string{"Idempotency-Key": shared.NewID()})
+	if rec.Code != 400 {
+		t.Fatalf("direct-only cascade switch status = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAvailabilityProtocolEntryOmitsUnsupportedCascade(t *testing.T) {
+	e := newCascadeTestEnv(t)
+	entry := e.svc.availabilityProtocolEntry(context.Background(), "vless", nil, false, e.env.Clock.Now())
+	if entry["protocol"] != "vless" || entry["direct"] == nil {
+		t.Fatalf("direct-only availability entry = %#v", entry)
+	}
+	if _, ok := entry["cascade"]; ok {
+		t.Fatalf("direct-only availability unexpectedly has cascade: %#v", entry)
 	}
 }

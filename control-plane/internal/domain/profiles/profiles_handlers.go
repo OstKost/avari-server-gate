@@ -13,6 +13,7 @@ import (
 	"avari-control-plane/internal/gate"
 	"avari-control-plane/internal/httpapi"
 	"avari-control-plane/internal/profilename"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -39,7 +40,11 @@ func (s *Service) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !shared.ValidProtocols[req.Protocol] || !shared.ValidRoutes[req.Route] {
-		httpapi.WriteError(w, r, httpapi.BadRequest("protocol must be mieru|hy2|awg and route direct|cascade"))
+		httpapi.WriteError(w, r, httpapi.BadRequest("protocol must be "+protocolcatalog.CredentialProtocolPipeList()+" and route "+protocolcatalog.RoutePipeList()))
+		return
+	}
+	if !protocolcatalog.SupportsRoute(req.Protocol, req.Route) {
+		httpapi.WriteError(w, r, httpapi.BadRequest("route is not supported for protocol"))
 		return
 	}
 	if len(req.Label) > 64 {
@@ -382,7 +387,9 @@ func (s *Service) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	f := store.ProfileFilter{UserID: ac.User.ID, Protocol: q.Get("protocol"), Route: q.Get("route"), Status: q.Get("status"), Cursor: q.Get("cursor"), Limit: shared.ParseLimit(q.Get("limit"), 20)}
-	if f.Protocol != "" && !shared.ValidProtocols[f.Protocol] || f.Route != "" && !shared.ValidRoutes[f.Route] || f.Status != "" && !shared.ValidProfileStatuses[f.Status] {
+	if f.Protocol != "" && !shared.ValidProtocols[f.Protocol] || f.Route != "" && !shared.ValidRoutes[f.Route] ||
+		f.Protocol != "" && f.Route != "" && !protocolcatalog.SupportsRoute(f.Protocol, f.Route) ||
+		f.Status != "" && !shared.ValidProfileStatuses[f.Status] {
 		httpapi.WriteError(w, r, httpapi.BadRequest("invalid filter"))
 		return
 	}

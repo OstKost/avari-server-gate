@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/profilename"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -83,21 +84,19 @@ func (s *Serializer) QuotaFor(ctx context.Context, u *store.User) map[string]any
 	}
 	total, byProto, err := s.Deps.DB().CountUserProfiles(ctx, u.ID)
 	if err != nil {
-		total, byProto = 0, map[string]int{"mieru": 0, "hy2": 0, "awg": 0}
+		total, byProto = 0, nil
 	}
-	if byProto == nil {
-		byProto = map[string]int{"mieru": 0, "hy2": 0, "awg": 0}
+	credentialProtocols := protocolcatalog.CredentialProtocolIDs()
+	perProtocol := make(map[string]int, len(credentialProtocols))
+	for _, protocol := range credentialProtocols {
+		perProtocol[protocol] = byProto[protocol]
 	}
 	return map[string]any{
-		"max_active_profiles": maxActive,
-		"max_per_protocol":    maxPerProto,
-		"active_profiles":     total,
-		"profiles_by_protocol": map[string]int{
-			"mieru": byProto["mieru"],
-			"hy2":   byProto["hy2"],
-			"awg":   byProto["awg"],
-		},
-		"source": source,
+		"max_active_profiles":  maxActive,
+		"max_per_protocol":     maxPerProto,
+		"active_profiles":      total,
+		"profiles_by_protocol": perProtocol,
+		"source":               source,
 	}
 }
 

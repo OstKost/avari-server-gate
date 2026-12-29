@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"avari-server-gate/internal/protocolcatalog"
 )
 
 // Credential API contract version constants. They are advertised through
@@ -52,24 +54,24 @@ var (
 type CredentialProtocol string
 
 const (
-	CredentialProtocolMieru CredentialProtocol = "mieru"
-	CredentialProtocolHy2   CredentialProtocol = "hy2"
-	CredentialProtocolAWG   CredentialProtocol = "awg"
+	CredentialProtocolMieru CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolMieru)
+	CredentialProtocolHy2   CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolHy2)
+	CredentialProtocolAWG   CredentialProtocol = CredentialProtocol(protocolcatalog.ProtocolAwg)
 )
 
 func (p CredentialProtocol) Valid() bool {
-	return p == CredentialProtocolMieru || p == CredentialProtocolHy2 || p == CredentialProtocolAWG
+	return protocolcatalog.IsCredentialProtocol(string(p))
 }
 
 type CredentialRoute string
 
 const (
-	CredentialRouteDirect  CredentialRoute = "direct"
-	CredentialRouteCascade CredentialRoute = "cascade"
+	CredentialRouteDirect  CredentialRoute = CredentialRoute(protocolcatalog.RouteDirect)
+	CredentialRouteCascade CredentialRoute = CredentialRoute(protocolcatalog.RouteCascade)
 )
 
 func (r CredentialRoute) Valid() bool {
-	return r == CredentialRouteDirect || r == CredentialRouteCascade
+	return protocolcatalog.IsRoute(string(r))
 }
 
 type CredentialKind string
@@ -146,19 +148,14 @@ func (s CredentialOperationState) Valid() bool {
 type ProfileFormat string
 
 const (
-	ProfileFormatMieruJSON     ProfileFormat = "mieru_json"
-	ProfileFormatHysteria2URI  ProfileFormat = "hysteria2_uri"
-	ProfileFormatHysteria2YAML ProfileFormat = "hysteria2_yaml"
-	ProfileFormatAWGConf       ProfileFormat = "awg_conf"
+	ProfileFormatMieruJSON     ProfileFormat = ProfileFormat(protocolcatalog.FormatMieruJson)
+	ProfileFormatHysteria2URI  ProfileFormat = ProfileFormat(protocolcatalog.FormatHysteria2Uri)
+	ProfileFormatHysteria2YAML ProfileFormat = ProfileFormat(protocolcatalog.FormatHysteria2Yaml)
+	ProfileFormatAWGConf       ProfileFormat = ProfileFormat(protocolcatalog.FormatAwgConf)
 )
 
 func (f ProfileFormat) Valid() bool {
-	switch f {
-	case ProfileFormatMieruJSON, ProfileFormatHysteria2URI, ProfileFormatHysteria2YAML, ProfileFormatAWGConf:
-		return true
-	default:
-		return false
-	}
+	return protocolcatalog.IsCredentialFormat(string(f))
 }
 
 // Credential is the secret-free metadata view returned by the public Gate API.

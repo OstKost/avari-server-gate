@@ -11,6 +11,7 @@ import (
 	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/fakegate"
 	"avari-control-plane/internal/gate"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 	"avari-control-plane/internal/testutil/domaintest"
 )
@@ -475,5 +476,88 @@ func TestMCPActionProfileStatesExportAndRotate(t *testing.T) {
 	rec = domaintest.Request(e.http, "POST", "/v1/me/mcp/actions/"+newActionID+"/reject", nil, nil)
 	if rec.Code != 200 {
 		t.Fatalf("reject again failed: %d", rec.Code)
+	}
+}
+
+func TestAgentCreateRejectsDirectOnlyProtocolCascadeRoute(t *testing.T) {
+	e := newMCPTestEnv(t)
+	const synthetic = "test-direct-only"
+	shared.ValidProtocols[synthetic] = true
+	shared.DefaultMaxCredentials[synthetic] = 25
+	t.Cleanup(func() {
+		delete(shared.ValidProtocols, synthetic)
+		delete(shared.DefaultMaxCredentials, synthetic)
+	})
+	e.asUser()
+	_, raw := e.createToken("agent-direct-only")
+	headers := map[string]string{"Authorization": "Bearer " + raw}
+	rec := domaintest.Request(e.http, "POST", "/agent/v1/actions/create-profile", map[string]any{
+		"protocol": synthetic, "route": "cascade", "label": "Synthetic", "request_id": "req-direct-only",
+	}, headers)
+	if rec.Code != 400 {
+		t.Fatalf("unsupported protocol/route action status = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAgentAvailabilityIncludesEveryCredentialProtocol(t *testing.T) {
+	e := newMCPTestEnv(t)
+	e.asUser()
+	_, raw := e.createToken("agent-availability")
+	headers := map[string]string{"Authorization": "Bearer " + raw}
+	rec := domaintest.Request(e.http, "GET", "/agent/v1/availability", nil, headers)
+	if rec.Code != 200 {
+		t.Fatalf("agent availability failed: %d %s", rec.Code, rec.Body.String())
+	}
+	items, ok := domaintest.Decode(t, rec)["protocols"].([]any)
+	if !ok {
+		t.Fatal("agent availability protocols missing")
+	}
+	byProtocol := map[string]map[string]any{}
+	for _, item := range items {
+		entry := item.(map[string]any)
+		byProtocol[entry["protocol"].(string)] = entry
+	}
+	for _, protocol := range protocolcatalog.CredentialProtocolIDs() {
+		entry, ok := byProtocol[protocol]
+		if !ok {
+			t.Fatalf("agent availability missing credential protocol %q: %v", protocol, byProtocol)
+		}
+		direct, ok := entry["direct"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s direct availability missing: %#v", protocol, entry["direct"])
+		}
+		if _, ok := direct["available"].(bool); !ok {
+			t.Fatalf("%s direct availability malformed: %#v", protocol, direct)
+		}
+		cascade, hasCascade := entry["cascade"]
+		if protocolcatalog.IsCascadeProtocol(protocol) {
+			if !hasCascade || cascade == nil {
+				t.Fatalf("%s cascade availability missing", protocol)
+			}
+		} else if hasCascade {
+			t.Fatalf("%s direct-only unexpectedly exposes cascade: %#v", protocol, cascade)
+		}
+	}
+}
+
+func TestExportExtensionUsesGeneratedCatalog(t *testing.T) {
+	for _, format := range protocolcatalog.CredentialFormats() {
+		if got, want := exportExtension(format), protocolcatalog.FormatExtension(format); got != want || got == "" {
+			t.Fatalf("exportExtension(%q) = %q, want %q", format, got, want)
+		}
+	}
+	if got := exportExtension("unknown_format"); got != "txt" {
+		t.Fatalf("unknown exportExtension = %q, want txt", got)
+	}
+}
+
+func TestAgentAvailabilityEntryOmitsUnsupportedCascade(t *testing.T) {
+	e := newMCPTestEnv(t)
+	entry := e.svc.agentAvailabilityEntry(context.Background(), "vless", nil, false, e.env.Clock.Now())
+	if entry["protocol"] != "vless" || entry["direct"] == nil {
+		t.Fatalf("direct-only agent availability entry = %#v", entry)
+	}
+	if _, ok := entry["cascade"]; ok {
+		t.Fatalf("direct-only agent availability unexpectedly has cascade: %#v", entry)
 	}
 }

@@ -1,0 +1,18 @@
+package: generated
+generate:
+  models: true
+  client: true
+output-options:
+  include-operation-ids:
+    - getCapabilities
+    - getUsage
+    - getStatus
+    - listCascades
+    - switchCascade
+    - listCredentials
+    - createCredential
+    - getCredential
+    - rotateCredential
+    - revokeCredential
+    - getCredentialSecret
+    - getGateOperation

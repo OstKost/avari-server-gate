@@ -2,7 +2,7 @@
 
 Дата снимка: **2026-12-26**.
 
-Этот документ — единая документационная матрица поддержки протоколов. Точные поля и ошибки HTTP-контрактов находятся в OpenAPI; реализация — в коде и тестах. При добавлении или изменении протокола обнови эту матрицу по [`templates/protocol-checklist.md`](templates/protocol-checklist.md).
+Канонический машинный каталог — [`api/protocols.yaml`](../api/protocols.yaml): ID протоколов, маршруты, capabilities, форматы, квоты по умолчанию и probe-порты. Из него генерируются константы Gate, CP, MCP (immutable getter'ы/копии), `web/src/generated/protocols.ts` (включая метки/расширения/content-type форматов и `CASCADE_ROUTE` из routes каталога), все enum'ы OpenAPI (включая inline `Cascade.protocol`/`SecretResponse.format`; cascade-enum'ы используют только cascade-маршруты) и protocol/route-части MCP-манифестов v1/v2 без добавления новых публичных tools; `make check-generated` падает при дрейфе, а тест согласованности сверяет слои. CP/MCP проверяют допустимость пары protocol+route, cascade API/представления и `ListCascadeStates` используют cascade-подмножество, а Web-метки/форматы/подписи/расширения и справка TMA берутся из сгенерированных метаданных. `/v1/availability` и `/v1/public/topology` включают direct-доступность для каждого credential-протокола и не содержат cascade-блок для direct-only; agent availability CP делает то же, а Web не предлагает cascade для direct-only протоколов. Локально перед генерацией нужен `cd web && npm ci`. Этот документ — единая документационная матрица поддержки протоколов. Точные поля и ошибки HTTP-контрактов находятся в OpenAPI; реализация — в коде и тестах. При добавлении или изменении протокола обнови каталог и эту матрицу по [`templates/protocol-checklist.md`](templates/protocol-checklist.md).
 
 ## Текущая поддержка
 
@@ -83,8 +83,10 @@ Qeli и TrustTunnel **не реализованы** в Gate и Control Plane. Д
 
 ## Если меняешь протокол
 
-1. Определи протокол, маршруты, capability-флаги, credential-модель и форматы.
-2. Обнови Gate и/или Control Plane, затем OpenAPI и сгенерированных клиентов.
-3. Обнови эту матрицу, [`APP_MAP_SERVER.md`](APP_MAP_SERVER.md), [`OPERATIONS.md`](OPERATIONS.md) и при необходимости [`README.md`](../README.md).
-4. Для плановой возможности добавь план/ADR; для реализованной — датированное доказательство проверки.
-5. Пройди [`templates/protocol-checklist.md`](templates/protocol-checklist.md).
+1. Определи протокол, маршруты, capability-флаги, credential-модель, форматы и квоту по умолчанию в `api/protocols.yaml`.
+2. Реализуй адаптер и маршрутизацию в Gate/Control Plane; не дублируй наборы протоколов вручную — слои используют сгенерированные getter'ы/копии. VLESS остаётся вне `credential_api` и профильного контура CP; Qeli/TrustTunnel не добавляй, пока нет реализации и плана.
+3. Выполни `make generate-contracts` и обнови только тесты/адаптеры, которых требует новый протокол; OpenAPI enum'ы (включая inline), MCP-манифесты v1/v2, клиенты и web-типы перегенерируются. Direct-only протокол не попадает в cascade-enum'ы, а legacy v1 сохраняет прежний набор tools.
+4. Добавь проверки повторного создания, ротации, отзыва и отказа при неподдерживаемом маршруте; тест согласованности наборов и drift-check должны оставаться зелёными.
+5. Обнови эту матрицу, [`API.md`](API.md), [`APP_MAP_SERVER.md`](APP_MAP_SERVER.md), [`OPERATIONS.md`](OPERATIONS.md) и при необходимости [`README.md`](../README.md).
+6. Для плановой возможности добавь план/ADR; для реализованной — датированное доказательство проверки.
+7. Пройди [`templates/protocol-checklist.md`](templates/protocol-checklist.md).

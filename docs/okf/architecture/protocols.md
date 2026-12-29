@@ -2,12 +2,14 @@
 type: "Contract"
 title: "Поддержка маршрутов"
 status: draft
-generated: { by: "process:codex", at: "2026-12-28T20:20:11Z" }
+generated: { by: "process:codex", at: "2026-12-29T13:40:00Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/PROTOCOLS.md"
 ---
 # Поддержка маршрутов
 
-Общий Credential API поддерживает mieru, hy2 и awg для direct и cascade. VLESS с REALITY использует отдельный direct API. При выборе маршрута сверяй capability узла и формат экспорта. Запланированные протоколы нельзя рекламировать как доступные.
+Канонический набор протоколов, маршрутов, capabilities, форматов и квот — `api/protocols.yaml`. Обязательный `credential_api`-протокол объявляет хотя бы один формат; malformed trailing YAML отклоняется. Сгенерированные наборы Gate, CP, MCP, Web, OpenAPI enum'ы (включая inline `Cascade.protocol`/`SecretResponse.format` и cascade-подмножество для direct-only протоколов), MCP-манифесты v1/v2 и метаданные сверяются тестом согласованности и drift-check. Все `probe_ports` протокола рендерятся в каталог, алиасы проверяются на коллизии со всеми ID протоколов (включая объявленные позже). Сгенерированные наборы выдаются копиями/getter'ами, поэтому вызывающий код не может изменить общее состояние каталога. CP/MCP валидируют `protocol` и `route` совместно через `SupportsRoute`, cascade-эндпоинты и представления, `fakegate` и `ListCascadeStates` используют `CascadeProtocolIDs`; `CascadeRouteID`/`CASCADE_ROUTE` разрешаются из списка routes каталога, а не из литерала. `/v1/availability` и `/v1/public/topology` перебирают все credential-протоколы: direct-блок сохраняется всегда, cascade-блок добавляется только для протоколов с маршрутом cascade; agent availability в MCP устроен так же и не содержит неподдерживаемый cascade. Web строит маршруты из `PROTOCOL_ROUTES` (не предлагает cascade для direct-only), а метки/расширения/типы контента/поддержку ссылок форматов и справку TMA берёт из сгенерированных метаданных; filename/extension экспорта CP также использует `FormatExtension`. Добавление реального протокола требует записи в каталог, адаптера и `make generate-contracts`, а не правки ручных списков и манифестов.
+
+Общий Credential API поддерживает mieru, hy2 и awg для direct и cascade с квотами по умолчанию 500/500/100. VLESS с REALITY остаётся в каталоге как отдельный direct API вне `credential_api` и профильного контура CP. Qeli и TrustTunnel не включены в каталог и не рекламируются. При выборе маршрута сверяй capability узла и формат экспорта. Запланированные протоколы нельзя рекламировать как доступные.
 
 См. [Добавление протокола](../playbooks/protocol.md).

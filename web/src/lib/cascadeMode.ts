@@ -25,7 +25,7 @@ export function isAwgCascade(protocol: Protocol, route: Route): boolean {
 export function supportsAwgCascadeModes(availability: AvailabilityResponse | null | undefined, protocol: Protocol = 'awg'): boolean {
   if (protocol !== 'awg' || !availability) return false;
   const pa = availability.protocols.find((p) => p.protocol === 'awg');
-  return pa?.cascade.awg_cascade_modes === true;
+  return pa?.cascade?.awg_cascade_modes === true;
 }
 
 export function canChooseCascadeModeForCreate(

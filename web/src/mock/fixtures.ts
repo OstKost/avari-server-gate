@@ -10,6 +10,7 @@ import type {
   QuotaOverride,
   UserStatus,
 } from '../api/types';
+import { PROTOCOLS } from '../api/types';
 import { guessDevice, nextProfileName } from '../components/portal/names';
 
 /** Внутреннее состояние mock Control Plane. Все значения — фиктивные. */
@@ -726,6 +727,13 @@ export function createInitialState(nowIso: string): MockState {
     },
   ];
 
+  const cascades = Object.fromEntries(
+    PROTOCOLS.map((protocol) => [
+      protocol,
+      { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
+    ]),
+  ) as Record<Protocol, MockCascadeState>;
+
   return {
     users,
     registrations,
@@ -736,11 +744,7 @@ export function createInitialState(nowIso: string): MockState {
     challenges: [],
     codes: [],
     nodes,
-    cascades: {
-      mieru: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
-      hy2: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
-      awg: { active_node_id: IDS.bree, source: 'gate_failover', revision: 1, last_checked: nowIso },
-    },
+    cascades,
     audit,
     usage: {
       [IDS.profileLaptop]: 268435456, // 256 МиБ

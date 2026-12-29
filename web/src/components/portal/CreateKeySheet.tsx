@@ -12,6 +12,7 @@ import type {
 } from '../../api/types';
 import { Badge, Btn, Chip, CountryFlag, ErrorBanner, Icon, NoticeBox, Sheet } from '../../ds/ui';
 import { serverArtSlug, serverArtStyle } from '../../lib/serverArt';
+import { CASCADE_ROUTE, PROTOCOLS, PROTOCOL_ROUTES, ROUTES } from '../../generated/protocols';
 import {
   DEVICES,
   PROTO_LABEL,
@@ -27,11 +28,21 @@ import { countryName, nodeCountryCode } from '../../ds/flags';
 import { canChooseCascadeModeForCreate, cascadeModeForCreate } from '../../lib/cascadeMode';
 import { CascadeModePicker } from './CascadeModePicker';
 
-const PROTO_LIST: Protocol[] = ['awg', 'hy2', 'mieru'];
+const PROTO_LIST: Protocol[] = [...PROTOCOLS].reverse();
+const DEFAULT_ROUTE: Route = ROUTES[0] ?? 'direct';
+
+function routesForProtocol(protocol: Protocol): Route[] {
+  return PROTOCOL_ROUTES[protocol] ?? [];
+}
+
+function routeTitle(route: Route): string {
+  return route === CASCADE_ROUTE ? 'Каскад' : 'Прямой';
+}
 
 function protocolAvailable(availability: AvailabilityResponse | null, protocol: Protocol): boolean {
   const pa = protocolAvailability(availability, protocol);
-  return !!pa && (pa.direct.available || (pa.cascade.available && pa.cascade.gate_state === 'known'));
+  if (!pa) return false;
+  return pa.direct.available || (!!pa.cascade && pa.cascade.available && pa.cascade.gate_state === 'known');
 }
 
 export function CreateKeySheet({
@@ -57,7 +68,7 @@ export function CreateKeySheet({
 }) {
   const [title, setTitle] = useState(initialTitle);
   const [protocol, setProtocol] = useState<Protocol>('awg');
-  const [route, setRoute] = useState<Route>('direct');
+  const [route, setRoute] = useState<Route>(DEFAULT_ROUTE);
   const [cascadeMode, setCascadeMode] = useState<CascadeMode>('split');
   const [nodeId, setNodeId] = useState('');
   const [titleError, setTitleError] = useState<string | null>(null);
@@ -80,7 +91,7 @@ export function CreateKeySheet({
     const fallback = PROTO_LIST.filter((p) => !protoFull(p));
     const initialProtocol: Protocol = usable[0] ?? fallback[0] ?? 'awg';
     setProtocol(initialProtocol);
-    setRoute('direct');
+    setRoute(routesForProtocol(initialProtocol)[0] ?? DEFAULT_ROUTE);
     setCascadeMode('split');
     setNodeId('');
     const example = randomKeyTitleExample();
@@ -93,10 +104,12 @@ export function CreateKeySheet({
   const selectedNode = choices.find((n) => n.node_id === nodeId) ?? choices[0] ?? null;
   const countryOf = (n: { display_name: string; country: string }) => nodeCountryCode(n.country, n.display_name);
   const pa = protocolAvailability(availability, protocol);
+  const routeOptions = routesForProtocol(protocol);
+  const supportsCascade = routeOptions.includes(CASCADE_ROUTE);
   const directAvailable = !!pa?.direct.available;
-  const cascadeAvailable = !!pa?.cascade.available && pa.cascade.gate_state === 'known';
-  const cascadeModeAvailable = canChooseCascadeModeForCreate(availability, protocol, route);
-  const gateUnknown = route === 'cascade' && pa?.cascade.gate_state === 'unknown';
+  const cascadeAvailable = supportsCascade && !!pa?.cascade?.available && pa.cascade.gate_state === 'known';
+  const cascadeModeAvailable = supportsCascade && canChooseCascadeModeForCreate(availability, protocol, route);
+  const gateUnknown = supportsCascade && route === CASCADE_ROUTE && pa?.cascade?.gate_state === 'unknown';
 
   useEffect(() => {
     if (!choices.some((n) => n.node_id === nodeId)) setNodeId('');
@@ -124,6 +137,10 @@ export function CreateKeySheet({
   const duplicate = title.trim() !== '' && existingLabels.has(title.trim().toLowerCase());
 
   const handleProtocolChange = (next: Protocol) => {
+    const nextRoutes = routesForProtocol(next);
+    if (!nextRoutes.includes(route)) {
+      setRoute(nextRoutes[0] ?? DEFAULT_ROUTE);
+    }
     setProtocol(next);
     setCascadeMode('split');
     setNodeId('');
@@ -291,34 +308,28 @@ export function CreateKeySheet({
               aria-labelledby="create-key-route-label"
             >
               <span ref={routeIndicator.indicatorRef} className="ui-indicator" aria-hidden="true" />
-              <button
-                className={`segmented__item${route === 'direct' ? ' is-active' : ''}`}
-                type="button"
-                aria-pressed={route === 'direct'}
-                onClick={() => handleRouteChange('direct')}
-              >
-                <Icon name="arrow-right" className="icon--sm" />
-                Прямой
-              </button>
-              <button
-                className={`segmented__item${route === 'cascade' ? ' is-active' : ''}`}
-                type="button"
-                aria-pressed={route === 'cascade'}
-                onClick={() => handleRouteChange('cascade')}
-              >
-                <Icon name="route" className="icon--sm" />
-                Каскад
-              </button>
+              {routeOptions.map((option) => (
+                <button
+                  key={option}
+                  className={`segmented__item${route === option ? ' is-active' : ''}`}
+                  type="button"
+                  aria-pressed={route === option}
+                  onClick={() => handleRouteChange(option)}
+                >
+                  <Icon name={option === CASCADE_ROUTE ? 'route' : 'arrow-right'} className="icon--sm" />
+                  {routeTitle(option)}
+                </button>
+              ))}
             </div>
             <p className="field__hint">
-              {route === 'direct'
+              {route !== CASCADE_ROUTE
                 ? directAvailable
                   ? 'Прямой доступен'
                   : 'Прямой сейчас недоступен'
                 : gateUnknown
                   ? 'Каскад: состояние Gate неизвестно'
                   : cascadeAvailable
-                    ? pa?.cascade.degraded
+                    ? pa?.cascade?.degraded
                       ? 'Каскад доступен в degraded-режиме (1 Exit)'
                       : 'Каскад доступен'
                     : 'Каскад недоступен'}
@@ -334,31 +345,31 @@ export function CreateKeySheet({
           <NoticeBox tone="warning" title="Каскад: состояние неизвестно" icon="shield-alert">
             Gate недоступен — каскадный профиль сейчас создать нельзя. Прямой (Direct) профиль доступен.
             <div className="notice__actions">
-              <Btn variant="secondary" size="sm" onClick={() => handleRouteChange('direct')}>
+              <Btn variant="secondary" size="sm" onClick={() => handleRouteChange(DEFAULT_ROUTE)}>
                 Создать Direct
               </Btn>
             </div>
           </NoticeBox>
         )}
-        {!gateUnknown && route === 'cascade' && !cascadeAvailable && pa && (
+        {!gateUnknown && supportsCascade && route === CASCADE_ROUTE && !cascadeAvailable && pa && (
           <NoticeBox tone="warning" title="Каскад недоступен" icon="alert">
-            {pa.cascade.reason?.message ?? 'Нет здорового Entry или Exit.'}{' '}
-            <span className="muted">Код: {pa.cascade.reason?.code ?? 'CASCADE_UNAVAILABLE'}.</span> Можно создать прямой
+            {pa.cascade?.reason?.message ?? 'Нет здорового Entry или Exit.'}{' '}
+            <span className="muted">Код: {pa.cascade?.reason?.code ?? 'CASCADE_UNAVAILABLE'}.</span> Можно создать прямой
             (Direct) профиль.
             <div className="notice__actions">
-              <Btn variant="secondary" size="sm" onClick={() => handleRouteChange('direct')}>
+              <Btn variant="secondary" size="sm" onClick={() => handleRouteChange(DEFAULT_ROUTE)}>
                 Создать Direct
               </Btn>
             </div>
           </NoticeBox>
         )}
-        {!directAvailable && route === 'direct' && pa && (
+        {!directAvailable && route !== CASCADE_ROUTE && pa && (
           <NoticeBox tone="warning" title="Direct недоступен" icon="alert">
             {pa.direct.reason?.message ?? 'Нет доступных узлов для выбранного протокола.'}
             {pa.direct.reason?.code ? <span className="muted"> Код: {pa.direct.reason.code}</span> : null}
           </NoticeBox>
         )}
-        {route === 'cascade' && cascadeAvailable && pa && (
+        {route === CASCADE_ROUTE && cascadeAvailable && pa?.cascade && (
           <NoticeBox tone={pa.cascade.degraded ? 'warning' : 'gold'} title="Общий каскад" icon="route">
             {pa.cascade.degraded ? '1 Exit — резервный Exit недоступен. ' : ''}
             Entry: {pa.cascade.entry_nodes.map((n) => `${n.display_name} (${countryOf(n)})`).join(', ') || '—'}
@@ -477,7 +488,7 @@ export function CreateKeySheet({
         )}
         <div className="row row--wrap">
           <Badge tone="info">{PROTO_LABEL[protocol]}</Badge>
-          <Chip>{route === 'cascade' ? 'Каскад' : 'Прямой'}</Chip>
+          <Chip>{routeTitle(route)}</Chip>
           <Chip>{selectedNode ? `${selectedNode.display_name} · ${countryName(countryOf(selectedNode))}` : 'Автовыбор узла'}</Chip>
           <Chip>{DEVICES.find((d) => d.id === guessDevice(title))?.label.split(' — ')[0] ?? 'PC'}</Chip>
         </div>

@@ -4,18 +4,19 @@ import (
 	"strconv"
 	"strings"
 
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
 var (
-	ValidProtocols       = map[string]bool{"mieru": true, "hy2": true, "awg": true}
-	ValidRoutes          = map[string]bool{"direct": true, "cascade": true}
+	ValidProtocols       = protocolcatalog.CredentialProtocolSet()
+	ValidRoutes          = protocolcatalog.RouteSet()
 	ValidProfileStatuses = map[string]bool{
 		"provisioning": true, "active": true, "unavailable": true,
 		"rotation_pending": true, "revocation_pending": true,
 		"revoked": true, "failed": true,
 	}
-	DefaultMaxCredentials = map[string]int{"awg": 100, "mieru": 500, "hy2": 500}
+	DefaultMaxCredentials = protocolcatalog.DefaultMaxCredentials()
 )
 
 func MaxCredentialsFor(protocol string, cap store.NodeCapability) int {

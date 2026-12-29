@@ -19,6 +19,7 @@ import { useOperationPolling } from '../../hooks/useOperation';
 import type { Tone } from '../../ds/ui';
 import { isUsableHealth } from '../../lib/diagnostics';
 import { cascadeModeForRotate } from '../../lib/cascadeMode';
+import { CASCADE_ROUTE } from '../../generated/protocols';
 
 export type KeyTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral';
 
@@ -100,8 +101,11 @@ export function keyServerIssue(
   const pa = availability.protocols.find((p) => p.protocol === profile.protocol);
   if (!pa) return null;
 
-  if (profile.route === 'cascade') {
+  if (profile.route === CASCADE_ROUTE) {
     const cascade = pa.cascade;
+    if (!cascade) {
+      return { code: 'CASCADE_UNAVAILABLE', message: 'каскад недоступен.' };
+    }
     if (cascade.gate_state !== 'known') {
       return { code: 'GATE_UNKNOWN', message: 'Gate недоступен — состояние сервера неизвестно.' };
     }
@@ -172,13 +176,13 @@ export function keyServerIssueNote(
 export function activeExitFor(
   availability: AvailabilityResponse | null,
   profile: Pick<Profile, 'route' | 'protocol'>,
-): AvailabilityResponse['protocols'][number]['cascade']['active_exit'] | null {
-  if (!availability || profile.route !== 'cascade') return null;
-  return availability.protocols.find((p) => p.protocol === profile.protocol)?.cascade.active_exit ?? null;
+): NonNullable<AvailabilityResponse['protocols'][number]['cascade']>['active_exit'] | null {
+  if (!availability || profile.route !== CASCADE_ROUTE) return null;
+  return availability.protocols.find((p) => p.protocol === profile.protocol)?.cascade?.active_exit ?? null;
 }
 
 export function cascadeEntryFor(availability: AvailabilityResponse | null, protocol: Protocol): string | null {
-  return availability?.protocols.find((p) => p.protocol === protocol)?.cascade.entry_nodes[0]?.display_name ?? null;
+  return availability?.protocols.find((p) => p.protocol === protocol)?.cascade?.entry_nodes[0]?.display_name ?? null;
 }
 
 export function protocolAvailability(availability: AvailabilityResponse | null, protocol: Protocol) {
@@ -235,12 +239,12 @@ export function collectAvailabilityNodes(availability: AvailabilityResponse | nu
       if (!entry.roles.includes('Direct')) entry.roles.push('Direct');
       if (!entry.protocols.includes(pa.protocol)) entry.protocols.push(pa.protocol);
     }
-    for (const n of pa.cascade.entry_nodes ?? []) {
+    for (const n of pa.cascade?.entry_nodes ?? []) {
       const entry = touch(n.node_id, n.display_name, n.country, n.health, n.last_checked);
       if (!entry.roles.includes('Entry')) entry.roles.push('Entry');
       if (!entry.protocols.includes(pa.protocol)) entry.protocols.push(pa.protocol);
     }
-    for (const ex of pa.cascade.exit_pool?.exits ?? []) {
+    for (const ex of pa.cascade?.exit_pool?.exits ?? []) {
       const entry = touch(ex.node_id, ex.display_name, ex.country, ex.node_health, ex.last_checked);
       if (!entry.roles.includes('Exit')) entry.roles.push('Exit');
       if (!entry.protocols.includes(pa.protocol)) entry.protocols.push(pa.protocol);
@@ -262,7 +266,7 @@ export function nodeChoicesFor(
 ): AvailabilityResponse['protocols'][number]['direct']['nodes'] {
   const pa = protocolAvailability(availability, protocol);
   if (!pa) return [];
-  return route === 'direct' ? pa.direct.nodes : pa.cascade.entry_nodes;
+  return route === 'direct' ? pa.direct.nodes : (pa.cascade?.entry_nodes ?? []);
 }
 
 export interface PortalController {

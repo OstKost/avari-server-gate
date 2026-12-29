@@ -9,7 +9,11 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"avari-mcp/internal/protocolcatalog"
 )
+
+var routeSupported = protocolcatalog.SupportsRoute
 
 const (
 	NameGetMe           = "get_me"
@@ -88,11 +92,11 @@ func Definitions() []Tool {
 			Description: "Prepare creation of a VPN profile. Creates a pending action that the user must approve in the Avari web cabinet; no profile is created until approval. Use get_action to check the result.",
 			InputSchema: objectSchema(map[string]any{
 				"protocol": map[string]any{
-					"type": "string", "enum": []string{"mieru", "hy2", "awg"},
-					"description": "VPN protocol: mieru, hy2 (Hysteria 2) or awg (AmneziaWG).",
+					"type": "string", "enum": protocolcatalog.CredentialProtocolIDs(),
+					"description": "VPN protocol: " + protocolcatalog.CredentialProtocolDescription() + ".",
 				},
 				"route": map[string]any{
-					"type": "string", "enum": []string{"direct", "cascade"},
+					"type": "string", "enum": protocolcatalog.RouteIDs(),
 					"description": "direct — connect to one node; cascade — common cascade route.",
 				},
 				"label": map[string]any{
@@ -315,11 +319,14 @@ func Parse(name string, raw json.RawMessage) (Args, *CallError) {
 			return Args{}, bad("invalid_request", "invalid arguments")
 		}
 		in.Label = strings.TrimSpace(in.Label)
-		if in.Protocol != "mieru" && in.Protocol != "hy2" && in.Protocol != "awg" {
-			return Args{}, bad("invalid_request", "protocol must be mieru, hy2 or awg")
+		if !protocolcatalog.IsCredentialProtocol(in.Protocol) {
+			return Args{}, bad("invalid_request", "protocol must be "+protocolcatalog.CredentialProtocolSentence())
 		}
-		if in.Route != "direct" && in.Route != "cascade" {
-			return Args{}, bad("invalid_request", "route must be direct or cascade")
+		if !protocolcatalog.IsRoute(in.Route) {
+			return Args{}, bad("invalid_request", "route must be "+protocolcatalog.RouteSentence())
+		}
+		if !routeSupported(in.Protocol, in.Route) {
+			return Args{}, bad("invalid_request", "route is not supported for protocol")
 		}
 		if in.Label == "" || len([]rune(in.Label)) > 64 {
 			return Args{}, bad("invalid_request", "label must be 1..64 characters")

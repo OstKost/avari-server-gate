@@ -11,7 +11,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            control-plane/go.sum
       - name: Check Go formatting
         run: |
           set -eu
@@ -22,6 +24,8 @@ jobs:
           fi
       - name: Vet Gate
         run: go vet ./...
+      - name: Warm Control Plane module cache for cross-module contract test
+        run: cd control-plane && go mod download
       - name: Test Gate with race detector
         run: go test -race -count=1 ./...
       - name: Dependency vulnerability scan
@@ -107,10 +111,23 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            control-plane/go.sum
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies for generation checks
+        run: cd web && npm ci
+      - name: Warm Control Plane module cache for synthetic contract integration test
+        run: cd control-plane && go mod download
+      - name: Check generated contracts drift and run synthetic integration test
+        run: make check-generated
       - name: Verify packaged and embedded AmneziaWG installer
         run: |
           bash -n packaging/scripts/install_amneziawg.sh

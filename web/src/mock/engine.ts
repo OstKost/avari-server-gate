@@ -30,7 +30,8 @@ import type {
   SessionResponse,
   User,
 } from '../api/types';
-import { PROTOCOLS } from '../api/types';
+import { PROTOCOLS, ROUTES } from '../api/types';
+import { CASCADE_ROUTE, PROTOCOL_ROUTES, isProtocol, isRoute } from '../generated/protocols';
 import { validatePassword } from '../lib/passwordPolicy';
 import { guessDevice, nextProfileName } from '../components/portal/names';
 import {
@@ -1175,7 +1176,7 @@ export class MockControlPlane {
     const owned = this.state.profiles.filter(
       (p) => p.user_id === user.user_id && p.base_status !== 'revoked' && p.base_status !== 'failed',
     );
-    const byProtocol = { mieru: 0, hy2: 0, awg: 0 } as Record<Protocol, number>;
+    const byProtocol = Object.fromEntries(PROTOCOLS.map((p) => [p, 0])) as Record<Protocol, number>;
     for (const p of owned) byProtocol[p.protocol] += 1;
     const source: QuotaSummary['source'] =
       override?.max_active_profiles != null || override?.max_per_protocol != null
@@ -1622,11 +1623,16 @@ export class MockControlPlane {
     return {
       generated_at: this.iso(),
       role,
-      protocols: PROTOCOLS.map((protocol) => ({
-        protocol,
-        direct: this.directAvailability(protocol, role),
-        cascade: this.cascadeAvailability(protocol, role),
-      })),
+      protocols: PROTOCOLS.map((protocol) => {
+        const entry: AvailabilityResponse['protocols'][number] = {
+          protocol,
+          direct: this.directAvailability(protocol, role),
+        };
+        if (PROTOCOL_ROUTES[protocol]?.includes(CASCADE_ROUTE)) {
+          entry.cascade = this.cascadeAvailability(protocol, role);
+        }
+        return entry;
+      }),
     };
   }
 
@@ -2933,11 +2939,11 @@ export class MockControlPlane {
       if (!isRecord(body)) return this.error(400, 'VALIDATION_ERROR', 'Body must be an object', { requestId: ctx.requestId });
       const protocol = body.protocol;
       const route = body.route;
-      if (protocol !== 'mieru' && protocol !== 'hy2' && protocol !== 'awg') {
-        return this.error(400, 'VALIDATION_ERROR', 'protocol must be mieru|hy2|awg', { requestId: ctx.requestId });
+      if (typeof protocol !== 'string' || !isProtocol(protocol)) {
+        return this.error(400, 'VALIDATION_ERROR', `protocol must be ${PROTOCOLS.join('|')}`, { requestId: ctx.requestId });
       }
-      if (route !== 'direct' && route !== 'cascade') {
-        return this.error(400, 'VALIDATION_ERROR', 'route must be direct|cascade', { requestId: ctx.requestId });
+      if (typeof route !== 'string' || !isRoute(route)) {
+        return this.error(400, 'VALIDATION_ERROR', `route must be ${ROUTES.join('|')}`, { requestId: ctx.requestId });
       }
       if (body.label !== undefined && (typeof body.label !== 'string' || body.label.length > 64)) {
         return this.error(400, 'VALIDATION_ERROR', 'label must be <= 64 chars', { requestId: ctx.requestId });
@@ -3859,7 +3865,7 @@ export class MockControlPlane {
       for (const raw of body.capabilities) {
         if (!isRecord(raw)) return this.error(400, 'VALIDATION_ERROR', 'Invalid capability item', { requestId: ctx.requestId });
         const protocol = raw.protocol;
-        if (protocol !== 'mieru' && protocol !== 'hy2' && protocol !== 'awg') {
+        if (typeof protocol !== 'string' || !isProtocol(protocol)) {
           return this.error(400, 'VALIDATION_ERROR', 'Invalid protocol in capabilities', { requestId: ctx.requestId });
         }
         if (nextCaps.some((c) => c.protocol === protocol)) {
@@ -3941,30 +3947,33 @@ export class MockControlPlane {
     const guard = this.adminGuard(req);
     if (!guard.ok) return guard.response;
     const availability = this.availabilityFor('admin');
-    const protocols: CascadeProtocolView[] = availability.protocols.map((pa) => {
+    const protocols: CascadeProtocolView[] = availability.protocols.flatMap((pa) => {
+      if (!pa.cascade) return [];
       const cascade = this.state.cascades[pa.protocol];
-      return {
-        protocol: pa.protocol,
-        gate_state: pa.cascade.gate_state,
-        revision: cascade.revision,
-        available: pa.cascade.available,
-        degraded: pa.cascade.degraded,
-        reason: pa.cascade.reason ?? null,
-        entry_nodes: pa.cascade.entry_nodes,
-        exit_pool: pa.cascade.exit_pool,
-        active_exit: pa.cascade.active_exit ?? null,
-        failover_policy: {
-          owner: 'gate',
-          probe_interval_seconds: 10,
-          timeout_seconds: 3,
-          failure_threshold: 3,
-          success_threshold: 3,
-          cooldown_seconds: 60,
-          auto_failback: false,
+      return [
+        {
+          protocol: pa.protocol,
+          gate_state: pa.cascade.gate_state,
+          revision: cascade.revision,
+          available: pa.cascade.available,
+          degraded: pa.cascade.degraded,
+          reason: pa.cascade.reason ?? null,
+          entry_nodes: pa.cascade.entry_nodes,
+          exit_pool: pa.cascade.exit_pool,
+          active_exit: pa.cascade.active_exit ?? null,
+          failover_policy: {
+            owner: 'gate',
+            probe_interval_seconds: 10,
+            timeout_seconds: 3,
+            failure_threshold: 3,
+            success_threshold: 3,
+            cooldown_seconds: 60,
+            auto_failback: false,
+          },
+          ...(pa.protocol === 'awg' ? { split_entries: this.splitEntriesForAdmin() } : {}),
+          last_checked: this.state.gate_reachable ? cascade.last_checked : null,
         },
-        ...(pa.protocol === 'awg' ? { split_entries: this.splitEntriesForAdmin() } : {}),
-        last_checked: this.state.gate_reachable ? cascade.last_checked : null,
-      };
+      ];
     });
     return this.json(200, { observed_at: this.iso(), protocols });
   }
@@ -3978,7 +3987,7 @@ export class MockControlPlane {
     if (confirm) return confirm;
     return this.withIdempotency(guard.auth, ctx, req, () => {
       const body = ctx.body;
-      if (protocolRaw !== 'mieru' && protocolRaw !== 'hy2' && protocolRaw !== 'awg') {
+      if (typeof protocolRaw !== 'string' || !isProtocol(protocolRaw)) {
         return this.error(400, 'VALIDATION_ERROR', 'Unknown protocol', { requestId: ctx.requestId });
       }
       const protocol: Protocol = protocolRaw;

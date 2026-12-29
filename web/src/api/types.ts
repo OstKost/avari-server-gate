@@ -156,19 +156,7 @@ export interface AdminBillingOverview {
   preview: { total_lmt: number; charges: { user_id: string; monthly_amount_lmt: number; profiles_with_traffic: number; traffic_bytes: number }[] };
 }
 
-export const PROTOCOLS: Protocol[] = ['mieru', 'hy2', 'awg'];
-export const ROUTES: Route[] = ['direct', 'cascade'];
-
-export const PROTOCOL_LABELS: Record<Protocol, string> = {
-  mieru: 'Mieru',
-  hy2: 'Hysteria 2',
-  awg: 'AmneziaWG',
-};
-
-export const ROUTE_LABELS: Record<Route, string> = {
-  direct: 'Direct',
-  cascade: 'Cascade',
-};
+export { PROTOCOLS, ROUTES, PROTOCOL_LABELS, ROUTE_LABELS } from '../generated/protocols';
 
 export const STATUS_LABELS: Record<ProfileStatus, string> = {
   provisioning: 'создаётся',

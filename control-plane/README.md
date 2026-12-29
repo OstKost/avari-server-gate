@@ -20,9 +20,13 @@ control-plane/
   internal/config/           YAML-конфиг + env overlays (без секретов в конфиге)
   internal/cpsec/            AES-256-GCM токенов Gate (key_id, AAD node_id+token_version), Argon2id, коды/хэши
   internal/auth/             JWT HS256, проверка Telegram initData HMAC-SHA256, WebAuthn verify (ES256/EdDSA)
-  internal/gate/             Gate-клиент: интерфейс Transport, SSHTransport, HTTPTransport (fake/dev),
-                             circuit breaker, таймауты, лимит конкурентности/ответа, идемпотентные операции
-  internal/fakegate/         in-process fake Gate для тестов (httptest/fake SSH)
+  internal/gate/             Gate-клиент: обёртка с интерфейсом Transport, SSHTransport, HTTPTransport
+                             (fake/dev), circuit breaker, таймаутами и лимитом конкурентности/ответа
+  internal/gate/generated/   Сгенерированный из api/openapi.yaml CP→Gate клиент (oapi-codegen v2.5.1);
+                             вручную не редактируется, проверяется make check-generated
+  internal/protocolcatalog/  Сгенерированные константы протоколов/маршрутов из api/protocols.yaml
+  internal/fakegate/         in-process fake Gate для тестов (httptest/fake SSH);
+                             supported_formats/content-type берутся из protocolcatalog
   internal/store/            доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/
                              Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.);
                              композитный Store и WithTx сохранены для совместимости
@@ -120,6 +124,8 @@ go build ./cmd/avari-control-plane
 go test ./...
 go vet ./...
 ```
+
+Из корня: `make generate-contracts` перегенерирует протокольные константы, CP→Gate клиент, Gate-клиент и web-типы; `make check-generated` (входит в `make check` и CI) падает при любом дрейфе. На свежем checkout сначала выполни `cd web && npm ci` — генератору нужен `web/node_modules/.bin/openapi-typescript`; `oapi-codegen v2.5.1` берётся через `go run` из Go module cache/прокси, а `make check` сам ставит web-зависимости до drift-check. Локальный helper-тест `internal/gate/generated` проверяет сгенерированный клиент против strict HTTP double без skip; сквозной контракт запускается из root `internal/transport/http`: реальный Gate HTTP handler в `httptest` loopback с временными файлами и fake-зависимостями и scoped `go test` CP-клиента в подпроцессе (`-tags gate_contract_integration`), URL и синтетический bearer передаются только через env. Обёртка `internal/gate` сохраняет SSH/HTTP-транспорт, breaker и таймауты.
 
 Тесты (unit + httptest с fake Gate и fake SSH) покрывают матрицу roadmap: initData
 (валидный/невалидный/просроченный/повтор/чужой user/подмена), JWT (expiry, ротация refresh,

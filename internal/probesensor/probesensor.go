@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"avari-server-gate/internal/protocolcatalog"
 )
 
 const (
@@ -287,20 +289,13 @@ func classifyDialError(err error) string {
 // request provides matching protocols. Returns "" when the mapping is not
 // unambiguous.
 func ProtocolForPort(port int, protocols []string) string {
-	defaults := map[string]int{
-		"mieru":     28443,
-		"hy2":       8443,
-		"hysteria2": 8443,
-		"awg":       51820,
-		"vless":     443,
-	}
 	matched := ""
 	for _, p := range protocols {
 		name := strings.ToLower(strings.TrimSpace(p))
 		if name == "" {
 			continue
 		}
-		if defaults[name] == port {
+		if protocolcatalog.HasProbePort(name, port) {
 			if matched != "" && matched != name {
 				return ""
 			}

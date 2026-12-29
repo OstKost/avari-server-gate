@@ -1,4 +1,10 @@
 import type { Profile, Protocol, Route } from '../../api/types';
+import {
+  PROTOCOL_CODES,
+  PROTOCOL_LABELS,
+  PROTOCOL_SHORT_LABELS,
+  PROTOCOLS,
+} from '../../generated/protocols';
 
 export const SERVER_COUNTRY: Record<string, string> = {
   Mirkwood: 'RU',
@@ -13,17 +19,8 @@ export const SERVER_COUNTRY: Record<string, string> = {
   Entmoot: 'NL',
 };
 
-export const PROTO_SHORT: Record<Protocol, string> = {
-  awg: 'AWG',
-  hy2: 'Hy2',
-  mieru: 'Mieru',
-};
-
-export const PROTO_LABEL: Record<Protocol, string> = {
-  awg: 'AmneziaWG',
-  hy2: 'Hysteria 2',
-  mieru: 'Mieru',
-};
+export const PROTO_SHORT: Record<Protocol, string> = PROTOCOL_SHORT_LABELS;
+export const PROTO_LABEL: Record<Protocol, string> = PROTOCOL_LABELS;
 
 export type DeviceId = 'phone' | 'laptop' | 'pc' | 'tablet' | 'router' | 'tv';
 
@@ -82,11 +79,7 @@ export const NODE_CODES: Record<string, string> = {
   mithlond: 'mt',
 };
 
-export const PROTO_CODES: Record<Protocol, string> = {
-  awg: 'awg',
-  hy2: 'hy2',
-  mieru: 'mi',
-};
+export const PROTO_CODES: Record<Protocol, string> = PROTOCOL_CODES;
 
 export const DEVICE_CODES: Record<DeviceId, string> = {
   phone: 'ph',
@@ -180,7 +173,7 @@ export function suggestProfileNames(
     if (d.id !== parts.device) add({ ...parts, device: d.id });
     if (out.length >= 4) break;
   }
-  for (const proto of ['awg', 'hy2', 'mieru'] as Protocol[]) {
+  for (const proto of [...PROTOCOLS].reverse()) {
     if (proto !== parts.protocol) add({ ...parts, protocol: proto });
   }
   add({ ...parts, route: parts.route === 'cascade' ? 'direct' : 'cascade' });

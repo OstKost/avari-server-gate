@@ -15,6 +15,7 @@ import (
 	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/gate"
 	"avari-control-plane/internal/httpapi"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -76,21 +77,12 @@ func (s *Service) ActionJSON(x *store.MCPAction) map[string]any {
 	return m
 }
 
-// profileMutationTx — общая транзакционная часть ротации/отзыва профиля для
-// обычного API и подтверждения MCP-заявки.
 func exportExtension(format string) string {
-	switch format {
-	case "awg_conf":
-		return ".conf"
-	case "mieru_json":
-		return ".json"
-	case "hysteria2_yaml":
-		return ".yaml"
-	case "hysteria2_uri":
-		return ".uri"
-	default:
-		return ".txt"
+	ext := protocolcatalog.FormatExtension(format)
+	if ext == "" {
+		return "txt"
 	}
+	return ext
 }
 
 // buildProfileExportArtifact проверяет владение/активность профиля, получает
@@ -169,7 +161,7 @@ func (s *Service) buildProfileExportArtifact(ctx context.Context, user *store.Us
 		ID:          actionID,
 		ActorID:     user.ID,
 		ProfileID:   p.ID,
-		Filename:    fmt.Sprintf("%s%s", fileBase, exportExtension(sec.Format)),
+		Filename:    fmt.Sprintf("%s.%s", fileBase, exportExtension(sec.Format)),
 		ContentType: sec.ContentType,
 		Format:      sec.Format,
 		Config:      cfg,

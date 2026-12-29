@@ -47,7 +47,9 @@ export function ArchitectureView({
     return (awg ?? availability.protocols[0])!.protocol;
   }, [availability]);
 
-  const cascadeProtocols = availability?.protocols ?? [];
+  const cascadeProtocols = (availability?.protocols ?? []).flatMap((pa) =>
+    pa.cascade ? [{ protocol: pa.protocol, direct: pa.direct, cascade: pa.cascade }] : [],
+  );
 
   return (
     <section className="lk-view" data-view="architecture" data-title="Маршруты" aria-labelledby="lk-arch-title">

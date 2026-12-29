@@ -74,8 +74,9 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
   if (!availability) return EMPTY_MODEL;
   const pa = availability.protocols.find((p) => p.protocol === 'awg') ?? availability.protocols[0] ?? null;
   if (!pa) return { ...EMPTY_MODEL, loaded: true, generatedAt: availability.generated_at };
+  const cascade = pa.cascade ?? null;
 
-  const entries = pa.cascade.entry_nodes ?? [];
+  const entries = cascade?.entry_nodes ?? [];
   const entryRaw = entries.find((n) => n.health === 'healthy') ?? entries.find((n) => n.health === 'degraded') ?? entries[0] ?? null;
   const entry: AuroraNodeView | null = entryRaw
     ? {
@@ -87,12 +88,12 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
       }
     : null;
 
-  const gateKnown = pa.cascade.gate_state === 'known';
-  const activeExitId = gateKnown ? (pa.cascade.active_exit?.node_id ?? null) : null;
+  const gateKnown = cascade?.gate_state === 'known';
+  const activeExitId = gateKnown ? (cascade?.active_exit?.node_id ?? null) : null;
   const activeFlagFallback = new Set(
-    gateKnown ? (pa.cascade.exit_pool?.exits ?? []).filter((x) => x.active).map((x) => x.node_id) : [],
+    gateKnown ? (cascade?.exit_pool?.exits ?? []).filter((x) => x.active).map((x) => x.node_id) : [],
   );
-  const exits: AuroraExitView[] = (pa.cascade.exit_pool?.exits ?? [])
+  const exits: AuroraExitView[] = (cascade?.exit_pool?.exits ?? [])
     .map((x) => ({
       id: x.node_id,
       name: x.display_name,
@@ -130,10 +131,10 @@ export function buildAuroraModel(availability: AvailabilityResponse | null): Aur
     exits,
     activeExit,
     gateKnown,
-    cascadeAvailable: pa.cascade.available,
-    cascadeDegraded: pa.cascade.degraded,
-    cascadeReason: pa.cascade.reason?.code ?? null,
-    splitEnabled: pa.cascade.split_enabled,
+    cascadeAvailable: cascade?.available ?? false,
+    cascadeDegraded: cascade?.degraded ?? false,
+    cascadeReason: cascade?.reason?.code ?? null,
+    splitEnabled: cascade?.split_enabled ?? true,
     directNodes,
     healthyDirect,
   };

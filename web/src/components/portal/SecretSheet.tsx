@@ -8,22 +8,13 @@ import { Badge, Btn, Chip, ErrorBanner, Icon, NoticeBox, Sheet, copyToClipboard 
 import { PROTO_LABEL, profileTechnicalName } from './names';
 import { activeExitFor, cascadeEntryFor } from './usePortal';
 import { profileCascadeModeLabel } from '../../lib/cascadeMode';
+import {
+  FORMAT_LABELS,
+  FORMAT_LINK_SUPPORTED,
+  FORMAT_SHORT_LABELS,
+} from '../../generated/protocols';
 
 export { profileTechnicalName };
-
-const FORMAT_LABELS: Record<SecretResponse['format'], string> = {
-  awg_conf: 'AmneziaWG .conf',
-  hysteria2_uri: 'Hysteria 2 URI',
-  hysteria2_yaml: 'Hysteria 2 YAML',
-  mieru_json: 'Mieru JSON',
-};
-
-const FORMAT_SHORT: Record<SecretResponse['format'], string> = {
-  awg_conf: 'AWG .conf',
-  hysteria2_uri: 'Hy2 .uri',
-  hysteria2_yaml: 'Hy2 .yaml',
-  mieru_json: 'Mieru .json',
-};
 
 export function SecretSheet({
   profile,
@@ -47,7 +38,7 @@ export function SecretSheet({
   const [actionError, setActionError] = useState<unknown>(null);
   const extension = secretDownloadExtension(secret.format);
   const techName = profileTechnicalName(profile);
-  const supportsLink = secret.format === 'hysteria2_uri';
+  const supportsLink = FORMAT_LINK_SUPPORTED[secret.format] ?? false;
   const isHttpsLink = /^https?:\/\//i.test(secret.payload);
   const linkAvailable = supportsLink && isHttpsLink;
   const activeExit = activeExitFor(availability ?? null, profile);
@@ -151,7 +142,7 @@ export function SecretSheet({
           )}
           <div className="lk-qr__caption">{FORMAT_LABELS[secret.format]}</div>
           <div className="secret-badges">
-            <Badge tone="info">{FORMAT_SHORT[secret.format]}</Badge>
+            <Badge tone="info">{FORMAT_SHORT_LABELS[secret.format]}</Badge>
             <Badge tone="success">{cacheControl ?? 'no-store'}</Badge>
           </div>
         </div>
@@ -237,8 +228,8 @@ export function SecretSheet({
           <p className="field__hint">
             {supportsLink
               ? linkAvailable
-                ? 'Ссылка hy2:// — это тот же payload, что и файл .uri.'
-                : 'В ответе нет hy2://-ссылки — используйте файл .uri и QR.'
+                ? `Ссылка — это тот же payload, что и файл .${extension}.`
+                : `В ответе нет ссылки — используйте файл .${extension} и QR.`
               : `Для ${PROTO_LABEL[profile.protocol]} ссылка не предусмотрена — используйте файл .${extension} или QR.`}
           </p>
           {copied && <Badge tone="success">Скопировано</Badge>}

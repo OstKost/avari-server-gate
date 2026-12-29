@@ -1,6 +1,7 @@
 import { AwgReimportNotice } from '../portal/AwgReimportNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AvailabilityResponse, MeResponse, MyBillingResponse, MyUsageResponse, Profile } from '../../api/types';
+import type { AvailabilityResponse, MeResponse, MyBillingResponse, MyUsageResponse, Profile, Protocol } from '../../api/types';
+import { PROTOCOLS } from '../../api/types';
 import {
   Badge,
   Btn,
@@ -289,7 +290,13 @@ export function KeysView({
       ? formatTrafficBytes(usage.total_bytes)
       : '—';
   const linkedTelegram = !!user.telegram?.linked;
-  const quota = user.quotas ?? { max_active_profiles: 99, max_per_protocol: 99, active_profiles: profiles.length, profiles_by_protocol: { mieru: 0, hy2: 0, awg: 0 }, source: 'default' };
+  const quota = user.quotas ?? {
+    max_active_profiles: 99,
+    max_per_protocol: 99,
+    active_profiles: profiles.length,
+    profiles_by_protocol: Object.fromEntries(PROTOCOLS.map((p) => [p, 0])) as Record<Protocol, number>,
+    source: 'default',
+  };
   const currentSlide = active[slide] ?? active[0] ?? null;
 
   const goSlide = (next: number) => {
@@ -342,11 +349,16 @@ export function KeysView({
           {progress}
 
           {availability && (() => {
-            const data = availability.protocols.map((pa) => ({
-              protocol: pa.protocol,
-              cascade: pa.cascade,
-              entryName: pa.cascade.entry_nodes[0]?.display_name ?? 'Entry',
-            }));
+            const data = availability.protocols.flatMap((pa) => {
+              if (!pa.cascade) return [];
+              return [
+                {
+                  protocol: pa.protocol,
+                  cascade: pa.cascade,
+                  entryName: pa.cascade.entry_nodes[0]?.display_name ?? 'Entry',
+                },
+              ];
+            });
             const allKnown = data.every((d) => d.cascade.gate_state === 'known');
             if (!allKnown) {
               return (

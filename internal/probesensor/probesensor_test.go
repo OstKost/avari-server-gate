@@ -225,6 +225,12 @@ func TestProtocolForPort(t *testing.T) {
 	if got := ProtocolForPort(443, []string{"vless"}); got != "vless" {
 		t.Fatalf("single protocol mapping = %q, want vless", got)
 	}
+	if got := ProtocolForPort(28443, []string{"", "mieru"}); got != "mieru" {
+		t.Fatalf("blank protocol mapping = %q, want mieru", got)
+	}
+	if got := ProtocolForPort(8443, []string{"hy2", "hysteria2"}); got != "" {
+		t.Fatalf("ambiguous alias mapping = %q, want empty", got)
+	}
 }
 
 func TestClassifyDialError(t *testing.T) {

@@ -11,6 +11,7 @@ sources:
 Команда cmd/avari-server-gate запускает CLI или демона и служит composition root. `main.go` явно создаёт `ConfigManager`, системные контроллеры протоколов, cascade store/actuator/probe, единый `CredentialService`, `UsageCollector` и `AdminService` через `AdminDependencies`; wiring системных контроллеров выполняется только в `cmd`. Сервисные конструкторы не создают системные контроллеры и хранилища по умолчанию; `CredentialService` не подменяется сеттером, а `CheckVlessStartupRecovery` вызывает необязательный интерфейс контроллера без type assertion к `*SystemVlessController`. TUI работает через HTTP.
 
 Пакеты Gate разделены по ответственности:
+- `internal/protocolcatalog` — сгенерированные из `api/protocols.yaml` константы протоколов/маршрутов/capabilities/форматов/квот; их используют `internal/credential`, `internal/cascade` и `internal/probesensor`.
 - `internal/credential` — модель, durable-хранилище, сервис, адаптеры протоколов, идемпотентные операции, AWG cascade modes и `UsageCollector`.
 - `internal/cascade` — durable-состояние, контроллер, политика/health, failover, Linux actuator/probe, split-статус и API-операции.
 - `internal/protocol/{mieru,hysteria,awg,vless}` — реализации соответствующих протоколов; протокольные пакеты не зависят друг от друга, от `internal/service` и от `internal/transport/http`.

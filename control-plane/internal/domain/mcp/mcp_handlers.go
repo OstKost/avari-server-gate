@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"avari-control-plane/internal/cpsec"
 	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/httpapi"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -381,6 +383,19 @@ func (s *Service) handleAgentListProfiles(w http.ResponseWriter, r *http.Request
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"items": out, "next_cursor": shared.NilIfEmpty(next)})
 }
 
+func (s *Service) agentAvailabilityEntry(ctx context.Context, proto string, nodes []store.NodeWithCapabilities, allowAdminOnly bool, now time.Time) map[string]any {
+	entry := map[string]any{
+		"protocol": proto,
+		"direct":   s.Cascade.DirectAvailability(proto, nodes, allowAdminOnly),
+	}
+	if protocolcatalog.IsCascadeProtocol(proto) {
+		state, _ := s.DB().GetCascadeState(ctx, proto)
+		comp := s.Cascade.ComputeCascade(ctx, proto, nodes, state, allowAdminOnly, now)
+		entry["cascade"] = comp.AvailabilityJSON()
+	}
+	return entry
+}
+
 func (s *Service) handleAgentAvailability(w http.ResponseWriter, r *http.Request) {
 	ag, ok := s.requireAgentToken(w, r)
 	if !ok {
@@ -396,14 +411,8 @@ func (s *Service) handleAgentAvailability(w http.ResponseWriter, r *http.Request
 	nodes = s.EffectiveNodeList(ctx, nodes)
 	allowAdminOnly := ag.User.Role == "admin"
 	protocols := []map[string]any{}
-	for _, proto := range []string{"mieru", "hy2", "awg"} {
-		state, _ := s.DB().GetCascadeState(ctx, proto)
-		comp := s.Cascade.ComputeCascade(ctx, proto, nodes, state, allowAdminOnly, now)
-		protocols = append(protocols, map[string]any{
-			"protocol": proto,
-			"direct":   s.Cascade.DirectAvailability(proto, nodes, allowAdminOnly),
-			"cascade":  comp.AvailabilityJSON(),
-		})
+	for _, proto := range protocolcatalog.CredentialProtocolIDs() {
+		protocols = append(protocols, s.agentAvailabilityEntry(ctx, proto, nodes, allowAdminOnly, now))
 	}
 	s.auditAgent(r, ag, "mcp_agent.call", "agent_api", "availability", "", "success", nil)
 	httpapi.SetNoStore(w)
@@ -454,7 +463,11 @@ func (s *Service) handleAgentCreateProfileAction(w http.ResponseWriter, r *http.
 	}
 	req.Label = strings.TrimSpace(req.Label)
 	if !shared.ValidProtocols[req.Protocol] || !shared.ValidRoutes[req.Route] {
-		httpapi.WriteError(w, r, httpapi.BadRequest("protocol must be mieru|hy2|awg and route direct|cascade"))
+		httpapi.WriteError(w, r, httpapi.BadRequest("protocol must be "+protocolcatalog.CredentialProtocolPipeList()+" and route "+protocolcatalog.RoutePipeList()))
+		return
+	}
+	if !protocolcatalog.SupportsRoute(req.Protocol, req.Route) {
+		httpapi.WriteError(w, r, httpapi.BadRequest("route is not supported for protocol"))
 		return
 	}
 	if len(req.Label) > 64 {
@@ -530,7 +543,7 @@ func (s *Service) handleAgentCreateProfileAction(w http.ResponseWriter, r *http.
 	if req.Route == "cascade" {
 		routeText = "каскад"
 	}
-	protoText := map[string]string{"mieru": "Mieru", "hy2": "Hysteria 2", "awg": "AmneziaWG"}[req.Protocol]
+	protoText := protocolcatalog.DisplayName(req.Protocol)
 	labelText := req.Label
 	if labelText == "" {
 		labelText = "Профиль"

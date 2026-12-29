@@ -43,12 +43,15 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `internal/platform/lock` | Единая блокировка по каноническому пути файла: in-process + flock для CLI/демона, алиасы и явные lock-файлы 0600 |
 | `internal/platform/sys` | Атомарная запись с правами/владельцем, backup/restore, общий exec runner и systemd-операции |
 | `internal/service/logs.go` | `journalctl` с редакцией секретов |
+| `internal/protocolcatalog/` | Сгенерированные из `api/protocols.yaml` константы и проверки протоколов/маршрутов/capabilities/квот Gate |
+| `internal/contractsgen/`, `scripts/contracts/` | Детерминированный генератор протокольных констант и OpenAPI enum'ов; drift-check (`-check`) для всех генератов |
 | `internal/service/selfupdate.go` | Проверка, скачивание, проверка hash, backup, restart/rollback |
-| `internal/transport/http/server.go`, `handlers.go`, `credential_handlers.go`, `cascade_handlers.go` | Маршруты, Bearer-auth, legacy/credentials/cascade API и loopback Hysteria auth; зависимости, включая `AWGSplitObserver`, внедряются через `ServerConfig` |
+| `internal/transport/http/server.go`, `handlers.go`, `credential_handlers.go`, `cascade_handlers.go` | Маршруты, Bearer-auth, legacy/credentials/cascade API и loopback Hysteria auth; зависимости, включая `AWGSplitObserver`, внедряются через `ServerConfig`; интеграционный тест запускает CP-клиент против реального handler в `httptest` |
 | `internal/transport/http/client.go` | HTTP-клиент TUI |
 | `internal/tui/` | Bubble Tea: dashboard, мастер, пользователи, протоколы |
-| `api/openapi.yaml`, `api/gate-credentials.openapi.yaml` | Gate-контракты |
-| `internal/gateclient/` | Сгенерированный клиент и генератор для Gate API |
+| `api/protocols.yaml` | Канонический каталог ID протоколов, маршрутов, capabilities, форматов и квот |
+| `api/openapi.yaml`, `api/gate-credentials.openapi.yaml` | Gate-контракты; enum'ы протоколов/маршрутов/форматов синхронизированы с каталогом |
+| `internal/gateclient/` | Сгенерированный клиент и генератор для Gate API (`oapi-codegen v2.5.1`) |
 | `internal/telegrambot/` | Логика Telegram-бота и клиент CP Bot API |
 | `test/` | PTY/live-проверки TUI |
 
@@ -62,12 +65,15 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `control-plane/internal/app/` | Композиционный слой и совместимый surface: `New`/`Handler`, регистрация маршрутов доменов, адаптеры одноразовых операций (`ProcessOnce`, health/reconcile/diagnostics/billing/usage once), harness существующих тестов; `app.go`/`http.go` без доменной логики |
 | `control-plane/internal/testutil/domaintest/` | Изолированная сборка SQLite/runtime/fake-зависимостей для доменных тестов без полного `App` |
 | `control-plane/internal/background/` | Фоновые циклы `Run(ctx)` с узкими зависимостями: outbox, health, availability, diagnostics, reconcile, step-up, MCP cleanup, usage, billing; без зависимостей от `app.App` и композитного `store.Store` |
-| `control-plane/internal/gate/` | SSH/HTTP-транспорт до Gate, circuit breaker, идемпотентные операции, `GetUsage` |
+| `control-plane/internal/gate/` | Обёртка CP→Gate: SSH/HTTP-транспорт, circuit breaker, таймауты, лимит конкурентности, идемпотентные операции и `GetUsage` |
+| `control-plane/internal/gate/generated/` | Сгенерированный CP→Gate клиент из `api/openapi.yaml`; вручную не редактируется, helper-тест против strict HTTP double и сквозной тест из root `internal/transport/http` против реального Gate handler в `httptest` (env-only подпроцесс CP) |
+| `control-plane/internal/protocolcatalog/` | Сгенерированные константы протоколов/маршрутов/capabilities/квот CP из `api/protocols.yaml` |
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
 | `control-plane/internal/domain/billing/` | Баланс, дневные списания, пополнения, реквизиты, usage poller, биллинг-API |
 | `control-plane/internal/store/` | Доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.); композитный `Store` для совместимости и `WithTx`; SQLite WAL в `store/sqlite` |
 | `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0017_availability_history_index.sql` |
-| `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов |
+| `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов; enum'ы и описание инструментов берутся из `mcp/internal/protocolcatalog/`, а манифесты v1/v2 (legacy v1 без новых tools) синхронизируются генератором |
+| `web/src/generated/protocols.ts` | Сгенерированные наборы протоколов, маршрутов, меток и кодов из `api/protocols.yaml`; Web-тест проверяет инварианты без hardcoded списка каталога |
 | `api/control-plane.openapi.yaml` | Контракт CP, MCP и Bot API |
 | `control-plane/README.md`, `docs/MCP.md`, `docs/TELEGRAM_BOT.md` | Актуальные описания CP, MCP и бота |
 
@@ -101,6 +107,8 @@ Gate API слушает только loopback и требует Bearer-токе�
 ```bash
 make build            # нативный бинарник
 make sync-version     # сгенерированные версии Go и web package/lock из VERSION
+make generate-contracts # протокольные константы, OpenAPI enum'ы, MCP-манифесты, клиенты и web-типы
+make check-generated  # drift-check всех генератов (входит в make check и CI)
 make build-all        # Gate, CP, MCP, bot, probe с VERSION через -ldflags
 make package          # linux/amd64 + tar.gz
 make fmt-check        # gofmt для всех Go-модулей (ошибка gofmt роняет проверку)
@@ -109,6 +117,8 @@ make vet
 make check-repo       # VERSION, web-метаданные, Makefile и миграции
 python3 scripts/check_docs.py
 ```
+
+Для локальной генерации на свежем checkout сначала выполни `cd web && npm ci` (нужен `openapi-typescript`); `make check` ставит web-зависимости сам.
 
 Дополнительно:
 

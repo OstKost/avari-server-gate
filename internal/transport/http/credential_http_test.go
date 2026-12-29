@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"avari-server-gate/internal/domain"
 	"avari-server-gate/internal/service"
 )
 
@@ -56,9 +57,23 @@ func setupCredentialHTTPServer(t *testing.T) (*Server, string, string, *service.
 	return setupCredentialHTTPServerWithDomain(t, "node.example.test")
 }
 
-func setupCredentialHTTPServerWithDomain(t *testing.T, domain string) (*Server, string, string, *service.CredentialService, string) {
+func setupCredentialHTTPServerWithDomain(t *testing.T, domainName string) (*Server, string, string, *service.CredentialService, string) {
 	t.Helper()
-	srv, old, token := setupTestServer(t)
+	adminDir := t.TempDir()
+	confPath := filepath.Join(adminDir, "server_config.json")
+	initialAdmin := `{
+    "portBindings": [{"port": 28443, "protocol": "TCP"}],
+    "users": [{"name": "admin@test", "hashedPassword": "abcd"}],
+    "loggingLevel": "INFO",
+    "mtu": 1400
+}`
+	if err := os.WriteFile(confPath, []byte(initialAdmin), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfgMgr := domain.NewConfigManager(confPath)
+	ctrl := &mockMitaCtrl{installed: true, version: "3.38.0", systemdActive: true, proxyRunning: true}
+	adminSvc := service.NewAdminService(cfgMgr, ctrl, service.NewInstallerService(ctrl), &service.LogsService{}, "1.0.0", "test")
+
 	dir := t.TempDir()
 	mitaPath := filepath.Join(dir, "server_config.json")
 	if err := os.WriteFile(mitaPath, []byte(`{"portBindings":[{"port":28443,"protocol":"TCP"}],"users":[{"name":"bootstrap@node","password":"boot"}]}`), 0600); err != nil {
@@ -74,12 +89,12 @@ func setupCredentialHTTPServerWithDomain(t *testing.T, domain string) (*Server, 
 		}
 	}
 	awgPath := filepath.Join(dir, "awg0.conf")
-	key := "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
-	if err := os.WriteFile(awgPath, []byte("[Interface]\nPrivateKey = "+key+"\nAddress = 10.66.66.1/24\nListenPort = 51820\nJc = 4\n\n"), 0600); err != nil {
+	awgKey := "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+	if err := os.WriteFile(awgPath, []byte("[Interface]\nPrivateKey = "+awgKey+"\nAddress = 10.66.66.1/24\nListenPort = 51820\nJc = 4\n\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := service.DefaultCredentialNodeConfig()
-	cfg.Domain = domain
+	cfg.Domain = domainName
 	cfg.MieruDirectPath = mitaPath
 	cfg.HysteriaDir = hyDir
 	cfg.HysteriaCertPath = filepath.Join(dir, "cert.pem")
@@ -89,8 +104,15 @@ func setupCredentialHTTPServerWithDomain(t *testing.T, domain string) (*Server, 
 		service.NewCredentialStore(filepath.Join(dir, "credentials.json")),
 		service.NewSystemCredentialAdapters(cfg, &httpCredentialRunner{}),
 	)
-	srv.cfg.CredentialSvc = svc
-	return srv, old.BaseURL, token, svc, dir
+	token := "test-secret-token-1234567890abcdef"
+	srv := NewServer(ServerConfig{
+		Addr:          "127.0.0.1:0",
+		TokenValue:    token,
+		CredentialSvc: svc,
+	}, adminSvc)
+	ts := httptest.NewServer(srv.loggingAndLimitMiddleware(srv.authMiddleware(srv.mux)))
+	t.Cleanup(ts.Close)
+	return srv, ts.URL + "/v1", token, svc, dir
 }
 
 func httpCall(t *testing.T, baseURL, method, path, token, body string) (int, http.Header, []byte) {

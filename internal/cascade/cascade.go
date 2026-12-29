@@ -22,6 +22,7 @@ import (
 
 	filelock "avari-server-gate/internal/platform/lock"
 	"avari-server-gate/internal/platform/sys"
+	"avari-server-gate/internal/protocolcatalog"
 )
 
 // Cascade state is the Gate-local durable model for the planned three-entry
@@ -50,26 +51,17 @@ var (
 type CascadeProtocol string
 
 const (
-	CascadeProtocolMieru     CascadeProtocol = "mieru"
-	CascadeProtocolHysteria2 CascadeProtocol = "hy2"
-	CascadeProtocolAmneziaWG CascadeProtocol = "awg"
+	CascadeProtocolMieru     CascadeProtocol = CascadeProtocol(protocolcatalog.ProtocolMieru)
+	CascadeProtocolHysteria2 CascadeProtocol = CascadeProtocol(protocolcatalog.ProtocolHy2)
+	CascadeProtocolAmneziaWG CascadeProtocol = CascadeProtocol(protocolcatalog.ProtocolAwg)
 )
 
 func (p CascadeProtocol) Valid() bool {
-	return p == CascadeProtocolMieru || p == CascadeProtocolHysteria2 || p == CascadeProtocolAmneziaWG
+	return protocolcatalog.IsCascadeProtocol(string(p))
 }
 
 func cascadeProtocolRank(p CascadeProtocol) int {
-	switch p {
-	case CascadeProtocolMieru:
-		return 0
-	case CascadeProtocolHysteria2:
-		return 1
-	case CascadeProtocolAmneziaWG:
-		return 2
-	default:
-		return 3
-	}
+	return protocolcatalog.CascadeProtocolRank(string(p))
 }
 
 type CascadeExit struct {

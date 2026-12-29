@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/profilename"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -211,7 +212,11 @@ func (s *DB) backfillProfileTechnicalNames(ctx context.Context) error {
 const countedProfileStatuses = `('provisioning','active','unavailable','rotation_pending','revocation_pending')`
 
 func (s *DB) CountUserProfiles(ctx context.Context, userID string) (int, map[string]int, error) {
-	byProto := map[string]int{"mieru": 0, "hy2": 0, "awg": 0}
+	credentialProtocols := protocolcatalog.CredentialProtocolIDs()
+	byProto := make(map[string]int, len(credentialProtocols))
+	for _, protocol := range credentialProtocols {
+		byProto[protocol] = 0
+	}
 	rows, err := s.q().QueryContext(ctx, `SELECT protocol, COUNT(1) FROM profiles WHERE user_id=? AND status IN `+countedProfileStatuses+` GROUP BY protocol`, userID)
 	if err != nil {
 		return 0, nil, err

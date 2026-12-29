@@ -1,0 +1,48 @@
+version: 1
+routes:
+  - id: direct
+    label: Direct
+  - id: cascade
+    label: Cascade
+protocols:
+  - id: mieru
+    display_name: Mieru
+    short_name: Mieru
+    profile_code: mi
+    credential_api: true
+    routes: [direct, cascade]
+    capabilities: [credential_api, mieru_cascade, cascade]
+    default_max_credentials: 500
+    formats: [mieru_json]
+    probe_ports: [28443]
+  - id: hy2
+    display_name: Hysteria 2
+    short_name: Hy2
+    profile_code: hy2
+    credential_api: true
+    routes: [direct, cascade]
+    capabilities: [credential_api, hysteria_http_auth, cascade]
+    default_max_credentials: 500
+    formats: [hysteria2_uri, hysteria2_yaml]
+    probe_ports: [8443]
+    probe_aliases: [hysteria2]
+  - id: awg
+    display_name: AmneziaWG
+    short_name: AWG
+    profile_code: awg
+    credential_api: true
+    routes: [direct, cascade]
+    capabilities: [credential_api, awg_pools, awg_cascade_modes, awg_direct_clients, cascade]
+    default_max_credentials: 100
+    formats: [awg_conf]
+    probe_ports: [51820]
+  - id: vless
+    display_name: VLESS + REALITY
+    short_name: VLESS
+    profile_code: vless
+    credential_api: false
+    routes: [direct]
+    capabilities: [vless_clients, vless_empty_clients]
+    default_max_credentials: 0
+    formats: []
+    probe_ports: [443]

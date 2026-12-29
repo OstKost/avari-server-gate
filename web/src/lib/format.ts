@@ -1,4 +1,5 @@
 import type { SecretResponse } from '../api/types';
+import { FORMAT_EXTENSIONS } from '../generated/protocols';
 
 export function formatDateTime(iso: string | null | undefined, fallback = '—'): string {
   if (!iso) return fallback;
@@ -25,16 +26,7 @@ export function sanitizeFilenamePart(value: string): string {
 }
 
 export function secretDownloadExtension(format: SecretResponse['format']): string {
-  switch (format) {
-    case 'awg_conf':
-      return 'conf';
-    case 'mieru_json':
-      return 'json';
-    case 'hysteria2_uri':
-      return 'uri';
-    case 'hysteria2_yaml':
-      return 'yaml';
-  }
+  return FORMAT_EXTENSIONS[format] ?? 'txt';
 }
 
 export function quotaLabel(quotas: { active_profiles: number; max_active_profiles: number; max_per_protocol: number }): string {

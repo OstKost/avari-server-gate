@@ -1,15 +1,25 @@
 package gate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+
+	"avari-control-plane/internal/gate/generated"
 )
+
+const generatedGateBaseURL = "http://127.0.0.1:9081/v1"
+
+type requestTimeoutKey struct{}
 
 type Options struct {
 	RequestTimeout       time.Duration
@@ -107,33 +117,47 @@ type errorEnvelope struct {
 	} `json:"error"`
 }
 
-func (c *Client) do(ctx context.Context, node NodeEndpoint, method, path string, body any, timeout time.Duration, out any) error {
+// nodeDoer keeps the manual SSH/HTTP transport, concurrency slot and circuit
+// breaker around the generated OpenAPI client.
+type nodeDoer struct {
+	c    *Client
+	node NodeEndpoint
+}
+
+func (d nodeDoer) Do(req *http.Request) (*http.Response, error) {
+	c := d.c
+	node := d.node
 	br := c.breaker(node.NodeID)
 	if !br.Allow() {
-		return &TransportError{Class: "circuit_open"}
+		return nil, &TransportError{Class: "circuit_open"}
 	}
 	sem := c.sem(node.NodeID)
 	select {
 	case sem <- struct{}{}:
-	case <-ctx.Done():
+	case <-req.Context().Done():
 		// не считаем отказом breaker: запрос не отправлялся
 		br.Record(true)
-		return &TransportError{Class: "timeout", Err: errors.New("canceled while waiting for slot")}
+		return nil, &TransportError{Class: "timeout", Err: errors.New("canceled while waiting for slot")}
 	}
 	defer func() { <-sem }()
 
 	var payload []byte
-	var err error
-	if body != nil {
-		payload, err = json.Marshal(body)
+	if req.Body != nil {
+		var err error
+		payload, err = io.ReadAll(req.Body)
+		_ = req.Body.Close()
 		if err != nil {
 			br.Record(true)
-			return err
+			return nil, err
 		}
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	resp, data, err := c.transport.Do(reqCtx, node, method, path, payload)
+	transportCtx := req.Context()
+	if timeout, ok := transportCtx.Value(requestTimeoutKey{}).(time.Duration); ok && timeout > 0 {
+		var cancel context.CancelFunc
+		transportCtx, cancel = context.WithTimeout(transportCtx, timeout)
+		defer cancel()
+	}
+	resp, data, err := c.transport.Do(transportCtx, node, req.Method, req.URL.RequestURI(), payload)
 	if err != nil {
 		var te *TransportError
 		if !errors.As(err, &te) {
@@ -145,13 +169,50 @@ func (c *Client) do(ctx context.Context, node NodeEndpoint, method, path string,
 		} else if te.Class != "circuit_open" {
 			br.Record(false)
 		}
-		return te
+		return nil, te
 	}
 	if resp.StatusCode >= 500 {
 		br.Record(false)
 	} else {
 		br.Record(true)
 	}
+	header := make(http.Header)
+	if resp.Header != nil {
+		header = resp.Header.Clone()
+	}
+	return &http.Response{
+		StatusCode:    resp.StatusCode,
+		Status:        fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode)),
+		Header:        header,
+		Body:          io.NopCloser(bytes.NewReader(data)),
+		ContentLength: int64(len(data)),
+		Request:       req,
+	}, nil
+}
+
+func (c *Client) generatedFor(node NodeEndpoint) (*generated.Client, error) {
+	return generated.NewClient(generatedGateBaseURL, generated.WithHTTPClient(nodeDoer{c: c, node: node}))
+}
+
+func (c *Client) generatedCall(ctx context.Context, node NodeEndpoint, timeout time.Duration, fn func(context.Context, *generated.Client) (*http.Response, error)) (*http.Response, []byte, error) {
+	gc, err := c.generatedFor(node)
+	if err != nil {
+		return nil, nil, err
+	}
+	reqCtx := context.WithValue(ctx, requestTimeoutKey{}, timeout)
+	resp, err := fn(reqCtx, gc)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return nil, nil, &TransportError{Class: "bad_response", Err: errors.New("invalid json from gate")}
+	}
+	return resp, data, nil
+}
+
+func decodeResponse(resp *http.Response, data []byte, out any) error {
 	if resp.StatusCode >= 400 {
 		var env errorEnvelope
 		_ = json.Unmarshal(data, &env)
@@ -178,9 +239,53 @@ func (c *Client) do(ctx context.Context, node NodeEndpoint, method, path string,
 	return nil
 }
 
+// doManual preserves requests whose identifiers are not valid UUIDs (legacy
+// fixtures/tests) through the same transport, breaker and error decoder.
+func (c *Client) doManual(ctx context.Context, node NodeEndpoint, method, path string, body any, timeout time.Duration, out any) error {
+	var payload []byte
+	var err error
+	if body != nil {
+		payload, err = json.Marshal(body)
+		if err != nil {
+			c.breaker(node.NodeID).Record(true)
+			return err
+		}
+	}
+	reqCtx := context.WithValue(ctx, requestTimeoutKey{}, timeout)
+	req, err := http.NewRequestWithContext(reqCtx, method, "http://127.0.0.1:9081"+path, bytes.NewReader(payload))
+	if err != nil {
+		return &TransportError{Class: "bad_response", Err: err}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := (nodeDoer{c: c, node: node}).Do(req)
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return &TransportError{Class: "bad_response", Err: errors.New("invalid json from gate")}
+	}
+	return decodeResponse(resp, data, out)
+}
+
+func optionalString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
 func (c *Client) Capabilities(ctx context.Context, node NodeEndpoint) (*Capabilities, error) {
 	var out Capabilities
-	if err := c.do(ctx, node, http.MethodGet, "/v1/capabilities", nil, c.opt.RequestTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.RequestTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.GetCapabilities(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -189,7 +294,13 @@ func (c *Client) Capabilities(ctx context.Context, node NodeEndpoint) (*Capabili
 // Status проверяет доступность legacy /v1/status (health-poll).
 func (c *Client) GetUsage(ctx context.Context, node NodeEndpoint) (*UsageSnapshot, error) {
 	var out UsageSnapshot
-	if err := c.do(ctx, node, http.MethodGet, "/v1/usage", nil, c.opt.RequestTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.RequestTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.GetUsage(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -197,73 +308,213 @@ func (c *Client) GetUsage(ctx context.Context, node NodeEndpoint) (*UsageSnapsho
 
 func (c *Client) Status(ctx context.Context, node NodeEndpoint) (map[string]any, error) {
 	var out map[string]any
-	if err := c.do(ctx, node, http.MethodGet, "/v1/status", nil, c.opt.RequestTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.RequestTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.GetStatus(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
+func generatedCredentialSpec(spec CredentialSpec) *generated.CredentialSpec {
+	out := &generated.CredentialSpec{}
+	out.ClientIp = optionalString(spec.ClientIP)
+	out.Username = optionalString(spec.Username)
+	out.Listener = optionalString(spec.Listener)
+	if spec.CascadeMode != "" {
+		mode := generated.CredentialSpecCascadeMode(spec.CascadeMode)
+		out.CascadeMode = &mode
+	}
+	return out
+}
+
 func (c *Client) CreateCredential(ctx context.Context, node NodeEndpoint, req CreateCredentialRequest) (*CredentialMutation, error) {
+	credentialID, credErr := uuid.Parse(req.CredentialID)
+	operationID, opErr := uuid.Parse(req.OperationID)
+	if credErr != nil || opErr != nil {
+		var out CredentialMutation
+		if err := c.doManual(ctx, node, http.MethodPost, "/v1/credentials", req, c.opt.SecretTimeout, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
+	body := generated.CreateCredentialJSONRequestBody{
+		CredentialId: credentialID,
+		OperationId:  operationID,
+		Protocol:     generated.Protocol(req.Protocol),
+		Route:        generated.Route(req.Route),
+		Label:        optionalString(req.Label),
+		Spec:         generatedCredentialSpec(req.Spec),
+	}
 	var out CredentialMutation
-	if err := c.do(ctx, node, http.MethodPost, "/v1/credentials", req, c.opt.SecretTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.SecretTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.CreateCredential(ctx, body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) GetCredential(ctx context.Context, node NodeEndpoint, credentialID string) (*Credential, error) {
+	id, err := uuid.Parse(credentialID)
+	if err != nil {
+		var out Credential
+		if err := c.doManual(ctx, node, http.MethodGet, "/v1/credentials/"+url.PathEscape(credentialID), nil, c.opt.RequestTimeout, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
 	var out Credential
-	if err := c.do(ctx, node, http.MethodGet, "/v1/credentials/"+url.PathEscape(credentialID), nil, c.opt.RequestTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.RequestTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.GetCredential(ctx, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) ListCredentials(ctx context.Context, node NodeEndpoint, cursor string, limit int) (*CredentialList, error) {
-	q := url.Values{}
-	q.Set("kind", "managed")
-	q.Set("limit", fmt.Sprint(limit))
+	kind := generated.CredentialKind("managed")
+	params := &generated.ListCredentialsParams{
+		Limit: &limit,
+		Kind:  &kind,
+	}
 	if cursor != "" {
-		q.Set("cursor", cursor)
+		params.Cursor = &cursor
 	}
 	var out CredentialList
-	if err := c.do(ctx, node, http.MethodGet, "/v1/credentials?"+q.Encode(), nil, c.opt.RequestTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.RequestTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.ListCredentials(ctx, params)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) RotateCredential(ctx context.Context, node NodeEndpoint, credentialID string, req RotateCredentialRequest) (*CredentialMutation, error) {
+	id, idErr := uuid.Parse(credentialID)
+	opID, opErr := uuid.Parse(req.OperationID)
+	if idErr != nil || opErr != nil {
+		var out CredentialMutation
+		if err := c.doManual(ctx, node, http.MethodPost, "/v1/credentials/"+url.PathEscape(credentialID)+"/rotate", req, c.opt.SecretTimeout, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
+	body := generated.RotateCredentialJSONRequestBody{
+		OperationId:      opID,
+		ExpectedRevision: int(req.ExpectedRevision),
+		Reason:           optionalString(req.Reason),
+	}
+	if req.CascadeMode != "" {
+		mode := generated.RotateCredentialRequestCascadeMode(req.CascadeMode)
+		body.CascadeMode = &mode
+	}
 	var out CredentialMutation
-	if err := c.do(ctx, node, http.MethodPost, "/v1/credentials/"+url.PathEscape(credentialID)+"/rotate", req, c.opt.SecretTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.SecretTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.RotateCredential(ctx, id, body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) RevokeCredential(ctx context.Context, node NodeEndpoint, credentialID string, req RevokeCredentialRequest) (*CredentialMutation, error) {
+	id, idErr := uuid.Parse(credentialID)
+	opID, opErr := uuid.Parse(req.OperationID)
+	if idErr != nil || opErr != nil {
+		var out CredentialMutation
+		if err := c.doManual(ctx, node, http.MethodPost, "/v1/credentials/"+url.PathEscape(credentialID)+"/revoke", req, c.opt.SecretTimeout, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
+	body := generated.RevokeCredentialJSONRequestBody{
+		OperationId:      opID,
+		ExpectedRevision: int(req.ExpectedRevision),
+		Reason:           optionalString(req.Reason),
+	}
 	var out CredentialMutation
-	if err := c.do(ctx, node, http.MethodPost, "/v1/credentials/"+url.PathEscape(credentialID)+"/revoke", req, c.opt.SecretTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.SecretTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.RevokeCredential(ctx, id, body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) GetSecret(ctx context.Context, node NodeEndpoint, credentialID, format string) (*SecretResponse, error) {
-	var req map[string]any
+	id, idErr := uuid.Parse(credentialID)
+	if idErr != nil {
+		var req map[string]any
+		if format != "" {
+			req = map[string]any{"format": format}
+		}
+		var out SecretResponse
+		if err := c.doManual(ctx, node, http.MethodPost, "/v1/credentials/"+url.PathEscape(credentialID)+"/secret", req, c.opt.SecretTimeout, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
+	body := generated.GetCredentialSecretJSONRequestBody{}
 	if format != "" {
-		req = map[string]any{"format": format}
+		f := generated.ProfileFormat(format)
+		body.Format = &f
 	}
 	var out SecretResponse
-	if err := c.do(ctx, node, http.MethodPost, "/v1/credentials/"+url.PathEscape(credentialID)+"/secret", req, c.opt.SecretTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.SecretTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.GetCredentialSecret(ctx, id, body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) GetOperation(ctx context.Context, node NodeEndpoint, operationID string) (*GateOperation, error) {
+	id, err := uuid.Parse(operationID)
+	if err != nil {
+		var out GateOperation
+		if err := c.doManual(ctx, node, http.MethodGet, "/v1/operations/"+url.PathEscape(operationID), nil, c.opt.RequestTimeout, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
+	}
 	var out GateOperation
-	if err := c.do(ctx, node, http.MethodGet, "/v1/operations/"+url.PathEscape(operationID), nil, c.opt.RequestTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.RequestTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.GetGateOperation(ctx, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -271,15 +522,36 @@ func (c *Client) GetOperation(ctx context.Context, node NodeEndpoint, operationI
 
 func (c *Client) GetCascades(ctx context.Context, node NodeEndpoint) (*CascadeList, error) {
 	var out CascadeList
-	if err := c.do(ctx, node, http.MethodGet, "/v1/cascades", nil, c.opt.RequestTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.RequestTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.ListCascades(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 func (c *Client) SwitchCascade(ctx context.Context, node NodeEndpoint, protocol string, req CascadeSwitchRequest) (*Cascade, error) {
+	body := generated.CascadeSwitchRequest{
+		OperationId: req.OperationID,
+		Version:     int(req.Version),
+		TargetExit:  req.TargetExit,
+	}
+	if req.Force {
+		force := true
+		body.Force = &force
+	}
 	var out Cascade
-	if err := c.do(ctx, node, http.MethodPost, "/v1/cascades/"+url.PathEscape(protocol)+"/switch", req, c.opt.SecretTimeout, &out); err != nil {
+	resp, data, err := c.generatedCall(ctx, node, c.opt.SecretTimeout, func(ctx context.Context, gc *generated.Client) (*http.Response, error) {
+		return gc.SwitchCascade(ctx, protocol, body)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeResponse(resp, data, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
