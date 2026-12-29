@@ -23,13 +23,16 @@ control-plane/
   internal/gate/             Gate-клиент: интерфейс Transport, SSHTransport, HTTPTransport (fake/dev),
                              circuit breaker, таймауты, лимит конкурентности/ответа, идемпотентные операции
   internal/fakegate/         in-process fake Gate для тестов (httptest/fake SSH)
-  internal/store/            доменные типы и интерфейс Store (абстракция для PostgreSQL/SQLite)
+  internal/store/            доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/
+                             Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.);
+                             композитный Store и WithTx сохранены для совместимости
   internal/store/sqlite/     SQLite WAL-реализация репозитория, включая MCP-токены и заявки
-  internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, outbox-воркер,
-                             reconcile, health-loop, passkey, админ-API, Bot API, MCP API, аудит,
-                             billing (баланс Ł/LMT, дневные списания, пополнения, реквизиты) и usage poller;
-                             diagnostics*.go — TCP/TLS/внешние пробы, классификация DPI/ТСПУ/IP и
-                             effective health для пользователей
+  internal/background/       фоновые циклы Run(ctx) с узкими зависимостями: outbox, health, availability,
+                             diagnostics, reconcile, step-up, MCP cleanup, usage, billing; запуск/join в cmd
+  internal/app/              HTTP API, auth/onboarding, профили/квоты, availability, passkey, админ-API,
+                             Bot API, MCP API, аудит, billing (баланс Ł/LMT, дневные списания, пополнения,
+                             реквизиты) и одноразовые операции воркеров; diagnostics*.go — TCP/TLS/внешние
+                             пробы, классификация DPI/ТСПУ/IP и effective health для пользователей
   internal/billing/          чистая формула «Лимит» (basis points, целые Ł, без float)
   internal/testutil/         тестовые векторы WebAuthn (только для тестов)
   ops/                       примеры: config.yaml, nodes.yaml, systemd, nginx, backup/restore age, ssh
@@ -229,6 +232,8 @@ approve/reject/bootstrap/reset-code/revoke-sessions/update user/node/capabilitie
   ожидают адаптеры и пока дают нулевые счётчики.
 - Фоновые задачи включаются `billing.enabled: true` (по умолчанию `false`);
   интервалы — `usage_poll_interval_seconds`/`billing_poll_interval_seconds`.
+- Все фоновые циклы живут в `internal/background` и получают узкие зависимости;
+  `serve` отменяет общий контекст и дожидается их завершения (join) до закрытия БД и Gate.
 
 ## Gate-клиент и устойчивость
 
@@ -298,7 +303,7 @@ pending-заявки проецируются как `expired` с сохране
 `CountPendingMCPActions` считает только неистёкшие. Внутренний agent endpoint
 `/agent/v1/admin/nodes` не отдаёт ключ `ip`; административный API CP
 `/v1/admin/nodes*` сохраняет настроенный IP. Истечение выполняет фоновый
-цикл `RunMCPActionsLoop` (один проход `ExpireMCPActionsOnce`) под context
+воркер `internal/background` (`MCPActionsLoop`, один проход `ExpireMCPActionsOnce`) под context
 завершения процесса; пути approve/reject/отзыв токена по-прежнему меняют статус.
 Подробности, токены, инструменты и откат — в [`docs/MCP.md`](../docs/MCP.md).
 
@@ -310,6 +315,6 @@ pending-заявки проецируются как `expired` с сохране
 - WebAuthn: реализована серверная проверка challenge/origin/type, CBOR attestationObject,
   COSE-ключ и подписи assert (ES256/EdDSA); attestation statement (кроме `none`) не валидируется
   (attestation `none`); challenge одноразовый, TTL 5 мин.
-- PostgreSQL: слой репозитория абстрагирован интерфейсом `store.Store`; реализация пока SQLite WAL.
+- PostgreSQL: слой репозитория абстрагирован ролевыми интерфейсами `store` и композитным `store.Store`; реализация пока SQLite WAL.
 - Ручной switch Exit использует существующий Gate API каскадов (`api/openapi.yaml`), т.к.
   `api/gate-credentials.openapi.yaml` не описывает cascade state/switch — см. `docs/openapi-discrepancies.md`.

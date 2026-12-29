@@ -54,7 +54,7 @@ MVP-контур: пользователь создаёт персональны
 Все `prepare_*` ничего не меняют: они создают заявку в `mcp_actions`
 (TTL 10 минут, не больше 5 pending на пользователя, `request_id` — идемпотентность
 по `(user_id, request_id)` и digest параметров). Просроченные pending-заявки
-переводит в `expired` фоновый цикл CP (`RunMCPActionsLoop`), а GET
+переводит в `expired` фоновый воркер CP (`internal/background.MCPActionsLoop`), а GET
 `/v1/me/mcp/actions` и `/v1/me/notifications` остаются read-only: overdue
 pending проецируется как `expired` в фильтрах `pending`/`expired`/all с
 пагинацией, а `CountPendingMCPActions` учитывает только неистёкшие заявки. Подтверждение — в Web ЛК

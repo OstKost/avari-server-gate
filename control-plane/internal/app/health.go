@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
-	"hash/fnv"
 	"time"
 
+	"avari-control-plane/internal/background"
 	"avari-control-plane/internal/gate"
 	"avari-control-plane/internal/store"
 )
@@ -131,52 +131,5 @@ func (a *App) healthPollDelay() time.Duration {
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
-	return jitterDuration(interval, a.Cfg.Gate.PollJitterPercent, "health")
-}
-
-// RunHealthLoop — периодический health-poll с jitter.
-func (a *App) RunHealthLoop(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(a.healthPollDelay()):
-		}
-		if _, err := a.HealthCheckOnce(ctx); err != nil {
-			a.Log.Error("health loop failed", "error", err.Error())
-		}
-	}
-}
-
-func jitterDuration(base time.Duration, percent int, key string) time.Duration {
-	if percent <= 0 {
-		return base
-	}
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(key))
-	frac := float64(h.Sum64()%1000) / 1000.0
-	// ±percent%
-	mult := 1.0 + (frac*2-1)*float64(percent)/100.0
-	if mult < 0.1 {
-		mult = 0.1
-	}
-	return time.Duration(float64(base) * mult)
-}
-
-func (a *App) RunReconcileLoop(ctx context.Context) {
-	interval := time.Duration(a.Cfg.Gate.ReconcileIntervalSecs) * time.Second
-	if interval <= 0 {
-		interval = 60 * time.Second
-	}
-	for {
-		delay := jitterDuration(interval, a.Cfg.Gate.PollJitterPercent, "reconcile")
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-		if _, err := a.ReconcileOnce(ctx); err != nil {
-			a.Log.Error("reconcile loop failed", "error", err.Error())
-		}
-	}
+	return background.JitterDuration(interval, a.Cfg.Gate.PollJitterPercent, "health")
 }

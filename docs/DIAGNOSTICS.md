@@ -214,7 +214,7 @@ diagnostics:
 - Миграции `0012_node_diagnostics.sql` и `0013_node_diagnostic_notifications.sql`:
   `node_diagnostics` (последний снимок на узел), `node_diagnostic_runs` (история,
   `source=auto|manual`) и `node_diagnostic_notify_state` (антиспам уведомлений).
-- `RunDiagnosticsLoop` запускается в `serve` при `diagnostics.enabled: true`
+- `internal/background.DiagnosticsLoop` запускается в `serve` при `diagnostics.enabled: true`
   (`interval_seconds` ± jitter); ручной recheck обновляет Gate health и выполняет пробы
   синхронно.
 - Смена `verdict`/`block_type` пишется в аудит как `node.diagnostics_changed`; ручной

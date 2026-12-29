@@ -56,12 +56,13 @@ Gate API слушает только loopback и требует Bearer-токе�
 
 | Путь | Ответственность |
 |---|---|
-| `control-plane/cmd/avari-control-plane/` | CLI: serve, migrate, admin, node, keys, init |
-| `control-plane/internal/app/` | HTTP API, auth, профили, availability, outbox, reconcile, админка, Bot/MCP API; фоновый cleanup MCP-заявок; GET уведомлений/заявок read-only; `diagnostics*.go` — пробы DPI/ТСПУ/IP-блокировок и effective health для пользователей |
+| `control-plane/cmd/avari-control-plane/` | CLI: serve, migrate, admin, node, keys, init; composition root фоновых воркеров с отменой и join до закрытия БД/Gate |
+| `control-plane/internal/app/` | HTTP API, auth, профили, availability, админка, Bot/MCP API; одноразовые операции (`ProcessOnce`, health/reconcile/diagnostics/billing/usage once); GET уведомлений/заявок read-only; `diagnostics*.go` — пробы DPI/ТСПУ/IP-блокировок и effective health для пользователей |
+| `control-plane/internal/background/` | Фоновые циклы `Run(ctx)` с узкими зависимостями: outbox, health, availability, diagnostics, reconcile, step-up, MCP cleanup, usage, billing; без зависимостей от `app.App` и композитного `store.Store` |
 | `control-plane/internal/gate/` | SSH/HTTP-транспорт до Gate, circuit breaker, идемпотентные операции, `GetUsage` |
 | `control-plane/internal/billing/` | Чистая формула «Лимит» (Ł/LMT): доли, наценка, округление, расчёт и оценка 20-го |
 | `control-plane/internal/app/billing*.go` | Баланс, дневные списания, пополнения, реквизиты, usage poller, биллинг-API |
-| `control-plane/internal/store/` | Доменные типы и интерфейс Store; SQLite WAL в `store/sqlite` |
+| `control-plane/internal/store/` | Доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.); композитный `Store` для совместимости и `WithTx`; SQLite WAL в `store/sqlite` |
 | `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0017_availability_history_index.sql` |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов |
 | `api/control-plane.openapi.yaml` | Контракт CP, MCP и Bot API |

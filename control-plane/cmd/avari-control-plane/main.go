@@ -23,6 +23,7 @@ import (
 
 	"avari-control-plane/internal/app"
 	"avari-control-plane/internal/auth"
+	"avari-control-plane/internal/background"
 	"avari-control-plane/internal/buildinfo"
 	"avari-control-plane/internal/config"
 	"avari-control-plane/internal/cpsec"
@@ -135,26 +136,71 @@ func cmdServe(args []string) error {
 	if err := bootstrapAdminFromEnv(ctx, a, st); err != nil {
 		return err
 	}
+
 	// Стартовые reconcile/health/outbox прогоны (не блокируют запуск).
-	go func() {
-		if _, err := a.HealthCheckOnce(ctx); err != nil {
-			log.Error("startup health check failed", "error", err.Error())
-		}
-		if _, err := a.ReconcileOnce(ctx); err != nil {
-			log.Error("startup reconcile failed", "error", err.Error())
-		}
-	}()
-	go a.RunOutbox(ctx)
-	go a.RunHealthLoop(ctx)
-	go a.RunAvailabilityLoop(ctx)
-	if cfg.Diagnostics.Enabled {
-		go a.RunDiagnosticsLoop(ctx)
+	workers := []func(context.Context){
+		func(ctx context.Context) {
+			if _, err := a.HealthCheckOnce(ctx); err != nil {
+				log.Error("startup health check failed", "error", err.Error())
+			}
+			if _, err := a.ReconcileOnce(ctx); err != nil {
+				log.Error("startup reconcile failed", "error", err.Error())
+			}
+		},
+		(&background.OutboxLoop{
+			Runner:   a,
+			Interval: time.Duration(cfg.Worker.PollIntervalMS) * time.Millisecond,
+			Log:      log,
+		}).Run,
+		(&background.HealthLoop{
+			Runner:        a,
+			Interval:      time.Duration(cfg.Gate.HealthIntervalSeconds) * time.Second,
+			JitterPercent: cfg.Gate.PollJitterPercent,
+			Log:           log,
+		}).Run,
+		(&background.AvailabilityLoop{
+			Recorder: a,
+			Log:      log,
+		}).Run,
+		(&background.ReconcileLoop{
+			Runner:        a,
+			Interval:      time.Duration(cfg.Gate.ReconcileIntervalSecs) * time.Second,
+			JitterPercent: cfg.Gate.PollJitterPercent,
+			Log:           log,
+		}).Run,
+		(&background.StepUpLoop{
+			Runner: a,
+			Log:    log,
+		}).Run,
+		(&background.MCPActionsLoop{
+			Expirer:  st,
+			Interval: background.MCPActionCleanupInterval,
+			Now:      a.Now,
+			Log:      log,
+		}).Run,
+		(&background.UsageLoop{
+			Poller:   a,
+			Enabled:  cfg.Billing.Enabled,
+			Interval: time.Duration(cfg.Billing.UsagePollIntervalSeconds) * time.Second,
+			Now:      a.Now,
+			Log:      log,
+		}).Run,
+		(&background.BillingLoop{
+			Runner:   a,
+			Enabled:  cfg.Billing.Enabled,
+			Interval: time.Duration(cfg.Billing.BillingPollIntervalSeconds) * time.Second,
+			Now:      a.Now,
+			Log:      log,
+		}).Run,
 	}
-	go a.RunReconcileLoop(ctx)
-	go a.RunStepUpLoop(ctx)
-	go a.RunMCPActionsLoop(ctx)
-	go a.RunUsageLoop(ctx)
-	go a.RunBillingLoop(ctx)
+	if cfg.Diagnostics.Enabled {
+		workers = append(workers, (&background.DiagnosticsLoop{
+			Runner:        a,
+			Interval:      time.Duration(cfg.Diagnostics.IntervalSeconds) * time.Second,
+			JitterPercent: cfg.Gate.PollJitterPercent,
+			Log:           log,
+		}).Run)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -173,21 +219,18 @@ func cmdServe(args []string) error {
 		}
 		close(errCh)
 	}()
-	select {
-	case <-ctx.Done():
-		log.Info("shutting down")
-	case err := <-errCh:
-		if err != nil {
-			return err
-		}
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(shutdownCtx)
+	var closeGate func()
 	if a.Gate != nil {
-		a.Gate.Close()
+		closeGate = a.Gate.Close
 	}
-	return nil
+	return runServeLifecycle(
+		ctx,
+		workers,
+		errCh,
+		func() { log.Info("shutting down") },
+		srv.Shutdown,
+		closeGate,
+	)
 }
 
 func bootstrapAdminFromEnv(ctx context.Context, a *app.App, st store.Store) error {

@@ -49,26 +49,6 @@ func (a *App) ProcessOnce(ctx context.Context) (int, error) {
 	return processed, nil
 }
 
-// RunOutbox — фоновый цикл воркера.
-func (a *App) RunOutbox(ctx context.Context) {
-	interval := time.Duration(a.Cfg.Worker.PollIntervalMS) * time.Millisecond
-	if interval <= 0 {
-		interval = 500 * time.Millisecond
-	}
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if _, err := a.ProcessOnce(ctx); err != nil {
-				a.Log.Error("outbox iteration failed", "error", err.Error())
-			}
-		}
-	}
-}
-
 func (a *App) backoff(op *store.Operation) time.Duration {
 	base := time.Duration(a.Cfg.Worker.BaseBackoffMS) * time.Millisecond
 	if base <= 0 {

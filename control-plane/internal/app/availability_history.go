@@ -10,20 +10,10 @@ import (
 
 const quarter = 15 * time.Minute
 
-func (a *App) RunAvailabilityLoop(ctx context.Context) {
-	for {
-		next := time.Now().Truncate(quarter).Add(quarter)
-		timer := time.NewTimer(time.Until(next))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-			if err := a.recordAvailability(ctx, time.Now().Truncate(quarter).Unix()); err != nil {
-				a.Log.Error("availability snapshot failed", "error", err)
-			}
-		}
-	}
+// RecordAvailability persists one availability snapshot. It is the narrow
+// dependency used by the availability background worker.
+func (a *App) RecordAvailability(ctx context.Context, slot int64) error {
+	return a.recordAvailability(ctx, slot)
 }
 
 func (a *App) recordAvailability(ctx context.Context, slot int64) error {

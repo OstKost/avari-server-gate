@@ -5,14 +5,17 @@ import (
 	"time"
 )
 
-// Store — абстракция репозитория CP. Реализация sqlite находится в
-// internal/store/sqlite; для PostgreSQL достаточно реализовать этот интерфейс.
-type Store interface {
+// LifecycleStore owns schema migration, transactions and shutdown of the
+// repository. WithTx preserves its callback contract and passes the same
+// composite Store so existing transactional code continues to work unchanged.
+type LifecycleStore interface {
 	Migrate(ctx context.Context) error
 	WithTx(ctx context.Context, fn func(tx Store) error) error
 	Close() error
+}
 
-	// Users
+// UserStore owns user accounts and Telegram link state.
+type UserStore interface {
 	RegisterUser(ctx context.Context, u *User, reg *Registration) error
 	CreateUser(ctx context.Context, u *User) error
 	GetUserByID(ctx context.Context, id string) (*User, error)
@@ -25,16 +28,20 @@ type Store interface {
 	UnlinkTelegram(ctx context.Context, userID string, now time.Time) error
 	CountUsers(ctx context.Context) (int, error)
 	ListUsers(ctx context.Context, f UserFilter) ([]User, string, error)
+}
 
-	// Registration requests
+// RegistrationStore owns registration requests and bootstrap progress.
+type RegistrationStore interface {
 	GetRegistration(ctx context.Context, id string) (*Registration, error)
 	GetRegistrationByUserID(ctx context.Context, userID string) (*Registration, error)
 	ListRegistrations(ctx context.Context, status, query, cursor string, limit int) ([]Registration, string, error)
 	CountPendingRegistrations(ctx context.Context) (int, error)
 	DecideRegistration(ctx context.Context, id string, approve bool, reason, adminID string, now time.Time) (*Registration, error)
 	UpdateRegistrationBootstrap(ctx context.Context, id, status, profileID, operationID, reason string, now time.Time) error
+}
 
-	// Passkeys
+// PasskeyStore owns WebAuthn credentials and their challenges.
+type PasskeyStore interface {
 	CreatePasskey(ctx context.Context, p *Passkey) error
 	ListPasskeys(ctx context.Context, userID string) ([]Passkey, error)
 	CountPasskeys(ctx context.Context, userID string) (int, error)
@@ -45,8 +52,10 @@ type Store interface {
 	CreatePasskeyChallenge(ctx context.Context, c *PasskeyChallenge) error
 	GetPasskeyChallenge(ctx context.Context, id string) (*PasskeyChallenge, error)
 	MarkPasskeyChallengeUsed(ctx context.Context, id string, now time.Time) (bool, error)
+}
 
-	// Sessions & refresh tokens
+// SessionStore owns sessions and refresh token families.
+type SessionStore interface {
 	CreateSessionWithRefresh(ctx context.Context, s *Session, rt *RefreshToken) error
 	GetSession(ctx context.Context, id string) (*Session, error)
 	GetRefreshToken(ctx context.Context, jtiHash string) (*RefreshToken, error)
@@ -58,22 +67,30 @@ type Store interface {
 	UpdateSessionAuthTime(ctx context.Context, sessionID string, at time.Time) error
 	UpdateSessionCSRF(ctx context.Context, sessionID, csrfHash string) error
 	CountActiveSessions(ctx context.Context, userID string, now time.Time) (int, error)
+}
 
-	// One-time codes, passkey challenges and used initData
+// AuthCodeStore owns one-time codes and Telegram initData replay protection.
+type AuthCodeStore interface {
 	CreateOneTimeCode(ctx context.Context, c *OneTimeCode) error
 	InvalidateOneTimeCodes(ctx context.Context, userID, purpose string, now time.Time) error
 	ConsumeOneTimeCode(ctx context.Context, userID, purpose, codeHash string, now time.Time) (bool, error)
 	ConsumeOneTimeCodeAnyUser(ctx context.Context, purpose, codeHash string, now time.Time) (*OneTimeCode, bool, error)
 	UseInitData(ctx context.Context, hash string, expiresAt, now time.Time) (reused bool, err error)
-	CreateRecoveryRequest(ctx context.Context, r *RecoveryRequest) error
+}
 
-	// Telegram recovery outbox (OTP delivery by avari-bot polling)
+// RecoveryStore owns password recovery requests and the Telegram OTP outbox.
+type RecoveryStore interface {
+	CreateRecoveryRequest(ctx context.Context, r *RecoveryRequest) error
+	ResolvePendingRecoveryRequests(ctx context.Context, userID string, now time.Time) error
 	CreateRecoveryOutbox(ctx context.Context, item *RecoveryOutbox) error
 	ClaimRecoveryOutbox(ctx context.Context, now time.Time, lease time.Duration) (*RecoveryOutbox, error)
 	AckRecoveryOutbox(ctx context.Context, id string, now time.Time) (bool, error)
 	FailRecoveryOutbox(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
+}
 
-	// Step-up OTP/button challenges and Telegram message lifecycle
+// StepUpStore owns step-up challenges, their Telegram delivery outbox and bot
+// message actions.
+type StepUpStore interface {
 	CreateStepUpChallenge(ctx context.Context, c *StepUpChallenge) error
 	GetStepUpChallenge(ctx context.Context, id string) (*StepUpChallenge, error)
 	ListPendingStepUpChallenges(ctx context.Context, userID, sessionID string) ([]StepUpChallenge, error)
@@ -95,15 +112,22 @@ type Store interface {
 	ClaimTelegramMessageAction(ctx context.Context, now time.Time, lease time.Duration) (*TelegramMessageAction, error)
 	AckTelegramMessageAction(ctx context.Context, id string, now time.Time) (bool, error)
 	FailTelegramMessageAction(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
+}
 
-	// Admin Telegram notifications outbox
+// AdminNotificationStore owns the admin Telegram notification outbox.
+type AdminNotificationStore interface {
 	CreateAdminNotification(ctx context.Context, n *AdminNotification) error
 	ClaimAdminNotification(ctx context.Context, now time.Time, lease time.Duration) (*AdminNotification, error)
 	AckAdminNotification(ctx context.Context, id string, now time.Time) (bool, error)
 	FailAdminNotification(ctx context.Context, id string, now time.Time, maxAttempts int) (bool, error)
-	ResolvePendingRecoveryRequests(ctx context.Context, userID string, now time.Time) error
+}
 
-	// User Telegram availability notifications and feedback statistics
+// AvailabilityStore owns availability snapshots/history, outage episodes,
+// user notifications, feedback and notification recipients.
+type AvailabilityStore interface {
+	SaveAvailability(context.Context, string, AvailabilityPoint) error
+	AvailabilityHistory(context.Context, string, int64) ([]AvailabilityPoint, error)
+
 	CreateAvailabilityEvent(ctx context.Context, e *AvailabilityEvent) error
 	GetOpenAvailabilityEvent(ctx context.Context, nodeID string) (*AvailabilityEvent, error)
 	MarkAvailabilityEventRecovered(ctx context.Context, id string, now time.Time) (bool, error)
@@ -119,23 +143,25 @@ type Store interface {
 	GetAvailabilityNotificationsEnabled(ctx context.Context, userID string) (bool, error)
 	SetAvailabilityNotificationsEnabled(ctx context.Context, userID string, enabled bool, now time.Time) error
 	ListNotificationProfiles(ctx context.Context) ([]Profile, error)
+}
 
-	// Telegram bot deep-link login
+// TelegramBotLoginStore owns Telegram bot deep-link login requests.
+type TelegramBotLoginStore interface {
 	CreateTelegramBotLogin(ctx context.Context, req *TelegramBotLogin) error
 	GetTelegramBotLoginByTokenHash(ctx context.Context, hash string) (*TelegramBotLogin, error)
 	GetTelegramBotLoginByPollTokenHash(ctx context.Context, hash string) (*TelegramBotLogin, error)
 	ApproveTelegramBotLogin(ctx context.Context, id, userID, telegramUserID string, now time.Time) (bool, error)
 	CancelTelegramBotLogin(ctx context.Context, id string, now time.Time) (bool, error)
 	ConsumeTelegramBotLogin(ctx context.Context, id string, now time.Time) (bool, error)
+}
 
-	// Nodes
+// NodeStore owns node configuration, capabilities, health and encrypted tokens.
+type NodeStore interface {
 	InsertNode(ctx context.Context, n *Node, caps []NodeCapability) error
 	UpdateSeedNode(ctx context.Context, n *Node, caps []NodeCapability) error
 	GetNode(ctx context.Context, id string) (*Node, error)
 	GetNodeBySlug(ctx context.Context, slug string) (*Node, error)
 	ListNodes(ctx context.Context) ([]Node, error)
-	SaveAvailability(context.Context, string, AvailabilityPoint) error
-	AvailabilityHistory(context.Context, string, int64) ([]AvailabilityPoint, error)
 	ListNodesWithCapabilities(ctx context.Context) ([]NodeWithCapabilities, error)
 	GetNodeWithCapabilities(ctx context.Context, id string) (*NodeWithCapabilities, error)
 	UpdateNode(ctx context.Context, n *Node, expectedRevision int64) error
@@ -143,8 +169,10 @@ type Store interface {
 	UpdateNodeHealth(ctx context.Context, id, health string, gateReachable bool, checked time.Time, errClass string) error
 	UpdateNodeToken(ctx context.Context, id string, ciphertext []byte, tokenVersion int, now time.Time) error
 	CountNodeProfiles(ctx context.Context, nodeID, protocol string) (int, error)
+}
 
-	// Reachability diagnostics (admin detail; users see only final availability)
+// DiagnosticsStore owns reachability diagnostics snapshots, runs and notification state.
+type DiagnosticsStore interface {
 	UpsertNodeDiagnostic(ctx context.Context, d *NodeDiagnostic) error
 	GetNodeDiagnostic(ctx context.Context, nodeID string) (*NodeDiagnostic, error)
 	ListNodeDiagnostics(ctx context.Context) ([]NodeDiagnostic, error)
@@ -152,14 +180,20 @@ type Store interface {
 	ListNodeDiagnosticRuns(ctx context.Context, nodeID string, limit int) ([]NodeDiagnosticRun, error)
 	GetNodeDiagnosticNotifyState(ctx context.Context, nodeID string) (*NodeDiagnosticNotifyState, error)
 	UpsertNodeDiagnosticNotifyState(ctx context.Context, s *NodeDiagnosticNotifyState) error
+}
 
-	// Profiles & credentials
+// ProfileStore owns profiles.
+type ProfileStore interface {
 	CreateProfileBundle(ctx context.Context, p *Profile, c *Credential, op *Operation) error
 	GetProfile(ctx context.Context, id string) (*Profile, error)
 	ListProfiles(ctx context.Context, f ProfileFilter) ([]Profile, string, error)
 	UpdateProfile(ctx context.Context, p *Profile, expectedRevision int64) error
 	ListProfileTechnicalNames(ctx context.Context, userID string) ([]string, error)
 	CountUserProfiles(ctx context.Context, userID string) (total int, byProtocol map[string]int, err error)
+}
+
+// CredentialStore owns CP mirrors of Gate credentials.
+type CredentialStore interface {
 	GetCredential(ctx context.Context, id string) (*Credential, error)
 	GetCredentialByProfileID(ctx context.Context, profileID string) (*Credential, error)
 	UpsertCredential(ctx context.Context, c *Credential) error
@@ -167,8 +201,10 @@ type Store interface {
 	ListCredentials(ctx context.Context) ([]Credential, error)
 	ListOrphanCredentials(ctx context.Context) ([]Credential, error)
 	DeleteCredential(ctx context.Context, credentialID string) error
+}
 
-	// Operations (outbox)
+// OperationStore owns the operation outbox, leases and retry bookkeeping.
+type OperationStore interface {
 	CreateOperation(ctx context.Context, op *Operation) error
 	GetOperation(ctx context.Context, id string) (*Operation, error)
 	ListOperations(ctx context.Context, f OperationFilter) ([]Operation, string, error)
@@ -176,21 +212,30 @@ type Store interface {
 	HasPendingOperation(ctx context.Context, profileID string) (bool, error)
 	ClaimOperations(ctx context.Context, owner string, now time.Time, lease time.Duration, limit int) ([]Operation, error)
 	UpdateOperation(ctx context.Context, op *Operation) error
+}
 
-	// Idempotency
+// IdempotencyStore owns idempotent HTTP request records.
+type IdempotencyStore interface {
 	GetIdempotency(ctx context.Context, scopeKey string) (*IdempotencyRecord, error)
 	SaveIdempotency(ctx context.Context, rec *IdempotencyRecord) error
+}
 
-	// Audit
+// AuditStore owns the audit trail.
+type AuditStore interface {
 	InsertAudit(ctx context.Context, e *AuditEvent) error
 	ListAudit(ctx context.Context, f AuditFilter) ([]AuditEvent, string, error)
+}
 
-	// Cascade state snapshots (owned by Gate, mirrored by CP)
+// CascadeStore owns cascade state snapshots mirrored from Gate.
+type CascadeStore interface {
 	GetCascadeState(ctx context.Context, protocol string) (*CascadeState, error)
 	ListCascadeStates(ctx context.Context) ([]CascadeState, error)
 	UpsertCascadeState(ctx context.Context, s *CascadeState) error
+}
 
-	// Billing «Лимит» (Ł / LMT)
+// BillingStore owns «Лимит» settings, accounts, transactions, periods,
+// plans, estimates, payment notices and node costs.
+type BillingStore interface {
 	GetBillingSettings(ctx context.Context) (*BillingSettings, error)
 	UpdateBillingSettings(ctx context.Context, s *BillingSettings, updatedAt time.Time) error
 	EnsureBillingAccount(ctx context.Context, userID string, now time.Time) error
@@ -214,8 +259,10 @@ type Store interface {
 	ListBillingPaymentNotices(ctx context.Context, status string, limit int) ([]BillingPaymentNotice, error)
 	ListBillingPaymentNoticesByUser(ctx context.Context, userID string, limit int) ([]BillingPaymentNotice, error)
 	ResolveBillingPaymentNotice(ctx context.Context, id, status, resolvedBy, transactionID string, now time.Time) (bool, error)
+}
 
-	// Traffic usage accounting
+// UsageStore owns traffic counter state, daily aggregates and poll status.
+type UsageStore interface {
 	GetUsageCounterState(ctx context.Context, nodeID, credentialID string) (*UsageCounterState, error)
 	UpsertUsageCounterState(ctx context.Context, st *UsageCounterState) error
 	AddUsageDaily(ctx context.Context, day, profileID, userID, nodeID, protocol, route string, rxBytes, txBytes int64, now time.Time) error
@@ -223,13 +270,17 @@ type Store interface {
 	UsageProfileTotalsForUser(ctx context.Context, userID, fromDay, toDay string) ([]UsageProfileTotal, error)
 	UpdateUsageNodeStatus(ctx context.Context, nodeID string, success bool, errText string, now time.Time) error
 	ListUsageNodeStatuses(ctx context.Context) ([]UsageNodeStatus, error)
+}
 
-	// Settings
+// SettingsStore owns generic key/value settings.
+type SettingsStore interface {
 	GetSetting(ctx context.Context, key string) (string, bool, error)
 	SetSetting(ctx context.Context, key, value string, now time.Time) error
 	ListSettings(ctx context.Context) (map[string]string, error)
+}
 
-	// MCP agent access
+// MCPStore owns MCP tokens, actions, confirmations and usage statistics.
+type MCPStore interface {
 	CreateMCPToken(ctx context.Context, t *MCPToken) error
 	ListMCPTokens(ctx context.Context, userID string) ([]MCPToken, error)
 	GetMCPTokenByID(ctx context.Context, userID, id string) (*MCPToken, error)
@@ -251,6 +302,34 @@ type Store interface {
 	CountMCPUsageSince(ctx context.Context, since time.Time) (calls int, actions int, err error)
 	MCPToolUsage(ctx context.Context) ([]MCPToolUsage, error)
 	ClaimMCPConfirmation(ctx context.Context, now time.Time) (*MCPAction, string, error)
+}
+
+// Store is the composite repository used by existing HTTP/auth code. New code
+// should depend on the narrow role interfaces above instead of this composite.
+type Store interface {
+	LifecycleStore
+	UserStore
+	RegistrationStore
+	PasskeyStore
+	SessionStore
+	AuthCodeStore
+	RecoveryStore
+	StepUpStore
+	AdminNotificationStore
+	AvailabilityStore
+	TelegramBotLoginStore
+	NodeStore
+	DiagnosticsStore
+	ProfileStore
+	CredentialStore
+	OperationStore
+	IdempotencyStore
+	AuditStore
+	CascadeStore
+	BillingStore
+	UsageStore
+	SettingsStore
+	MCPStore
 }
 
 type AvailabilityPoint struct {

@@ -175,22 +175,6 @@ func (a *App) ExpireStepUpOnce(ctx context.Context) error {
 	return a.expireStepUpChallenges(ctx, a.now())
 }
 
-// RunStepUpLoop обновляет сообщения бота у просроченных подтверждений.
-func (a *App) RunStepUpLoop(ctx context.Context) {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if err := a.expireStepUpChallenges(ctx, a.now()); err != nil {
-				a.Log.Error("step-up cleanup failed", "error", err.Error())
-			}
-		}
-	}
-}
-
 func (a *App) handleStepUpOtpRequest(w http.ResponseWriter, r *http.Request) {
 	ac, ok := a.requireAuth(w, r)
 	if !ok {

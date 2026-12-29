@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"avari-control-plane/internal/background"
 	"avari-control-plane/internal/billing"
 	"avari-control-plane/internal/gate"
 	"avari-control-plane/internal/store"
@@ -23,13 +24,8 @@ const (
 	billingMaxRequisites = 4000
 )
 
-type BillingRunResult struct {
-	Period            string `json:"period"`
-	PlansCreated      int    `json:"plans_created"`
-	ChargesApplied    int    `json:"charges_applied"`
-	EstimatesCreated  int    `json:"estimates_created"`
-	NotificationsSent int    `json:"notifications_sent"`
-}
+// BillingRunResult is kept as an alias for existing app callers.
+type BillingRunResult = background.BillingRunResult
 
 func billingPeriodFor(t time.Time) string { return t.In(billingMSK).Format("2006-01") }
 func billingDateFor(t time.Time) string   { return t.In(billingMSK).Format("2006-01-02") }
@@ -357,30 +353,6 @@ func maxInt(a, b int) int {
 	return b
 }
 
-func (a *App) RunBillingLoop(ctx context.Context) {
-	if !a.Cfg.Billing.Enabled {
-		return
-	}
-	interval := time.Duration(a.Cfg.Billing.BillingPollIntervalSeconds) * time.Second
-	if interval <= 0 {
-		interval = 60 * time.Second
-	}
-	tick := func() {
-		if _, err := a.RunBillingOnce(ctx, a.now()); err != nil {
-			a.Log.Error("billing loop failed", "error", err.Error())
-		}
-	}
-	tick()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(interval):
-			tick()
-		}
-	}
-}
-
 // PollUsageOnce fetches cumulative counters from all healthy enabled nodes.
 func (a *App) PollUsageOnce(ctx context.Context, now time.Time) (int, error) {
 	nodes, err := a.Store.ListNodesWithCapabilities(ctx)
@@ -484,30 +456,6 @@ func (a *App) ingestUsageSnapshot(ctx context.Context, nodeID string, snap *gate
 		}
 		return nil
 	})
-}
-
-func (a *App) RunUsageLoop(ctx context.Context) {
-	if !a.Cfg.Billing.Enabled {
-		return
-	}
-	interval := time.Duration(a.Cfg.Billing.UsagePollIntervalSeconds) * time.Second
-	if interval <= 0 {
-		interval = 60 * time.Second
-	}
-	tick := func() {
-		if _, err := a.PollUsageOnce(ctx, a.now()); err != nil {
-			a.Log.Error("usage loop failed", "error", err.Error())
-		}
-	}
-	tick()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(interval):
-			tick()
-		}
-	}
 }
 
 func (a *App) currentMonthUsage(ctx context.Context, userID, fromDay, toDay string) (profiles int, traffic int64) {

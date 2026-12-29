@@ -923,26 +923,6 @@ func (a *App) RunDiagnosticsOnce(ctx context.Context) (int, error) {
 	return checked, nil
 }
 
-func (a *App) RunDiagnosticsLoop(ctx context.Context) {
-	interval := time.Duration(a.Cfg.Diagnostics.IntervalSeconds) * time.Second
-	if interval <= 0 {
-		interval = 2 * time.Minute
-	}
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		if _, err := a.RunDiagnosticsOnce(ctx); err != nil && ctx.Err() == nil {
-			a.Log.Error("diagnostics loop failed", "error", err.Error())
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(jitterDuration(interval, a.Cfg.Gate.PollJitterPercent, "diagnostics")):
-		}
-	}
-}
-
 // applyEffectiveNodeList применяет итоговый статус диагностики к копии списка
 // узлов: пользовательские пути видят только итог, без block_type.
 func applyEffectiveNodeList(ctx context.Context, st store.Store, nodes []store.NodeWithCapabilities) []store.NodeWithCapabilities {
