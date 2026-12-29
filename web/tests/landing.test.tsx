@@ -18,6 +18,7 @@ describe('landing page (/)', () => {
     const header = document.querySelector('.landing-header') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Возможности' })).toHaveAttribute('href', '#features');
     expect(within(header).getByRole('link', { name: 'Архитектура' })).toHaveAttribute('href', '#architecture');
+    expect(within(header).getByRole('button', { name: 'Снежинки' })).toHaveAttribute('aria-pressed', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Регистрация' }));
     expect(screen.getByRole('heading', { name: 'Заявка на доступ' })).toBeInTheDocument();

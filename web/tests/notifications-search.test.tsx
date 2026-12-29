@@ -17,6 +17,10 @@ describe('admin notifications, counters and global search', () => {
     const regLink = within(nav).getByRole('link', { name: 'Заявки' });
     await waitFor(() => expect(regLink).toHaveTextContent('1'));
 
+    const snow = screen.getByRole('button', { name: 'Снежинки' });
+    expect(snow).toHaveAttribute('aria-pressed', 'true');
+    expect(snow.nextElementSibling).toHaveClass('ad-notif');
+
     const bell = await screen.findByRole('button', { name: /Уведомления: \d+/ });
     expect(bell).not.toHaveTextContent('444');
     await user.click(bell);
@@ -60,6 +64,10 @@ describe('cabinet notifications and API status', () => {
 
     await screen.findByRole('heading', { name: 'Мои профили' });
     expect(screen.queryByText('API · на связи')).not.toBeInTheDocument();
+
+    const snow = screen.getByRole('button', { name: 'Снежинки' });
+    expect(snow).toHaveAttribute('aria-pressed', 'true');
+    expect(snow.nextElementSibling).toHaveClass('lk-notif');
 
     const bell = await screen.findByRole('button', { name: /Уведомления: \d+/ });
     await user.click(bell);

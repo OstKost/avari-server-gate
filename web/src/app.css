@@ -228,6 +228,7 @@
   backdrop-filter: blur(14px);
 }
 .auth-header__actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.auth-snow-toggle { width: 34px; height: 34px; min-height: 34px; border-radius: 10px; }
 .auth-main { flex: 1 1 auto; position: relative; z-index: 1; }
 .auth-footer {
   position: relative;

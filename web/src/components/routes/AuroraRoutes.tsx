@@ -12,6 +12,7 @@ import type { AvailabilityResponse } from '../../api/types';
 import { CountryFlag, countryName } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
 import { isUsableHealth } from '../../lib/diagnostics';
+import { isPageActiveNow, watchPageActivity } from '../../hooks/usePageActive';
 import markUrl from '../../ds/assets/avari-mark.svg';
 import './aurora.css';
 
@@ -230,6 +231,7 @@ interface EdgeRuntime {
   mode: 'idle' | 'active' | 'draining';
   dots: Array<{ p: number }>;
   activeColor: string;
+  length: number;
 }
 
 interface FlowState {
@@ -438,20 +440,27 @@ function createEdges(svg: SVGSVGElement, specs: EdgeSpec[]): EdgeRuntime[] {
       mode: 'idle',
       dots: seedDots(IDLE_OFFSETS, IDLE_DUR, index),
       activeColor: spec.kind === 'direct' || spec.kind === 'user-computer' ? '#f3d08d' : '#7cc4ff',
+      length: 0,
     };
   });
+}
+
+function measurePathLength(edge: EdgeRuntime): number {
+  const path = edge.path as SVGPathElement & { getTotalLength?: () => number };
+  if (typeof path.getTotalLength !== 'function') return 0;
+  try {
+    edge.length = path.getTotalLength();
+  } catch {
+    edge.length = 0;
+  }
+  return edge.length;
 }
 
 function positionStaticDots(edge: EdgeRuntime): void {
   edge.circles.forEach((c) => c.setAttribute('opacity', '0'));
   const path = edge.path as SVGPathElement & { getTotalLength?: () => number; getPointAtLength?: (d: number) => DOMPoint };
-  if (typeof path.getTotalLength !== 'function' || typeof path.getPointAtLength !== 'function') return;
-  let len = 0;
-  try {
-    len = path.getTotalLength();
-  } catch {
-    return;
-  }
+  if (typeof path.getPointAtLength !== 'function') return;
+  const len = edge.length || measurePathLength(edge);
   if (!len) return;
   const offsets = edge.active ? [0.18, 0.5, 0.82] : [0.5];
   offsets.forEach((off, i) => {
@@ -496,6 +505,7 @@ function layoutEdges(flow: FlowState): void {
       d = bezierD(p1, p2, edge.spec.fs);
     }
     edge.path.setAttribute('d', d);
+    measurePathLength(edge);
     edge.pstart.setAttribute('cx', String(num(p1.x)));
     edge.pstart.setAttribute('cy', String(num(p1.y)));
     edge.pend.setAttribute('cx', String(num(p2.x)));
@@ -548,14 +558,9 @@ function tickFlow(flow: FlowState, now: number): void {
         if (d.p >= 1) d.p -= 1;
       });
     }
-    const path = edge.path as SVGPathElement & { getTotalLength?: () => number; getPointAtLength?: (d: number) => DOMPoint };
-    if (typeof path.getTotalLength !== 'function' || typeof path.getPointAtLength !== 'function') return;
-    let len = 0;
-    try {
-      len = path.getTotalLength();
-    } catch {
-      return;
-    }
+    const path = edge.path as SVGPathElement & { getPointAtLength?: (d: number) => DOMPoint };
+    if (typeof path.getPointAtLength !== 'function') return;
+    const len = edge.length || measurePathLength(edge);
     if (!len) return;
     const dense = edge.mode !== 'idle';
     edge.circles.forEach((c, i) => {
@@ -870,15 +875,50 @@ export function AuroraRoutes({
     flowRef.current = flow;
     layoutEdges(flow);
 
-    const step = (now: number) => {
-      if (flowRef.current !== flow) return;
-      tickFlow(flow, now);
-      flow.raf = requestAnimationFrame(step);
+    let destroyed = false;
+    let inView = typeof IntersectionObserver === 'undefined';
+    let pageActive = isPageActiveNow();
+    const stop = () => {
+      if (flow.raf) cancelAnimationFrame(flow.raf);
+      flow.raf = 0;
     };
-    if (canAnimate) {
+    const step = (now: number) => {
+      flow.raf = 0;
+      if (destroyed || flowRef.current !== flow || !inView || !pageActive) return;
+      tickFlow(flow, now);
+      if (!destroyed && flowRef.current === flow && inView && pageActive) {
+        flow.raf = requestAnimationFrame(step);
+      }
+    };
+    const start = () => {
+      if (!canAnimate || destroyed || !inView || !pageActive || flow.raf) return;
       flow.last = performance.now();
       flow.raf = requestAnimationFrame(step);
+    };
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (canAnimate && typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1];
+          const next = entry ? entry.isIntersecting : false;
+          if (next === inView) return;
+          inView = next;
+          if (inView) start();
+          else stop();
+        },
+        { threshold: 0 },
+      );
+      intersectionObserver.observe(scene);
     }
+    const unwatchPage = canAnimate
+      ? watchPageActivity((active) => {
+          pageActive = active;
+          if (active) start();
+          else stop();
+        })
+      : null;
+    if (canAnimate && typeof IntersectionObserver === 'undefined') start();
 
     const relayout = () => {
       if (flowRef.current !== flow) return;
@@ -893,7 +933,10 @@ export function AuroraRoutes({
     }
 
     return () => {
-      if (flow.raf) cancelAnimationFrame(flow.raf);
+      destroyed = true;
+      stop();
+      intersectionObserver?.disconnect();
+      unwatchPage?.();
       ro?.disconnect();
       if (!ro) window.removeEventListener('resize', relayout);
       while (svg.firstChild) svg.removeChild(svg.firstChild);

@@ -1,7 +1,66 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { Icon } from '../ds/ui';
+import { usePageActive } from '../hooks/usePageActive';
 import './Snowfall.css';
 
 const FLAKE_COUNT = 20;
+export const SNOWFALL_STORAGE_KEY = 'avari-snowfall-enabled';
+
+const snowfallListeners = new Set<() => void>();
+
+function readSnowfallEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(SNOWFALL_STORAGE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function emitSnowfallChange(): void {
+  snowfallListeners.forEach((listener) => listener());
+}
+
+export function setSnowfallEnabled(enabled: boolean): void {
+  try {
+    if (enabled) window.localStorage.removeItem(SNOWFALL_STORAGE_KEY);
+    else window.localStorage.setItem(SNOWFALL_STORAGE_KEY, '0');
+  } catch {
+    // localStorage может быть недоступен — переключаем только текущую вкладку.
+  }
+  emitSnowfallChange();
+}
+
+function subscribeSnowfall(listener: () => void): () => void {
+  snowfallListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SNOWFALL_STORAGE_KEY) listener();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    snowfallListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export function useSnowfallEnabled(): boolean {
+  return useSyncExternalStore(subscribeSnowfall, readSnowfallEnabled, () => true);
+}
+
+export function SnowfallToggle({ className }: { className?: string }) {
+  const enabled = useSnowfallEnabled();
+  return (
+    <button
+      type="button"
+      className={`btn btn--icon btn--ghost snow-toggle${className ? ` ${className}` : ''}`}
+      aria-label="Снежинки"
+      aria-pressed={enabled}
+      title={enabled ? 'Отключить снежинки' : 'Включить снежинки'}
+      onClick={() => setSnowfallEnabled(!enabled)}
+    >
+      <Icon name="snowflake" />
+    </button>
+  );
+}
 
 interface Flake {
   left: number;
@@ -54,14 +113,16 @@ function createFlakes(count: number): Flake[] {
 }
 
 export function Snowfall({ now }: { now?: Date } = {}) {
-  const [active, setActive] = useState(() => isSnowfallActive(now ?? new Date()));
+  const [inSeason, setInSeason] = useState(() => isSnowfallActive(now ?? new Date()));
+  const enabled = useSnowfallEnabled();
+  const pageActive = usePageActive();
 
   useEffect(() => {
     if (now) {
-      setActive(isSnowfallActive(now));
+      setInSeason(isSnowfallActive(now));
       return;
     }
-    const check = () => setActive(isSnowfallActive(new Date()));
+    const check = () => setInSeason(isSnowfallActive(new Date()));
     check();
     const timer = window.setInterval(check, 60 * 60 * 1000);
     return () => window.clearInterval(timer);
@@ -69,7 +130,9 @@ export function Snowfall({ now }: { now?: Date } = {}) {
 
   const flakes = useMemo(() => createFlakes(FLAKE_COUNT), []);
 
-  if (!active) return null;
+  // Скрытая/неактивная вкладка и ручное отключение полностью снимают слой:
+  // CSS-анимации снежинок не должны крутиться в фоне.
+  if (!inSeason || !enabled || !pageActive) return null;
 
   return (
     <div className="snowfall" aria-hidden="true" data-snowfall="">

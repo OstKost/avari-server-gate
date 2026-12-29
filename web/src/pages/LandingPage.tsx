@@ -8,6 +8,7 @@ import { useAuth } from '../auth/AuthContext';
 import type { AvailabilityResponse } from '../api/types';
 import { LiveTunnel } from '../components/landing/LiveTunnel';
 import { SignalField } from '../components/landing/SignalField';
+import { SnowfallToggle } from '../components/Snowfall';
 import { Btn, Icon, ThemeSwitch, type IconName } from '../ds/ui';
 import { Link } from '../lib/router';
 import markUrl from '../ds/assets/avari-mark.svg';
@@ -63,6 +64,7 @@ function LandingHeader({ onAuth }: { onAuth: (tab: LandingAuthTab) => void }) {
         </nav>
 
         <div className="landing-header__actions">
+          <SnowfallToggle className="btn--sm landing-header__snow" />
           <div className="landing-header__theme">
             <ThemeSwitch />
           </div>

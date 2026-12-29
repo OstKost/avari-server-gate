@@ -12,6 +12,7 @@ import { useAuth } from '../auth/AuthContext';
 import { Link, useRouter } from '../lib/router';
 import { AppLayout } from './AppLayout';
 import { AdminAreaLink, AdminAreaNav } from './AdminAreaNav';
+import { SnowfallToggle } from './Snowfall';
 import { useBodyClass } from '../hooks/useBodyClass';
 import { shortId } from '../lib/format';
 import {
@@ -507,6 +508,7 @@ export function AdminLayout({
                   </div>
                 )}
               </div>
+              <SnowfallToggle className="ad-icon-btn" />
               <div className="ad-notif" ref={notifRef}>
                 <button
                   className="btn btn--icon btn--ghost ad-icon-btn"

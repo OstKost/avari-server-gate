@@ -19,6 +19,7 @@ import {
 } from '../components/portal/usePortal';
 import { PROTO_LABEL, deviceIcon } from '../components/portal/names';
 import { AuroraRoutes } from '../components/routes/AuroraRoutes';
+import { SnowfallToggle } from '../components/Snowfall';
 import { TmaKeySheet, TmaProfileSheet, TmaServerSheet } from '../components/tma/TmaSheets';
 import { TmaMcpSheet } from '../components/tma/TmaMcpSheet';
 import { TmaPayView } from '../components/tma/TmaPayView';
@@ -217,6 +218,8 @@ export function TmaPage() {
       <TmaFrame>
         <header className="tma-navbar">
           <TmaBrand />
+          <span className="tma-navbar__spacer" />
+          <SnowfallToggle className="tma-snow-toggle btn--sm" />
         </header>
         <main className="tma-scroll">
           <div className="tma-view">
@@ -232,6 +235,8 @@ export function TmaPage() {
       <TmaFrame>
         <header className="tma-navbar">
           <TmaBrand />
+          <span className="tma-navbar__spacer" />
+          <SnowfallToggle className="tma-snow-toggle btn--sm" />
         </header>
         <main className="tma-scroll">
           <div className="tma-view">
@@ -356,6 +361,8 @@ export function TmaPage() {
       <TmaFrame>
         <header className="tma-navbar">
           <TmaBrand />
+          <span className="tma-navbar__spacer" />
+          <SnowfallToggle className="tma-snow-toggle btn--sm" />
         </header>
         <main className="tma-scroll">
           <div className="tma-view">
@@ -491,6 +498,7 @@ export function TmaPage() {
               <span className="tma-server__name">{heroServer.name}</span>
             </span>
           )}
+          <SnowfallToggle className="tma-snow-toggle btn--sm" />
           <span className="tma-user" title={`Пользователь из Системы: ${user.login}`}>
             <span className="tma-user__name">{user.login}</span>
           </span>

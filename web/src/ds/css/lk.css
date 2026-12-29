@@ -224,6 +224,7 @@
   animation: beacon-green 2.4s ease-in-out infinite;
 }
 .lk-refresh { width: 40px; height: 40px; min-height: 40px; border-radius: 12px; }
+.lk-snow-toggle { width: 40px; height: 40px; min-height: 40px; border-radius: 12px; }
 .lk-notif { position: relative; }
 .lk-notif-panel {
   position: absolute;

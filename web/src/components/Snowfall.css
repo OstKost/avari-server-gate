@@ -58,6 +58,15 @@
   height: 100%;
 }
 
+.snow-toggle[aria-pressed='true'] {
+  color: var(--color-accent);
+}
+
+.snow-toggle[aria-pressed='false'] {
+  color: var(--color-text-muted);
+  opacity: 0.68;
+}
+
 /* Пока открыт шит, снег скрыт: анимированный слой под backdrop-оверлеем
    заставлял бы браузер пересчитывать весь оверлей каждый кадр. */
 .av-sheet-open .snowfall {

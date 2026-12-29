@@ -39,7 +39,8 @@ export function useOperationPolling(api: Api, pollMs = 400) {
           const op = await api.getOperation(operationId);
           if (cancelledRef.current) return;
           setOperation(op);
-          if (op.status === 'applied' || op.status === 'failed') {
+          // `unknown` — тоже конечное состояние: дальше опрашивать нечего.
+          if (op.status === 'applied' || op.status === 'failed' || op.status === 'unknown') {
             setPending(false);
             onDone?.(op);
             return;

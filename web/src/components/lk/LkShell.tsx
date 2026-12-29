@@ -5,6 +5,7 @@ import { errorMessage } from '../../api/errors';
 import { useAuth } from '../../auth/AuthContext';
 import { useRouter } from '../../lib/router';
 import { AdminAreaLink, AdminAreaNav } from '../AdminAreaNav';
+import { SnowfallToggle } from '../Snowfall';
 import { Btn, Icon, ThemeSwitch } from '../../ds/ui';
 import { billingRoleLabel } from '../../lib/billing';
 import markUrl from '../../ds/assets/avari-mark.svg';
@@ -306,6 +307,7 @@ export function LkShell({
                   <Icon name="refresh" />
                 </button>
               )}
+              <SnowfallToggle className="lk-snow-toggle" />
               <div className="lk-notif" ref={notifRef}>
                 <button
                   className="btn btn--icon btn--ghost lk-bell"

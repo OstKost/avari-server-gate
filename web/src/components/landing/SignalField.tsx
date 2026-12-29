@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { isPageActiveNow, watchPageActivity } from '../../hooks/usePageActive';
 
 /**
  * Живое «поле сигнала» в hero: сетка вертикальных штрихов, реагирующая на курсор.
@@ -34,39 +35,32 @@ export function SignalField({ className }: { className?: string }) {
     };
     readColors();
 
-    const themeObserver =
-      typeof MutationObserver === 'function'
-        ? new MutationObserver(() => {
-            readColors();
-            if (reduced) draw(performance.now());
-          })
-        : null;
-    themeObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-
     const pointer = { x: -9999, y: -9999, active: 0 };
     const smooth = { x: -9999, y: -9999, strength: 0 };
     let frame = 0;
     let last = 0;
+    let inView = typeof IntersectionObserver === 'undefined';
+    let pageActive = isPageActiveNow();
+    let width = 1;
+    let height = 1;
+    let dpr = 1;
 
-    const onMove = (e: PointerEvent) => {
+    const resizeCanvas = () => {
       const rect = canvas.getBoundingClientRect();
-      pointer.x = e.clientX - rect.left;
-      pointer.y = e.clientY - rect.top;
-      pointer.active = 1;
-    };
-    const onLeave = () => {
-      pointer.active = 0;
+      width = Math.max(1, rect.width || canvas.clientWidth || 1);
+      height = Math.max(1, rect.height || canvas.clientHeight || 1);
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      const pixelWidth = Math.round(width * dpr);
+      const pixelHeight = Math.round(height * dpr);
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
     };
 
     const draw = (now: number) => {
-      const rect = canvas.getBoundingClientRect();
-      const w = Math.max(1, rect.width);
-      const h = Math.max(1, rect.height);
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-      }
+      const w = width;
+      const h = height;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       ctx.lineCap = 'round';
@@ -124,26 +118,97 @@ export function SignalField({ className }: { className?: string }) {
       ctx.globalAlpha = 1;
     };
 
-    const loop = (now: number) => {
-      frame = requestAnimationFrame(loop);
-      if (now - last < 36) return;
-      last = now;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.bottom < 0 || rect.top > window.innerHeight) return;
-      draw(now);
+    const stop = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
     };
 
-    if (reduced) {
-      draw(performance.now());
-    } else {
-      window.addEventListener('pointermove', onMove, { passive: true });
-      window.addEventListener('pointerleave', onLeave);
+    const loop = (now: number) => {
+      frame = 0;
+      if (reduced || !inView || !pageActive) return;
+      if (now - last < 36) {
+        frame = requestAnimationFrame(loop);
+        return;
+      }
+      last = now;
+      draw(now);
+      if (inView && pageActive) frame = requestAnimationFrame(loop);
+    };
+
+    const start = () => {
+      if (reduced || frame !== 0 || !inView || !pageActive) return;
+      last = performance.now();
+      draw(last);
       frame = requestAnimationFrame(loop);
-      draw(performance.now());
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = e.clientX - rect.left;
+      pointer.y = e.clientY - rect.top;
+      pointer.active = 1;
+    };
+    const onLeave = () => {
+      pointer.active = 0;
+    };
+
+    const themeObserver =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            readColors();
+            if (reduced) draw(performance.now());
+          })
+        : null;
+    themeObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+    let resizeObserver: ResizeObserver | null = null;
+    const onResize = () => {
+      resizeCanvas();
+      if (reduced || (inView && pageActive)) draw(performance.now());
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(onResize);
+      resizeObserver.observe(canvas);
+    } else {
+      window.addEventListener('resize', onResize);
     }
 
+    let intersectionObserver: IntersectionObserver | null = null;
+    let unwatchPage: (() => void) | null = null;
+    if (!reduced) {
+      if (typeof IntersectionObserver !== 'undefined') {
+        intersectionObserver = new IntersectionObserver(
+          (entries) => {
+            const entry = entries[entries.length - 1];
+            const next = entry ? entry.isIntersecting : false;
+            if (next === inView) return;
+            inView = next;
+            if (inView) start();
+            else stop();
+          },
+          { threshold: 0 },
+        );
+        intersectionObserver.observe(canvas);
+      }
+      window.addEventListener('pointermove', onMove, { passive: true });
+      window.addEventListener('pointerleave', onLeave);
+      unwatchPage = watchPageActivity((active) => {
+        pageActive = active;
+        if (active) start();
+        else stop();
+      });
+    }
+
+    resizeCanvas();
+    if (reduced) draw(performance.now());
+    else if (typeof IntersectionObserver === 'undefined') start();
+
     return () => {
-      cancelAnimationFrame(frame);
+      stop();
+      intersectionObserver?.disconnect();
+      unwatchPage?.();
+      resizeObserver?.disconnect();
+      if (!resizeObserver) window.removeEventListener('resize', onResize);
       themeObserver?.disconnect();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerleave', onLeave);

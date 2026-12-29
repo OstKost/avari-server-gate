@@ -3,6 +3,7 @@ import { useAuth } from '../auth/AuthContext';
 import { Link, useRouter } from '../lib/router';
 import { siteHost } from '../lib/publicUrls';
 import { Badge } from './ui';
+import { SnowfallToggle } from './Snowfall';
 import { ThemeSwitch } from '../ds/ui';
 import markUrl from '../ds/assets/avari-mark.svg';
 
@@ -47,6 +48,7 @@ export function AppLayout({ children, active }: { children: ReactNode; active?: 
           </nav>
         )}
         <div className="auth-header__actions">
+          <SnowfallToggle className="auth-snow-toggle" />
           {status === 'authenticated' && user ? (
             <>
               <span className="row" style={{ gap: 6 }}>
