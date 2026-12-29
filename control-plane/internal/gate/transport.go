@@ -19,6 +19,13 @@ import (
 
 var ErrHostKeyMismatch = errors.New("ssh host key mismatch")
 
+// jumpHandshakeDelay — пауза после открытия TCP/direct-tcpip канала через
+// jump-хост перед отправкой клиентского SSH version string. Наблюдалось на
+// M1nas→узел: sshd дропает handshake, если клиент пишет version первым до
+// получения серверного banner; пауза ~250 мс снимает гонку. Переменная,
+// чтобы тесты могли переопределить задержку.
+var jumpHandshakeDelay = 250 * time.Millisecond
+
 // Transport — абстракция канала до Gate (SSH direct-tcpip в проде, HTTP для
 // fake Gate/тестов). Возвращает ответ с уже прочитанным (ограниченным) телом.
 type Transport interface {
@@ -276,6 +283,16 @@ func (t *SSHTransport) connect(ctx context.Context, node NodeEndpoint, viaJump b
 		conn, err = t.Fallback.DialContext(ctx, "tcp", addr)
 		if err != nil {
 			return nil, classifyJumpDialError(ctx, err)
+		}
+		if d := jumpHandshakeDelay; d > 0 {
+			timer := time.NewTimer(d)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				_ = conn.Close()
+				return nil, &TransportError{Class: "timeout", Err: errors.New("jump connect timeout")}
+			case <-timer.C:
+			}
 		}
 	} else {
 		d := &net.Dialer{Timeout: t.ConnectTimeout}
