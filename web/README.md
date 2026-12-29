@@ -9,7 +9,7 @@
 - **TypeScript + React 19 + Vite** (без UI-фреймворков, внешних CDN, шрифтов, аналитики).
 - **Сгенерированный типизированный клиент**: `openapi-typescript` из `../api/control-plane.openapi.yaml` → `src/generated/control-plane.d.ts` (не редактируется вручную; обновляется `npm run generate:api`). Клиент перегенерирован из контракта wave 2: `gate_exit_id` в `Node`/`NodeUpdateRequest`, опциональный `bootstrap` в `RegistrationRequest` (админ-список заявок), `not_started` в `BootstrapProvisioning.status`, `TELEGRAM_NOT_LINKED` в `ErrorCode`, cookie `avari_csrf` и уточнения CSRF/идемпотентности. Тонкая обёртка `fetch` — `src/api/http.ts`, типизированные вызовы — `src/api/endpoints.ts`.
 - **QR**: self-hosted библиотека `qrcode` (SVG в `data:` URL, без внешних QR-сервисов и без canvas).
-- **Mock CP**: собственный stateful-движок по OpenAPI (`src/mock/engine.ts`, фикстуры `src/mock/fixtures.ts`). В `vite` (dev) и `vite preview` поднимается middleware-плагином на том же origin (`mock/vitePlugin.ts`), поэтому реальные браузерные `HttpOnly; Secure; SameSite=Lax` cookies работают без CORS. Для тестов — fetch-адаптер с cookie jar (`src/mock/mockFetch.ts`). Дополнительно есть standalone Node-сервер `npm run mock` (`mock/node-server.ts`, `127.0.0.1:8787`).
+- **Mock CP**: собственный stateful-движок по OpenAPI (`mock/engine.ts`, фикстуры `mock/fixtures.ts`). В `vite` (dev) и `vite preview` поднимается middleware-плагином на том же origin (`mock/vitePlugin.ts`), поэтому реальные браузерные `HttpOnly; Secure; SameSite=Lax` cookies работают без CORS. Для тестов — fetch-адаптер с cookie jar (`mock/mockFetch.ts`). Дополнительно есть standalone Node-сервер `npm run mock` (`mock/node-server.ts`, `127.0.0.1:8787`). `src/` не содержит mock-модулей, а Vite-конфиг подключает плагин только вне production build; отсутствие mock в графе прод-сборки проверяется тестом.
 - **Тесты**: Vitest + React Testing Library + jsdom (`tests/`).
 - **Telegram**: официальный `https://telegram.org/js/telegram-web-app.js` подключается динамически **только** в TMA-режиме (`/tma`), если `window.Telegram.WebApp` ещё нет. В обычном вебе скрипт не грузится. Читается только сырой `Telegram.WebApp.initData`; `initDataUnsafe` не используется (проверяется тестом с getter, который бросает исключение). Вызываются `ready()`/`expand()`.
 
@@ -17,19 +17,17 @@
 web/
   index.html                 # без внешних скриптов/шрифтов; CSP-мета инжектится при сборке
   public/_headers            # статические security-заголовки (CSP, Referrer-Policy, ...)
-  mock/                      # Vite-плагин middleware и standalone Node mock-сервер
+  mock/                      # engine, fixtures, mockFetch, Vite-плагин middleware и standalone Node mock-сервер (вне src/)
   src/
     api/                     # HttpClient (Bearer, refresh single-flight, 401 retry, CSRF, Idempotency-Key, 429 Retry-After), Api, типы
     auth/AuthContext.tsx     # сессия в памяти: access JWT + csrf; refresh только через HttpOnly cookie
     generated/control-plane.d.ts  # сгенерировано openapi-typescript (не редактировать)
     lib/                     # router, QR, download, telegram SDK, WebAuthn, cookies, форматирование
-    mock/                    # engine, fixtures, mockFetch (cookie jar для тестов)
     security/csp.ts          # CSP и security-заголовки (используются Vite-конфигом и тестами)
     components/              # UI, ProfileWorkspace, ProfileDetailPanel, SecretModal, OnboardingStatus, AppLayout, AdminLayout, StepUpDialog
     pages/                   # Start, Login, Forgot, Reset, Cabinet, Profile, Security, Tma, admin/*
     hooks/                   # useOperationPolling, useAdminAction
-    styles.css               # собственная тема (light/dark), системные шрифты
-  tests/                     # 20 файлов, 101 тест
+  tests/                     # Vitest + RTL: mock-сервер, протоколы, UI, безопасность, границы mock и дизайн-системы
 ```
 
 ## Запуск
@@ -42,7 +40,7 @@ npm install
 npm run generate:api   # опционально: перегенерировать клиент из ../api/control-plane.openapi.yaml
 npm run dev            # http://localhost:5173 — Vite + mock CP на том же origin
 npm run mock           # опционально: standalone mock CP на http://127.0.0.1:8787
-npm test               # Vitest + RTL (20 файлов, 101 тест)
+npm test               # Vitest + RTL (полный набор тестов Web)
 npm run build          # tsc --noEmit + vite build + статические index.html/mcp-guide.html → dist/
 npm run preview        # http://localhost:4173 — статика dist/ + тот же mock CP middleware
 ```
@@ -181,7 +179,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 
 ## Тесты и сборка
 
-`npm test` — 20 файлов, 101 тест (Vitest + RTL):
+`npm test` — Vitest + RTL (включая `mock-boundary.test.ts`, `mock-direct-only.test.ts` и `design-system.test.ts`):
 - `mock-server.test.ts` — cookie/CSRF/refresh rotation/reuse detection, 429 Retry-After, идемпотентность, `202` + polling операций, секрет только POST + `no-store` и 409/503, IDOR, RBAC, Mithlond, availability (degraded 1 Exit / нет Entry / gate unknown), onboarding approve/reject/bootstrap awaiting_node/not_started/failed, bootstrap в админ-списке, Telegram initData/привязка, passkey, восстановление пароля, админ-узлы/каскады/аудит.
 - `auth.test.tsx` — формы входа, ошибка неверных данных, passkey, 401 → refresh → retry, истёкшая сессия, logout, pending→APPROVAL_REQUIRED, forgot/reset.
 - `onboarding.test.tsx` — валидация регистрации, polling `pending → approved/rejected` (причина), bootstrap `provisioning → ready`, «Ожидает доступный узел» без частичных записей, остановка polling после отказа, inline QR/`.conf`/`vpn://` при готовности.
@@ -205,9 +203,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 
 Главная страница `/` теперь лендинг: hero с живым canvas-полем сигнала и карточкой входа/регистрации сразу на первом экране, ниже — секции «Путь ключа» (демо-панель с переключением AmneziaWG / Hysteria2 / Mieru), возможности, интерактивная схема каскада Entry → Exit, три поверхности (ЛК / TMA / админ-панель), шаги получения доступа, безопасность, слайдер сравнения с обычным VPN, FAQ и CTA. Всё на токенах дизайн-системы, без внешних источников; логика входа/регистрации повторяет `/login` и `/start` (токены только в памяти, пароли не сохраняются).
 
-Фронтенд собран под новые макеты из `../design-system/` (`lk/`, `admin/`, `tma/`): CSS, шрифты и ассеты
-скопированы в `src/ds/` (self-hosted, без CDN — CSP не ослаблен), иконки извлечены из `design-system/js/ui.js`
-в React-спрайт `IconSprite`/`Icon`. Добавлены общие React-компоненты дизайн-системы: `Sheet` (шиты с фокус-трапом,
+Единственный рантайм-источник дизайн-системы — `web/src/ds` (CSS, токены, шрифты, ассеты, React-компоненты; self-hosted, без CDN — CSP не ослаблен). Исторические HTML-прототипы перенесены в [`../docs/design/`](../docs/design/README.md) и помечены как архив; общие CSS/токены, шрифты и ассеты там подключены ссылками на `web/src/ds`, а расхождения токенов ловит `tests/design-system.test.ts`. Иконки извлечены из `docs/design/js/ui.js` в React-спрайт `IconSprite`/`Icon`. Добавлены общие React-компоненты дизайн-системы: `Sheet` (шиты с фокус-трапом,
 Escape, блокировкой фона), `Badge`, `Chip`, `Meter`, `NoticeBox`, `ThemeSwitch` (темы Keys / Light / Tide),
 `showToast`, `CountryFlag`, а также обёртки в `src/components/ui.tsx` для совместимости со старыми экранами.
 
@@ -221,7 +217,8 @@ Escape, блокировкой фона), `Badge`, `Chip`, `Meter`, `NoticeBox`,
   в новой вёрстке.
 - **Админ-панель** `/admin/monitoring` (новый экран мониторинга), `/admin/registrations` (заявки), `/admin/users`,
   `/admin/cascades` и `/admin/nodes` (общий экран «Узлы и каскады»), `/admin/operations`, `/admin/audit` — в новом
-  каркасе `AdminLayout` (сайдбар, топбар, шиты редактирования, step-up).
+  каркасе `AdminLayout` (сайдбар, топбар, шиты редактирования, step-up). Крупные страницы мониторинга и инфраструктуры
+  разделены на секции `components/admin/monitoring/*` и `components/admin/infra/*` без изменения UI и поведения.
 - **TMA** `/tma` (`src/pages/TmaPage.tsx` + `src/components/tma/*`): Telegram-вход через сырой `initData`,
   экраны «Ключи» / «Мониторинг» / «Оплата» / «Профиль», bottom sheets создания, ключа, сервера, оплаты, профиля.
 - **Auth/onboarding** (`/start`, `/login`, `/forgot`, `/reset`, `/app/security`) переведены на токены и компоненты

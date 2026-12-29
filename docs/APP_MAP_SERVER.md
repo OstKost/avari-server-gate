@@ -73,7 +73,10 @@ Gate API слушает только loopback и требует Bearer-токе�
 | `control-plane/internal/store/` | Доменные типы и ролевые интерфейсы Store (User/Registration/Profile/Node/Availability/Operation/Billing/Usage/Diagnostics/MCP/Audit/Session/StepUp и др.); композитный `Store` для совместимости и `WithTx`; SQLite WAL в `store/sqlite` |
 | `control-plane/migrations/` | Встроенные миграции `0001_init.sql` … `0017_availability_history_index.sql` |
 | `mcp/` | Отдельный MCP-шлюз (JSON-RPC, `POST /mcp`), без своей БД и секретов; enum'ы и описание инструментов берутся из `mcp/internal/protocolcatalog/`, а манифесты v1/v2 (legacy v1 без новых tools) синхронизируются генератором |
-| `web/src/generated/protocols.ts` | Сгенерированные наборы протоколов, маршрутов, меток и кодов из `api/protocols.yaml`; Web-тест проверяет инварианты без hardcoded списка каталога |
+| `web/src/generated/protocols.ts` | Сгенерированные наборы протоколов, маршрутов, меток, форматов и content-type из `api/protocols.yaml`; Web-тест проверяет инварианты без hardcoded списка каталога |
+| `web/mock/` | Mock Control Plane (`engine.ts`, `fixtures.ts`, `mockFetch.ts`), Vite-плагин dev/preview и standalone Node-сервер; вне `web/src` и production-графа, использует `supportsRoute` и метаданные форматов каталога |
+| `web/src/ds/` | Единственный рантайм-источник дизайн-системы: токены, шрифты, ассеты, CSS и React-компоненты; `docs/design/` — исторический архив прототипов |
+| `web/src/components/admin/{infra,monitoring}/` | Секции крупных страниц админки (`AdminInfraPage`, `AdminMonitoringPage`) без изменения UI/поведения |
 | `api/control-plane.openapi.yaml` | Контракт CP, MCP и Bot API |
 | `control-plane/README.md`, `docs/MCP.md`, `docs/TELEGRAM_BOT.md` | Актуальные описания CP, MCP и бота |
 

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { MockControlPlane, type MockRequest, type MockResponse } from '../src/mock/engine';
+import { MockControlPlane, type MockRequest, type MockResponse } from './engine';
 
 function normalizeHeaders(headers: IncomingMessage['headers']): Record<string, string | string[] | undefined> {
   const out: Record<string, string | string[] | undefined> = {};

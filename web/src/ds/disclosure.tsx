@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithoutRef } from 'react';
 
-// Matches the height transitions and gold accent in design-system/js/ui.js.
+// Matches the height transitions and gold accent in docs/design/js/ui.js.
 function animateDisclosure(body: HTMLElement, opening: boolean, finish: () => void) {
   const style = getComputedStyle(body);
   const expanded = {

@@ -3,9 +3,9 @@ import type { ReactElement } from 'react';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthContext';
 import { RouterProvider } from '../src/lib/router';
-import { MockControlPlane, type MockEngineOptions, type MockRequest, type MockResponse } from '../src/mock/engine';
-import { createMockFetch, type MockFetchHandle } from '../src/mock/mockFetch';
-import { EXAMPLE_PASSWORDS, IDS } from '../src/mock/fixtures';
+import { MockControlPlane, type MockEngineOptions, type MockRequest, type MockResponse } from '../mock/engine';
+import { createMockFetch, type MockFetchHandle } from '../mock/mockFetch';
+import { EXAMPLE_PASSWORDS, IDS } from '../mock/fixtures';
 
 export const ORIGIN = 'http://localhost:5173';
 

@@ -48,7 +48,7 @@
 | [`packaging/README.md`](../packaging/README.md) | Упаковка и системные unit-файлы |
 | [`ops/cluster-v2/README.md`](../ops/cluster-v2/README.md) | Воспроизводимые скрипты лабораторного стенда; не production-runbook |
 | [`web/README.md`](../web/README.md) | Web-кабинет и его проверки |
-| [`design-system/README.md`](../design-system/README.md) | Дизайн-система интерфейса |
+| [`design/README.md`](design/README.md) | Исторические прототипы дизайн-системы (рантайм-источник — `web/src/ds`) |
 
 ### API-спецификации
 

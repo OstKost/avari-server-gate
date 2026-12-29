@@ -1,4 +1,4 @@
-// Автоматически извлечено из design-system/js/ui.js
+// Автоматически извлечено из docs/design/js/ui.js
 export const ICONS: Record<string,string> = {
   "grid": "<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/>",
   "key": "<circle cx=\"15\" cy=\"9\" r=\"4\"/><path d=\"M12 12 4 20v1h3v-2h2v-2h2l1.5-1.5\"/>",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMPLE_PASSWORDS, IDS } from '../src/mock/fixtures';
-import { MockControlPlane } from '../src/mock/engine';
-import { createMockFetch } from '../src/mock/mockFetch';
+import { EXAMPLE_PASSWORDS, IDS } from '../mock/fixtures';
+import { MockControlPlane } from '../mock/engine';
+import { createMockFetch } from '../mock/mockFetch';
 import { buildMockInitData } from '../src/lib/telegram';
 
 const ORIGIN = 'http://localhost:5173';

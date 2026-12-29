@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { MockControlPlane } from '../src/mock/engine';
+import { MockControlPlane } from './engine';
 import { createMockMiddleware } from './vitePlugin';
 
 const port = Number(process.env.MOCK_PORT ?? 8787);

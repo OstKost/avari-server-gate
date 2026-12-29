@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 
-/** Inline SVG флагов из design-system/js/ui.js (без внешних запросов и эмодзи). */
+/** Inline SVG флагов из docs/design/js/ui.js (без внешних запросов и эмодзи). */
 export function FlagSvg({ code }: { code: string }) {
   const c = String(code || '').toUpperCase();
   if (c === 'RU') {

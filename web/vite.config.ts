@@ -1,7 +1,6 @@
-import type { Plugin } from 'vite';
+import type { Plugin, PluginOption } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import { mockControlPlanePlugin } from './mock/vitePlugin';
 import {
   CONTENT_SECURITY_POLICY,
   DEV_CONTENT_SECURITY_POLICY,
@@ -44,26 +43,35 @@ function securityPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), securityPlugin(), mockControlPlanePlugin()],
-  server: {
-    port: 5173,
-    strictPort: true,
-  },
-  preview: {
-    port: 4173,
-    strictPort: true,
-  },
-  build: {
-    target: 'es2022',
-    sourcemap: false,
-  },
-  test: {
-    environment: 'jsdom',
-    globals: false,
-    setupFiles: ['./tests/setup.ts'],
-    css: false,
-    restoreMocks: true,
-    testTimeout: 10000,
-  },
+export default defineConfig(async ({ command }) => {
+  const plugins: PluginOption[] = [react(), securityPlugin()];
+  // Mock-плагин подключается только для dev/preview. В production build
+  // модули mock даже не загружаются конфигом и не попадают в граф сборки.
+  if (command !== 'build') {
+    const { mockControlPlanePlugin } = await import('./mock/vitePlugin');
+    plugins.push(mockControlPlanePlugin());
+  }
+  return {
+    plugins,
+    server: {
+      port: 5173,
+      strictPort: true,
+    },
+    preview: {
+      port: 4173,
+      strictPort: true,
+    },
+    build: {
+      target: 'es2022',
+      sourcemap: false,
+    },
+    test: {
+      environment: 'jsdom',
+      globals: false,
+      setupFiles: ['./tests/setup.ts'],
+      css: false,
+      restoreMocks: true,
+      testTimeout: 10000,
+    },
+  };
 });

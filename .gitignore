@@ -10,7 +10,7 @@ token
 *.token
 *token*
 !web/src/ds/css/tokens.css
-!design-system/css/tokens.css
+!docs/design/css/tokens.css
 *.json.bak.*
 *.pb
 *.pb.tmp.*

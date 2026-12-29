@@ -7,9 +7,9 @@ import {
   REFERRER_POLICY,
   SECURITY_HEADERS,
 } from '../src/security/csp';
-import { EXAMPLE_PASSWORDS, IDS } from '../src/mock/fixtures';
-import { MockControlPlane } from '../src/mock/engine';
-import { createMockFetch } from '../src/mock/mockFetch';
+import { EXAMPLE_PASSWORDS, IDS } from '../mock/fixtures';
+import { MockControlPlane } from '../mock/engine';
+import { createMockFetch } from '../mock/mockFetch';
 
 function externalOrigins(policy: string): string[] {
   return Array.from(policy.matchAll(/https?:\/\/[^\s;]+/g)).map((m) => m[0]);
