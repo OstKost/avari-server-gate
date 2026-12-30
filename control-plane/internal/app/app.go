@@ -221,6 +221,10 @@ func (a *App) RunHealthRechecks(ctx context.Context) {
 	a.diagSvc.RunHealthRechecks(ctx)
 }
 
+func (a *App) RunHealthMatrixOnce(ctx context.Context) (int, error) {
+	return a.diagSvc.RunHealthMatrixOnce(ctx)
+}
+
 func (a *App) RunBillingOnce(ctx context.Context, now time.Time) (BillingRunResult, error) {
 	return a.billingSvc.RunBillingOnce(ctx, now)
 }

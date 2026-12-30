@@ -194,6 +194,14 @@ func cmdServe(args []string) error {
 		}).Run,
 	}
 	workers = append(workers, a.RunHealthRechecks)
+	if cfg.Diagnostics.HealthMatrixShadow {
+		workers = append(workers, (&background.DiagnosticsLoop{
+			Runner:        background.DiagnosticsFunc(a.RunHealthMatrixOnce),
+			Interval:      time.Duration(cfg.Diagnostics.IntervalSeconds) * time.Second,
+			JitterPercent: cfg.Gate.PollJitterPercent,
+			Log:           log,
+		}).Run)
+	}
 	if cfg.Diagnostics.Enabled {
 		workers = append(workers, (&background.DiagnosticsLoop{
 			Runner:        a,

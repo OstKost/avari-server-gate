@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -137,17 +138,28 @@ type Argon2Config struct {
 // DiagnosticsConfig управляет активной проверкой доступности узлов:
 // TCP/TLS-пробы с Control Plane и опциональные внешние точки (ru/global).
 type DiagnosticsConfig struct {
-	HealthMatrixLatencyMS int                   `yaml:"health_matrix_latency_ms"`
-	HealthResources       HealthResourceConfig  `yaml:"health_resources"`
-	Enabled               bool                  `yaml:"enabled"`
-	IntervalSeconds       int                   `yaml:"interval_seconds"`
-	TimeoutMS             int                   `yaml:"timeout_ms"`
-	StaleAfterSeconds     int                   `yaml:"stale_after_seconds"`
-	NotifyCooldownMinutes int                   `yaml:"notify_cooldown_minutes"`
-	TCPPorts              []int                 `yaml:"tcp_ports"`
-	TLSProbes             []TLSProbeConfig      `yaml:"tls_probes"`
-	ExternalProbes        []ExternalProbeConfig `yaml:"external_probes"`
-	ProbeFallback         ProbeFallbackConfig   `yaml:"probe_fallback"`
+	HealthMatrixShadow           bool                           `yaml:"health_matrix_shadow"`
+	HealthProbeOverrides         map[string][]HealthProbeTarget `yaml:"health_probe_overrides"`
+	HealthDNSResolvers           []string                       `yaml:"health_dns_resolvers"`
+	HealthParallelism            int                            `yaml:"health_parallelism"`
+	HealthMatrixLatencyMS        int                            `yaml:"health_matrix_latency_ms"`
+	HealthCertificateWarningDays int                            `yaml:"health_certificate_warning_days"`
+	HealthResources              HealthResourceConfig           `yaml:"health_resources"`
+	Enabled                      bool                           `yaml:"enabled"`
+	IntervalSeconds              int                            `yaml:"interval_seconds"`
+	TimeoutMS                    int                            `yaml:"timeout_ms"`
+	StaleAfterSeconds            int                            `yaml:"stale_after_seconds"`
+	NotifyCooldownMinutes        int                            `yaml:"notify_cooldown_minutes"`
+	TCPPorts                     []int                          `yaml:"tcp_ports"`
+	TLSProbes                    []TLSProbeConfig               `yaml:"tls_probes"`
+	ExternalProbes               []ExternalProbeConfig          `yaml:"external_probes"`
+	ProbeFallback                ProbeFallbackConfig            `yaml:"probe_fallback"`
+}
+
+type HealthProbeTarget struct {
+	Protocol  string `yaml:"protocol" json:"protocol"`
+	Transport string `yaml:"transport" json:"transport"`
+	Port      int    `yaml:"port" json:"port"`
 }
 
 type HealthResourceConfig struct {
@@ -177,11 +189,12 @@ type TLSProbeConfig struct {
 }
 
 type ExternalProbeConfig struct {
-	ID          string `yaml:"id"`
-	VantageKind string `yaml:"vantage_kind"` // ru|global
-	URL         string `yaml:"url"`
-	TokenFile   string `yaml:"token_file"`
-	TimeoutMS   int    `yaml:"timeout_ms"`
+	ID              string `yaml:"id"`
+	VantageKind     string `yaml:"vantage_kind"` // ru|global
+	URL             string `yaml:"url"`
+	TokenFile       string `yaml:"token_file"`
+	TimeoutMS       int    `yaml:"timeout_ms"`
+	ContractVersion int    `yaml:"contract_version"`
 }
 
 func Default() *Config {
@@ -388,6 +401,17 @@ func Load(path string) (*Config, error) {
 		cfg.Diagnostics.NotifyCooldownMinutes = 60
 	}
 	seenProbes := map[string]bool{}
+	if cfg.Diagnostics.HealthParallelism < 0 || cfg.Diagnostics.HealthParallelism > 8 {
+		return nil, fmt.Errorf("diagnostics.health_parallelism must be between 0 and 8")
+	}
+	if len(cfg.Diagnostics.HealthDNSResolvers) > 3 {
+		return nil, fmt.Errorf("diagnostics.health_dns_resolvers accepts at most three additional resolvers")
+	}
+	for _, address := range cfg.Diagnostics.HealthDNSResolvers {
+		if addr, err := netip.ParseAddrPort(address); err != nil || addr.Port() == 0 {
+			return nil, fmt.Errorf("diagnostics.health_dns_resolvers requires IP:port addresses")
+		}
+	}
 	for i := range cfg.Diagnostics.ExternalProbes {
 		p := &cfg.Diagnostics.ExternalProbes[i]
 		if p.ID == "" || len(p.ID) > 64 {
@@ -405,6 +429,9 @@ func Load(path string) (*Config, error) {
 		}
 		if p.TimeoutMS <= 0 {
 			p.TimeoutMS = cfg.Diagnostics.TimeoutMS
+		}
+		if p.ContractVersion < 0 || p.ContractVersion > 2 {
+			return nil, fmt.Errorf("diagnostics.external_probes[%d].contract_version must be 1 or 2 when set", i)
 		}
 	}
 	if cfg.Gate.HealthFailureThreshold <= 0 {

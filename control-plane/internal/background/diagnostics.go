@@ -11,6 +11,12 @@ type DiagnosticsRunner interface {
 	RunDiagnosticsOnce(ctx context.Context) (int, error)
 }
 
+type DiagnosticsFunc func(ctx context.Context) (int, error)
+
+func (run DiagnosticsFunc) RunDiagnosticsOnce(ctx context.Context) (int, error) {
+	return run(ctx)
+}
+
 // DiagnosticsLoop periodically probes enabled nodes.
 type DiagnosticsLoop struct {
 	Runner        DiagnosticsRunner

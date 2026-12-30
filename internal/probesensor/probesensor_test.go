@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,6 +95,53 @@ func TestHealthzAndAuth(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("%s token status = %d, want 401", name, rec.Code)
 		}
+	}
+}
+
+func TestProtocolProbesRequireExactOwnedTarget(t *testing.T) {
+	const token = "EXAMPLE_SENSOR_TOKEN_0123456789"
+	s := NewServer(token)
+	s.Targets = map[netip.Addr]AllowedNode{
+		netip.MustParseAddr("192.0.2.12"): {
+			Domain:  "node.example.com",
+			Targets: []ProbeTarget{{Protocol: "mieru", Transport: "tcp", Port: 38543}},
+		},
+	}
+	dialed := 0
+	s.DialContext = func(_ context.Context, network, addr string) (net.Conn, error) {
+		dialed++
+		if network != "tcp" || addr != "192.0.2.12:38543" {
+			t.Fatalf("unexpected dial: %s %s", network, addr)
+		}
+		a, b := net.Pipe()
+		_ = b.Close()
+		return a, nil
+	}
+	req := Request{IP: "192.0.2.12", Domain: "node.example.com", ContractVersion: 2,
+		Targets: []ProbeTarget{{Protocol: "mieru", Transport: "tcp", Port: 38543}}}
+	h := s.Handler()
+	for _, invalid := range []Request{
+		{IP: "192.0.2.13", Domain: req.Domain, ContractVersion: 2, Targets: req.Targets},
+		{IP: req.IP, Domain: "other.example.com", ContractVersion: 2, Targets: req.Targets},
+		{IP: req.IP, Domain: req.Domain, ContractVersion: 2, Targets: []ProbeTarget{{Protocol: "mieru", Transport: "tcp", Port: 28443}}},
+		{IP: req.IP, Domain: req.Domain, ContractVersion: 2, Targets: []ProbeTarget{{Protocol: "hy2", Transport: "tcp", Port: 38543}}},
+	} {
+		got := doRequest(t, h, http.MethodPost, "/probe", token, invalid)
+		if got.Code != 403 {
+			t.Fatalf("unexpected status for %+v: %d %s", invalid, got.Code, got.Body.String())
+		}
+	}
+	if dialed != 0 {
+		t.Fatal("forbidden request reached the dialer")
+	}
+	req.Targets = append(req.Targets, req.Targets[0])
+	got := doRequest(t, h, http.MethodPost, "/probe", token, req)
+	var parsed Response
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &parsed) != nil || len(parsed.Checks) != 1 || dialed != 1 {
+		t.Fatalf("allowlisted request: %d %s, dials=%d", got.Code, got.Body.String(), dialed)
+	}
+	if c := parsed.Checks[0]; c.Target != "192.0.2.12:38543" || c.Protocol != "mieru" || c.Outcome != "ok" {
+		t.Fatalf("unexpected check: %+v", c)
 	}
 }
 

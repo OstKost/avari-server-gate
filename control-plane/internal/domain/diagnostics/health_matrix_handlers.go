@@ -76,6 +76,15 @@ func (q *healthRechecks) observation(nodeID string, baseline *store.NodeDiagnost
 	return baseline
 }
 
+func (q *healthRechecks) record(observed *store.NodeDiagnostic) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	prev := q.observations[observed.NodeID]
+	if prev == nil || !observed.CheckedAt.Before(prev.CheckedAt) {
+		q.observations[observed.NodeID] = observed
+	}
+}
+
 func (s *Service) RunHealthRechecks(ctx context.Context) {
 	for ctx.Err() == nil {
 		select {
@@ -87,12 +96,10 @@ func (s *Service) RunHealthRechecks(ctx context.Context) {
 			node, err := s.DB().GetNodeWithCapabilities(ctx, job.NodeID)
 			if err == nil && node.Node.Enabled {
 				timeout, cancel := context.WithTimeout(ctx, time.Minute)
-				observed, err := s.collectNodeDiagnostic(timeout, *node, s.Now())
+				observed, err := s.collectMatrix(timeout, *node, s.Now())
 				cancel()
 				if err == nil {
-					s.rechecks.mu.Lock()
-					s.rechecks.observations[job.NodeID] = observed
-					s.rechecks.mu.Unlock()
+					s.rechecks.record(observed)
 					status = "succeeded"
 				}
 			}
@@ -149,7 +156,7 @@ func (s *Service) handleHealthMatrixNode(w http.ResponseWriter, r *http.Request)
 	}
 	now := s.Now()
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"node": s.matrixNode(*node, diag, now), "checks": s.matrixChecks(s.rechecks.observation(id, diag)),
+		"node": s.matrixNode(*node, diag, now), "checks": s.matrixChecks(s.matrixObservation(id, diag)),
 		"host":    s.hostSample(id, now),
 		"recheck": s.rechecks.current(id),
 	})

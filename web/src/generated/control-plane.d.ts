@@ -2693,7 +2693,7 @@ export interface components {
             /** @enum {string} */
             vantage_kind: "control" | "ru" | "global";
             /** @enum {string} */
-            layer: "gate" | "tcp" | "tls" | "protocol" | "sensor";
+            layer: "gate" | "tcp" | "tls" | "protocol" | "sensor" | "udp" | "quic" | "dns" | "certificate" | "service";
             /** @example 192.0.2.11:8443 */
             target: string;
             /** @example hy2 */
@@ -2706,6 +2706,8 @@ export interface components {
             latency_ms?: number;
             /** Format: date-time */
             checked_at: string;
+            /** Format: date-time */
+            expires_at?: string;
         };
         NodeDiagnostic: {
             /**
