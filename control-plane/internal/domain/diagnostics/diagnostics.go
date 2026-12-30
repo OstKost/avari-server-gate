@@ -827,6 +827,36 @@ func (s *Service) RunNodeDiagnostics(ctx context.Context, nodeID, source string,
 		}
 	}
 	node := nw.Node
+	diag, err := s.collectNodeDiagnostic(ctx, *nw, now)
+	if err != nil {
+		return nil, err
+	}
+	verdict, blockType, confidence, summary, raw := diag.Verdict, diag.BlockType, diag.Confidence, diag.Summary, diag.ResultsJSON
+	prev, prevErr := s.DB().GetNodeDiagnostic(ctx, node.ID)
+	if err := s.DB().UpsertNodeDiagnostic(ctx, diag); err != nil {
+		return nil, err
+	}
+	run := &store.NodeDiagnosticRun{
+		ID: shared.NewID(), NodeID: node.ID, Verdict: verdict, BlockType: blockType, Summary: summary,
+		Confidence: confidence, Source: source, CheckedAt: now, ResultsJSON: raw, CreatedAt: now,
+	}
+	if err := s.DB().InsertNodeDiagnosticRun(ctx, run); err != nil {
+		s.Log.Error("insert diagnostic run failed", "error", err.Error(), "node_id", node.ID)
+	}
+	if prevErr != nil || prev.BlockType != blockType || prev.Verdict != verdict {
+		s.AuditSystem(ctx, "node.diagnostics_changed", "node", node.ID, "", "success", shared.AuditMeta{
+			"slug": node.Slug, "verdict": verdict, "block_type": blockType,
+			"confidence": confidence, "source": source,
+		})
+	}
+	if source == "auto" {
+		s.maybeNotifyNodeDiagnostics(ctx, node, diag, now)
+	}
+	return diag, nil
+}
+
+func (s *Service) collectNodeDiagnostic(ctx context.Context, nw store.NodeWithCapabilities, now time.Time) (*store.NodeDiagnostic, error) {
+	node := nw.Node
 	skipTCPPorts := []int{}
 	mita, merr := s.loadMitaStatus(ctx, &node)
 	if merr != nil {
@@ -886,31 +916,10 @@ func (s *Service) RunNodeDiagnostics(ctx context.Context, nodeID, source string,
 	checks = append(checks, gateCheck)
 	verdict, blockType, confidence, summary := ClassifyNodeDiagnostic(node.Health == "healthy" && node.GateReachable, checks)
 	raw, _ := json.Marshal(checks)
-	prev, prevErr := s.DB().GetNodeDiagnostic(ctx, node.ID)
-	diag := &store.NodeDiagnostic{
+	return &store.NodeDiagnostic{
 		NodeID: node.ID, Verdict: verdict, BlockType: blockType, Summary: summary,
 		Confidence: confidence, CheckedAt: now, ResultsJSON: string(raw), UpdatedAt: now,
-	}
-	if err := s.DB().UpsertNodeDiagnostic(ctx, diag); err != nil {
-		return nil, err
-	}
-	run := &store.NodeDiagnosticRun{
-		ID: shared.NewID(), NodeID: node.ID, Verdict: verdict, BlockType: blockType, Summary: summary,
-		Confidence: confidence, Source: source, CheckedAt: now, ResultsJSON: string(raw), CreatedAt: now,
-	}
-	if err := s.DB().InsertNodeDiagnosticRun(ctx, run); err != nil {
-		s.Log.Error("insert diagnostic run failed", "error", err.Error(), "node_id", node.ID)
-	}
-	if prevErr != nil || prev.BlockType != blockType || prev.Verdict != verdict {
-		s.AuditSystem(ctx, "node.diagnostics_changed", "node", node.ID, "", "success", shared.AuditMeta{
-			"slug": node.Slug, "verdict": verdict, "block_type": blockType,
-			"confidence": confidence, "source": source,
-		})
-	}
-	if source == "auto" {
-		s.maybeNotifyNodeDiagnostics(ctx, node, diag, now)
-	}
-	return diag, nil
+	}, nil
 }
 
 // maybeNotifyNodeDiagnostics отправляет админам и пользователям уведомление о

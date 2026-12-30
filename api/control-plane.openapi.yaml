@@ -2344,6 +2344,73 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /v1/admin/health:
+    get:
+      tags: [AdminNodes]
+      operationId: adminListHealth
+      summary: Сводка Health Matrix для всех управляемых узлов
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Сводка без детальных результатов проверок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthMatrixResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/admin/nodes/{node_id}/health:
+    get:
+      tags: [AdminNodes]
+      operationId: adminGetNodeHealth
+      summary: Последние наблюдения Health Matrix по узлу
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      responses:
+        '200':
+          description: Сводка узла, результаты проверок и последнее задание
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeHealthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/admin/nodes/{node_id}/health/recheck:
+    post:
+      tags: [AdminNodes]
+      operationId: adminRecheckNodeHealth
+      summary: Поставить проверку узла в очередь
+      description: Повторные запросы для узла возвращают ID уже поставленной или выполняемой проверки. Статус доступен в деталях узла.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NodeIdPath'
+      responses:
+        '202':
+          description: Проверка поставлена в очередь или выполняется
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthRecheck'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          description: Очередь проверок заполнена
   /v1/admin/nodes/{node_id}/diagnostics:
     get:
       tags: [AdminNodes]
@@ -4928,6 +4995,127 @@ components:
         last_checked:
           type: [string, 'null']
           format: date-time
+    HealthAssessment:
+      type: object
+      required: [status, reason, warnings, confidence, checked_at, freshness]
+      properties:
+        status:
+          type: string
+          enum: [healthy, attention, degraded, unhealthy, unknown]
+        reason:
+          type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        confidence:
+          type: string
+          enum: [low, medium, high]
+        checked_at:
+          type: string
+          format: date-time
+          nullable: true
+        freshness:
+          type: string
+          enum: [fresh, stale, missing]
+    ProtocolHealth:
+      type: object
+      required: [protocol, modes, health]
+      properties:
+        protocol:
+          type: string
+        modes:
+          type: array
+          items:
+            type: string
+            enum: [direct, cascade_entry, cascade_exit, split, full]
+        health:
+          $ref: '#/components/schemas/HealthAssessment'
+        latency_ms:
+          type: integer
+          minimum: 0
+    NodeHealthSummary:
+      type: object
+      required: [node_id, display_name, admin_only, enabled, roles, health, protocols, legacy_health]
+      properties:
+        node_id:
+          type: string
+        display_name:
+          type: string
+        admin_only:
+          type: boolean
+        enabled:
+          type: boolean
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [direct, entry, exit]
+        gate_version:
+          type: string
+        health:
+          $ref: '#/components/schemas/HealthAssessment'
+        protocols:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProtocolHealth'
+        legacy_health:
+          type: string
+    HealthMatrixResponse:
+      type: object
+      required: [generated_at, nodes]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeHealthSummary'
+    HealthCheck:
+      allOf:
+        - $ref: '#/components/schemas/ProbeCheck'
+        - type: object
+          required: [path, transport]
+          properties:
+            path:
+              type: string
+              enum: [direct, ssh_jump, external_sensor]
+            transport:
+              type: string
+              enum: [http, tcp, udp, unknown]
+            port:
+              type: integer
+              minimum: 1
+              maximum: 65535
+    HealthRecheck:
+      type: object
+      required: [id, node_id, status, requested_at]
+      properties:
+        id:
+          type: string
+        node_id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+        requested_at:
+          type: string
+          format: date-time
+    NodeHealthResponse:
+      type: object
+      required: [node, checks, recheck]
+      properties:
+        node:
+          $ref: '#/components/schemas/NodeHealthSummary'
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthCheck'
+        recheck:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/HealthRecheck'
     ProbeCheck:
       type: object
       required: [vantage, vantage_kind, layer, target, outcome, checked_at]

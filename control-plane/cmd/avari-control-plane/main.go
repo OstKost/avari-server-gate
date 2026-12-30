@@ -193,6 +193,7 @@ func cmdServe(args []string) error {
 			Log:      log,
 		}).Run,
 	}
+	workers = append(workers, a.RunHealthRechecks)
 	if cfg.Diagnostics.Enabled {
 		workers = append(workers, (&background.DiagnosticsLoop{
 			Runner:        a,

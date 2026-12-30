@@ -127,6 +127,7 @@ func GateSpecFromCredential(cred *store.Credential) gate.CredentialSpec {
 type gateCapabilityObservation struct {
 	polledAt        time.Time
 	awgCascadeModes bool
+	version         string
 }
 
 func (s *Service) RecordGateCapabilities(nodeID string, polled time.Time, caps *gate.Capabilities) {
@@ -135,8 +136,22 @@ func (s *Service) RecordGateCapabilities(nodeID string, polled time.Time, caps *
 	if s.gateCaps == nil {
 		s.gateCaps = make(map[string]gateCapabilityObservation)
 	}
-	ready := caps != nil && caps.AWGCascadeModes >= 1
-	s.gateCaps[nodeID] = gateCapabilityObservation{polledAt: polled, awgCascadeModes: ready}
+	obs := gateCapabilityObservation{polledAt: polled}
+	if caps != nil {
+		obs.awgCascadeModes = caps.AWGCascadeModes >= 1
+		obs.version = caps.GateVersion
+	}
+	s.gateCaps[nodeID] = obs
+}
+
+func (s *Service) GateVersion(nodeID string, now time.Time) string {
+	s.gateCapsMu.RLock()
+	obs := s.gateCaps[nodeID]
+	s.gateCapsMu.RUnlock()
+	if now.Sub(obs.polledAt) > 3*s.HealthPollDelay() || obs.polledAt.After(now) {
+		return ""
+	}
+	return obs.version
 }
 
 func (s *Service) ClearGateCapabilities(nodeID string) {
