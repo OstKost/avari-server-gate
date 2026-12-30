@@ -3485,8 +3485,8 @@ export interface components {
             trusttunnel_port?: number;
             services: {
                 name: string;
-                /** @enum {string} */
-                state: "active" | "inactive" | "failed" | "activating" | "deactivating" | "reloading";
+                /** @description systemd ActiveState (active, inactive, failed, activating, deactivating, reloading) */
+                state: string;
                 /** Format: uint64 */
                 restarts?: number;
                 /** Format: date-time */

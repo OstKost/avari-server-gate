@@ -157,8 +157,8 @@ const (
 
 // Defines values for CredentialState.
 const (
-	CredentialStateActive  CredentialState = "active"
-	CredentialStateRevoked CredentialState = "revoked"
+	Active  CredentialState = "active"
+	Revoked CredentialState = "revoked"
 )
 
 // Defines values for GateOperationState.
@@ -179,16 +179,6 @@ const (
 const (
 	Awg0 HostHealthAwgInterfacesName = "awg0"
 	Awg1 HostHealthAwgInterfacesName = "awg1"
-)
-
-// Defines values for HostHealthServicesState.
-const (
-	HostHealthServicesStateActivating   HostHealthServicesState = "activating"
-	HostHealthServicesStateActive       HostHealthServicesState = "active"
-	HostHealthServicesStateDeactivating HostHealthServicesState = "deactivating"
-	HostHealthServicesStateFailed       HostHealthServicesState = "failed"
-	HostHealthServicesStateInactive     HostHealthServicesState = "inactive"
-	HostHealthServicesStateReloading    HostHealthServicesState = "reloading"
 )
 
 // Defines values for PortBindingProtocol.
@@ -773,10 +763,12 @@ type HostHealth struct {
 	QeliPort        *int    `json:"qeli_port,omitempty"`
 	RebootRequired  *bool   `json:"reboot_required,omitempty"`
 	Services        []struct {
-		ActiveSince *time.Time              `json:"active_since,omitempty"`
-		Name        string                  `json:"name"`
-		Restarts    *uint64                 `json:"restarts,omitempty"`
-		State       HostHealthServicesState `json:"state"`
+		ActiveSince *time.Time `json:"active_since,omitempty"`
+		Name        string     `json:"name"`
+		Restarts    *uint64    `json:"restarts,omitempty"`
+
+		// State systemd ActiveState (active, inactive, failed, activating, deactivating, reloading)
+		State string `json:"state"`
 	} `json:"services"`
 	SwapPercent     *float64 `json:"swap_percent,omitempty"`
 	SwapTotalBytes  *uint64  `json:"swap_total_bytes,omitempty"`
@@ -786,9 +778,6 @@ type HostHealth struct {
 
 // HostHealthAwgInterfacesName defines model for HostHealth.AwgInterfaces.Name.
 type HostHealthAwgInterfacesName string
-
-// HostHealthServicesState defines model for HostHealth.Services.State.
-type HostHealthServicesState string
 
 // HysteriaConfig defines model for HysteriaConfig.
 type HysteriaConfig struct {

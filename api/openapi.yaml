@@ -2468,7 +2468,9 @@ components:
             required: [name, state]
             properties:
               name: {type: string}
-              state: {type: string, enum: [active, inactive, failed, activating, deactivating, reloading]}
+              state:
+                type: string
+                description: systemd ActiveState (active, inactive, failed, activating, deactivating, reloading)
               restarts: {type: integer, format: uint64}
               active_since: {type: string, format: date-time}
         network:
