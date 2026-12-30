@@ -305,14 +305,13 @@ func (s *Service) RunHealthMatrixOnce(ctx context.Context) (int, error) {
 			defer func() { <-limit }()
 			checkCtx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
-			result, err := s.collectMatrix(checkCtx, n, s.Now())
+			err := s.recordMatrixObservation(checkCtx, n, "auto")
 			if err != nil {
 				if ctx.Err() == nil {
 					s.Log.Warn("health matrix observation failed", "node_id", n.Node.ID, "error", err.Error())
 				}
 				return
 			}
-			s.rechecks.record(result)
 			mu.Lock()
 			checked++
 			mu.Unlock()

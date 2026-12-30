@@ -7,6 +7,7 @@ import (
 	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/httpapi"
 	"avari-control-plane/internal/store"
+	"golang.org/x/sync/singleflight"
 )
 
 // ExternalProbeRequest mirrors the sensor contract payload for tests.
@@ -26,20 +27,20 @@ type CascadeHealth interface {
 // history/status and effective health summaries.
 type Service struct {
 	*shared.Runtime
-	Guard    shared.AuthGuard
-	Prober   func() DiagnosticProber
-	Cascade  CascadeHealth
-	Notifier shared.AdminNotifier
-	rechecks healthRechecks
+	Guard       shared.AuthGuard
+	Prober      func() DiagnosticProber
+	Cascade     CascadeHealth
+	Notifier    shared.AdminNotifier
+	rechecks    healthRechecks
+	matrixRuns  singleflight.Group
+	matrixSlots chan struct{}
 }
 
 func New(runtime *shared.Runtime, guard shared.AuthGuard, prober func() DiagnosticProber) *Service {
 	return &Service{
 		Runtime: runtime, Guard: guard, Prober: prober,
-		rechecks: healthRechecks{
-			pending: make(chan healthRecheck, 64), latest: make(map[string]healthRecheck),
-			observations: make(map[string]*store.NodeDiagnostic),
-		},
+		rechecks:    healthRechecks{pending: make(chan healthRecheck, 64), latest: make(map[string]healthRecheck)},
+		matrixSlots: make(chan struct{}, min(8, positiveInt(runtime.Cfg.Diagnostics.HealthParallelism, 3))),
 	}
 }
 

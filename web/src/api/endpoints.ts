@@ -586,8 +586,10 @@ export class Api {
     return this.http.request<HealthMatrixResponse>('/v1/admin/health').then((r) => r.data);
   }
 
-  adminGetNodeHealth(nodeId: string): Promise<NodeHealthResponse> {
-    return this.http.request<NodeHealthResponse>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}/health`).then((r) => r.data);
+  adminGetNodeHealth(nodeId: string, days: 1 | 7 | 30 = 1): Promise<NodeHealthResponse> {
+    return this.http.request<NodeHealthResponse>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}/health`, {
+      query: { days },
+    }).then((r) => r.data);
   }
 
   adminRecheckNodeHealth(nodeId: string): Promise<HealthRecheck> {

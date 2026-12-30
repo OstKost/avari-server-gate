@@ -39,7 +39,7 @@ it('loads detail lazily, reports warnings accessibly, and keeps disclosure open 
   disclosure.open = true;
   fireEvent(disclosure, new Event('toggle'));
   expect(await screen.findByText('m1nas · SSH jump')).toBeVisible();
-  expect(api.adminGetNodeHealth).toHaveBeenCalledWith(summary.node_id);
+  expect(api.adminGetNodeHealth).toHaveBeenCalledWith(summary.node_id, 1);
   rerender(<MonitoringNodeHealth api={api} summary={{
     ...summary, health: { ...summary.health, checked_at: '2026-12-30T12:00:30Z' },
   }} refresh={refresh} />);

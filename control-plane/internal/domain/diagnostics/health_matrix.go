@@ -188,23 +188,23 @@ type protocolHealth struct {
 }
 
 type nodeHealthSummary struct {
-	NodeID       string           `json:"node_id"`
-	DisplayName  string           `json:"display_name"`
-	AdminOnly    bool             `json:"admin_only"`
-	Enabled      bool             `json:"enabled"`
-	Roles        []string         `json:"roles"`
-	GateVersion  string           `json:"gate_version,omitempty"`
-	Resources    *resourceSummary `json:"resources,omitempty"`
-	Inventory    healthAssessment `json:"inventory"`
-	Health       healthAssessment `json:"health"`
-	Protocols    []protocolHealth `json:"protocols"`
-	LegacyHealth string           `json:"legacy_health"`
+	NodeID          string              `json:"node_id"`
+	DisplayName     string              `json:"display_name"`
+	AdminOnly       bool                `json:"admin_only"`
+	Enabled         bool                `json:"enabled"`
+	Roles           []string            `json:"roles"`
+	GateVersion     string              `json:"gate_version,omitempty"`
+	Resources       *resourceSummary    `json:"resources,omitempty"`
+	Inventory       healthAssessment    `json:"inventory"`
+	Health          healthAssessment    `json:"health"`
+	Protocols       []protocolHealth    `json:"protocols"`
+	LegacyHealth    string              `json:"legacy_health"`
+	Availability24h sampledAvailability `json:"availability_24h"`
 }
 
-func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnostic, now time.Time) nodeHealthSummary {
+func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.NodeDiagnostic, now time.Time) nodeHealthSummary {
 	node := nw.Node
-	legacy := shared.EffectiveHealthFor(node, d)
-	d = s.matrixObservation(node.ID, d)
+	legacy := shared.EffectiveHealthFor(node, baseline)
 	gateAge := 3 * time.Duration(positiveInt(s.Cfg.Gate.HealthIntervalSeconds, 30)) * time.Second
 	probeAge := 3 * time.Duration(positiveInt(s.Cfg.Diagnostics.IntervalSeconds, 120)) * time.Second
 	slowMS := positiveInt(s.Cfg.Diagnostics.HealthMatrixLatencyMS, 500)
@@ -336,6 +336,9 @@ func (s *Service) matrixChecks(diag *store.NodeDiagnostic) []healthCheck {
 		fallback = "m1nas"
 	}
 	for _, c := range DecodeProbeChecks(diag.ResultsJSON) {
+		if c.Layer == "sensor" {
+			c.Target, _ = sanitizeProbeURL(c.Target)
+		}
 		path := "direct"
 		switch {
 		case s.Cfg.Diagnostics.ProbeFallback.Enabled && c.Vantage == fallback:
@@ -360,13 +363,14 @@ func (s *Service) matrixChecks(diag *store.NodeDiagnostic) []healthCheck {
 	return out
 }
 
-func (s *Service) matrixObservation(nodeID string, baseline *store.NodeDiagnostic) *store.NodeDiagnostic {
-	if s.Cfg.Diagnostics.HealthMatrixShadow {
-		if observed := s.rechecks.observation(nodeID, nil); observed != nil {
-			return observed
-		}
+func (s *Service) matrixObservation(sample *store.HealthMatrixSample, baseline *store.NodeDiagnostic) *store.NodeDiagnostic {
+	if sample == nil {
+		return baseline
 	}
-	return s.rechecks.observation(nodeID, baseline)
+	if s.Cfg.Diagnostics.HealthMatrixShadow || sample.Source == "manual" && (baseline == nil || !sample.CheckedAt.Before(baseline.CheckedAt)) {
+		return &store.NodeDiagnostic{NodeID: sample.NodeID, CheckedAt: sample.CheckedAt, ResultsJSON: sample.ChecksJSON}
+	}
+	return baseline
 }
 
 type healthMatrixResponse struct {
@@ -394,6 +398,22 @@ func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixR
 	if err != nil {
 		return healthMatrixResponse{}, err
 	}
+	samples, err := s.DB().ListLatestHealthMatrixSamples(ctx)
+	if err != nil {
+		return healthMatrixResponse{}, err
+	}
+	samplesByNode := map[string]*store.HealthMatrixSample{}
+	for i := range samples {
+		samplesByNode[samples[i].NodeID] = &samples[i]
+	}
+	availability, err := s.DB().ListHealthMatrixAvailability(ctx, "", now.Add(-24*time.Hour))
+	if err != nil {
+		return healthMatrixResponse{}, err
+	}
+	availabilityByNode := map[string]sampledAvailability{}
+	for _, item := range availability {
+		availabilityByNode[item.NodeID] = fromAvailability(item)
+	}
 	byProtocol := map[string]map[string]int{}
 	for _, row := range counts {
 		if byProtocol[row.NodeID] == nil {
@@ -407,7 +427,13 @@ func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixR
 	observations := []*store.NodeDiagnostic{}
 	for _, node := range nodes {
 		baseline := byNode[node.Node.ID]
-		summary := s.matrixNode(node, baseline, now)
+		sample := samplesByNode[node.Node.ID]
+		observation := s.matrixObservation(sample, baseline)
+		summary := s.matrixNode(node, baseline, observation, now)
+		summary.Availability24h = availabilityByNode[node.Node.ID]
+		if summary.Resources == nil && node.Node.Enabled {
+			summary.Resources = resourceSnapshot(sampleHost(sample), now)
+		}
 		nodeCounts := byProtocol[node.Node.ID]
 		if nodeCounts == nil {
 			nodeCounts = map[string]int{}
@@ -415,8 +441,8 @@ func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixR
 		s.matrixCapacity(&summary, node, nodeCounts)
 		s.matrixModes(node, &summary, result.Cascades, now)
 		result.Nodes = append(result.Nodes, summary)
-		if diag := s.matrixObservation(node.Node.ID, baseline); diag != nil && node.Node.Enabled {
-			observations = append(observations, diag)
+		if observation != nil && node.Node.Enabled {
+			observations = append(observations, observation)
 		}
 	}
 	result.Sensors = s.matrixSensors(now, observations)
