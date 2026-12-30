@@ -391,7 +391,11 @@ func (s *Service) agentAvailabilityEntry(ctx context.Context, proto string, node
 	if protocolcatalog.IsCascadeProtocol(proto) {
 		state, _ := s.DB().GetCascadeState(ctx, proto)
 		comp := s.Cascade.ComputeCascade(ctx, proto, nodes, state, allowAdminOnly, now)
-		entry["cascade"] = comp.AvailabilityJSON()
+		view := comp.AvailabilityJSON()
+		if s.Cfg.Diagnostics.HealthMatrixCutover {
+			shared.PresentationCascade(view)
+		}
+		entry["cascade"] = view
 	}
 	return entry
 }
@@ -408,7 +412,7 @@ func (s *Service) handleAgentAvailability(w http.ResponseWriter, r *http.Request
 		httpapi.WriteError(w, r, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
-	nodes = s.EffectiveNodeList(ctx, nodes)
+	nodes = s.PresentationNodes(ctx, nodes)
 	accessible, err := shared.LoadAccessibleNodeIDs(ctx, s.DB(), ag.User)
 	if err != nil {
 		httpapi.WriteError(w, r, httpapi.ErrF(http.StatusInternalServerError, "INTERNAL_ERROR", "Internal error"))

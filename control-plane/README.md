@@ -63,7 +63,7 @@ control-plane/
 0014_node_country_codes.sql, 0015_availability.sql,
 0016_user_availability_notifications.sql, 0017_availability_history_index.sql,
 0017_node_probe_tcp_ports.sql, 0018_access_groups.sql,
-0019_direct_protocols.sql, 0020_health_matrix.sql
+0019_direct_protocols.sql, 0020_health_matrix.sql, 0021_health_matrix_cutover.sql
 <!-- migrations:end -->
 
 
@@ -75,7 +75,7 @@ MCP-шлюз вынесен в отдельный модуль [`mcp/`](../mcp/)
 
 SQLite WAL (`/var/lib/avari-control-plane/cp.db`), встроенные миграции `migrations/0001_init.sql` …
 `0017_availability_history_index.sql`, `0017_node_probe_tcp_ports.sql`, `0018_access_groups.sql`,
-`0019_direct_protocols.sql`, `0020_health_matrix.sql` (0019 сохраняет данные и снимает фиксированный CHECK протокола; 0020 отдельно добавляет сырые наблюдения, часовые сводки и инциденты Health Matrix; порядок обновления CP→Gate и откат — в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-362-cpgate-и-откат)): `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
+`0019_direct_protocols.sql`, `0020_health_matrix.sql`, `0021_health_matrix_cutover.sql` (0021 сохраняет состояние передачи уведомлений, 0019 сохраняет данные и снимает фиксированный CHECK протокола; 0020 отдельно добавляет сырые наблюдения, часовые сводки и инциденты Health Matrix; порядок обновления CP→Gate и откат — в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md#совместимость-обновления-362-cpgate-и-откат)): `users`, `registration_requests`, `passkeys`, `passkey_challenges`, `sessions`,
 `refresh_tokens`, `one_time_codes`, `used_init_data`, `nodes`, `node_capabilities`, `profiles`,
 `credentials`, `operations` (outbox), `audit_events`, `settings`, `cascade_states`,
 `idempotency_keys`, `password_recovery_requests`, а также таблицы Telegram/MCP-контуров

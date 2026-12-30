@@ -30,6 +30,24 @@ afterEach(() => {
 });
 
 describe('Telegram Mini App (/tma)', () => {
+  it('renders the authenticated CP coarse availability without administrative diagnostics', async () => {
+    const user = userEvent.setup();
+    const h = setupHarness();
+    h.engine.setNodeDiagnostics('bree', {
+      verdict: 'degraded', block_type: 'tspu', summary: 'ADMIN_ONLY_SAMPLE',
+      confidence: 'high', checked_at: new Date().toISOString(), stale: false,
+      effective_health: 'degraded', checks: [],
+    });
+    stubTelegram(buildMockInitData('100000002', 'example_demo_tg'));
+    h.renderApp('/tma');
+    await screen.findByRole('heading', { name: 'Мои профили' });
+    await user.click(screen.getByRole('button', { name: 'Мониторинг' }));
+    const row = await screen.findByRole('button', { name: /Bree.*Частично доступен/i });
+    expect(row).toBeVisible();
+    expect(h.mockFetch.calls.some((call) => call.path === '/v1/availability')).toBe(true);
+    expect(screen.queryByText(/ADMIN_ONLY_SAMPLE|Mithlond/)).not.toBeInTheDocument();
+  });
+
   it('loads Telegram WebApp SDK only in TMA, calls ready/expand, sends raw initData (never initDataUnsafe), shows profiles/QR', async () => {
     const user = userEvent.setup();
     const h = setupHarness();

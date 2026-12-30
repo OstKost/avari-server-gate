@@ -56,6 +56,7 @@ func (s *Service) Register(rt *httpapi.Router) {
 	rt.HandleFunc("POST /v1/admin/nodes/{node_id}/diagnostics/recheck", s.handleAdminRecheckNodeDiagnostics)
 	rt.HandleFunc("GET /v1/admin/diagnostics", s.handleAdminGetDiagnosticsStatus)
 	rt.HandleFunc("GET /v1/admin/health", s.handleHealthMatrix)
+	rt.HandleFunc("GET /v1/admin/health/shadow-report", s.handleHealthMatrixShadow)
 	rt.HandleFunc("GET /v1/admin/nodes/{node_id}/health", s.handleHealthMatrixNode)
 	rt.HandleFunc("POST /v1/admin/nodes/{node_id}/health/recheck", s.handleHealthMatrixRecheck)
 }

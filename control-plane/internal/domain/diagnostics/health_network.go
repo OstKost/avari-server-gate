@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/config"
+	"avari-control-plane/internal/gate"
 	"avari-control-plane/internal/gate/generated"
 	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
@@ -270,11 +271,19 @@ func (s *Service) collectMatrix(ctx context.Context, nw store.NodeWithCapabiliti
 	}
 	if at := nw.Node.LastCheckedAt; at != nil {
 		outcome := "error"
+		probe := gate.StatusProbe{Path: "unknown"}
 		if nw.Node.GateReachable {
 			outcome = "ok"
+			if source, ok := s.Cascade.(interface {
+				GateProbe(string, time.Time) gate.StatusProbe
+			}); ok {
+				if observation := source.GateProbe(nw.Node.ID, *at); observation.Path != "" {
+					probe = observation
+				}
+			}
 		}
 		checks = append(checks, ProbeCheck{Vantage: "control", VantageKind: "control", Layer: "gate", Target: "Gate",
-			Outcome: outcome, ErrorClass: nw.Node.LastErrorClass, CheckedAt: *at})
+			Outcome: outcome, ErrorClass: nw.Node.LastErrorClass, CheckedAt: *at, Path: probe.Path, LatencyMS: probe.LatencyMS})
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -284,6 +293,9 @@ func (s *Service) collectMatrix(ctx context.Context, nw store.NodeWithCapabiliti
 }
 
 func (s *Service) RunHealthMatrixOnce(ctx context.Context) (int, error) {
+	if !s.Cfg.Diagnostics.HealthMatrixShadow {
+		return 0, nil
+	}
 	nodes, err := s.DB().ListNodesWithCapabilities(ctx)
 	if err != nil {
 		return 0, err

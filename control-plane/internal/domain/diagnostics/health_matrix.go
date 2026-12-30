@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/domain/shared"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -117,7 +118,7 @@ func assessNode(node store.Node, diag *store.NodeDiagnostic, now time.Time, gate
 		return result
 	}
 	gate := assessment(healthUnknown, "NO_GATE_DATA", node.LastCheckedAt, now, gateAge)
-	gateOK := gate.Freshness == "fresh" && node.GateReachable && node.Health == "healthy"
+	gateOK := gate.Freshness == "fresh" && node.GateReachable && node.Health == "healthy" && node.LastErrorClass != "circuit_open"
 	gateDown := gate.Freshness == "fresh" && !node.GateReachable && node.Health == "unhealthy" &&
 		node.LastErrorClass != "circuit_open" && node.LastErrorClass != "token_unavailable" && node.LastErrorClass != "host_key_mismatch"
 	result.CheckedAt, result.Freshness = gate.CheckedAt, gate.Freshness
@@ -167,6 +168,9 @@ func assessNode(node store.Node, diag *store.NodeDiagnostic, now time.Time, gate
 	}
 	if len(e.vantages) > 1 && !e.sensorError && (gateOK || gateDown) {
 		result.Confidence = "high"
+	}
+	if e.sensorError {
+		result.Confidence = "low"
 	}
 	return result
 }
@@ -252,7 +256,7 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 			direct = true
 			modes = append(modes, "direct")
 		}
-		if cap.CascadeEntry {
+		if cap.CascadeEntry && protocolcatalog.IsCascadeProtocol(cap.Protocol) {
 			entry = true
 			modes = append(modes, "cascade_entry")
 			if cap.Protocol == "awg" {
@@ -265,7 +269,7 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 				}
 			}
 		}
-		if cap.CascadeExit {
+		if cap.CascadeExit && protocolcatalog.IsCascadeProtocol(cap.Protocol) {
 			exit = true
 			modes = append(modes, "cascade_exit")
 		}
@@ -305,7 +309,8 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 					item.Health.Confidence = "medium"
 				}
 				for _, c := range protoChecks {
-					if c.Outcome == "ok" && (item.LatencyMS == nil || c.LatencyMS > *item.LatencyMS) {
+					if c.Layer != "service" && c.Layer != "dns" && c.Layer != "certificate" && c.Outcome == "ok" &&
+						(item.LatencyMS == nil || c.LatencyMS > *item.LatencyMS) {
 						latency := c.LatencyMS
 						item.LatencyMS = &latency
 					}
@@ -313,6 +318,9 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 			}
 		}
 		summary.Protocols = append(summary.Protocols, item)
+		if node.Enabled && s.Cfg.Diagnostics.HealthMatrixShadow && item.Health.Status == healthUnknown {
+			summary.Health.warn("PROTOCOL_DATA_INCOMPLETE")
+		}
 	}
 	if direct {
 		summary.Roles = append(summary.Roles, "direct")
@@ -337,10 +345,16 @@ func (s *Service) matrixChecks(diag *store.NodeDiagnostic) []healthCheck {
 	}
 	for _, c := range DecodeProbeChecks(diag.ResultsJSON) {
 		if c.Layer == "sensor" {
-			c.Target, _ = sanitizeProbeURL(c.Target)
+			_, c.Target = sanitizeProbeURL(c.Target)
 		}
 		path := "direct"
 		switch {
+		case c.Layer == "gate":
+			path = "unknown"
+			switch c.Path {
+			case "direct", "ssh_direct", "ssh_jump":
+				path = c.Path
+			}
 		case s.Cfg.Diagnostics.ProbeFallback.Enabled && c.Vantage == fallback:
 			path = "ssh_jump"
 		case c.VantageKind == "ru" || c.VantageKind == "global":
@@ -374,11 +388,12 @@ func (s *Service) matrixObservation(sample *store.HealthMatrixSample, baseline *
 }
 
 type healthMatrixResponse struct {
-	GeneratedAt  time.Time           `json:"generated_at"`
-	Nodes        []nodeHealthSummary `json:"nodes"`
-	Cascades     []cascadeHealthView `json:"cascades"`
-	Sensors      []sensorHealthView  `json:"sensors"`
-	ControlPlane healthAssessment    `json:"control_plane"`
+	CutoverEnabled bool                `json:"cutover_enabled"`
+	GeneratedAt    time.Time           `json:"generated_at"`
+	Nodes          []nodeHealthSummary `json:"nodes"`
+	Cascades       []cascadeHealthView `json:"cascades"`
+	Sensors        []sensorHealthView  `json:"sensors"`
+	ControlPlane   healthAssessment    `json:"control_plane"`
 }
 
 func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixResponse, error) {
@@ -421,7 +436,7 @@ func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixR
 		}
 		byProtocol[row.NodeID][row.Protocol] = row.Count
 	}
-	result := healthMatrixResponse{GeneratedAt: now, Nodes: make([]nodeHealthSummary, 0, len(nodes)),
+	result := healthMatrixResponse{CutoverEnabled: s.Cfg.Diagnostics.HealthMatrixCutover, GeneratedAt: now, Nodes: make([]nodeHealthSummary, 0, len(nodes)),
 		Cascades:     s.matrixCascades(ctx, now, nil),
 		ControlPlane: assessment(healthHealthy, "CP_STORAGE_OK", &now, now, time.Minute)}
 	observations := []*store.NodeDiagnostic{}

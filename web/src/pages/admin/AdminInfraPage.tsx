@@ -221,7 +221,7 @@ export function AdminInfraPage() {
   };
 
   const legacyTitle = path === '/admin/nodes' ? 'Узлы и capabilities' : 'Каскады и активный Exit';
-  const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && n.health.gate_reachable).length;
+  const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && (n.presentation_health != null || n.health.gate_reachable)).length;
 
   return (
     <AdminLayout

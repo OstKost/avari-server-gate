@@ -24,13 +24,32 @@ func (s *Service) recordAvailability(ctx context.Context, slot int64) error {
 		if err != nil {
 			return err
 		}
-		diagnostics, err := tx.ListNodeDiagnostics(ctx)
-		if err != nil {
-			return err
-		}
-		byID := map[string]*store.NodeDiagnostic{}
-		for i := range diagnostics {
-			byID[diagnostics[i].NodeID] = &diagnostics[i]
+		health := make(map[string]string, len(nodes))
+		if s.Cfg.Diagnostics.HealthMatrixCutover {
+			samples, err := tx.ListLatestAutoHealthMatrixSamples(ctx)
+			if err != nil {
+				return err
+			}
+			byNode := make(map[string]*store.HealthMatrixSample, len(samples))
+			for i := range samples {
+				byNode[samples[i].NodeID] = &samples[i]
+			}
+			now := s.Now()
+			for _, n := range nodes {
+				health[n.ID], _ = s.MatrixHealth(n, byNode[n.ID], now)
+			}
+		} else {
+			diagnostics, err := tx.ListNodeDiagnostics(ctx)
+			if err != nil {
+				return err
+			}
+			byID := map[string]*store.NodeDiagnostic{}
+			for i := range diagnostics {
+				byID[diagnostics[i].NodeID] = &diagnostics[i]
+			}
+			for _, n := range nodes {
+				health[n.ID] = shared.EffectiveHealthFor(n, byID[n.ID])
+			}
 		}
 		for _, audience := range []string{"user", "admin"} {
 			p := store.AvailabilityPoint{Slot: slot}
@@ -38,7 +57,7 @@ func (s *Service) recordAvailability(ctx context.Context, slot int64) error {
 				if !n.Enabled || (n.AdminOnly && audience != "admin") {
 					continue
 				}
-				switch shared.EffectiveHealthFor(n, byID[n.ID]) {
+				switch health[n.ID] {
 				case "healthy":
 					p.Healthy++
 				case "degraded":

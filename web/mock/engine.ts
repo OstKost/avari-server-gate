@@ -3952,6 +3952,9 @@ export class MockControlPlane {
     const legacy = this.nodeEffectiveHealth(node);
     const warnings = diagnostic.checks.some((check) => check.layer === 'sensor' && check.outcome === 'error')
       ? ['SENSOR_DATA_INCOMPLETE'] : [];
+    if (view.capabilities.some((cap) => cap.max_credentials && (cap.current_credentials ?? 0) * 100 / cap.max_credentials >= (cap.capacity_warning_percent ?? 80))) {
+      warnings.push('CREDENTIAL_CAPACITY_LOW');
+    }
     const status = !node.enabled ? 'unknown' : legacy === 'healthy' && warnings.length ? 'attention' : legacy;
     return {
       node_id: node.node_id, display_name: view.display_name, enabled: node.enabled, admin_only: Boolean(view.admin_only),

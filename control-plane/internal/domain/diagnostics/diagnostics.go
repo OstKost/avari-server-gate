@@ -35,6 +35,7 @@ type ProbeCheck struct {
 	LatencyMS   int64      `json:"latency_ms"`
 	CheckedAt   time.Time  `json:"checked_at"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	Path        string     `json:"path,omitempty"`
 }
 
 type DiagnosticTarget struct {
@@ -524,6 +525,18 @@ func (p *NetworkDiagnosticProber) probeSensor(ctx context.Context, ep config.Ext
 		if len(targets) > 0 && !expectedProtocolResult(target.IP, targets, c) {
 			continue
 		}
+		if len(targets) > 0 {
+			received := time.Now().UTC()
+			if c.CheckedAt.IsZero() || c.CheckedAt.After(received.Add(time.Minute)) || received.Sub(c.CheckedAt) > 3*time.Minute {
+				continue
+			}
+			switch c.ErrorClass {
+			case "quic_initial", "quic_retry", "quic_version_negotiation", "certificate_invalid":
+			default:
+				c.ErrorClass = ""
+			}
+			c.LatencyMS = max(0, min(c.LatencyMS, requestTimeout.Milliseconds()))
+		}
 		if len(targets) == 0 && c.Layer != "tcp" && c.Layer != "tls" && c.Layer != "protocol" {
 			continue
 		}
@@ -946,8 +959,25 @@ func (s *Service) collectNodeDiagnostic(ctx context.Context, nw store.NodeWithCa
 // повторяет одно и то же состояние. Recovery пользователям отправляется только
 // если для outage было создано событие.
 func (s *Service) maybeNotifyNodeDiagnostics(ctx context.Context, node store.Node, diag *store.NodeDiagnostic, now time.Time) {
-	if diag == nil {
+	if !node.Enabled || diag == nil {
 		return
+	}
+	source := "legacy"
+	if s.Cfg.Diagnostics.HealthMatrixCutover {
+		source = "matrix"
+		sample, _ := s.DB().LatestAutoHealthMatrixSample(ctx, node.ID)
+		health, checked := s.MatrixHealth(node, sample, now)
+		switch health {
+		case "healthy":
+			diag = &store.NodeDiagnostic{Verdict: "available", BlockType: "none", Confidence: "medium", CheckedAt: *checked, Summary: "Доступность узла подтверждена"}
+		case "unhealthy":
+			if sample.Reason != "GATE_AND_CLIENT_PROBES_FAILED" {
+				return
+			}
+			diag = &store.NodeDiagnostic{Verdict: "blocked", BlockType: "service", Confidence: "medium", CheckedAt: *checked, Summary: "Gate и клиентские проверки узла недоступны"}
+		default:
+			return
+		}
 	}
 	current := "unknown"
 	switch diag.Verdict {
@@ -971,6 +1001,17 @@ func (s *Service) maybeNotifyNodeDiagnostics(ctx context.Context, node store.Nod
 	}
 	if prev == nil {
 		prev = &store.NodeDiagnosticNotifyState{NodeID: node.ID, State: "unknown", BlockType: "unknown"}
+	}
+	if prev.HealthSource == "" {
+		prev.HealthSource = "legacy"
+	}
+	if prev.HealthSource != source || prev.AwaitAgreement {
+		prev.HealthSource = source
+		prev.AwaitAgreement = prev.State != "unknown" && prev.State != current
+		if err := s.DB().UpsertNodeDiagnosticNotifyState(ctx, prev); err != nil {
+			s.Log.Warn("diagnostic source state write failed", "error", err.Error(), "node_id", node.ID)
+		}
+		return
 	}
 	cooldown := time.Duration(s.Cfg.Diagnostics.NotifyCooldownMinutes) * time.Minute
 	if cooldown <= 0 {

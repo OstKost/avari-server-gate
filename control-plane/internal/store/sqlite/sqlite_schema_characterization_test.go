@@ -211,8 +211,8 @@ func TestSQLiteAvailabilityHistoryIndex0017(t *testing.T) {
 	t.Cleanup(func() { _ = raw.Close() })
 
 	wantVersions := embeddedMigrationVersions(t)
-	if len(wantVersions) == 0 || wantVersions[len(wantVersions)-1] != "0020_health_matrix" {
-		t.Fatalf("embedded migrations last = %v, want 0020_health_matrix", wantVersions)
+	if len(wantVersions) == 0 || wantVersions[len(wantVersions)-1] != "0021_health_matrix_cutover" {
+		t.Fatalf("embedded migrations last = %v, want 0021_health_matrix_cutover", wantVersions)
 	}
 	var applied []string
 	rows, err := raw.QueryContext(ctx, `SELECT version FROM schema_migrations ORDER BY version`)

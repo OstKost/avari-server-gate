@@ -3,6 +3,7 @@ package probesensor
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/quic-go/quic-go"
 )
 
 func TestLoadTokenFilePermissions(t *testing.T) {
@@ -142,6 +145,25 @@ func TestProtocolProbesRequireExactOwnedTarget(t *testing.T) {
 	}
 	if c := parsed.Checks[0]; c.Target != "192.0.2.12:38543" || c.Protocol != "mieru" || c.Outcome != "ok" {
 		t.Fatalf("unexpected check: %+v", c)
+	}
+}
+
+func TestQUICProbeRecognizesInitialOnLoopback(t *testing.T) {
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	certificates := tlsServer.TLS.Certificates
+	tlsServer.Close()
+	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
+		Certificates: certificates, NextProtos: []string{"h3"}, MinVersion: tls.VersionTLS13,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	got, err := probeQUIC(ctx, listener.Addr().String(), "example.com")
+	if err != nil || got != "quic_initial" {
+		t.Fatalf("QUIC observation = %q, %v", got, err)
 	}
 }
 

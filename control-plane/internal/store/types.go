@@ -205,6 +205,8 @@ type NodeDiagnosticRun struct {
 }
 
 type NodeDiagnosticNotifyState struct {
+	HealthSource   string
+	AwaitAgreement bool
 	NodeID         string
 	State          string // up|down|unknown
 	BlockType      string

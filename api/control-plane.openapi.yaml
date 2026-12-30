@@ -2362,6 +2362,24 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /v1/admin/health/shadow-report:
+    get:
+      tags: [AdminNodes]
+      operationId: adminGetHealthShadowReport
+      summary: Сверка автоматических оценок за последние 72 часа
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Отчёт расхождений Health Matrix и действующей доступности
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthShadowReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /v1/admin/nodes/{node_id}/health:
     get:
       tags: [AdminNodes]
@@ -2704,6 +2722,9 @@ paths:
                     properties:
                       healthy:
                         type: integer
+                      degraded:
+                        type: integer
+                        minimum: 0
                       unhealthy:
                         type: integer
                       unknown:
@@ -4998,6 +5019,37 @@ components:
         last_checked:
           type: [string, 'null']
           format: date-time
+    HealthShadowReport:
+      type: object
+      required: [enabled, window_hours, from, to, samples, changed_samples, insufficient_samples, outage_changed_samples, nodes_without_samples, groups]
+      properties:
+        enabled: {type: boolean}
+        window_hours: {type: integer, enum: [72]}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        samples: {type: integer, minimum: 0}
+        changed_samples: {type: integer, minimum: 0}
+        insufficient_samples: {type: integer, minimum: 0}
+        outage_changed_samples: {type: integer, minimum: 0}
+        nodes_without_samples:
+          type: array
+          items: {type: string}
+        groups:
+          type: array
+          items:
+            type: object
+            required: [node_id, legacy_health, matrix_health, reason, samples, first_sample_at, last_sample_at, coarse_health, comparison, outage_disagrees]
+            properties:
+              node_id: {type: string}
+              legacy_health: {type: string}
+              matrix_health: {type: string, enum: [healthy, attention, degraded, unhealthy, unknown]}
+              reason: {type: string}
+              samples: {type: integer, minimum: 1}
+              first_sample_at: {type: string, format: date-time}
+              last_sample_at: {type: string, format: date-time}
+              coarse_health: {type: string, enum: [healthy, degraded, unhealthy, unknown]}
+              comparison: {type: string, enum: [same, changed, insufficient]}
+              outage_disagrees: {type: boolean}
     HealthAssessment:
       type: object
       required: [status, reason, warnings, confidence, checked_at, freshness]
@@ -5129,6 +5181,9 @@ components:
       type: object
       required: [generated_at, nodes]
       properties:
+        cutover_enabled:
+          type: boolean
+          description: CP выбрал Health Matrix для пользовательских проекций и уведомлений.
         generated_at:
           type: string
           format: date-time
@@ -5154,7 +5209,7 @@ components:
           properties:
             path:
               type: string
-              enum: [direct, ssh_jump, external_sensor]
+              enum: [direct, ssh_direct, ssh_jump, external_sensor, unknown]
             transport:
               type: string
               enum: [http, tcp, udp, unknown]
@@ -5913,6 +5968,9 @@ components:
       type: object
       required: [node_id, slug, display_name, country, enabled, admin_only, health, capabilities, revision, updated_at]
       properties:
+        presentation_health:
+          type: string
+          enum: [healthy, degraded, unhealthy, unknown]
         node_id:
           type: string
           format: uuid

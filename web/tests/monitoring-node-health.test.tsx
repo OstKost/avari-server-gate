@@ -15,7 +15,7 @@ const summary: NodeHealthSummary = {
     status: 'attention', reason: 'SENSOR_DATA_INCOMPLETE', warnings: ['SENSOR_DATA_INCOMPLETE'],
     freshness: 'fresh', checked_at: '2026-12-30T12:00:00Z', confidence: 'low',
   },
-  protocols: [],
+  protocols: [{ protocol: 'mieru', modes: ['direct'], health: { status: 'healthy', reason: 'CHECKS_PASSED', warnings: [], confidence: 'high', freshness: 'fresh', checked_at: null }, latency_ms: 41 }],
 };
 
 it('loads detail lazily, reports warnings accessibly, and keeps disclosure open during updates', async () => {
@@ -34,6 +34,7 @@ it('loads detail lazily, reports warnings accessibly, and keeps disclosure open 
   const refresh = vi.fn();
   const { rerender } = render(<MonitoringNodeHealth api={api} summary={summary} refresh={refresh} />);
   expect(api.adminGetNodeHealth).not.toHaveBeenCalled();
+  expect(screen.getByText('MIERU · 41 мс')).toBeVisible();
   expect(screen.getByRole('img', { name: 'Часть сенсоров не ответила' })).toBeVisible();
   const disclosure = screen.getByText('Матрица проверок').closest('details')!;
   disclosure.open = true;

@@ -40,7 +40,7 @@ func (s *Service) recordMatrixCascade(protocol string, state gate.Cascade, nodes
 }
 
 func (s *Service) MatrixCascadeViews(ctx context.Context, now time.Time) []map[string]any {
-	views := s.CascadeProtocolViews(ctx, now)
+	views := s.cascadeProtocolViews(ctx, now, false)
 	s.gateCapsMu.RLock()
 	defer s.gateCapsMu.RUnlock()
 	for _, view := range views {

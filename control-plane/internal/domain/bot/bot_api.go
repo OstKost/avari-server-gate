@@ -110,6 +110,16 @@ func (s *Service) handleBotAdminStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	counts := map[string]int{"healthy": 0, "unhealthy": 0, "unknown": 0}
+	if s.Cfg.Diagnostics.HealthMatrixCutover {
+		counts["degraded"] = 0
+		wrapped := make([]store.NodeWithCapabilities, len(nodes))
+		for i, n := range nodes {
+			wrapped[i].Node = n
+		}
+		for i, n := range s.PresentationNodes(ctx, wrapped) {
+			nodes[i] = n.Node
+		}
+	}
 	for i := range nodes {
 		health := nodes[i].Health
 		if _, ok := counts[health]; !ok {
@@ -117,17 +127,13 @@ func (s *Service) handleBotAdminStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		counts[health]++
 	}
+	counts["total"] = len(nodes)
 	httpapi.SetNoStore(w)
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":                "ok",
 		"checked_at":            shared.FmtTS(s.Now()),
 		"pending_registrations": pending,
-		"nodes": map[string]any{
-			"healthy":   counts["healthy"],
-			"unhealthy": counts["unhealthy"],
-			"unknown":   counts["unknown"],
-			"total":     len(nodes),
-		},
+		"nodes":                 counts,
 	})
 }
 

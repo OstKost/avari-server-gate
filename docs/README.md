@@ -41,6 +41,7 @@
 | [`API.md`](API.md) | Назначение и границы OpenAPI-спецификаций |
 | [`OPERATIONS.md`](OPERATIONS.md) | Эксплуатационный минимум: порты, пути, секреты, проверки, обновление CP→Gate и откат |
 | [`DIAGNOSTICS.md`](DIAGNOSTICS.md) | Диагностика недоступности серверов: DPI, ТСПУ, IP-блокировка, роли и API |
+| [`SERVER_MONITOR_HEALTH.md`](SERVER_MONITOR_HEALTH.md) | Контракт Health Matrix, 72-часовая сверка и откат |
 | [`HEALTH_MATRIX.md`](HEALTH_MATRIX.md) | Матрица показателей здоровья серверов: статусы, агрегация, протоколы, узлы, каскады, ёмкость, CP и инвентарь |
 | [`awg-installer-resilience.md`](awg-installer-resilience.md) | Актуальное поведение установки AmneziaWG, фазы и ограничения |
 | [`MCP.md`](MCP.md) | MCP-контур для AI-агентов |

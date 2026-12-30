@@ -28,7 +28,7 @@ func TestDirectProtocolsMigrationPreservesRowsAndAllowsCatalogProtocols(t *testi
 	}
 	var files []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") && entry.Name() != "0019_direct_protocols.sql" {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") && entry.Name() < "0019_direct_protocols.sql" {
 			files = append(files, entry.Name())
 		}
 	}

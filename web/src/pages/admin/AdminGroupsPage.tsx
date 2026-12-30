@@ -36,7 +36,8 @@ function nodeProtocols(node: Node): string {
 }
 
 function nodeSubtitle(node: Node): string {
-  const health = node.enabled ? NODE_HEALTH_LABELS[node.health.state] ?? node.health.state : 'выключен';
+  const state = node.presentation_health ?? node.health.state;
+  const health = node.enabled ? NODE_HEALTH_LABELS[state] ?? state : 'выключен';
   return [node.country, nodeProtocols(node), health].filter(Boolean).join(' · ');
 }
 
@@ -117,7 +118,7 @@ export function AdminGroupsPage() {
   const availableNodes = useMemo(() => {
     const selected = new Set(nodeIds);
     return selectableNodes.filter(
-      (n) => !selected.has(n.node_id) && matchesQuery([n.display_name, n.slug, n.country, n.health.state, ...n.capabilities.map((c) => c.protocol)], serverQuery),
+      (n) => !selected.has(n.node_id) && matchesQuery([n.display_name, n.slug, n.country, n.presentation_health ?? n.health.state, ...n.capabilities.map((c) => c.protocol)], serverQuery),
     );
   }, [nodeIds, selectableNodes, serverQuery]);
   const availableUsers = useMemo(() => {

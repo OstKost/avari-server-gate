@@ -458,7 +458,11 @@ func (s *Service) availabilityProtocolEntry(ctx context.Context, proto string, n
 	if protocolcatalog.IsCascadeProtocol(proto) {
 		state, _ := s.DB().GetCascadeState(ctx, proto)
 		comp := s.ComputeCascade(ctx, proto, nodes, state, allowAdminOnly, now)
-		entry["cascade"] = comp.AvailabilityJSON()
+		view := comp.AvailabilityJSON()
+		if s.Cfg.Diagnostics.HealthMatrixCutover {
+			shared.PresentationCascade(view)
+		}
+		entry["cascade"] = view
 	}
 	return entry
 }
@@ -478,7 +482,7 @@ func (s *Service) handleAvailability(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, r, httpapi.ErrF(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
-	nodes = s.EffectiveNodeList(ctx, nodes)
+	nodes = s.PresentationNodes(ctx, nodes)
 	accessible, err := shared.LoadAccessibleNodeIDs(ctx, s.DB(), ac.User)
 	if err != nil {
 		httpapi.WriteError(w, r, httpapi.ErrF(500, "INTERNAL_ERROR", "Internal error"))
@@ -507,7 +511,7 @@ func (s *Service) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, r, httpapi.ErrF(500, "INTERNAL_ERROR", "Internal error"))
 		return
 	}
-	nodes = s.EffectiveNodeList(ctx, nodes)
+	nodes = s.PresentationNodes(ctx, nodes)
 	publicNodes := make([]store.NodeWithCapabilities, 0, len(nodes))
 	for _, nw := range nodes {
 		if nw.Node.AdminOnly {
@@ -545,8 +549,16 @@ func (s *Service) handlePublicTopology(w http.ResponseWriter, r *http.Request) {
 // --- Admin cascades ---
 
 func (s *Service) CascadeProtocolViews(ctx context.Context, now time.Time) []map[string]any {
+	return s.cascadeProtocolViews(ctx, now, s.Cfg.Diagnostics.HealthMatrixCutover)
+}
+
+func (s *Service) cascadeProtocolViews(ctx context.Context, now time.Time, presentation bool) []map[string]any {
 	nodes, _ := s.DB().ListNodesWithCapabilities(ctx)
-	nodes = s.EffectiveNodeList(ctx, nodes)
+	if presentation {
+		nodes = s.PresentationNodes(ctx, nodes)
+	} else {
+		nodes = s.EffectiveNodeList(ctx, nodes)
+	}
 	out := []map[string]any{}
 	for _, proto := range protocolcatalog.CascadeProtocolIDs() {
 		state, _ := s.DB().GetCascadeState(ctx, proto)
@@ -586,6 +598,9 @@ func (s *Service) CascadeProtocolViews(ctx context.Context, now time.Time) []map
 		}
 		if proto == "awg" {
 			view["split_entries"] = s.EntrySplitViews(nodes, now)
+		}
+		if presentation {
+			shared.PresentationCascade(view)
 		}
 		out = append(out, view)
 	}

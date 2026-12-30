@@ -138,6 +138,8 @@ type Argon2Config struct {
 // DiagnosticsConfig управляет активной проверкой доступности узлов:
 // TCP/TLS-пробы с Control Plane и опциональные внешние точки (ru/global).
 type DiagnosticsConfig struct {
+	HealthMatrixCutover          bool                           `yaml:"health_matrix_cutover"`
+	HealthMatrixReviewFrom       *time.Time                     `yaml:"health_matrix_review_from"`
 	HealthMatrixShadow           bool                           `yaml:"health_matrix_shadow"`
 	HealthProbeOverrides         map[string][]HealthProbeTarget `yaml:"health_probe_overrides"`
 	HealthInventory              map[string]HealthInventoryNode `yaml:"health_inventory"`

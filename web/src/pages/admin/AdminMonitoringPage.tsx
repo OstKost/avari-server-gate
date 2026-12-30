@@ -100,6 +100,7 @@ export function AdminMonitoringPage() {
       nodes
         .filter((n) => {
           const effective = nodeEffectiveHealth(n);
+          if (n.presentation_health) return effective === 'unhealthy';
           return effective === 'unhealthy' || (effective !== 'degraded' && !n.health.gate_reachable);
         })
         .map((node) => ({ node, affectedProfiles: profileCountForNode(node.node_id) })),
@@ -131,7 +132,7 @@ export function AdminMonitoringPage() {
 
   const unknownGateCascades = protocols.filter((p) => p.gate_state === 'unknown');
   const unavailableCascades = protocols.filter((p) => p.gate_state === 'known' && !p.available);
-  const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && n.health.gate_reachable);
+  const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && (n.presentation_health != null || n.health.gate_reachable));
   const activeExits = protocols.filter((p) => p.gate_state === 'known' && p.active_exit).length;
   const pendingOps = operations.filter((o) => o.status === 'pending' || o.status === 'dispatched');
   const sortedOps = useMemo(
