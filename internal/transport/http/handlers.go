@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"avari-server-gate/internal/domain"
+	"avari-server-gate/internal/hosthealth"
 	"avari-server-gate/internal/service"
 )
 
@@ -23,7 +24,14 @@ func (s *Server) handleGetStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, status)
+	reply := struct {
+		*service.StatusResult
+		HostHealth *hosthealth.Sample `json:"host_health,omitempty"`
+	}{StatusResult: status}
+	if s.cfg.HostSample != nil {
+		reply.HostHealth = s.cfg.HostSample()
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (s *Server) handleInstallMita(w http.ResponseWriter, r *http.Request) {

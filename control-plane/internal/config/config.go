@@ -138,6 +138,7 @@ type Argon2Config struct {
 // TCP/TLS-пробы с Control Plane и опциональные внешние точки (ru/global).
 type DiagnosticsConfig struct {
 	HealthMatrixLatencyMS int                   `yaml:"health_matrix_latency_ms"`
+	HealthResources       HealthResourceConfig  `yaml:"health_resources"`
 	Enabled               bool                  `yaml:"enabled"`
 	IntervalSeconds       int                   `yaml:"interval_seconds"`
 	TimeoutMS             int                   `yaml:"timeout_ms"`
@@ -147,6 +148,17 @@ type DiagnosticsConfig struct {
 	TLSProbes             []TLSProbeConfig      `yaml:"tls_probes"`
 	ExternalProbes        []ExternalProbeConfig `yaml:"external_probes"`
 	ProbeFallback         ProbeFallbackConfig   `yaml:"probe_fallback"`
+}
+
+type HealthResourceConfig struct {
+	CPUWarningPercent       int `yaml:"cpu_warning_percent"`
+	CPUCriticalPercent      int `yaml:"cpu_critical_percent"`
+	MemoryWarningPercent    int `yaml:"memory_warning_percent"`
+	MemoryCriticalPercent   int `yaml:"memory_critical_percent"`
+	DiskWarningPercent      int `yaml:"disk_warning_percent"`
+	DiskCriticalPercent     int `yaml:"disk_critical_percent"`
+	InodesWarningPercent    int `yaml:"inodes_warning_percent"`
+	ConntrackWarningPercent int `yaml:"conntrack_warning_percent"`
 }
 
 // ProbeFallbackConfig — дополнительная контрольная проба тех же TCP-портов

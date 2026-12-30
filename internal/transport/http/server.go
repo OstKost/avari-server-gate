@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"avari-server-gate/internal/hosthealth"
 	"avari-server-gate/internal/service"
 )
 
@@ -27,6 +28,7 @@ type ServerConfig struct {
 	CredentialSvc *service.CredentialService
 	UsageCtl      *service.UsageCollector
 	SplitObserver *service.AWGSplitObserver
+	HostSample    func() *hosthealth.Sample
 }
 
 type Server struct {

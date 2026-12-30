@@ -2434,6 +2434,60 @@ components:
             uptime_seconds:
               type: integer
               example: 120
+        host_health:
+          $ref: '#/components/schemas/HostHealth'
+
+    HostHealth:
+      type: object
+      description: Optional read-only host measurements. An omitted metric has no valid sample.
+      required: [checked_at, network, services, awg_interfaces]
+      properties:
+        checked_at: {type: string, format: date-time}
+        cpu_percent: {type: number, format: double}
+        memory_percent: {type: number, format: double}
+        cpu_5m_min_percent: {type: number, format: double}
+        memory_5m_min_percent: {type: number, format: double}
+        disk_percent: {type: number, format: double}
+        inodes_percent: {type: number, format: double}
+        swap_percent: {type: number, format: double}
+        swap_total_bytes: {type: integer, format: uint64}
+        load_1: {type: number, format: double}
+        uptime_seconds: {type: number, format: double}
+        booted_at: {type: string, format: date-time}
+        reboot_required: {type: boolean}
+        ntp_synchronized: {type: boolean}
+        oom_kills: {type: integer, format: uint64}
+        conntrack_percent: {type: number, format: double}
+        failed_unit_count: {type: integer, format: uint64}
+        qeli_port: {type: integer, minimum: 1, maximum: 65535}
+        trusttunnel_port: {type: integer, minimum: 1, maximum: 65535}
+        services:
+          type: array
+          items:
+            type: object
+            required: [name, state]
+            properties:
+              name: {type: string}
+              state: {type: string, enum: [active, inactive, failed, activating, deactivating, reloading]}
+              restarts: {type: integer, format: uint64}
+              active_since: {type: string, format: date-time}
+        network:
+          type: array
+          items:
+            type: object
+            required: [name, rx_dropped, tx_dropped]
+            properties:
+              name: {type: string}
+              rx_dropped: {type: integer, format: uint64}
+              tx_dropped: {type: integer, format: uint64}
+        awg_interfaces:
+          type: array
+          items:
+            type: object
+            required: [name, listen_port]
+            properties:
+              name: {type: string, enum: [awg0, awg1]}
+              listen_port: {type: integer, minimum: 1, maximum: 65535}
 
     InstallationRequest:
       type: object

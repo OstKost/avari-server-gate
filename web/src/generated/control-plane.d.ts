@@ -2648,6 +2648,15 @@ export interface components {
             enabled: boolean;
             roles: ("direct" | "entry" | "exit")[];
             gate_version?: string;
+            resources?: {
+                /** Format: date-time */
+                checked_at: string;
+                fresh: boolean;
+                cpu_percent?: number;
+                memory_percent?: number;
+                disk_percent?: number;
+                uptime_seconds?: number;
+            };
             health: components["schemas"]["HealthAssessment"];
             protocols: components["schemas"]["ProtocolHealth"][];
             legacy_health: string;
@@ -2676,6 +2685,7 @@ export interface components {
             node: components["schemas"]["NodeHealthSummary"];
             checks: components["schemas"]["HealthCheck"][];
             recheck: components["schemas"]["HealthRecheck"] | null;
+            host?: components["schemas"]["HostHealth"] | null;
         };
         ProbeCheck: {
             /** @example ru-mts */
@@ -3436,6 +3446,64 @@ export interface components {
         AuditListResponse: {
             items: components["schemas"]["AuditEvent"][];
             next_cursor: string | null;
+        };
+        /** @description Optional read-only host measurements. An omitted metric has no valid sample. */
+        HostHealth: {
+            /** Format: date-time */
+            checked_at: string;
+            /** Format: double */
+            cpu_percent?: number;
+            /** Format: double */
+            memory_percent?: number;
+            /** Format: double */
+            cpu_5m_min_percent?: number;
+            /** Format: double */
+            memory_5m_min_percent?: number;
+            /** Format: double */
+            disk_percent?: number;
+            /** Format: double */
+            inodes_percent?: number;
+            /** Format: double */
+            swap_percent?: number;
+            /** Format: uint64 */
+            swap_total_bytes?: number;
+            /** Format: double */
+            load_1?: number;
+            /** Format: double */
+            uptime_seconds?: number;
+            /** Format: date-time */
+            booted_at?: string;
+            reboot_required?: boolean;
+            ntp_synchronized?: boolean;
+            /** Format: uint64 */
+            oom_kills?: number;
+            /** Format: double */
+            conntrack_percent?: number;
+            /** Format: uint64 */
+            failed_unit_count?: number;
+            qeli_port?: number;
+            trusttunnel_port?: number;
+            services: {
+                name: string;
+                /** @enum {string} */
+                state: "active" | "inactive" | "failed" | "activating" | "deactivating" | "reloading";
+                /** Format: uint64 */
+                restarts?: number;
+                /** Format: date-time */
+                active_since?: string;
+            }[];
+            network: {
+                name: string;
+                /** Format: uint64 */
+                rx_dropped: number;
+                /** Format: uint64 */
+                tx_dropped: number;
+            }[];
+            awg_interfaces: {
+                /** @enum {string} */
+                name: "awg0" | "awg1";
+                listen_port: number;
+            }[];
         };
     };
     responses: {

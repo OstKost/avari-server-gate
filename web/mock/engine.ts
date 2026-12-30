@@ -3956,6 +3956,9 @@ export class MockControlPlane {
     return {
       node_id: node.node_id, display_name: view.display_name, enabled: node.enabled, admin_only: Boolean(view.admin_only),
       roles, gate_version: '3.7.0', legacy_health: legacy,
+      resources: checkedAt && node.enabled ? {
+        checked_at: checkedAt, fresh: !diagnostic.stale, cpu_percent: 36.2, memory_percent: 51.8, disk_percent: 28, uptime_seconds: 356400,
+      } : undefined,
       health: {
         status, warnings, checked_at: checkedAt,
         confidence: diagnostic.confidence, freshness: !checkedAt ? 'missing' : diagnostic.stale ? 'stale' : 'fresh',
@@ -4008,6 +4011,12 @@ export class MockControlPlane {
         port: Number(check.target.match(/:(\d+)$/)?.[1]) || undefined,
       })),
       recheck: this.healthRechecks.get(id) ?? null,
+      host: {
+        checked_at: this.iso(), network: [{ name: 'eth0', rx_dropped: 0, tx_dropped: 1 }],
+        services: [{ name: 'avari-server-gate.service', state: 'active', restarts: 0 }],
+        awg_interfaces: [], load_1: 0.48, swap_total_bytes: 0, inodes_percent: 18, conntrack_percent: 12, oom_kills: 0,
+        ntp_synchronized: true,
+      },
     };
     return this.json(200, response);
   }

@@ -141,8 +141,8 @@ const (
 
 // Defines values for CredentialState.
 const (
-	Active  CredentialState = "active"
-	Revoked CredentialState = "revoked"
+	CredentialStateActive  CredentialState = "active"
+	CredentialStateRevoked CredentialState = "revoked"
 )
 
 // Defines values for GateOperationState.
@@ -157,6 +157,22 @@ const (
 	Create GateOperationType = "create"
 	Revoke GateOperationType = "revoke"
 	Rotate GateOperationType = "rotate"
+)
+
+// Defines values for HostHealthAwgInterfacesName.
+const (
+	Awg0 HostHealthAwgInterfacesName = "awg0"
+	Awg1 HostHealthAwgInterfacesName = "awg1"
+)
+
+// Defines values for HostHealthServicesState.
+const (
+	HostHealthServicesStateActivating   HostHealthServicesState = "activating"
+	HostHealthServicesStateActive       HostHealthServicesState = "active"
+	HostHealthServicesStateDeactivating HostHealthServicesState = "deactivating"
+	HostHealthServicesStateFailed       HostHealthServicesState = "failed"
+	HostHealthServicesStateInactive     HostHealthServicesState = "inactive"
+	HostHealthServicesStateReloading    HostHealthServicesState = "reloading"
 )
 
 // Defines values for ProfileFormat.
@@ -542,6 +558,50 @@ type GateOperationState string
 // GateOperationType defines model for GateOperation.Type.
 type GateOperationType string
 
+// HostHealth Optional read-only host measurements. An omitted metric has no valid sample.
+type HostHealth struct {
+	AwgInterfaces []struct {
+		ListenPort int                         `json:"listen_port"`
+		Name       HostHealthAwgInterfacesName `json:"name"`
+	} `json:"awg_interfaces"`
+	BootedAt           *time.Time `json:"booted_at,omitempty"`
+	CheckedAt          time.Time  `json:"checked_at"`
+	ConntrackPercent   *float64   `json:"conntrack_percent,omitempty"`
+	Cpu5mMinPercent    *float64   `json:"cpu_5m_min_percent,omitempty"`
+	CpuPercent         *float64   `json:"cpu_percent,omitempty"`
+	DiskPercent        *float64   `json:"disk_percent,omitempty"`
+	FailedUnitCount    *uint64    `json:"failed_unit_count,omitempty"`
+	InodesPercent      *float64   `json:"inodes_percent,omitempty"`
+	Load1              *float64   `json:"load_1,omitempty"`
+	Memory5mMinPercent *float64   `json:"memory_5m_min_percent,omitempty"`
+	MemoryPercent      *float64   `json:"memory_percent,omitempty"`
+	Network            []struct {
+		Name      string `json:"name"`
+		RxDropped uint64 `json:"rx_dropped"`
+		TxDropped uint64 `json:"tx_dropped"`
+	} `json:"network"`
+	NtpSynchronized *bool   `json:"ntp_synchronized,omitempty"`
+	OomKills        *uint64 `json:"oom_kills,omitempty"`
+	QeliPort        *int    `json:"qeli_port,omitempty"`
+	RebootRequired  *bool   `json:"reboot_required,omitempty"`
+	Services        []struct {
+		ActiveSince *time.Time              `json:"active_since,omitempty"`
+		Name        string                  `json:"name"`
+		Restarts    *uint64                 `json:"restarts,omitempty"`
+		State       HostHealthServicesState `json:"state"`
+	} `json:"services"`
+	SwapPercent     *float64 `json:"swap_percent,omitempty"`
+	SwapTotalBytes  *uint64  `json:"swap_total_bytes,omitempty"`
+	TrusttunnelPort *int     `json:"trusttunnel_port,omitempty"`
+	UptimeSeconds   *float64 `json:"uptime_seconds,omitempty"`
+}
+
+// HostHealthAwgInterfacesName defines model for HostHealth.AwgInterfaces.Name.
+type HostHealthAwgInterfacesName string
+
+// HostHealthServicesState defines model for HostHealth.Services.State.
+type HostHealthServicesState string
+
 // HysteriaStatus defines model for HysteriaStatus.
 type HysteriaStatus struct {
 	Configured    *bool   `json:"configured,omitempty"`
@@ -614,8 +674,11 @@ type StatusResponse struct {
 		UptimeSeconds int     `json:"uptime_seconds"`
 		Version       string  `json:"version"`
 	} `json:"avari_server_gate"`
-	Hysteria HysteriaStatus `json:"hysteria"`
-	Mita     struct {
+
+	// HostHealth Optional read-only host measurements. An omitted metric has no valid sample.
+	HostHealth *HostHealth    `json:"host_health,omitempty"`
+	Hysteria   HysteriaStatus `json:"hysteria"`
+	Mita       struct {
 		DaemonRunning   bool    `json:"daemon_running"`
 		ExpectedVersion *string `json:"expected_version,omitempty"`
 		Installed       bool    `json:"installed"`

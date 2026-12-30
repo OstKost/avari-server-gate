@@ -25,6 +25,15 @@ const reasons: Record<string, string> = {
   SENSOR_DATA_INCOMPLETE: 'Часть сенсоров не ответила',
   UDP_RESULT_INCONCLUSIVE: 'Нет подтверждения на UDP-пути',
   HIGH_LATENCY: 'Высокая задержка',
+  CPU_PRESSURE: 'Процессор загружен не менее пяти минут',
+  MEMORY_PRESSURE: 'Память заполнена не менее пяти минут',
+  DISK_PRESSURE: 'Мало места на диске',
+  INODE_PRESSURE: 'Мало свободных inode',
+  CONNTRACK_PRESSURE: 'Таблица conntrack близка к заполнению',
+  REBOOT_REQUIRED: 'Требуется перезагрузка',
+  NTP_UNSYNCHRONIZED: 'Системное время не синхронизировано',
+  SYSTEMD_FAILED_UNITS: 'Есть службы в состоянии failed',
+  HOST_METRICS_STALE: 'Метрики хоста устарели',
 };
 
 const roles = { direct: 'Direct', entry: 'Entry', exit: 'Exit' };
@@ -39,6 +48,16 @@ function isPending(status?: string) {
 function checkDetail(check: HealthCheck) {
   const latency = check.latency_ms == null ? '' : ` · ${check.latency_ms} мс`;
   return `${probeOutcomeLabel(check.outcome)}${latency}`;
+}
+
+function percentage(value?: number) {
+  return value == null ? '—' : `${Math.round(value)}%`;
+}
+
+function uptime(value?: number) {
+  if (value == null) return '—';
+  const hours = Math.floor(value / 3600);
+  return hours >= 24 ? `${Math.floor(hours / 24)} д ${hours % 24} ч` : `${hours} ч ${Math.floor(value / 60) % 60} мин`;
 }
 
 export function MatrixBadge({ health }: { health: HealthAssessment }) {
@@ -120,6 +139,8 @@ export function MonitoringNodeHealth({
 
   const health = detail?.node.health.checked_at === summary.health.checked_at ? detail.node.health : summary.health;
   const checks = detail?.checks ?? [];
+  const resources = summary.resources;
+  const host = detail?.host;
   const issues = [...new Set([health.reason, ...health.warnings])].filter((code) => code !== 'CHECKS_PASSED');
   const grouped = checks.filter((check) => check.protocol && check.layer !== 'sensor');
 
@@ -140,6 +161,13 @@ export function MonitoringNodeHealth({
           <Chip key={protocol}>{protocol.toUpperCase()}{latency_ms == null ? '' : ` · ${latency_ms} мс`}</Chip>
         ))}
       </div>
+      <dl className="matrix-node__resources" aria-label="Ресурсы хоста">
+        <div><dt>CPU</dt><dd>{percentage(resources?.cpu_percent)}</dd></div>
+        <div><dt>RAM</dt><dd>{percentage(resources?.memory_percent)}</dd></div>
+        <div><dt>Диск</dt><dd>{percentage(resources?.disk_percent)}</dd></div>
+        <div><dt>Uptime</dt><dd>{uptime(resources?.uptime_seconds)}</dd></div>
+      </dl>
+      {resources && !resources.fresh && <p className="small">Метрики хоста устарели</p>}
       <div className="row row--wrap matrix-node__header">
         <Btn variant="secondary" size="sm" icon="refresh" busy={pending} disabled={!summary.enabled || pending} onClick={() => void recheck()}>
           Проверить
@@ -178,6 +206,35 @@ export function MonitoringNodeHealth({
                   ))}</tbody>
                 </table>
               </div>
+            )}
+            {host && (
+              <>
+                <h3 className="small">Службы и ресурсы</h3>
+                <dl className="matrix-node__resources">
+                  <div><dt>Load 1m</dt><dd>{host.load_1 ?? '—'}</dd></div>
+                  <div><dt>Swap</dt><dd>{host.swap_total_bytes === 0 ? 'Выключен' : percentage(host.swap_percent)}</dd></div>
+                  <div><dt>Inodes</dt><dd>{percentage(host.inodes_percent)}</dd></div>
+                  <div><dt>Conntrack</dt><dd>{percentage(host.conntrack_percent)}</dd></div>
+                  <div><dt>OOM</dt><dd>{host.oom_kills ?? '—'}</dd></div>
+                  <div><dt>NTP</dt><dd>{host.ntp_synchronized == null ? '—' : host.ntp_synchronized ? 'Синхр.' : 'Нет синхр.'}</dd></div>
+                </dl>
+                {host.services.length > 0 && (
+                  <ul className="matrix-node__checks" aria-label="Системные службы">
+                    {[...host.services].sort((a, b) => Number(a.state === 'active') - Number(b.state === 'active')).map((unit) => (
+                      <li key={unit.name}>
+                        <strong>{unit.name}</strong> · {unit.state}{unit.restarts == null ? '' : ` · рестарты: ${unit.restarts}`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {host.network.length > 0 && (
+                  <ul className="matrix-node__checks" aria-label="Сетевые интерфейсы">
+                    {host.network.map((iface) => <li key={iface.name}>
+                      {iface.name} · dropped RX {iface.rx_dropped} / TX {iface.tx_dropped}
+                    </li>)}
+                  </ul>
+                )}
+              </>
             )}
             {checks.length > 0 && (
               <ul className="matrix-node__checks" aria-label="Результаты проверок">
