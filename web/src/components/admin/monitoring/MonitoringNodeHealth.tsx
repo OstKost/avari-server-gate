@@ -34,6 +34,10 @@ const reasons: Record<string, string> = {
   NTP_UNSYNCHRONIZED: 'Системное время не синхронизировано',
   SYSTEMD_FAILED_UNITS: 'Есть службы в состоянии failed',
   HOST_METRICS_STALE: 'Метрики хоста устарели',
+  TLS_CERTIFICATE_INVALID: 'Сертификат не прошёл проверку',
+  TLS_CERTIFICATE_EXPIRING: 'Срок действия сертификата скоро истечёт',
+  DNS_DATA_INCOMPLETE: 'Часть резолверов не ответила',
+  DNS_ADDRESS_MISMATCH: 'DNS вернул адрес, отличный от инвентаря',
 };
 
 const roles = { direct: 'Direct', entry: 'Entry', exit: 'Exit' };
@@ -142,7 +146,7 @@ export function MonitoringNodeHealth({
   const resources = summary.resources;
   const host = detail?.host;
   const issues = [...new Set([health.reason, ...health.warnings])].filter((code) => code !== 'CHECKS_PASSED');
-  const grouped = checks.filter((check) => check.protocol && check.layer !== 'sensor');
+  const grouped = checks.filter((check) => check.protocol && ['tcp', 'tls', 'udp', 'quic', 'protocol', 'service'].includes(check.layer));
 
   return (
     <section className="matrix-node" aria-label="Здоровье узла">
@@ -242,6 +246,7 @@ export function MonitoringNodeHealth({
                   <li key={`${check.vantage}-${check.layer}-${index}`}>
                     <strong>{check.vantage} · {paths[check.path]}</strong>
                     <span>{check.layer.toUpperCase()} {check.transport}{check.port ? `/${check.port}` : ''} · {checkDetail(check)}</span>
+                    {check.layer === 'certificate' && check.expires_at && <span>Действует до {formatDateTime(check.expires_at)}</span>}
                     {check.error_class && <span>{check.error_class}</span>}
                   </li>
                 ))}

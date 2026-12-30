@@ -5142,7 +5142,7 @@ components:
           enum: [control, ru, global]
         layer:
           type: string
-          enum: [gate, tcp, tls, protocol, sensor]
+          enum: [gate, tcp, tls, protocol, sensor, udp, quic, dns, certificate, service]
         target:
           type: string
           example: 192.0.2.11:8443
@@ -5160,6 +5160,9 @@ components:
           minimum: 0
           example: 42
         checked_at:
+          type: string
+          format: date-time
+        expires_at:
           type: string
           format: date-time
     NodeDiagnostic:

@@ -25,15 +25,16 @@ import (
 // ProbeCheck — результат одной сетевой/протокольной проверки узла.
 // Детали (vantage, layer, outcome) отдаются только администраторам.
 type ProbeCheck struct {
-	Vantage     string    `json:"vantage"`
-	VantageKind string    `json:"vantage_kind"` // control|ru|global
-	Layer       string    `json:"layer"`        // gate|tcp|tls|protocol|sensor
-	Target      string    `json:"target"`
-	Protocol    string    `json:"protocol,omitempty"`
-	Outcome     string    `json:"outcome"` // ok|timeout|reset|refused|blocked|error
-	ErrorClass  string    `json:"error_class,omitempty"`
-	LatencyMS   int64     `json:"latency_ms"`
-	CheckedAt   time.Time `json:"checked_at"`
+	Vantage     string     `json:"vantage"`
+	VantageKind string     `json:"vantage_kind"` // control|ru|global
+	Layer       string     `json:"layer"`        // gate|tcp|tls|protocol|sensor
+	Target      string     `json:"target"`
+	Protocol    string     `json:"protocol,omitempty"`
+	Outcome     string     `json:"outcome"` // ok|timeout|reset|refused|blocked|error
+	ErrorClass  string     `json:"error_class,omitempty"`
+	LatencyMS   int64      `json:"latency_ms"`
+	CheckedAt   time.Time  `json:"checked_at"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 }
 
 type DiagnosticTarget struct {
@@ -415,13 +416,15 @@ func classifyTLSError(err error) (outcome, class string) {
 }
 
 type externalProbeRequest struct {
-	NodeID    string   `json:"node_id"`
-	Slug      string   `json:"slug"`
-	IP        string   `json:"ip"`
-	Domain    string   `json:"domain"`
-	Protocols []string `json:"protocols"`
-	Ports     []int    `json:"ports"`
-	TimeoutMS int      `json:"timeout_ms"`
+	NodeID          string                     `json:"node_id"`
+	Slug            string                     `json:"slug"`
+	IP              string                     `json:"ip"`
+	Domain          string                     `json:"domain"`
+	Protocols       []string                   `json:"protocols"`
+	Ports           []int                      `json:"ports"`
+	TimeoutMS       int                        `json:"timeout_ms"`
+	ContractVersion int                        `json:"contract_version,omitempty"`
+	Targets         []config.HealthProbeTarget `json:"targets,omitempty"`
 }
 
 type externalProbeResponse struct {
@@ -429,6 +432,10 @@ type externalProbeResponse struct {
 }
 
 func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.ExternalProbeConfig, target DiagnosticTarget, ports []int) []ProbeCheck {
+	return p.probeSensor(ctx, ep, target, ports, nil)
+}
+
+func (p *NetworkDiagnosticProber) probeSensor(ctx context.Context, ep config.ExternalProbeConfig, target DiagnosticTarget, ports []int, targets []config.HealthProbeTarget) []ProbeCheck {
 	timeout := p.timeout()
 	if ep.TimeoutMS > 0 {
 		timeout = time.Duration(ep.TimeoutMS) * time.Millisecond
@@ -438,8 +445,9 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 		vantageID = ep.VantageKind
 	}
 	fail := func(class string) []ProbeCheck {
+		url, _ := sanitizeProbeURL(ep.URL)
 		return []ProbeCheck{{
-			Vantage: vantageID, VantageKind: ep.VantageKind, Layer: "sensor", Target: ep.URL,
+			Vantage: vantageID, VantageKind: ep.VantageKind, Layer: "sensor", Target: url,
 			Outcome: "error", ErrorClass: class, CheckedAt: time.Now().UTC(),
 		}}
 	}
@@ -455,14 +463,18 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 	for _, c := range target.Capabilities {
 		protocols = append(protocols, c.Protocol)
 	}
-	body, _ := json.Marshal(externalProbeRequest{
+	request := externalProbeRequest{
 		NodeID: target.NodeID, Slug: target.Slug, IP: target.IP, Domain: target.Domain,
 		Protocols: protocols, Ports: ports, TimeoutMS: int(timeout / time.Millisecond),
-	})
+	}
+	if len(targets) > 0 {
+		request.ContractVersion, request.Targets = 2, targets
+	}
+	body, _ := json.Marshal(request)
 	// The sensor performs one TCP dial per port with timeout_ms, so the HTTP
 	// call needs headroom for TLS/network overhead and sequential ports. Without
 	// it every node check timing out at the sensor looks like sensor_timeout.
-	requestTimeout := timeout*time.Duration(max(len(ports), 1)) + 1500*time.Millisecond
+	requestTimeout := timeout*time.Duration(max(len(ports)+len(targets), 1)) + 1500*time.Millisecond
 	if requestTimeout > 30*time.Second {
 		requestTimeout = 30 * time.Second
 	}
@@ -476,7 +488,10 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	client := &http.Client{
+		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		_, class := classifyNetError(err)
@@ -506,7 +521,10 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 		if i >= 64 {
 			break
 		}
-		if c.Layer != "tcp" && c.Layer != "tls" && c.Layer != "protocol" {
+		if len(targets) > 0 && !expectedProtocolResult(target.IP, targets, c) {
+			continue
+		}
+		if len(targets) == 0 && c.Layer != "tcp" && c.Layer != "tls" && c.Layer != "protocol" {
 			continue
 		}
 		if c.Layer == "tcp" && len(skip) > 0 {
@@ -523,6 +541,7 @@ func (p *NetworkDiagnosticProber) probeExternal(ctx context.Context, ep config.E
 		// Точка наблюдения задаётся конфигом CP, а не ответом сенсора.
 		c.Vantage = vantageID
 		c.VantageKind = ep.VantageKind
+		c.ExpiresAt = nil
 		if c.CheckedAt.IsZero() {
 			c.CheckedAt = time.Now().UTC()
 		}

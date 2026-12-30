@@ -226,12 +226,56 @@ diagnostics:
 Токен читается из `token_file` (`0600`) и передаётся только заголовком `Authorization`
 (не логируется и не возвращается в API).
 
+### Health Matrix и контракт сенсора v2
+
+При `diagnostics.health_matrix_shadow: true` CP проверяет только включённые настроенные узлы по их IP и capabilities. Mieru использует TCP и статус mita, Hy2 — QUIC с SNI, AWG — UDP по фактическим listen-port интерфейсов. TrustTunnel поддерживает проверку TLS с ALPN h2 и QUIC по явной настройке. Qeli поддерживает TCP и явно заданные UDP/QUIC endpoints. Для нестандартного транспорта или порта задайте `diagnostics.health_probe_overrides` с ключом slug и элементами `protocol`, `transport`, `port`. Единичный UDP timeout оставляет доступность AWG неопределённой.
+
+Сенсоры по умолчанию получают legacy TCP-запрос. После обновления сенсора и настройки `--targets-file` или `AVARI_PROBE_TARGETS_FILE` укажите `contract_version: 2` в записи `diagnostics.external_probes` CP. Файл содержит явный допуск IP, SNI и допустимых сочетаний протокола, транспорта и порта.
+
+```json
+{
+  "192.0.2.12": {
+    "domain": "node.example.com",
+    "targets": [
+      {"protocol": "hy2", "transport": "quic", "port": 8443},
+      {"protocol": "awg", "transport": "udp", "port": 49100}
+    ]
+  }
+}
+```
+
+Для v2 CP отправляет `POST /probe` с тем же Bearer-заголовком, без `ports` или с `ports: null`.
+
+```json
+{
+  "contract_version": 2,
+  "node_id": "example-node-id",
+  "slug": "example-node",
+  "ip": "192.0.2.12",
+  "domain": "node.example.com",
+  "targets": [{"protocol": "hy2", "transport": "quic", "port": 8443}],
+  "timeout_ms": 1500
+}
+```
+
+```json
+{
+  "checks": [{
+    "layer": "quic", "target": "192.0.2.12:8443", "protocol": "hy2",
+    "outcome": "ok", "latency_ms": 42, "error_class": "quic_initial",
+    "checked_at": "2026-12-30T12:00:00Z"
+  }]
+}
+```
+
+Сенсор ограничивает запрос восемью уникальными сочетаниями и проверяет весь список до отправки пакетов. Несовпадение с файлом допуска возвращает `403`. CP проверяет, что результат v2 соответствует запрошенному IP, транспорту, протоколу и порту. Системный DNS и до трёх дополнительных `health_dns_resolvers` формата `IP:port` опрашиваются не чаще раза в пять минут. Настроенные `tls_probes` проверяются с тем же интервалом, срок действия сертификата — раз в шесть часов.
+
 ### Сервис сенсора `avari-probe-sensor`
 
 В репозитории есть готовый Go-сервис (`cmd/avari-probe-sensor`,
 `internal/probesensor`): `POST /probe` с Bearer-токеном из файла `0600` и
-открытый `GET /healthz` только для локального мониторинга. Сенсор выполняет
-только TCP-подключения к `ip:port` из запроса (без изменения состояния узла),
+открытый `GET /healthz` только для локального мониторинга. В legacy-режиме сенсор выполняет
+TCP-подключения к `ip:port` из запроса,
 ограничивает порты фиксированным списком `80, 443, 8443, 28443` и таймаут
 верхней границей 3 секунды (по умолчанию `timeout_ms=1500`). Возвращает
 `checks` с `layer=tcp`, `target=ip:port`, `protocol` (если порт однозначно

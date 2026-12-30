@@ -780,6 +780,9 @@
   .ad-route-change { grid-template-columns: minmax(0, 1fr); }
   .ad-route-change > .icon { transform: rotate(90deg); justify-self: center; }
   .ad-topbar__inner { gap: 6px; padding: 0 12px; }
+  .ad-topbar__spacer { display: none; }
+  .ad-breadcrumb { flex: 1 1 0; overflow: hidden; }
+  .ad-topbar__actions { flex: none; gap: 4px; }
   .ad-api { padding: 0 8px; }
   .ad-api .select-wrap::after { display: none; }
   .ad-api__select { max-width: 86px; padding-right: 0; }

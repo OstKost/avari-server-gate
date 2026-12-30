@@ -54,30 +54,51 @@ func (a *healthAssessment) warn(code string) {
 }
 
 type checkEvidence struct {
-	ok, failed                   int
-	vantages                     map[string]bool
-	sensorError, ambiguous, slow bool
+	ok, failed                                            int
+	vantages                                              map[string]bool
+	sensorError, ambiguous, slow                          bool
+	serviceOK, badCertificate, dnsIncomplete, dnsMismatch bool
 }
 
 func evidence(checks []ProbeCheck, slowMS int) checkEvidence {
 	e := checkEvidence{vantages: map[string]bool{}}
+	quicOK := map[string]bool{}
+	for _, c := range checks {
+		if c.Layer == "quic" && c.Outcome == "ok" {
+			quicOK[c.Protocol+":"+c.Target] = true
+		}
+	}
 	for _, c := range checks {
 		switch c.Layer {
 		case "sensor":
 			e.sensorError = e.sensorError || c.Outcome == "error"
+			continue
+		case "service":
+			e.serviceOK = e.serviceOK || c.Outcome == "ok"
+			if c.Outcome == "refused" {
+				e.failed++
+			}
+			continue
+		case "dns":
+			e.dnsMismatch = e.dnsMismatch || c.ErrorClass == "dns_address_mismatch"
+			e.dnsIncomplete = e.dnsIncomplete || c.Outcome == "error"
+			continue
+		case "certificate":
+			e.badCertificate = e.badCertificate || c.ErrorClass == "certificate_invalid"
 			continue
 		case "tcp", "tls", "protocol", "quic", "udp":
 		default:
 			continue
 		}
 		if c.Layer == "udp" && c.Outcome != "ok" && c.Outcome != "refused" ||
-			c.Layer == "quic" && (c.Outcome == "timeout" || c.Outcome == "error") {
+			c.Layer == "quic" && (c.Outcome == "error" || c.Outcome == "timeout" && !quicOK[c.Protocol+":"+c.Target]) {
 			e.ambiguous = true
 			continue
 		}
 		switch c.Outcome {
 		case "ok":
 			e.ok++
+			e.badCertificate = e.badCertificate || c.ErrorClass == "certificate_invalid"
 			e.slow = e.slow || c.LatencyMS > int64(slowMS)
 		case "timeout", "refused", "blocked", "reset":
 			e.failed++
@@ -132,6 +153,15 @@ func assessNode(node store.Node, diag *store.NodeDiagnostic, now time.Time, gate
 	if e.slow {
 		result.warn("HIGH_LATENCY")
 	}
+	if e.badCertificate {
+		result.warn("TLS_CERTIFICATE_INVALID")
+	}
+	if e.dnsIncomplete {
+		result.warn("DNS_DATA_INCOMPLETE")
+	}
+	if e.dnsMismatch {
+		result.warn("DNS_ADDRESS_MISMATCH")
+	}
 	if len(e.vantages) > 0 {
 		result.Confidence = "medium"
 	}
@@ -171,7 +201,7 @@ type nodeHealthSummary struct {
 func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnostic, now time.Time) nodeHealthSummary {
 	node := nw.Node
 	legacy := shared.EffectiveHealthFor(node, d)
-	d = s.rechecks.observation(node.ID, d)
+	d = s.matrixObservation(node.ID, d)
 	gateAge := 3 * time.Duration(positiveInt(s.Cfg.Gate.HealthIntervalSeconds, 30)) * time.Second
 	probeAge := 3 * time.Duration(positiveInt(s.Cfg.Diagnostics.IntervalSeconds, 120)) * time.Second
 	slowMS := positiveInt(s.Cfg.Diagnostics.HealthMatrixLatencyMS, 500)
@@ -201,6 +231,13 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnos
 	if d != nil {
 		checks, checkedAt = DecodeProbeChecks(d.ResultsJSON), &d.CheckedAt
 	}
+	certWarning := time.Duration(positiveInt(s.Cfg.Diagnostics.HealthCertificateWarningDays, 14)) * 24 * time.Hour
+	for _, c := range checks {
+		if node.Enabled && c.Layer == "certificate" && c.ExpiresAt != nil && c.Outcome == "ok" &&
+			now.Sub(c.CheckedAt) <= 3*certificatePeriod && c.ExpiresAt.Sub(now) <= certWarning {
+			summary.Health.warn("TLS_CERTIFICATE_EXPIRING")
+		}
+	}
 	direct, entry, exit := false, false, false
 	for _, cap := range nw.Capabilities {
 		modes := []string{}
@@ -229,7 +266,7 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnos
 		protoChecks := []ProbeCheck{}
 		for _, c := range checks {
 			port, _ := portFromTarget(c.Target)
-			if c.Protocol == cap.Protocol || c.Protocol == "" && cap.Protocol == "mieru" && c.Layer == "tcp" && port == 28443 {
+			if c.Protocol == cap.Protocol || c.Protocol == "" && cap.Protocol == "mieru" && c.Layer == "tcp" && port == catalogPort("mieru") {
 				protoChecks = append(protoChecks, c)
 			}
 		}
@@ -240,8 +277,11 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnos
 				switch {
 				case e.ok > 0 && e.failed > 0:
 					item.Health.Status, item.Health.Reason = healthDegraded, "CLIENT_PATH_DEGRADED"
-				case e.ok > 0:
+				case e.ok > 0 || e.serviceOK:
 					item.Health.Status, item.Health.Reason = healthHealthy, "CHECKS_PASSED"
+					if e.ok == 0 && e.serviceOK {
+						item.Health.Reason = "SERVICE_READY"
+					}
 				case e.failed > 0:
 					item.Health.Status, item.Health.Reason = healthDegraded, "CLIENT_PATH_DEGRADED"
 				}
@@ -294,7 +334,7 @@ func (s *Service) matrixChecks(diag *store.NodeDiagnostic) []healthCheck {
 			path = "external_sensor"
 		}
 		layer := strings.ToLower(c.Layer)
-		transport := map[string]string{"gate": "http", "tcp": "tcp", "tls": "tcp", "udp": "udp", "quic": "udp"}[layer]
+		transport := map[string]string{"gate": "http", "tcp": "tcp", "tls": "tcp", "certificate": "tcp", "udp": "udp", "quic": "udp"}[layer]
 		if transport == "" {
 			transport = "unknown"
 		}
@@ -302,9 +342,21 @@ func (s *Service) matrixChecks(diag *store.NodeDiagnostic) []healthCheck {
 		if c.CheckedAt.IsZero() {
 			c.CheckedAt = diag.CheckedAt
 		}
+		if c.Protocol == "" && c.Layer == "tcp" && port == catalogPort("mieru") {
+			c.Protocol = "mieru"
+		}
 		out = append(out, healthCheck{ProbeCheck: c, Path: path, Transport: transport, Port: port})
 	}
 	return out
+}
+
+func (s *Service) matrixObservation(nodeID string, baseline *store.NodeDiagnostic) *store.NodeDiagnostic {
+	if s.Cfg.Diagnostics.HealthMatrixShadow {
+		if observed := s.rechecks.observation(nodeID, nil); observed != nil {
+			return observed
+		}
+	}
+	return s.rechecks.observation(nodeID, baseline)
 }
 
 func (s *Service) matrixNodes(ctx context.Context, now time.Time) ([]nodeHealthSummary, error) {

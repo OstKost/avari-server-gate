@@ -1,6 +1,6 @@
 // Package probesensor implements the external network probe sensor used by
 // Control Plane diagnostics. It accepts a small JSON request with a node
-// target, performs TCP connects only, and returns raw probe checks.
+// target, performs bounded transport probes, and returns raw probe checks.
 package probesensor
 
 import (
@@ -40,23 +40,26 @@ func DefaultAllowedPorts() map[int]bool {
 
 // Request is the JSON contract sent by Control Plane.
 type Request struct {
-	NodeID    string   `json:"node_id"`
-	Slug      string   `json:"slug"`
-	IP        string   `json:"ip"`
-	Domain    string   `json:"domain"`
-	Protocols []string `json:"protocols"`
-	Ports     []int    `json:"ports"`
-	TimeoutMS int      `json:"timeout_ms"`
+	NodeID          string        `json:"node_id"`
+	Slug            string        `json:"slug"`
+	IP              string        `json:"ip"`
+	Domain          string        `json:"domain"`
+	Protocols       []string      `json:"protocols"`
+	Ports           []int         `json:"ports"`
+	TimeoutMS       int           `json:"timeout_ms"`
+	ContractVersion int           `json:"contract_version,omitempty"`
+	Targets         []ProbeTarget `json:"targets,omitempty"`
 }
 
 // Check is one raw TCP probe result. Vantage fields are assigned by CP.
 type Check struct {
-	Layer     string    `json:"layer"`
-	Target    string    `json:"target"`
-	Protocol  string    `json:"protocol,omitempty"`
-	Outcome   string    `json:"outcome"`
-	LatencyMS int64     `json:"latency_ms"`
-	CheckedAt time.Time `json:"checked_at"`
+	Layer      string    `json:"layer"`
+	Target     string    `json:"target"`
+	Protocol   string    `json:"protocol,omitempty"`
+	Outcome    string    `json:"outcome"`
+	LatencyMS  int64     `json:"latency_ms"`
+	CheckedAt  time.Time `json:"checked_at"`
+	ErrorClass string    `json:"error_class,omitempty"`
 }
 
 type Response struct {
@@ -69,6 +72,7 @@ type Server struct {
 	AllowedPorts map[int]bool
 	MaxTimeout   time.Duration
 	Now          func() time.Time
+	Targets      map[netip.Addr]AllowedNode
 	// Dialer is replaceable in tests; production uses net.Dialer with the
 	// per-request timeout.
 	DialContext func(ctx context.Context, network, address string) (net.Conn, error)
@@ -142,15 +146,30 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(req.IP))
+	if err != nil || !addr.IsValid() || addr.Zone() != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ip must be a valid IP address"})
+		return
+	}
+	if req.ContractVersion == 2 {
+		s.handleProtocolProbes(w, r, addr.Unmap(), req)
+		return
+	}
+	if req.ContractVersion != 0 && req.ContractVersion != 1 || len(req.Targets) > 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported contract version"})
+		return
+	}
 	ports, err := s.validatedPorts(req.Ports)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	addr, err := netip.ParseAddr(strings.TrimSpace(req.IP))
-	if err != nil || !addr.IsValid() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ip must be a valid IP address"})
-		return
+	if s.Targets != nil {
+		allowed, ok := s.Targets[addr.Unmap()]
+		if !ok || !allowed.legacyPortsAllowed(ports) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "probe target not allowed"})
+			return
+		}
 	}
 	host := addr.String()
 	timeout := s.timeoutFor(req.TimeoutMS)

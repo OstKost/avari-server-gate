@@ -1,4 +1,4 @@
-// Command avari-probe-sensor runs the external TCP probe sensor used by
+// Command avari-probe-sensor runs the external probe sensor used by
 // Control Plane diagnostics. It listens on loopback by default and is meant
 // to be published through nginx only at POST /probe.
 package main
@@ -37,6 +37,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("avari-probe-sensor", flag.ContinueOnError)
 	listen := fs.String("listen", envOr("AVARI_PROBE_LISTEN", probesensor.DefaultListenAddr), "loopback listen address")
 	tokenFile := fs.String("token-file", envOr("AVARI_PROBE_TOKEN_FILE", probesensor.DefaultTokenFile), "path to 0600 Bearer token file")
+	targetsFile := fs.String("targets-file", envOr("AVARI_PROBE_TARGETS_FILE", ""), "JSON allowlist of managed IPs and protocol endpoints")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -53,12 +54,18 @@ func run(args []string) error {
 		return err
 	}
 	sensor := probesensor.NewServer(token)
+	if *targetsFile != "" {
+		sensor.Targets, err = probesensor.LoadAllowedTargets(*targetsFile)
+		if err != nil {
+			return err
+		}
+	}
 	httpSrv := &http.Server{
 		Addr:              *listen,
 		Handler:           sensor.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
