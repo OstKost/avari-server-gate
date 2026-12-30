@@ -5,9 +5,13 @@ status: stable
 generated: { by: "process:codex", at: "2026-12-28T20:20:11Z" }
 verified: { by: "process:codex", at: "2026-12-30T00:30:00Z" }
 sources:
+  - resource: "https://github.com/OstKost/avari-server-gate/blob/master/internal/hosthealth/collector.go"
+  - resource: "https://github.com/OstKost/avari-server-gate/blob/master/internal/hosthealth/collector_test.go"
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/APP_MAP_SERVER.md"
 ---
 # Gate и TUI
+
+`GET /v1/status` может дополнительно вернуть `host_health`. Gate читает ресурсы и состояния служб раз в минуту в отдельном сборщике. Пропущенные метрики опускаются, а CPU и RAM получают пятиминутные минимумы только после серии наблюдений без разрыва. В отчёте AWG присутствуют имена активных интерфейсов и порты без данных пиров.
 
 Команда cmd/avari-server-gate запускает CLI или демона и служит composition root. `main.go` явно создаёт `ConfigManager`, системные контроллеры протоколов, cascade store/actuator/probe, единый `CredentialService`, `UsageCollector` и `AdminService` через `AdminDependencies`; wiring системных контроллеров выполняется только в `cmd`. Сервисные конструкторы не создают системные контроллеры и хранилища по умолчанию; `CredentialService` не подменяется сеттером, а `CheckVlessStartupRecovery` вызывает необязательный интерфейс контроллера без type assertion к `*SystemVlessController`. TUI работает через HTTP.
 

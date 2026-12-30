@@ -147,8 +147,10 @@ func (s *Service) handleHealthMatrixNode(w http.ResponseWriter, r *http.Request)
 		healthError(w, r, err)
 		return
 	}
+	now := s.Now()
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"node": s.matrixNode(*node, diag, s.Now()), "checks": s.matrixChecks(s.rechecks.observation(id, diag)),
+		"node": s.matrixNode(*node, diag, now), "checks": s.matrixChecks(s.rechecks.observation(id, diag)),
+		"host":    s.hostSample(id, now),
 		"recheck": s.rechecks.current(id),
 	})
 }

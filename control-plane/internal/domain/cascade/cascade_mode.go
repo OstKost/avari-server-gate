@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/gate"
+	"avari-control-plane/internal/gate/generated"
 	"avari-control-plane/internal/httpapi"
 	"avari-control-plane/internal/store"
 )
@@ -128,20 +129,44 @@ type gateCapabilityObservation struct {
 	polledAt        time.Time
 	awgCascadeModes bool
 	version         string
+	status          *generated.StatusResponse
 }
 
 func (s *Service) RecordGateCapabilities(nodeID string, polled time.Time, caps *gate.Capabilities) {
+	s.recordGateObservation(nodeID, polled, caps, nil)
+}
+
+func (s *Service) recordGateObservation(nodeID string, polled time.Time, caps *gate.Capabilities, status map[string]any) {
+	obs := gateCapabilityObservation{polledAt: polled}
+	if data, err := json.Marshal(status); err == nil && len(status) > 0 {
+		var decoded generated.StatusResponse
+		if json.Unmarshal(data, &decoded) == nil {
+			obs.status = &decoded
+			obs.version = decoded.AvariServerGate.Version
+		}
+	}
+	if caps != nil {
+		obs.awgCascadeModes = caps.AWGCascadeModes >= 1
+		if caps.GateVersion != "" {
+			obs.version = caps.GateVersion
+		}
+	}
 	s.gateCapsMu.Lock()
 	defer s.gateCapsMu.Unlock()
 	if s.gateCaps == nil {
 		s.gateCaps = make(map[string]gateCapabilityObservation)
 	}
-	obs := gateCapabilityObservation{polledAt: polled}
-	if caps != nil {
-		obs.awgCascadeModes = caps.AWGCascadeModes >= 1
-		obs.version = caps.GateVersion
-	}
 	s.gateCaps[nodeID] = obs
+}
+
+func (s *Service) GateObservation(nodeID string, now time.Time) *generated.StatusResponse {
+	s.gateCapsMu.RLock()
+	obs := s.gateCaps[nodeID]
+	s.gateCapsMu.RUnlock()
+	if now.Sub(obs.polledAt) > 3*s.HealthPollDelay() || obs.polledAt.After(now) {
+		return nil
+	}
+	return obs.status
 }
 
 func (s *Service) GateVersion(nodeID string, now time.Time) string {

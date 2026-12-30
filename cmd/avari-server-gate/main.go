@@ -22,6 +22,8 @@ import (
 
 	"avari-server-gate/internal/buildinfo"
 	"avari-server-gate/internal/domain"
+	"avari-server-gate/internal/hosthealth"
+	"avari-server-gate/internal/platform/sys"
 	"avari-server-gate/internal/service"
 	apihttp "avari-server-gate/internal/transport/http"
 	"avari-server-gate/internal/tui"
@@ -589,12 +591,23 @@ func runServe(args []string) {
 	}
 
 	usageCtl := service.NewUsageCollector(*usagePath, credSvc, nil, nodeCfg)
+	hostCollector := hosthealth.NewCollector(hosthealth.Config{
+		Units: []string{
+			"avari-server-gate.service", "mita.service", "avari-mieru-cascade.service",
+			nodeCfg.HysteriaDirectUnit + ".service", nodeCfg.HysteriaCascadeUnit + ".service",
+			nodeCfg.HysteriaServiceUnit + ".service", "awg-quick@awg0.service", "awg-quick@awg1.service",
+			"avari-awg-guard.service", "avari-nftables.service", "nginx.service", "qeli.service",
+			strings.TrimSuffix(nodeCfg.TrustTunnelUnit, ".service") + ".service",
+		},
+		QeliPort: nodeCfg.QeliPort, TrustTunnelPort: nodeCfg.TrustTunnelPort,
+	}, sys.ExecRunner{})
 	srv := apihttp.NewServer(apihttp.ServerConfig{
 		Addr:          *listenAddr,
 		TokenPath:     *tokenPath,
 		CredentialSvc: credSvc,
 		UsageCtl:      usageCtl,
 		SplitObserver: service.NewAWGSplitObserver(),
+		HostSample:    hostCollector.Latest,
 	}, adminSvc)
 	hysteriaAuth := apihttp.NewHysteriaAuthServer(*hysteriaAuthListen, credSvc)
 
@@ -608,6 +621,7 @@ func runServe(args []string) {
 	monitorCtx, cancelMonitor := context.WithCancel(context.Background())
 	defer cancelMonitor()
 	go monitor.Run(monitorCtx)
+	go hostCollector.Run(monitorCtx)
 	repairCtx, cancelRepair := context.WithCancel(context.Background())
 	defer cancelRepair()
 	go func() {

@@ -53,9 +53,10 @@ func (s *Service) CheckNodeHealth(ctx context.Context, nw store.NodeWithCapabili
 		return
 	}
 	caps, capErr := s.Gate.Capabilities(ctx, ep)
+	var status map[string]any
 	var statusErr error
 	if capErr == nil {
-		_, statusErr = s.Gate.Status(ctx, ep)
+		status, statusErr = s.Gate.Status(ctx, ep)
 	}
 	gerr := capErr
 	if gerr == nil {
@@ -86,7 +87,7 @@ func (s *Service) CheckNodeHealth(ctx context.Context, nw store.NodeWithCapabili
 		}
 		return
 	}
-	s.RecordGateCapabilities(node.ID, now, caps)
+	s.recordGateObservation(node.ID, now, caps, status)
 	if !s.ApplyNodeHealthSuccess(ctx, node, now) {
 		return
 	}

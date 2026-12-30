@@ -5053,6 +5053,16 @@ components:
             enum: [direct, entry, exit]
         gate_version:
           type: string
+        resources:
+          type: object
+          required: [checked_at, fresh]
+          properties:
+            checked_at: {type: string, format: date-time}
+            fresh: {type: boolean}
+            cpu_percent: {type: number}
+            memory_percent: {type: number}
+            disk_percent: {type: number}
+            uptime_seconds: {type: number}
         health:
           $ref: '#/components/schemas/HealthAssessment'
         protocols:
@@ -5116,6 +5126,10 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/HealthRecheck'
+        host:
+          nullable: true
+          allOf:
+            - $ref: './openapi.yaml#/components/schemas/HostHealth'
     ProbeCheck:
       type: object
       required: [vantage, vantage_kind, layer, target, outcome, checked_at]

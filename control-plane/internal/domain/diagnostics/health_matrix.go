@@ -162,6 +162,7 @@ type nodeHealthSummary struct {
 	Enabled      bool             `json:"enabled"`
 	Roles        []string         `json:"roles"`
 	GateVersion  string           `json:"gate_version,omitempty"`
+	Resources    *resourceSummary `json:"resources,omitempty"`
 	Health       healthAssessment `json:"health"`
 	Protocols    []protocolHealth `json:"protocols"`
 	LegacyHealth string           `json:"legacy_health"`
@@ -184,6 +185,16 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnos
 		GateVersion(string, time.Time) string
 	}); ok {
 		summary.GateVersion = observed.GateVersion(node.ID, now)
+	}
+	if node.Enabled {
+		host := s.hostSample(node.ID, now)
+		summary.Resources = resourceSnapshot(host, now)
+		switch {
+		case summary.Resources != nil && summary.Resources.Fresh:
+			summary.Health.applyResources(host, s.Cfg.Diagnostics.HealthResources)
+		case summary.Resources != nil:
+			summary.Health.warn("HOST_METRICS_STALE")
+		}
 	}
 	var checks []ProbeCheck
 	var checkedAt *time.Time
