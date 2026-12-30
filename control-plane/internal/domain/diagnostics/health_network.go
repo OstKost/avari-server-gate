@@ -57,10 +57,12 @@ func nodeProbePlan(nw store.NodeWithCapabilities, status *generated.StatusRespon
 	plan := []config.HealthProbeTarget{}
 	local := []ProbeCheck{}
 	caps := map[string]bool{}
+	direct := map[string]bool{}
 	for _, cap := range nw.Capabilities {
 		if cap.Direct || cap.CascadeEntry || cap.CascadeExit {
 			caps[cap.Protocol] = true
 		}
+		direct[cap.Protocol] = cap.Direct
 	}
 	seen := map[config.HealthProbeTarget]bool{}
 	add := func(protocol, transport string, port int) {
@@ -91,7 +93,7 @@ func nodeProbePlan(nw store.NodeWithCapabilities, status *generated.StatusRespon
 		}
 		return false
 	}
-	if caps["mieru"] {
+	if direct["mieru"] {
 		if lazy {
 			local = append(local, ProbeCheck{Vantage: "control", VantageKind: "control", Layer: "service", Target: "mita", Protocol: "mieru", Outcome: "ok", ErrorClass: "lazy_idle"})
 		} else if status != nil && status.Mita.UsersCount != nil && *status.Mita.UsersCount > 0 && !status.Mita.ProxyRunning {
@@ -135,6 +137,29 @@ func nodeProbePlan(nw store.NodeWithCapabilities, status *generated.StatusRespon
 	}
 	if !overridden("vless") {
 		add("vless", "tcp", catalogPort("vless"))
+	}
+	if status != nil && hostFresh {
+		for _, unit := range status.HostHealth.Services {
+			var protocol string
+			switch unit.Name {
+			case "avari-mieru-cascade.service":
+				protocol = "mieru"
+			case "avari-hysteria-direct.service", "avari-hysteria-cascade.service", "avari-hysteria-service.service":
+				protocol = "hy2"
+			}
+			if !caps[protocol] {
+				continue
+			}
+			switch unit.State {
+			case "active":
+				local = append(local, ProbeCheck{Vantage: "control", VantageKind: "control", Layer: "service", Target: unit.Name, Protocol: protocol, Outcome: "ok"})
+			case "failed":
+				local = append(local, ProbeCheck{Vantage: "control", VantageKind: "control", Layer: "service", Target: unit.Name, Protocol: protocol, Outcome: "refused", ErrorClass: "unit_failed"})
+			}
+		}
+		if caps["awg"] && len(status.HostHealth.AwgInterfaces) > 0 {
+			local = append(local, ProbeCheck{Vantage: "control", VantageKind: "control", Layer: "service", Target: "AWG", Protocol: "awg", Outcome: "ok"})
+		}
 	}
 	return plan, local
 }

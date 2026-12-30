@@ -2640,6 +2640,14 @@ export interface components {
             modes: ("direct" | "cascade_entry" | "cascade_exit" | "split" | "full")[];
             health: components["schemas"]["HealthAssessment"];
             latency_ms?: number;
+            mode_health?: {
+                [key: string]: components["schemas"]["HealthAssessment"];
+            };
+            capacity?: {
+                used: number;
+                max: number;
+                warn_at_percent: number;
+            };
         };
         NodeHealthSummary: {
             node_id: string;
@@ -2660,11 +2668,36 @@ export interface components {
             health: components["schemas"]["HealthAssessment"];
             protocols: components["schemas"]["ProtocolHealth"][];
             legacy_health: string;
+            inventory?: components["schemas"]["HealthAssessment"];
+        };
+        HealthCascade: {
+            protocol: string;
+            health: components["schemas"]["HealthAssessment"];
+            view?: components["schemas"]["CascadeProtocolView"] & {
+                manual_exit_selected?: boolean;
+                last_switch?: {
+                    /** Format: date-time */
+                    at: string;
+                    manual: boolean;
+                    forced: boolean;
+                    from_node_id?: string;
+                    to_node_id?: string;
+                } | null;
+            };
+        };
+        HealthSensor: {
+            id: string;
+            /** @enum {string} */
+            vantage_kind: "ru" | "global";
+            health: components["schemas"]["HealthAssessment"];
         };
         HealthMatrixResponse: {
             /** Format: date-time */
             generated_at: string;
             nodes: components["schemas"]["NodeHealthSummary"][];
+            cascades?: components["schemas"]["HealthCascade"][];
+            sensors?: components["schemas"]["HealthSensor"][];
+            control_plane?: components["schemas"]["HealthAssessment"];
         };
         HealthCheck: components["schemas"]["ProbeCheck"] & {
             /** @enum {string} */
@@ -2684,6 +2717,7 @@ export interface components {
         NodeHealthResponse: {
             node: components["schemas"]["NodeHealthSummary"];
             checks: components["schemas"]["HealthCheck"][];
+            cascades?: components["schemas"]["HealthCascade"][];
             recheck: components["schemas"]["HealthRecheck"] | null;
             host?: components["schemas"]["HostHealth"] | null;
         };

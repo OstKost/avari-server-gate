@@ -179,10 +179,12 @@ type healthCheck struct {
 }
 
 type protocolHealth struct {
-	Protocol  string           `json:"protocol"`
-	Modes     []string         `json:"modes"`
-	Health    healthAssessment `json:"health"`
-	LatencyMS *int64           `json:"latency_ms,omitempty"`
+	Protocol   string                      `json:"protocol"`
+	Modes      []string                    `json:"modes"`
+	Health     healthAssessment            `json:"health"`
+	LatencyMS  *int64                      `json:"latency_ms,omitempty"`
+	ModeHealth map[string]healthAssessment `json:"mode_health,omitempty"`
+	Capacity   *protocolCapacity           `json:"capacity,omitempty"`
 }
 
 type nodeHealthSummary struct {
@@ -193,6 +195,7 @@ type nodeHealthSummary struct {
 	Roles        []string         `json:"roles"`
 	GateVersion  string           `json:"gate_version,omitempty"`
 	Resources    *resourceSummary `json:"resources,omitempty"`
+	Inventory    healthAssessment `json:"inventory"`
 	Health       healthAssessment `json:"health"`
 	Protocols    []protocolHealth `json:"protocols"`
 	LegacyHealth string           `json:"legacy_health"`
@@ -210,6 +213,10 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnos
 		Roles: []string{}, Protocols: []protocolHealth{},
 		Health:       assessNode(node, d, now, gateAge, probeAge, slowMS),
 		LegacyHealth: legacy,
+		Inventory:    evaluateInventory(node, s.Cfg.Diagnostics.HealthInventory, now),
+	}
+	if node.Enabled && summary.Inventory.Status == healthDegraded {
+		summary.Health.warn(summary.Inventory.Reason)
 	}
 	if observed, ok := s.Cascade.(interface {
 		GateVersion(string, time.Time) string
@@ -249,7 +256,10 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, d *store.NodeDiagnos
 			entry = true
 			modes = append(modes, "cascade_entry")
 			if cap.Protocol == "awg" {
-				modes = append(modes, "full")
+				if source, ok := s.Cascade.(interface{ NodeSupportsAWGCascadeModes(string, time.Time) bool }); ok &&
+					source.NodeSupportsAWGCascadeModes(node.ID, now) {
+					modes = append(modes, "full")
+				}
 				if cap.SplitEnabled {
 					modes = append(modes, "split")
 				}
@@ -359,22 +369,56 @@ func (s *Service) matrixObservation(nodeID string, baseline *store.NodeDiagnosti
 	return s.rechecks.observation(nodeID, baseline)
 }
 
-func (s *Service) matrixNodes(ctx context.Context, now time.Time) ([]nodeHealthSummary, error) {
+type healthMatrixResponse struct {
+	GeneratedAt  time.Time           `json:"generated_at"`
+	Nodes        []nodeHealthSummary `json:"nodes"`
+	Cascades     []cascadeHealthView `json:"cascades"`
+	Sensors      []sensorHealthView  `json:"sensors"`
+	ControlPlane healthAssessment    `json:"control_plane"`
+}
+
+func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixResponse, error) {
 	nodes, err := s.DB().ListNodesWithCapabilities(ctx)
 	if err != nil {
-		return nil, err
+		return healthMatrixResponse{}, err
 	}
 	diags, err := s.DB().ListNodeDiagnostics(ctx)
 	if err != nil {
-		return nil, err
+		return healthMatrixResponse{}, err
 	}
 	byNode := make(map[string]*store.NodeDiagnostic, len(diags))
 	for i := range diags {
 		byNode[diags[i].NodeID] = &diags[i]
 	}
-	result := make([]nodeHealthSummary, 0, len(nodes))
-	for _, node := range nodes {
-		result = append(result, s.matrixNode(node, byNode[node.Node.ID], now))
+	counts, err := s.DB().ListNodeProfileCounts(ctx)
+	if err != nil {
+		return healthMatrixResponse{}, err
 	}
+	byProtocol := map[string]map[string]int{}
+	for _, row := range counts {
+		if byProtocol[row.NodeID] == nil {
+			byProtocol[row.NodeID] = map[string]int{}
+		}
+		byProtocol[row.NodeID][row.Protocol] = row.Count
+	}
+	result := healthMatrixResponse{GeneratedAt: now, Nodes: make([]nodeHealthSummary, 0, len(nodes)),
+		Cascades:     s.matrixCascades(ctx, now, nil),
+		ControlPlane: assessment(healthHealthy, "CP_STORAGE_OK", &now, now, time.Minute)}
+	observations := []*store.NodeDiagnostic{}
+	for _, node := range nodes {
+		baseline := byNode[node.Node.ID]
+		summary := s.matrixNode(node, baseline, now)
+		nodeCounts := byProtocol[node.Node.ID]
+		if nodeCounts == nil {
+			nodeCounts = map[string]int{}
+		}
+		s.matrixCapacity(&summary, node, nodeCounts)
+		s.matrixModes(node, &summary, result.Cascades, now)
+		result.Nodes = append(result.Nodes, summary)
+		if diag := s.matrixObservation(node.Node.ID, baseline); diag != nil && node.Node.Enabled {
+			observations = append(observations, diag)
+		}
+	}
+	result.Sensors = s.matrixSensors(now, observations)
 	return result, nil
 }

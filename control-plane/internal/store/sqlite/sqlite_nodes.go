@@ -233,6 +233,24 @@ func (s *DB) CountNodeProfiles(ctx context.Context, nodeID, protocol string) (in
 	return n, err
 }
 
+func (s *DB) ListNodeProfileCounts(ctx context.Context) ([]store.NodeProfileCount, error) {
+	rows, err := s.q().QueryContext(ctx, `SELECT node_id, protocol, COUNT(1) FROM profiles
+		WHERE node_id IS NOT NULL AND status NOT IN ('revoked','failed') GROUP BY node_id, protocol`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := []store.NodeProfileCount{}
+	for rows.Next() {
+		var count store.NodeProfileCount
+		if err := rows.Scan(&count.NodeID, &count.Protocol, &count.Count); err != nil {
+			return nil, err
+		}
+		counts = append(counts, count)
+	}
+	return counts, rows.Err()
+}
+
 // --- cascades ---
 
 func (s *DB) GetCascadeState(ctx context.Context, protocol string) (*store.CascadeState, error) {

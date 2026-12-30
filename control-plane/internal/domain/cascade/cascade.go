@@ -124,6 +124,7 @@ func (s *Service) SyncCascadeFromGate(ctx context.Context, protocol string, c ga
 	if err := s.DB().UpsertCascadeState(ctx, st); err != nil {
 		return err
 	}
+	s.recordMatrixCascade(protocol, c, nodes, now)
 	if prevErr == nil && prevActive != "" && activeExitNodeID != "" && prevActive != activeExitNodeID {
 		s.AuditSystem(ctx, "cascade.failover_observed", "cascade", protocol, "", "success", shared.AuditMeta{
 			"from_node_id": prevActive, "to_node_id": activeExitNodeID, "version": c.Version, "source": activeSource,

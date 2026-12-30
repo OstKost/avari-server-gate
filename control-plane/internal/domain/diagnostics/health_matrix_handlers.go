@@ -130,12 +130,12 @@ func (s *Service) handleHealthMatrix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
-	nodes, err := s.matrixNodes(r.Context(), now)
+	matrix, err := s.matrixNodes(r.Context(), now)
 	if err != nil {
 		healthError(w, r, err)
 		return
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"generated_at": now, "nodes": nodes})
+	httpapi.WriteJSON(w, http.StatusOK, matrix)
 }
 
 func (s *Service) handleHealthMatrixNode(w http.ResponseWriter, r *http.Request) {
@@ -155,8 +155,21 @@ func (s *Service) handleHealthMatrixNode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	now := s.Now()
+	summary := s.matrixNode(*node, diag, now)
+	counts := map[string]int{}
+	for _, cap := range node.Capabilities {
+		count, err := s.DB().CountNodeProfiles(ctx, id, cap.Protocol)
+		if err != nil {
+			counts = nil
+			break
+		}
+		counts[cap.Protocol] = count
+	}
+	cascades := s.matrixCascades(ctx, now, node)
+	s.matrixCapacity(&summary, *node, counts)
+	s.matrixModes(*node, &summary, cascades, now)
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"node": s.matrixNode(*node, diag, now), "checks": s.matrixChecks(s.matrixObservation(id, diag)),
+		"node": summary, "checks": s.matrixChecks(s.matrixObservation(id, diag)), "cascades": cascades,
 		"host":    s.hostSample(id, now),
 		"recheck": s.rechecks.current(id),
 	})

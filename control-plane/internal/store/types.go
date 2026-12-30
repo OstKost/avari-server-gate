@@ -174,6 +174,12 @@ type NodeWithCapabilities struct {
 	Capabilities []NodeCapability
 }
 
+type NodeProfileCount struct {
+	NodeID   string
+	Protocol string
+	Count    int
+}
+
 type NodeDiagnostic struct {
 	NodeID      string
 	Verdict     string // available|blocked|degraded|unknown

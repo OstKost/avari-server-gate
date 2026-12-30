@@ -5034,6 +5034,17 @@ components:
         latency_ms:
           type: integer
           minimum: 0
+        mode_health:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/HealthAssessment'
+        capacity:
+          type: object
+          required: [used, max, warn_at_percent]
+          properties:
+            used: {type: integer, minimum: 0}
+            max: {type: integer, minimum: 1}
+            warn_at_percent: {type: integer, minimum: 1}
     NodeHealthSummary:
       type: object
       required: [node_id, display_name, admin_only, enabled, roles, health, protocols, legacy_health]
@@ -5071,6 +5082,39 @@ components:
             $ref: '#/components/schemas/ProtocolHealth'
         legacy_health:
           type: string
+        inventory:
+          $ref: '#/components/schemas/HealthAssessment'
+    HealthCascade:
+      type: object
+      required: [protocol, health]
+      properties:
+        protocol: {type: string}
+        health:
+          $ref: '#/components/schemas/HealthAssessment'
+        view:
+          allOf:
+            - $ref: '#/components/schemas/CascadeProtocolView'
+            - type: object
+              properties:
+                manual_exit_selected: {type: boolean}
+                last_switch:
+                  type: object
+                  nullable: true
+                  required: [at, manual, forced]
+                  properties:
+                    at: {type: string, format: date-time}
+                    manual: {type: boolean}
+                    forced: {type: boolean}
+                    from_node_id: {type: string}
+                    to_node_id: {type: string}
+    HealthSensor:
+      type: object
+      required: [id, vantage_kind, health]
+      properties:
+        id: {type: string}
+        vantage_kind: {type: string, enum: [ru, global]}
+        health:
+          $ref: '#/components/schemas/HealthAssessment'
     HealthMatrixResponse:
       type: object
       required: [generated_at, nodes]
@@ -5082,6 +5126,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/NodeHealthSummary'
+        cascades:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthCascade'
+        sensors:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthSensor'
+        control_plane:
+          $ref: '#/components/schemas/HealthAssessment'
     HealthCheck:
       allOf:
         - $ref: '#/components/schemas/ProbeCheck'
@@ -5122,6 +5176,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/HealthCheck'
+        cascades:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthCascade'
         recheck:
           nullable: true
           allOf:

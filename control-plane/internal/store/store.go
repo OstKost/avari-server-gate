@@ -169,6 +169,7 @@ type NodeStore interface {
 	UpdateNodeHealth(ctx context.Context, id, health string, gateReachable bool, checked time.Time, errClass string) error
 	UpdateNodeToken(ctx context.Context, id string, ciphertext []byte, tokenVersion int, now time.Time) error
 	CountNodeProfiles(ctx context.Context, nodeID, protocol string) (int, error)
+	ListNodeProfileCounts(ctx context.Context) ([]NodeProfileCount, error)
 }
 
 // DiagnosticsStore owns reachability diagnostics snapshots, runs and notification state.

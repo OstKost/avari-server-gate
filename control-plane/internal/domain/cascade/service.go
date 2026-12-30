@@ -18,8 +18,9 @@ type Service struct {
 	*shared.Runtime
 	Guard shared.AuthGuard
 
-	gateCapsMu sync.RWMutex
-	gateCaps   map[string]gateCapabilityObservation
+	gateCapsMu    sync.RWMutex
+	gateCaps      map[string]gateCapabilityObservation
+	matrixCascade map[string]matrixCascadeMetadata
 
 	splitMu           sync.RWMutex
 	splitObservations map[string]entrySplitObservation
