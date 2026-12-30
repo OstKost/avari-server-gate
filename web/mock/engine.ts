@@ -3959,6 +3959,7 @@ export class MockControlPlane {
       resources: checkedAt && node.enabled ? {
         checked_at: checkedAt, fresh: !diagnostic.stale, cpu_percent: 36.2, memory_percent: 51.8, disk_percent: 28, uptime_seconds: 356400,
       } : undefined,
+      availability_24h: { percent: legacy === 'unhealthy' ? 78.9 : 100, samples: 360, unknown: 2 },
       health: {
         status, warnings, checked_at: checkedAt,
         confidence: diagnostic.confidence, freshness: !checkedAt ? 'missing' : diagnostic.stale ? 'stale' : 'fresh',
@@ -4011,6 +4012,11 @@ export class MockControlPlane {
         port: Number(check.target.match(/:(\d+)$/)?.[1]) || undefined,
       })),
       recheck: this.healthRechecks.get(id) ?? null,
+      history: Array.from({ length: 24 }, (_, i) => ({
+        hour: new Date(Date.parse(this.iso()) - (23 - i) * 3_600_000).toISOString(),
+        healthy: i % 4 === 0 ? 23 : 29, attention: 1, degraded: 0, unhealthy: i % 4 === 0 ? 6 : 0, unknown: 0,
+        cpu_max_percent: 36.2 + i % 6, memory_max_percent: 51.8, disk_max_percent: 28,
+      })),
       host: {
         checked_at: this.iso(), network: [{ name: 'eth0', rx_dropped: 0, tx_dropped: 1 }],
         services: [{ name: 'avari-server-gate.service', state: 'active', restarts: 0 }],

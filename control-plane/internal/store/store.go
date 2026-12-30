@@ -183,6 +183,17 @@ type DiagnosticsStore interface {
 	UpsertNodeDiagnosticNotifyState(ctx context.Context, s *NodeDiagnosticNotifyState) error
 }
 
+// HealthMatrixStore owns the independent observation stream and its retention.
+type HealthMatrixStore interface {
+	RecordHealthMatrixSample(ctx context.Context, sample HealthMatrixSample) error
+	LatestHealthMatrixSample(ctx context.Context, nodeID string) (*HealthMatrixSample, error)
+	ListLatestHealthMatrixSamples(ctx context.Context) ([]HealthMatrixSample, error)
+	ListHealthMatrixHours(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixHour, error)
+	ListHealthMatrixAvailability(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixAvailability, error)
+	ListHealthMatrixIncidents(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixIncident, error)
+	PruneHealthMatrix(ctx context.Context, rawSince, summarySince time.Time) error
+}
+
 // ProfileStore owns profiles.
 type ProfileStore interface {
 	CreateProfileBundle(ctx context.Context, p *Profile, c *Credential, op *Operation) error
@@ -321,6 +332,7 @@ type Store interface {
 	TelegramBotLoginStore
 	NodeStore
 	DiagnosticsStore
+	HealthMatrixStore
 	ProfileStore
 	CredentialStore
 	OperationStore

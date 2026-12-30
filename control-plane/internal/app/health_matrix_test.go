@@ -26,6 +26,14 @@ func TestHealthMatrixAdminScopeAndReadOnlyRecheck(t *testing.T) {
 			t.Fatalf("%s with user session: %d", endpoint, got.Code)
 		}
 	}
+	if got := e.request("GET", path+"?days=31", nil, admin.Access, nil); got.Code != 400 {
+		t.Fatal(got.Code, got.Body.String())
+	}
+	for _, period := range []string{"1", "7", "30"} {
+		if got := e.request("GET", path+"?days="+period, nil, admin.Access, nil); got.Code != 200 {
+			t.Fatal(got.Code, got.Body.String())
+		}
+	}
 	list := e.request("GET", "/v1/admin/health", nil, admin.Access, nil)
 	if list.Code != 200 || list.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal(list.Code, list.Body.String())
@@ -89,7 +97,7 @@ func TestHealthMatrixAdminScopeAndReadOnlyRecheck(t *testing.T) {
 		state := body["recheck"].(map[string]any)["status"]
 		if state == "succeeded" {
 			checks := body["checks"].([]any)
-			if checks[0].(map[string]any)["port"] != float64(28443) {
+			if len(checks) == 0 || checks[0].(map[string]any)["port"] != float64(28443) {
 				t.Fatalf("missing measured port: %v", checks)
 			}
 			break

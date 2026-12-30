@@ -2669,6 +2669,11 @@ export interface components {
             protocols: components["schemas"]["ProtocolHealth"][];
             legacy_health: string;
             inventory?: components["schemas"]["HealthAssessment"];
+            availability_24h?: {
+                samples: number;
+                unknown: number;
+                percent: number | null;
+            };
         };
         HealthCascade: {
             protocol: string;
@@ -2720,6 +2725,31 @@ export interface components {
             cascades?: components["schemas"]["HealthCascade"][];
             recheck: components["schemas"]["HealthRecheck"] | null;
             host?: components["schemas"]["HostHealth"] | null;
+            history?: components["schemas"]["HealthMatrixHour"][];
+            incidents?: components["schemas"]["HealthMatrixIncident"][];
+        };
+        HealthMatrixHour: {
+            /** Format: date-time */
+            hour: string;
+            healthy: number;
+            attention: number;
+            degraded: number;
+            unhealthy: number;
+            unknown: number;
+            cpu_max_percent?: number;
+            memory_max_percent?: number;
+            disk_max_percent?: number;
+        };
+        HealthMatrixIncident: {
+            /** Format: date-time */
+            opened_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** @enum {string} */
+            status: "degraded" | "unhealthy";
+            reason: string;
         };
         ProbeCheck: {
             /** @example ru-mts */
@@ -6060,7 +6090,9 @@ export interface operations {
     };
     adminGetNodeHealth: {
         parameters: {
-            query?: never;
+            query?: {
+                days?: 1 | 7 | 30;
+            };
             header?: never;
             path: {
                 /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab5 */

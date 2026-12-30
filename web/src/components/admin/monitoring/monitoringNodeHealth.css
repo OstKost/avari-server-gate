@@ -58,6 +58,28 @@
   display: block;
 }
 
+.matrix-history figure {
+  margin: 0;
+}
+
+.matrix-history__plot {
+  display: flex;
+  align-items: flex-end;
+  height: 4.5rem;
+  gap: 2px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.matrix-history__plot span {
+  flex: 1 1 0;
+  background: var(--color-accent);
+  border-radius: 2px 2px 0 0;
+}
+
+.matrix-history__plot .matrix-history__missing {
+  background: var(--color-border-default);
+}
+
 .matrix-attention {
   display: inline-flex;
   color: var(--color-status-warning);

@@ -80,8 +80,8 @@ func (s *Service) auxHealthChecks(ctx context.Context, p *NetworkDiagnosticProbe
 		return nil
 	}
 	var old []ProbeCheck
-	if observed := s.rechecks.observation(target.NodeID, nil); observed != nil {
-		old = DecodeProbeChecks(observed.ResultsJSON)
+	if observed, err := s.DB().LatestHealthMatrixSample(ctx, target.NodeID); err == nil {
+		old = DecodeProbeChecks(observed.ChecksJSON)
 	}
 	cache := func(layer, name, protocol string, maxAge time.Duration) *ProbeCheck {
 		for _, c := range old {

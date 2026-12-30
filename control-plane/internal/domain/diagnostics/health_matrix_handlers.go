@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,10 +21,9 @@ type healthRecheck struct {
 }
 
 type healthRechecks struct {
-	mu           sync.Mutex
-	pending      chan healthRecheck
-	latest       map[string]healthRecheck
-	observations map[string]*store.NodeDiagnostic
+	mu      sync.Mutex
+	pending chan healthRecheck
+	latest  map[string]healthRecheck
 }
 
 func (q *healthRechecks) schedule(nodeID string, now time.Time) (healthRecheck, bool) {
@@ -37,7 +37,6 @@ func (q *healthRechecks) schedule(nodeID string, now time.Time) (healthRecheck, 
 	for id, existing := range q.latest {
 		if existing.Status != "queued" && existing.Status != "running" && now.Sub(existing.RequestedAt) > time.Hour {
 			delete(q.latest, id)
-			delete(q.observations, id)
 		}
 	}
 	job := healthRecheck{ID: shared.NewID(), NodeID: nodeID, Status: "queued", RequestedAt: now}
@@ -66,40 +65,26 @@ func (q *healthRechecks) update(job healthRecheck, status string) {
 	q.latest[job.NodeID] = job
 }
 
-func (q *healthRechecks) observation(nodeID string, baseline *store.NodeDiagnostic) *store.NodeDiagnostic {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	observed := q.observations[nodeID]
-	if observed != nil && (baseline == nil || observed.CheckedAt.After(baseline.CheckedAt)) {
-		return observed
-	}
-	return baseline
-}
-
-func (q *healthRechecks) record(observed *store.NodeDiagnostic) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	prev := q.observations[observed.NodeID]
-	if prev == nil || !observed.CheckedAt.Before(prev.CheckedAt) {
-		q.observations[observed.NodeID] = observed
-	}
-}
-
 func (s *Service) RunHealthRechecks(ctx context.Context) {
+	cleanup := time.NewTicker(time.Hour)
+	defer cleanup.Stop()
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
+		case <-cleanup.C:
+			if err := s.pruneMatrixHistory(ctx); err != nil && ctx.Err() == nil {
+				s.Log.Error("health matrix retention failed", "error", err.Error())
+			}
 		case job := <-s.rechecks.pending:
 			s.rechecks.update(job, "running")
 			status := "failed"
 			node, err := s.DB().GetNodeWithCapabilities(ctx, job.NodeID)
 			if err == nil && node.Node.Enabled {
 				timeout, cancel := context.WithTimeout(ctx, time.Minute)
-				observed, err := s.collectMatrix(timeout, *node, s.Now())
+				err := s.recordMatrixObservation(timeout, *node, "manual")
 				cancel()
 				if err == nil {
-					s.rechecks.record(observed)
 					status = "succeeded"
 				}
 			}
@@ -144,6 +129,15 @@ func (s *Service) handleHealthMatrixNode(w http.ResponseWriter, r *http.Request)
 	}
 	ctx := r.Context()
 	id := r.PathValue("node_id")
+	recheck := s.rechecks.current(id)
+	days := 1
+	if raw := r.URL.Query().Get("days"); raw != "" {
+		days, _ = strconv.Atoi(raw)
+		if days != 1 && days != 7 && days != 30 {
+			httpapi.WriteError(w, r, httpapi.ErrF(400, "VALIDATION_ERROR", "days must be 1, 7 or 30"))
+			return
+		}
+	}
 	node, err := s.DB().GetNodeWithCapabilities(ctx, id)
 	if err != nil {
 		healthError(w, r, err)
@@ -155,7 +149,16 @@ func (s *Service) handleHealthMatrixNode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	now := s.Now()
-	summary := s.matrixNode(*node, diag, now)
+	sample, err := s.DB().LatestHealthMatrixSample(ctx, id)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		healthError(w, r, err)
+		return
+	}
+	observation := s.matrixObservation(sample, diag)
+	summary := s.matrixNode(*node, diag, observation, now)
+	if summary.Resources == nil && sample != nil {
+		summary.Resources = resourceSnapshot(sampleHost(sample), now)
+	}
 	counts := map[string]int{}
 	for _, cap := range node.Capabilities {
 		count, err := s.DB().CountNodeProfiles(ctx, id, cap.Protocol)
@@ -168,10 +171,32 @@ func (s *Service) handleHealthMatrixNode(w http.ResponseWriter, r *http.Request)
 	cascades := s.matrixCascades(ctx, now, node)
 	s.matrixCapacity(&summary, *node, counts)
 	s.matrixModes(*node, &summary, cascades, now)
+	hours, err := s.DB().ListHealthMatrixHours(ctx, id, firstHour(now, days))
+	if err != nil {
+		healthError(w, r, err)
+		return
+	}
+	incidents, err := s.DB().ListHealthMatrixIncidents(ctx, id, now.Add(-90*24*time.Hour))
+	if err != nil {
+		healthError(w, r, err)
+		return
+	}
+	availability, err := s.DB().ListHealthMatrixAvailability(ctx, id, now.Add(-24*time.Hour))
+	if err != nil {
+		healthError(w, r, err)
+		return
+	}
+	if len(availability) > 0 {
+		summary.Availability24h = fromAvailability(availability[0])
+	}
+	host := s.hostSample(id, now)
+	if host == nil {
+		host = sampleHost(sample)
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"node": summary, "checks": s.matrixChecks(s.matrixObservation(id, diag)), "cascades": cascades,
-		"host":    s.hostSample(id, now),
-		"recheck": s.rechecks.current(id),
+		"node": summary, "checks": s.matrixChecks(observation), "cascades": cascades, "host": host,
+		"history": hours, "incidents": incidents,
+		"recheck": recheck,
 	})
 }
 

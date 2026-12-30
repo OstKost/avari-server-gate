@@ -36,6 +36,7 @@ func storeRoles() []roleDef {
 		{"TelegramBotLoginStore", interfaceType[store.TelegramBotLoginStore]()},
 		{"NodeStore", interfaceType[store.NodeStore]()},
 		{"DiagnosticsStore", interfaceType[store.DiagnosticsStore]()},
+		{"HealthMatrixStore", interfaceType[store.HealthMatrixStore]()},
 		{"ProfileStore", interfaceType[store.ProfileStore]()},
 		{"CredentialStore", interfaceType[store.CredentialStore]()},
 		{"OperationStore", interfaceType[store.OperationStore]()},

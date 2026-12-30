@@ -4,6 +4,7 @@ import type { Api } from '../../../api/endpoints';
 import { Badge, Btn, Chip, Icon } from '../../../ds/ui';
 import { probeOutcomeLabel } from '../../../lib/diagnostics';
 import { formatDateTime } from '../../../lib/format';
+import { MonitoringHealthHistory } from './MonitoringHealthHistory';
 import './monitoringNodeHealth.css';
 
 const statuses = {
@@ -104,6 +105,7 @@ export function MonitoringNodeHealth({
   const [detail, setDetail] = useState<NodeHealthResponse | null>(null);
   const [jobID, setJobID] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [days, setDays] = useState<1 | 7 | 30>(1);
   const [error, setError] = useState('');
   const nodeID = summary.node_id;
   const timestamp = summary.health.checked_at;
@@ -115,7 +117,7 @@ export function MonitoringNodeHealth({
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const next = await api.adminGetNodeHealth(nodeID);
+        const next = await api.adminGetNodeHealth(nodeID, days);
         if (!active) return;
         setDetail(next);
         if (isPending(next.recheck?.status)) {
@@ -139,7 +141,7 @@ export function MonitoringNodeHealth({
       active = false;
       clearTimeout(timer);
     };
-  }, [api, jobID, nodeID, open, refresh, timestamp]);
+  }, [api, days, jobID, nodeID, open, refresh, timestamp]);
 
   async function recheck() {
     setError('');
@@ -184,6 +186,7 @@ export function MonitoringNodeHealth({
         <div><dt>RAM</dt><dd>{percentage(resources?.memory_percent)}</dd></div>
         <div><dt>Диск</dt><dd>{percentage(resources?.disk_percent)}</dd></div>
         <div><dt>Uptime</dt><dd>{uptime(resources?.uptime_seconds)}</dd></div>
+        <div><dt>Доступность 24 ч</dt><dd>{percentage(summary.availability_24h?.percent ?? undefined)}</dd></div>
       </dl>
       {resources && !resources.fresh && <p className="small">Метрики хоста устарели</p>}
       <div className="row row--wrap matrix-node__header">
@@ -302,6 +305,7 @@ export function MonitoringNodeHealth({
                 </ul>
               </>
             )}
+            {detail && <MonitoringHealthHistory detail={detail} days={days} onChangeDays={setDays} />}
             {checks.length > 0 && (
               <ul className="matrix-node__checks" aria-label="Результаты проверок">
                 {[...checks].sort((a, b) => Number(a.outcome === 'ok') - Number(b.outcome === 'ok')).map((check, index) => (
