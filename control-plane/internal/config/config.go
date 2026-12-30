@@ -140,6 +140,7 @@ type Argon2Config struct {
 type DiagnosticsConfig struct {
 	HealthMatrixShadow           bool                           `yaml:"health_matrix_shadow"`
 	HealthProbeOverrides         map[string][]HealthProbeTarget `yaml:"health_probe_overrides"`
+	HealthInventory              map[string]HealthInventoryNode `yaml:"health_inventory"`
 	HealthDNSResolvers           []string                       `yaml:"health_dns_resolvers"`
 	HealthParallelism            int                            `yaml:"health_parallelism"`
 	HealthMatrixLatencyMS        int                            `yaml:"health_matrix_latency_ms"`
@@ -160,6 +161,12 @@ type HealthProbeTarget struct {
 	Protocol  string `yaml:"protocol" json:"protocol"`
 	Transport string `yaml:"transport" json:"transport"`
 	Port      int    `yaml:"port" json:"port"`
+}
+
+type HealthInventoryNode struct {
+	IP        string `yaml:"ip"`
+	Enabled   *bool  `yaml:"enabled"`
+	AdminOnly *bool  `yaml:"admin_only"`
 }
 
 type HealthResourceConfig struct {

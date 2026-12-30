@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CascadeOverviewResponse, Node, NodeDiagnostic, NodeHealthSummary, Operation, Profile, RegistrationRequest } from '../../api/types';
+import type { CascadeOverviewResponse, HealthMatrixResponse, Node, NodeDiagnostic, Operation, Profile, RegistrationRequest } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
 import { AvailabilityChart } from '../../components/AvailabilityChart';
@@ -18,7 +18,7 @@ import type { NodeIssue } from '../../components/admin/monitoring/model';
 export function AdminMonitoringPage() {
   const { api } = useAuth();
   const [nodes, setNodes] = useState<Node[]>([]);
-  const [healthMatrix, setHealthMatrix] = useState<NodeHealthSummary[]>([]);
+  const [healthMatrix, setHealthMatrix] = useState<HealthMatrixResponse | null>(null);
   const [cascades, setCascades] = useState<CascadeOverviewResponse | null>(null);
   const [pendingRegs, setPendingRegs] = useState<RegistrationRequest[]>([]);
   const [operations, setOperations] = useState<Operation[]>([]);
@@ -36,7 +36,7 @@ export function AdminMonitoringPage() {
   const loadMatrix = useCallback(async () => {
     try {
       const response = await api.adminListHealth();
-      setHealthMatrix(response.nodes);
+      setHealthMatrix(response);
     } catch {
       // Older Control Plane versions continue to supply the inspector's existing diagnostics.
     }
@@ -151,7 +151,7 @@ export function AdminMonitoringPage() {
     }
     return unhealthyNodes[0]?.node ?? partialNodes[0]?.node ?? (capacityIssues[0] ? capacityIssues[0].node : null) ?? nodes[0] ?? null;
   }, [capacityIssues, nodes, selectedNodeId, unhealthyNodes, partialNodes]);
-  const selectedMatrix = healthMatrix.find((item) => item.node_id === selectedNode?.node_id);
+  const selectedMatrix = healthMatrix?.nodes.find((item) => item.node_id === selectedNode?.node_id);
 
   const syncTime = useMemo(() => {
     const latest = nodes
@@ -299,7 +299,8 @@ export function AdminMonitoringPage() {
               openDiagnosticSheet={openDiagnosticSheet}
               recheckNode={recheckNode}
               matrix={selectedMatrix && (
-                <MonitoringNodeHealth key={selectedMatrix.node_id} api={api} summary={selectedMatrix} refresh={loadMatrix} />
+                <MonitoringNodeHealth key={selectedMatrix.node_id} api={api} summary={selectedMatrix} refresh={loadMatrix}
+                  controlPlane={healthMatrix?.control_plane} sensors={healthMatrix?.sensors} />
               )}
             />
           </div>

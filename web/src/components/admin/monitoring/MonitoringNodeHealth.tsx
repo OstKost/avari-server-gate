@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { HealthAssessment, HealthCheck, NodeHealthResponse, NodeHealthSummary } from '../../../api/types';
+import type { HealthAssessment, HealthCheck, HealthMatrixResponse, NodeHealthResponse, NodeHealthSummary } from '../../../api/types';
 import type { Api } from '../../../api/endpoints';
 import { Badge, Btn, Chip, Icon } from '../../../ds/ui';
 import { probeOutcomeLabel } from '../../../lib/diagnostics';
@@ -38,6 +38,18 @@ const reasons: Record<string, string> = {
   TLS_CERTIFICATE_EXPIRING: 'Срок действия сертификата скоро истечёт',
   DNS_DATA_INCOMPLETE: 'Часть резолверов не ответила',
   DNS_ADDRESS_MISMATCH: 'DNS вернул адрес, отличный от инвентаря',
+  SINGLE_EXIT_NO_RESERVE: 'Каскад работает, резервного Exit нет',
+  EGRESS_UNHEALTHY: 'Сбой egress на активном Exit',
+  NO_CASCADE_ENTRY: 'Нет доступного Entry',
+  NO_HEALTHY_EXIT: 'Нет доступного Exit',
+  ACTIVE_EXIT_DATA_INCOMPLETE: 'Недостаточно данных об активном Exit',
+  CASCADE_DATA_INCOMPLETE: 'Недостаточно свежих данных Gate о каскаде',
+  MANUAL_EXIT_POLICY: 'Выход выбран вручную',
+  CREDENTIAL_CAPACITY_LOW: 'Мало свободных слотов',
+  INVENTORY_ADDRESS_MISMATCH: 'IP узла расходится с инвентарём',
+  INVENTORY_FLAGS_MISMATCH: 'Настройки доступа или включения расходятся с инвентарём',
+  INVENTORY_DATA_INCOMPLETE: 'Сведения инвентаря отсутствуют',
+  INVENTORY_MATCH: 'Сведения инвентаря совпадают',
 };
 
 const roles = { direct: 'Direct', entry: 'Entry', exit: 'Exit' };
@@ -80,11 +92,13 @@ export function MatrixBadge({ health }: { health: HealthAssessment }) {
 }
 
 export function MonitoringNodeHealth({
-  api, summary, refresh,
+  api, summary, refresh, sensors, controlPlane,
 }: {
   api: Pick<Api, 'adminGetNodeHealth' | 'adminRecheckNodeHealth'>;
   summary: NodeHealthSummary;
   refresh: () => void;
+  sensors?: HealthMatrixResponse['sensors'];
+  controlPlane?: HealthAssessment;
 }) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<NodeHealthResponse | null>(null);
@@ -238,6 +252,54 @@ export function MonitoringNodeHealth({
                     </li>)}
                   </ul>
                 )}
+              </>
+            )}
+            {detail?.cascades?.length ? (
+              <>
+                <h3 className="small">Каскады и egress</h3>
+                <ul className="matrix-node__checks">
+                  {detail.cascades.map((cascade) => (
+                    <li key={cascade.protocol}>
+                      <strong>{cascade.protocol.toUpperCase()}</strong> <MatrixBadge health={cascade.health} />
+                      <span>{reasons[cascade.health.reason] ?? cascade.health.reason}</span>
+                      {cascade.view?.active_exit && <span>
+                        Exit {cascade.view.active_exit.display_name} · {cascade.view.active_exit.egress_health}
+                      </span>}
+                      {cascade.view && <span>Рабочих Exit {cascade.view.exit_pool.healthy_count}</span>}
+                      {cascade.view?.last_switch && <span>
+                        Смена Exit {formatDateTime(cascade.view.last_switch.at)} · {cascade.view.last_switch.manual ? 'ручная' : 'автоматическая'}
+                      </span>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {detail?.node.protocols.some((protocol) => protocol.capacity || protocol.mode_health) && (
+              <>
+                <h3 className="small">Режимы и ёмкость</h3>
+                <ul className="matrix-node__checks">
+                  {detail.node.protocols.map(({ protocol, mode_health, capacity }) => (
+                    <li key={protocol}>
+                      <strong>{protocol.toUpperCase()}</strong>
+                      {capacity && <span>Профили {capacity.used} / {capacity.max}</span>}
+                      {Object.entries(mode_health ?? {}).map(([mode, state]) => (
+                        <span key={mode}>{mode.replace('cascade_', 'Cascade ')} · {statuses[state.status][0]}</span>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {(controlPlane || sensors?.length || detail?.node.inventory) && (
+              <>
+                <h3 className="small">Точки контроля и инвентарь</h3>
+                <ul className="matrix-node__checks">
+                  {controlPlane && <li>Control Plane · {statuses[controlPlane.status][0]}</li>}
+                  {sensors?.map((sensor) => <li key={sensor.id}>
+                    {sensor.id} ({sensor.vantage_kind}) · {statuses[sensor.health.status][0]}
+                  </li>)}
+                  {detail?.node.inventory && <li>{reasons[detail.node.inventory.reason] ?? detail.node.inventory.reason}</li>}
+                </ul>
               </>
             )}
             {checks.length > 0 && (
