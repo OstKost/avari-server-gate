@@ -32,6 +32,8 @@ import type {
   CreateProfileRequest,
   CreateProfileResponse,
   DiagnosticsStatusResponse,
+  HealthMatrixResponse,
+  HealthRecheck,
   LoginRequest,
   MCPAction,
   MCPActionListResponse,
@@ -45,6 +47,7 @@ import type {
   Node,
   NodeCapabilitiesUpdateRequest,
   NodeDiagnosticsResponse,
+  NodeHealthResponse,
   NodeListResponse,
   NodeUpdateRequest,
   NotificationListResponse,
@@ -577,6 +580,21 @@ export class Api {
 
   adminGetNode(nodeId: string): Promise<Node> {
     return this.http.request<Node>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}`).then((r) => r.data);
+  }
+
+  adminListHealth(): Promise<HealthMatrixResponse> {
+    return this.http.request<HealthMatrixResponse>('/v1/admin/health').then((r) => r.data);
+  }
+
+  adminGetNodeHealth(nodeId: string): Promise<NodeHealthResponse> {
+    return this.http.request<NodeHealthResponse>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}/health`).then((r) => r.data);
+  }
+
+  adminRecheckNodeHealth(nodeId: string): Promise<HealthRecheck> {
+    return this.http.request<HealthRecheck>(`/v1/admin/nodes/${encodeURIComponent(nodeId)}/health/recheck`, {
+      method: 'POST',
+      idempotency: false,
+    }).then((r) => r.data);
   }
 
   adminGetNodeDiagnostics(nodeId: string): Promise<NodeDiagnosticsResponse> {

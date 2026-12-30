@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CascadeOverviewResponse, Node, NodeDiagnostic, Operation, Profile, RegistrationRequest } from '../../api/types';
+import type { CascadeOverviewResponse, Node, NodeDiagnostic, NodeHealthSummary, Operation, Profile, RegistrationRequest } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
 import { AvailabilityChart } from '../../components/AvailabilityChart';
@@ -11,12 +11,14 @@ import { MonitoringMetrics } from '../../components/admin/monitoring/MonitoringM
 import { MonitoringZones } from '../../components/admin/monitoring/MonitoringZones';
 import { MonitoringOperations } from '../../components/admin/monitoring/MonitoringOperations';
 import { MonitoringInspector } from '../../components/admin/monitoring/MonitoringInspector';
+import { MonitoringNodeHealth } from '../../components/admin/monitoring/MonitoringNodeHealth';
 import { MonitoringDiagnosticSheet } from '../../components/admin/monitoring/MonitoringDiagnosticSheet';
 import type { NodeIssue } from '../../components/admin/monitoring/model';
 
 export function AdminMonitoringPage() {
   const { api } = useAuth();
   const [nodes, setNodes] = useState<Node[]>([]);
+  const [healthMatrix, setHealthMatrix] = useState<NodeHealthSummary[]>([]);
   const [cascades, setCascades] = useState<CascadeOverviewResponse | null>(null);
   const [pendingRegs, setPendingRegs] = useState<RegistrationRequest[]>([]);
   const [operations, setOperations] = useState<Operation[]>([]);
@@ -30,6 +32,15 @@ export function AdminMonitoringPage() {
   const [checkHistory, setCheckHistory] = useState<NodeDiagnostic[]>([]);
   const [recheckBusyId, setRecheckBusyId] = useState<string | null>(null);
   const [bulkRecheckBusy, setBulkRecheckBusy] = useState(false);
+
+  const loadMatrix = useCallback(async () => {
+    try {
+      const response = await api.adminListHealth();
+      setHealthMatrix(response.nodes);
+    } catch {
+      // Older Control Plane versions continue to supply the inspector's existing diagnostics.
+    }
+  }, [api]);
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -61,7 +72,12 @@ export function AdminMonitoringPage() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadMatrix();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void loadMatrix();
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [load, loadMatrix]);
 
   const protocols = cascades?.protocols ?? [];
   const awgModeCounts = useMemo(() => {
@@ -135,6 +151,7 @@ export function AdminMonitoringPage() {
     }
     return unhealthyNodes[0]?.node ?? partialNodes[0]?.node ?? (capacityIssues[0] ? capacityIssues[0].node : null) ?? nodes[0] ?? null;
   }, [capacityIssues, nodes, selectedNodeId, unhealthyNodes, partialNodes]);
+  const selectedMatrix = healthMatrix.find((item) => item.node_id === selectedNode?.node_id);
 
   const syncTime = useMemo(() => {
     const latest = nodes
@@ -221,7 +238,10 @@ export function AdminMonitoringPage() {
             <span className="beacon beacon--green" aria-hidden="true" />
             Данные свежие · <span>{syncTime}</span>
           </span>
-          <Btn variant="secondary" size="sm" icon="refresh" onClick={() => void load()} busy={refreshing}>
+          <Btn variant="secondary" size="sm" icon="refresh" onClick={() => {
+            void load();
+            void loadMatrix();
+          }} busy={refreshing}>
             Обновить
           </Btn>
           <Btn variant="primary" size="sm" icon="zap" onClick={() => void recheckAll()} busy={bulkRecheckBusy} disabled={nodes.length === 0}>
@@ -278,6 +298,9 @@ export function AdminMonitoringPage() {
               bulkRecheckBusy={bulkRecheckBusy}
               openDiagnosticSheet={openDiagnosticSheet}
               recheckNode={recheckNode}
+              matrix={selectedMatrix && (
+                <MonitoringNodeHealth key={selectedMatrix.node_id} api={api} summary={selectedMatrix} refresh={loadMatrix} />
+              )}
             />
           </div>
         </>
