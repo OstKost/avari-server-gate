@@ -1278,6 +1278,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/health/shadow-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сверка автоматических оценок за последние 72 часа */
+        get: operations["adminGetHealthShadowReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/nodes/{node_id}/health": {
         parameters: {
             query?: never;
@@ -2623,6 +2640,37 @@ export interface components {
             /** Format: date-time */
             last_checked?: string | null;
         };
+        HealthShadowReport: {
+            enabled: boolean;
+            /** @enum {integer} */
+            window_hours: 72;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            samples: number;
+            changed_samples: number;
+            insufficient_samples: number;
+            outage_changed_samples: number;
+            nodes_without_samples: string[];
+            groups: {
+                node_id: string;
+                legacy_health: string;
+                /** @enum {string} */
+                matrix_health: "healthy" | "attention" | "degraded" | "unhealthy" | "unknown";
+                reason: string;
+                samples: number;
+                /** Format: date-time */
+                first_sample_at: string;
+                /** Format: date-time */
+                last_sample_at: string;
+                /** @enum {string} */
+                coarse_health: "healthy" | "degraded" | "unhealthy" | "unknown";
+                /** @enum {string} */
+                comparison: "same" | "changed" | "insufficient";
+                outage_disagrees: boolean;
+            }[];
+        };
         HealthAssessment: {
             /** @enum {string} */
             status: "healthy" | "attention" | "degraded" | "unhealthy" | "unknown";
@@ -2706,7 +2754,7 @@ export interface components {
         };
         HealthCheck: components["schemas"]["ProbeCheck"] & {
             /** @enum {string} */
-            path: "direct" | "ssh_jump" | "external_sensor";
+            path: "direct" | "ssh_direct" | "ssh_jump" | "external_sensor" | "unknown";
             /** @enum {string} */
             transport: "http" | "tcp" | "udp" | "unknown";
             port?: number;
@@ -6082,6 +6130,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthMatrixResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminGetHealthShadowReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отчёт расхождений Health Matrix и действующей доступности */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthShadowReport"];
                 };
             };
             401: components["responses"]["Unauthorized"];

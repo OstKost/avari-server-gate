@@ -130,14 +130,15 @@ type gateCapabilityObservation struct {
 	awgCascadeModes bool
 	version         string
 	status          *generated.StatusResponse
+	probe           gate.StatusProbe
 }
 
 func (s *Service) RecordGateCapabilities(nodeID string, polled time.Time, caps *gate.Capabilities) {
-	s.recordGateObservation(nodeID, polled, caps, nil)
+	s.recordGateObservation(nodeID, polled, caps, nil, gate.StatusProbe{})
 }
 
-func (s *Service) recordGateObservation(nodeID string, polled time.Time, caps *gate.Capabilities, status map[string]any) {
-	obs := gateCapabilityObservation{polledAt: polled}
+func (s *Service) recordGateObservation(nodeID string, polled time.Time, caps *gate.Capabilities, status map[string]any, probe gate.StatusProbe) {
+	obs := gateCapabilityObservation{polledAt: polled, probe: probe}
 	if data, err := json.Marshal(status); err == nil && len(status) > 0 {
 		var decoded generated.StatusResponse
 		if json.Unmarshal(data, &decoded) == nil {
@@ -157,6 +158,16 @@ func (s *Service) recordGateObservation(nodeID string, polled time.Time, caps *g
 		s.gateCaps = make(map[string]gateCapabilityObservation)
 	}
 	s.gateCaps[nodeID] = obs
+}
+
+func (s *Service) GateProbe(nodeID string, at time.Time) gate.StatusProbe {
+	s.gateCapsMu.RLock()
+	defer s.gateCapsMu.RUnlock()
+	observed := s.gateCaps[nodeID]
+	if observed.polledAt.Equal(at) {
+		return observed.probe
+	}
+	return gate.StatusProbe{}
 }
 
 func (s *Service) GateObservation(nodeID string, now time.Time) *generated.StatusResponse {

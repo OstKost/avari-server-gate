@@ -195,3 +195,26 @@ func (s *DB) PruneHealthMatrix(ctx context.Context, rawSince, summarySince time.
 		return err
 	})
 }
+
+func (s *DB) CompareHealthMatrix(ctx context.Context, since, until time.Time) ([]store.HealthMatrixComparison, error) {
+	rows, err := s.q().QueryContext(ctx, `SELECT node_id, legacy_health, status, reason, COUNT(1), MIN(checked_at), MAX(checked_at)
+		FROM health_matrix_samples
+		WHERE source='auto' AND checked_at>=? AND checked_at<=?
+		GROUP BY node_id, legacy_health, status, reason
+		ORDER BY node_id, COUNT(1) DESC, legacy_health, status, reason`, since.UnixMilli(), until.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.HealthMatrixComparison{}
+	for rows.Next() {
+		var row store.HealthMatrixComparison
+		var first, last int64
+		if err := rows.Scan(&row.NodeID, &row.LegacyHealth, &row.MatrixHealth, &row.Reason, &row.Samples, &first, &last); err != nil {
+			return nil, err
+		}
+		row.FirstSample, row.LastSample = time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}

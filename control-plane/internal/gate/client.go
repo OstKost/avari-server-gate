@@ -20,6 +20,18 @@ import (
 const generatedGateBaseURL = "http://127.0.0.1:9081/v1"
 
 type requestTimeoutKey struct{}
+type probePathKey struct{}
+
+type StatusProbe struct {
+	Path      string
+	LatencyMS int64
+}
+
+func recordProbePath(ctx context.Context, path string) {
+	if probe, ok := ctx.Value(probePathKey{}).(*StatusProbe); ok {
+		probe.Path = path
+	}
+}
 
 type Options struct {
 	RequestTimeout       time.Duration
@@ -318,6 +330,14 @@ func (c *Client) Status(ctx context.Context, node NodeEndpoint) (map[string]any,
 		return nil, err
 	}
 	return out, nil
+}
+
+func (c *Client) StatusWithProbe(ctx context.Context, node NodeEndpoint) (map[string]any, StatusProbe, error) {
+	probe := StatusProbe{Path: "unknown"}
+	start := time.Now()
+	status, err := c.Status(context.WithValue(ctx, probePathKey{}, &probe), node)
+	probe.LatencyMS = time.Since(start).Milliseconds()
+	return status, probe, err
 }
 
 func generatedCredentialSpec(spec CredentialSpec) *generated.CredentialSpec {

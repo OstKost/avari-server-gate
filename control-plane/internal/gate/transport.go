@@ -165,6 +165,7 @@ func readLimited(r io.Reader, max int64) ([]byte, error) {
 }
 
 func (t *HTTPTransport) Do(ctx context.Context, node NodeEndpoint, method, path string, body []byte) (*http.Response, []byte, error) {
+	recordProbePath(ctx, "direct")
 	base := normalizeBase(node.GateURL)
 	if base == "" {
 		return nil, nil, &TransportError{Class: "connect_failed", Err: errors.New("gate_url is empty")}
@@ -561,6 +562,7 @@ func fallbackEligible(err error) bool {
 }
 
 func (t *SSHTransport) Do(ctx context.Context, node NodeEndpoint, method, path string, body []byte) (*http.Response, []byte, error) {
+	recordProbePath(ctx, "ssh_direct")
 	resp, data, wrote, err := t.doOnPath(ctx, node, false, method, path, body)
 	if err == nil {
 		return resp, data, nil
@@ -569,6 +571,7 @@ func (t *SSHTransport) Do(ctx context.Context, node NodeEndpoint, method, path s
 		return nil, nil, err
 	}
 	if t.Fallback != nil && t.Fallback.Configured() {
+		recordProbePath(ctx, "ssh_jump")
 		resp2, data2, _, ferr := t.doOnPath(ctx, node, true, method, path, body)
 		if ferr == nil {
 			return resp2, data2, nil

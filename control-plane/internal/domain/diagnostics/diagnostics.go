@@ -35,6 +35,7 @@ type ProbeCheck struct {
 	LatencyMS   int64      `json:"latency_ms"`
 	CheckedAt   time.Time  `json:"checked_at"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	Path        string     `json:"path,omitempty"`
 }
 
 type DiagnosticTarget struct {
@@ -523,6 +524,18 @@ func (p *NetworkDiagnosticProber) probeSensor(ctx context.Context, ep config.Ext
 		}
 		if len(targets) > 0 && !expectedProtocolResult(target.IP, targets, c) {
 			continue
+		}
+		if len(targets) > 0 {
+			received := time.Now().UTC()
+			if c.CheckedAt.IsZero() || c.CheckedAt.After(received.Add(time.Minute)) || received.Sub(c.CheckedAt) > 3*time.Minute {
+				continue
+			}
+			switch c.ErrorClass {
+			case "quic_initial", "quic_retry", "quic_version_negotiation", "certificate_invalid":
+			default:
+				c.ErrorClass = ""
+			}
+			c.LatencyMS = max(0, min(c.LatencyMS, requestTimeout.Milliseconds()))
 		}
 		if len(targets) == 0 && c.Layer != "tcp" && c.Layer != "tls" && c.Layer != "protocol" {
 			continue

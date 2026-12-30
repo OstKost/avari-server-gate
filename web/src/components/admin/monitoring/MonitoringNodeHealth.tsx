@@ -54,7 +54,7 @@ const reasons: Record<string, string> = {
 };
 
 const roles = { direct: 'Direct', entry: 'Entry', exit: 'Exit' };
-const paths = { direct: 'CP', ssh_jump: 'SSH jump', external_sensor: 'Сенсор' };
+const paths = { direct: 'CP', ssh_direct: 'Прямой SSH', ssh_jump: 'SSH jump', external_sensor: 'Сенсор', unknown: 'Путь неизвестен' };
 const points = ['control', 'ru', 'global', 'ssh_jump'] as const;
 const pointLabels = { control: 'CP', ru: 'RU', global: 'Global', ssh_jump: 'M1nas / SSH jump' };
 
@@ -75,6 +75,17 @@ function uptime(value?: number) {
   if (value == null) return '—';
   const hours = Math.floor(value / 3600);
   return hours >= 24 ? `${Math.floor(hours / 24)} д ${hours % 24} ч` : `${hours} ч ${Math.floor(value / 60) % 60} мин`;
+}
+
+function observationAge(value?: string | null) {
+  if (!value) return 'Нет наблюдений';
+  const date = Date.parse(value);
+  if (!Number.isFinite(date)) return 'Нет наблюдений';
+  const seconds = Math.max(0, Math.floor((Date.now() - date) / 1000));
+  if (seconds < 60) return `${seconds} с назад`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} мин назад`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} ч назад`;
+  return `${Math.floor(seconds / 86400)} д назад`;
 }
 
 export function MatrixBadge({ health }: { health: HealthAssessment }) {
@@ -174,7 +185,9 @@ export function MonitoringNodeHealth({
         {summary.roles.map((role) => <Chip key={role}>{roles[role]}</Chip>)}
         {summary.admin_only && <Chip>Только администраторы</Chip>}
         <Chip>Gate {summary.gate_version ?? '—'}</Chip>
-        <Chip>{formatDateTime(timestamp, 'Нет наблюдений')}{health.freshness === 'stale' ? ' · устарело' : ''}</Chip>
+        <Chip><time dateTime={timestamp ?? undefined} title={formatDateTime(timestamp, 'Нет наблюдений')}>{observationAge(timestamp)}</time>
+          {health.freshness === 'stale' ? ' · устарело' : ''}
+        </Chip>
       </div>
       <div className="row row--wrap matrix-node__header" aria-label="Активные протоколы">
         {summary.protocols.map(({ protocol, latency_ms }) => (

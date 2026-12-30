@@ -117,7 +117,7 @@ func assessNode(node store.Node, diag *store.NodeDiagnostic, now time.Time, gate
 		return result
 	}
 	gate := assessment(healthUnknown, "NO_GATE_DATA", node.LastCheckedAt, now, gateAge)
-	gateOK := gate.Freshness == "fresh" && node.GateReachable && node.Health == "healthy"
+	gateOK := gate.Freshness == "fresh" && node.GateReachable && node.Health == "healthy" && node.LastErrorClass != "circuit_open"
 	gateDown := gate.Freshness == "fresh" && !node.GateReachable && node.Health == "unhealthy" &&
 		node.LastErrorClass != "circuit_open" && node.LastErrorClass != "token_unavailable" && node.LastErrorClass != "host_key_mismatch"
 	result.CheckedAt, result.Freshness = gate.CheckedAt, gate.Freshness
@@ -167,6 +167,9 @@ func assessNode(node store.Node, diag *store.NodeDiagnostic, now time.Time, gate
 	}
 	if len(e.vantages) > 1 && !e.sensorError && (gateOK || gateDown) {
 		result.Confidence = "high"
+	}
+	if e.sensorError {
+		result.Confidence = "low"
 	}
 	return result
 }
@@ -305,7 +308,8 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 					item.Health.Confidence = "medium"
 				}
 				for _, c := range protoChecks {
-					if c.Outcome == "ok" && (item.LatencyMS == nil || c.LatencyMS > *item.LatencyMS) {
+					if c.Layer != "service" && c.Layer != "dns" && c.Layer != "certificate" && c.Outcome == "ok" &&
+						(item.LatencyMS == nil || c.LatencyMS > *item.LatencyMS) {
 						latency := c.LatencyMS
 						item.LatencyMS = &latency
 					}
@@ -337,10 +341,16 @@ func (s *Service) matrixChecks(diag *store.NodeDiagnostic) []healthCheck {
 	}
 	for _, c := range DecodeProbeChecks(diag.ResultsJSON) {
 		if c.Layer == "sensor" {
-			c.Target, _ = sanitizeProbeURL(c.Target)
+			_, c.Target = sanitizeProbeURL(c.Target)
 		}
 		path := "direct"
 		switch {
+		case c.Layer == "gate":
+			path = "unknown"
+			switch c.Path {
+			case "direct", "ssh_direct", "ssh_jump":
+				path = c.Path
+			}
 		case s.Cfg.Diagnostics.ProbeFallback.Enabled && c.Vantage == fallback:
 			path = "ssh_jump"
 		case c.VantageKind == "ru" || c.VantageKind == "global":

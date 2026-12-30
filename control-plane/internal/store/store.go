@@ -191,6 +191,7 @@ type HealthMatrixStore interface {
 	ListHealthMatrixHours(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixHour, error)
 	ListHealthMatrixAvailability(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixAvailability, error)
 	ListHealthMatrixIncidents(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixIncident, error)
+	CompareHealthMatrix(ctx context.Context, since, until time.Time) ([]HealthMatrixComparison, error)
 	PruneHealthMatrix(ctx context.Context, rawSince, summarySince time.Time) error
 }
 

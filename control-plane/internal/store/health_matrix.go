@@ -42,3 +42,13 @@ type HealthMatrixIncident struct {
 	Status     string     `json:"status"`
 	Reason     string     `json:"reason"`
 }
+
+type HealthMatrixComparison struct {
+	NodeID       string    `json:"node_id"`
+	LegacyHealth string    `json:"legacy_health"`
+	MatrixHealth string    `json:"matrix_health"`
+	Reason       string    `json:"reason"`
+	Samples      int       `json:"samples"`
+	FirstSample  time.Time `json:"first_sample_at"`
+	LastSample   time.Time `json:"last_sample_at"`
+}
