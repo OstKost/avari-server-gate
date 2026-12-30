@@ -123,7 +123,7 @@ func (s *Service) handleGetAdminNotifications(w http.ResponseWriter, r *http.Req
 
 	problemNodes := 0
 	if nodes, err := s.DB().ListNodesWithCapabilities(ctx); err == nil {
-		nodes = s.EffectiveNodeList(ctx, nodes)
+		nodes = s.PresentationNodes(ctx, nodes)
 		for i := range nodes {
 			if !nodes[i].Node.Enabled {
 				continue

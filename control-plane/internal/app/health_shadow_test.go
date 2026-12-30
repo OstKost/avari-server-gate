@@ -96,6 +96,10 @@ func TestHealthCutoverPresentationAndVisibility(t *testing.T) {
 	if got["presentation_health"] != "degraded" || got["health"].(map[string]any)["state"] != "healthy" {
 		t.Fatal(got)
 	}
+	res := e.request("GET", "/v1/admin/notifications", nil, admin.Access, nil)
+	if res.Code != 200 || !strings.Contains(res.Body.String(), "admin_nodes_problem") {
+		t.Fatalf("admin notifications did not use matrix projection: %s", res.Body.String())
+	}
 	for _, request := range []struct{ path, token string }{{"/v1/public/topology", ""}, {"/v1/availability", user.Access}} {
 		res := e.request("GET", request.path, nil, request.token, nil)
 		for _, hidden := range []string{"Rohan", "presentation_health", "checks", "legacy_health", "confidence"} {
