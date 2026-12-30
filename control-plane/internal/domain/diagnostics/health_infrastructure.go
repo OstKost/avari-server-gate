@@ -7,6 +7,7 @@ import (
 
 	"avari-control-plane/internal/config"
 	"avari-control-plane/internal/gate"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -39,7 +40,7 @@ func (s *Service) matrixCascades(ctx context.Context, now time.Time, node *store
 	allowed := map[string]bool{}
 	if node != nil {
 		for _, cap := range node.Capabilities {
-			if cap.CascadeEntry || cap.CascadeExit {
+			if (cap.CascadeEntry || cap.CascadeExit) && protocolcatalog.IsCascadeProtocol(cap.Protocol) {
 				allowed[cap.Protocol] = true
 			}
 		}
@@ -126,19 +127,25 @@ func (s *Service) matrixModes(node store.NodeWithCapabilities, summary *nodeHeal
 					}
 				}
 			}
-			if mode == "split" {
+			if mode == "split" && a.Status != healthUnhealthy {
 				if source, ok := s.Cascade.(interface {
 					MatrixAWGSplit(store.NodeWithCapabilities, time.Time) gate.AWGSplitStatus
 				}); ok {
 					split := source.MatrixAWGSplit(node, now)
-					a = assessment(healthUnknown, "AWG_SPLIT_DATA_INCOMPLETE", split.CheckedAt, now, 2*time.Minute)
-					if a.Freshness == "fresh" {
+					splitHealth := assessment(healthUnknown, "AWG_SPLIT_DATA_INCOMPLETE", split.CheckedAt, now, 2*time.Minute)
+					if splitHealth.Freshness == "fresh" {
 						switch {
 						case split.State == "ok" && split.RouteState != "drift":
-							a.Status, a.Reason = healthHealthy, "CHECKS_PASSED"
+							splitHealth.Status, splitHealth.Reason = healthHealthy, "CHECKS_PASSED"
 						case split.State == "degraded" || split.State == "missing" || split.RouteState == "drift":
-							a.Status, a.Reason = healthDegraded, "AWG_SPLIT_DEGRADED"
+							splitHealth.Status, splitHealth.Reason = healthDegraded, "AWG_SPLIT_DEGRADED"
 						}
+					}
+					switch {
+					case splitHealth.Status == healthDegraded:
+						a = splitHealth
+					case splitHealth.Status == healthUnknown:
+						a.warn(splitHealth.Reason)
 					}
 				}
 			}

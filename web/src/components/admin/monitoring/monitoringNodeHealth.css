@@ -14,6 +14,18 @@
   padding-block: 0.5rem;
 }
 
+@media (min-width: 1280px) {
+  .ad-aside:has(.matrix-node details[open]) {
+    max-height: calc(100dvh - 94px);
+    overflow-y: auto;
+  }
+}
+
+.matrix-node h3 {
+  font-family: var(--font-body);
+  margin: 0.75rem 0 0.375rem;
+}
+
 .matrix-node__resources {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
@@ -30,6 +42,10 @@
 .matrix-node__resources dd {
   font-weight: 600;
   margin: 0;
+}
+
+.matrix-node__availability {
+  grid-column: span 2;
 }
 
 .matrix-node__table {
@@ -60,6 +76,15 @@
 
 .matrix-history figure {
   margin: 0;
+}
+
+.matrix-history select {
+  color: var(--color-text-primary);
+  background-color: var(--color-surface-input);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  font: inherit;
 }
 
 .matrix-history__plot {

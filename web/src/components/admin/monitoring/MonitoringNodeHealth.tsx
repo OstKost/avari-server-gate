@@ -51,6 +51,7 @@ const reasons: Record<string, string> = {
   INVENTORY_FLAGS_MISMATCH: 'Настройки доступа или включения расходятся с инвентарём',
   INVENTORY_DATA_INCOMPLETE: 'Сведения инвентаря отсутствуют',
   INVENTORY_MATCH: 'Сведения инвентаря совпадают',
+  PROTOCOL_DATA_INCOMPLETE: 'Недостаточно данных по одному или нескольким протоколам',
 };
 
 const roles = { direct: 'Direct', entry: 'Entry', exit: 'Exit' };
@@ -199,7 +200,7 @@ export function MonitoringNodeHealth({
         <div><dt>RAM</dt><dd>{percentage(resources?.memory_percent)}</dd></div>
         <div><dt>Диск</dt><dd>{percentage(resources?.disk_percent)}</dd></div>
         <div><dt>Uptime</dt><dd>{uptime(resources?.uptime_seconds)}</dd></div>
-        <div><dt>Доступность 24 ч</dt><dd>{percentage(summary.availability_24h?.percent ?? undefined)}</dd></div>
+        <div className="matrix-node__availability"><dt>Доступность 24 ч</dt><dd>{percentage(summary.availability_24h?.percent ?? undefined)}</dd></div>
       </dl>
       {resources && !resources.fresh && <p className="small">Метрики хоста устарели</p>}
       <div className="row row--wrap matrix-node__header">

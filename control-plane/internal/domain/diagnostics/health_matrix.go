@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"avari-control-plane/internal/domain/shared"
+	"avari-control-plane/internal/protocolcatalog"
 	"avari-control-plane/internal/store"
 )
 
@@ -255,7 +256,7 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 			direct = true
 			modes = append(modes, "direct")
 		}
-		if cap.CascadeEntry {
+		if cap.CascadeEntry && protocolcatalog.IsCascadeProtocol(cap.Protocol) {
 			entry = true
 			modes = append(modes, "cascade_entry")
 			if cap.Protocol == "awg" {
@@ -268,7 +269,7 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 				}
 			}
 		}
-		if cap.CascadeExit {
+		if cap.CascadeExit && protocolcatalog.IsCascadeProtocol(cap.Protocol) {
 			exit = true
 			modes = append(modes, "cascade_exit")
 		}
@@ -317,6 +318,9 @@ func (s *Service) matrixNode(nw store.NodeWithCapabilities, baseline, d *store.N
 			}
 		}
 		summary.Protocols = append(summary.Protocols, item)
+		if node.Enabled && s.Cfg.Diagnostics.HealthMatrixShadow && item.Health.Status == healthUnknown {
+			summary.Health.warn("PROTOCOL_DATA_INCOMPLETE")
+		}
 	}
 	if direct {
 		summary.Roles = append(summary.Roles, "direct")
