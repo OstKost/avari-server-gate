@@ -15,6 +15,9 @@ import type {
   ExitState,
   ErrorCode,
   DiagnosticsStatusResponse,
+  HealthRecheck,
+  NodeHealthSummary,
+  NodeHealthResponse,
   Node,
   NodeCapability,
   NodeDiagnostic,
@@ -502,6 +505,15 @@ export class MockControlPlane {
       if (method === 'GET' && path === '/v1/admin/profiles') return this.handleAdminListProfiles(req, ctx);
       if (method === 'GET' && path === '/v1/admin/nodes') return this.handleAdminListNodes(req, ctx);
       if (method === 'GET' && path === '/v1/admin/diagnostics') return this.handleAdminGetDiagnosticsStatus(req);
+      if (method === 'GET' && path === '/v1/admin/health') {
+        const guard = this.adminGuard(req);
+        if (!guard.ok) return guard.response;
+        return this.json(200, { generated_at: this.iso(), nodes: this.state.nodes.map((node) => this.healthMatrixNode(node)) });
+      }
+      m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/health(\/recheck)?$/);
+      if (m && (method === 'GET' && !m[2] || method === 'POST' && m[2])) {
+        return this.handleHealthMatrixNode(req, ctx, decodeURIComponent(m[1]!));
+      }
       m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/diagnostics\/recheck$/);
       if (method === 'POST' && m) return this.handleAdminRecheckNodeDiagnostics(req, ctx, decodeURIComponent(m[1]!));
       m = path.match(/^\/v1\/admin\/nodes\/([^/]+)\/diagnostics$/);
@@ -3925,6 +3937,79 @@ export class MockControlPlane {
     const diagnostic = this.nodeDiagnostic(node);
     const history = this.nodeDiagnosticHistory(node).map((item) => ({ ...item, effective_health: this.nodeEffectiveHealth(node) }));
     return this.json(200, { node_id: node.node_id, diagnostic, history });
+  }
+
+  private readonly healthRechecks = new Map<string, HealthRecheck>();
+
+  private healthMatrixNode(node: MockNode): NodeHealthSummary {
+    const view = this.publicNode(node);
+    const diagnostic = this.nodeDiagnostic(node);
+    const checkedAt = diagnostic.checked_at ?? view.health.last_checked ?? null;
+    const roles: NodeHealthSummary['roles'] = [];
+    if (view.capabilities.some((cap) => cap.direct)) roles.push('direct');
+    if (view.capabilities.some((cap) => cap.cascade_entry)) roles.push('entry');
+    if (view.capabilities.some((cap) => cap.cascade_exit)) roles.push('exit');
+    const legacy = this.nodeEffectiveHealth(node);
+    const warnings = diagnostic.checks.some((check) => check.layer === 'sensor' && check.outcome === 'error')
+      ? ['SENSOR_DATA_INCOMPLETE'] : [];
+    const status = !node.enabled ? 'unknown' : legacy === 'healthy' && warnings.length ? 'attention' : legacy;
+    return {
+      node_id: node.node_id, display_name: view.display_name, enabled: node.enabled, admin_only: Boolean(view.admin_only),
+      roles, gate_version: '3.7.0', legacy_health: legacy,
+      health: {
+        status, warnings, checked_at: checkedAt,
+        confidence: diagnostic.confidence, freshness: !checkedAt ? 'missing' : diagnostic.stale ? 'stale' : 'fresh',
+        reason: !node.enabled ? 'NODE_DISABLED' : status === 'healthy' ? 'CHECKS_PASSED' :
+          status === 'attention' ? warnings[0]! : status === 'degraded' ? 'CLIENT_PATH_DEGRADED' :
+            status === 'unhealthy' ? 'GATE_AND_CLIENT_PROBES_FAILED' : 'NO_OBSERVATIONS',
+      },
+      protocols: view.capabilities.map((cap) => {
+        const modes: NodeHealthSummary['protocols'][number]['modes'] = [];
+        if (cap.direct) modes.push('direct');
+        if (cap.cascade_entry) modes.push('cascade_entry');
+        if (cap.cascade_exit) modes.push('cascade_exit');
+        if (cap.protocol === 'awg' && cap.cascade_entry) {
+          modes.push('full');
+          if (cap.split_enabled) modes.push('split');
+        }
+        const check = diagnostic.checks.find((c) => c.protocol === cap.protocol && c.outcome === 'ok');
+        return {
+          protocol: cap.protocol, modes, latency_ms: check?.latency_ms,
+          health: {
+            status: check ? 'healthy' : 'unknown', reason: check ? 'CHECKS_PASSED' : 'NO_PROTOCOL_DATA',
+            warnings: [], confidence: 'low', checked_at: check?.checked_at ?? null, freshness: check ? 'fresh' : 'missing',
+          },
+        };
+      }),
+    };
+  }
+
+  private handleHealthMatrixNode(req: MockRequest, ctx: { requestId: string }, id: string): MockResponse {
+    const guard = this.adminGuard(req);
+    if (!guard.ok) return guard.response;
+    const node = this.nodeById(id);
+    if (!node) return this.error(404, 'NODE_NOT_FOUND', 'Node not found', { requestId: ctx.requestId });
+    const existing = this.healthRechecks.get(id);
+    if (req.method.toUpperCase() === 'POST') {
+      if (!node.enabled) return this.error(409, 'VALIDATION_ERROR', 'Node is disabled', { requestId: ctx.requestId });
+      if (existing?.status === 'queued') return this.json(202, existing);
+      const job: HealthRecheck = { id: `health-${id}-${this.iso()}`, node_id: id, status: 'queued', requested_at: this.iso() };
+      this.healthRechecks.set(id, job);
+      return this.json(202, job);
+    }
+    if (existing?.status === 'queued') {
+      this.healthRechecks.set(id, { ...existing, status: 'succeeded' });
+    }
+    const response: NodeHealthResponse = {
+      node: this.healthMatrixNode(node),
+      checks: this.nodeDiagnostic(node).checks.map((check) => ({
+        ...check, path: check.vantage === 'm1nas' ? 'ssh_jump' : check.vantage_kind === 'control' ? 'direct' : 'external_sensor',
+        transport: check.layer === 'gate' ? 'http' : check.layer === 'tcp' || check.layer === 'tls' ? 'tcp' : 'unknown',
+        port: Number(check.target.match(/:(\d+)$/)?.[1]) || undefined,
+      })),
+      recheck: this.healthRechecks.get(id) ?? null,
+    };
+    return this.json(200, response);
   }
 
   private handleAdminRecheckNodeDiagnostics(req: MockRequest, ctx: { requestId: string }, nodeId: string): MockResponse {

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Node, NodeDiagnostic, Operation, ProbeCheck } from '../../../api/types';
 import { Badge, Btn, Chip, CountryFlag, Icon, countryName } from '../../../ds/ui';
 import { formatDateTime, shortId } from '../../../lib/format';
@@ -28,6 +29,7 @@ export function MonitoringInspector({
   bulkRecheckBusy,
   openDiagnosticSheet,
   recheckNode,
+  matrix,
 }: {
   selectedNode: Node | null;
   selectedHealth: ReturnType<typeof nodeEffectiveHealth>;
@@ -40,6 +42,7 @@ export function MonitoringInspector({
   bulkRecheckBusy: boolean;
   openDiagnosticSheet: (node: Node) => void | Promise<void>;
   recheckNode: (node: Node) => void | Promise<void>;
+  matrix?: ReactNode;
 }) {
   return (
             <aside className="ad-aside" aria-label="Инспектор">
@@ -83,6 +86,7 @@ export function MonitoringInspector({
                         </span>
                       </div>
                     </div>
+                    {matrix}
                     <div className="ad-inspector__meta">
                       <div className="ad-inspector__meta-item">
                         <small>Профилей</small>
