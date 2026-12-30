@@ -116,6 +116,10 @@ func (s *Service) matrixModes(node store.NodeWithCapabilities, summary *nodeHeal
 		item := &summary.Protocols[i]
 		item.ModeHealth = map[string]healthAssessment{}
 		for _, mode := range item.Modes {
+			if !node.Node.Enabled {
+				item.ModeHealth[mode] = assessment(healthUnknown, "NODE_DISABLED", nil, now, time.Minute)
+				continue
+			}
 			a := assessment(healthUnknown, "CASCADE_DATA_INCOMPLETE", nil, now, time.Minute)
 			if mode == "direct" {
 				a = item.Health
