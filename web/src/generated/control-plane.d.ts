@@ -1261,6 +1261,60 @@ export interface paths {
         patch: operations["adminUpdateNode"];
         trace?: never;
     };
+    "/v1/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сводка Health Matrix для всех управляемых узлов */
+        get: operations["adminListHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/nodes/{node_id}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Последние наблюдения Health Matrix по узлу */
+        get: operations["adminGetNodeHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/nodes/{node_id}/health/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Поставить проверку узла в очередь
+         * @description Повторные запросы для узла возвращают ID уже поставленной или выполняемой проверки. Статус доступен в деталях узла.
+         */
+        post: operations["adminRecheckNodeHealth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/nodes/{node_id}/diagnostics": {
         parameters: {
             query?: never;
@@ -2568,6 +2622,60 @@ export interface components {
             health: "healthy" | "degraded" | "unhealthy" | "unknown";
             /** Format: date-time */
             last_checked?: string | null;
+        };
+        HealthAssessment: {
+            /** @enum {string} */
+            status: "healthy" | "attention" | "degraded" | "unhealthy" | "unknown";
+            reason: string;
+            warnings: string[];
+            /** @enum {string} */
+            confidence: "low" | "medium" | "high";
+            /** Format: date-time */
+            checked_at: string | null;
+            /** @enum {string} */
+            freshness: "fresh" | "stale" | "missing";
+        };
+        ProtocolHealth: {
+            protocol: string;
+            modes: ("direct" | "cascade_entry" | "cascade_exit" | "split" | "full")[];
+            health: components["schemas"]["HealthAssessment"];
+            latency_ms?: number;
+        };
+        NodeHealthSummary: {
+            node_id: string;
+            display_name: string;
+            admin_only: boolean;
+            enabled: boolean;
+            roles: ("direct" | "entry" | "exit")[];
+            gate_version?: string;
+            health: components["schemas"]["HealthAssessment"];
+            protocols: components["schemas"]["ProtocolHealth"][];
+            legacy_health: string;
+        };
+        HealthMatrixResponse: {
+            /** Format: date-time */
+            generated_at: string;
+            nodes: components["schemas"]["NodeHealthSummary"][];
+        };
+        HealthCheck: components["schemas"]["ProbeCheck"] & {
+            /** @enum {string} */
+            path: "direct" | "ssh_jump" | "external_sensor";
+            /** @enum {string} */
+            transport: "http" | "tcp" | "udp" | "unknown";
+            port?: number;
+        };
+        HealthRecheck: {
+            id: string;
+            node_id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /** Format: date-time */
+            requested_at: string;
+        };
+        NodeHealthResponse: {
+            node: components["schemas"]["NodeHealthSummary"];
+            checks: components["schemas"]["HealthCheck"][];
+            recheck: components["schemas"]["HealthRecheck"] | null;
         };
         ProbeCheck: {
             /** @example ru-mts */
@@ -5822,6 +5930,88 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    adminListHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сводка без детальных результатов проверок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthMatrixResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminGetNodeHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab5 */
+                node_id: components["parameters"]["NodeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сводка узла, результаты проверок и последнее задание */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeHealthResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminRecheckNodeHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 0192f0a0-7b3c-7d4e-8f60-123456789ab5 */
+                node_id: components["parameters"]["NodeIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Проверка поставлена в очередь или выполняется */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthRecheck"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Очередь проверок заполнена */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     adminGetNodeDiagnostics: {

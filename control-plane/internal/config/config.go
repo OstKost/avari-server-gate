@@ -137,6 +137,7 @@ type Argon2Config struct {
 // DiagnosticsConfig управляет активной проверкой доступности узлов:
 // TCP/TLS-пробы с Control Plane и опциональные внешние точки (ru/global).
 type DiagnosticsConfig struct {
+	HealthMatrixLatencyMS int                   `yaml:"health_matrix_latency_ms"`
 	Enabled               bool                  `yaml:"enabled"`
 	IntervalSeconds       int                   `yaml:"interval_seconds"`
 	TimeoutMS             int                   `yaml:"timeout_ms"`

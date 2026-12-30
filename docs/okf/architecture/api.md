@@ -6,8 +6,11 @@ generated: { by: "process:codex", at: "2026-12-29T13:40:00Z" }
 verified: { by: "process:codex", at: "2026-12-30T00:30:00Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/docs/API.md"
+  - resource: "https://github.com/OstKost/avari-server-gate/blob/master/api/control-plane.openapi.yaml"
 ---
 # Границы OpenAPI
+
+`GET /v1/admin/health`, `GET /v1/admin/nodes/{node_id}/health` и `POST /v1/admin/nodes/{node_id}/health/recheck` требуют административной сессии и используют отдельные схемы Health Matrix. Проверка выполняется асинхронно, ID задачи возвращается с `202 Accepted`.
 
 api/openapi.yaml описывает управление Gate и каскадами. api/gate-credentials.openapi.yaml выделяет общий контракт credentials и операций. api/control-plane.openapi.yaml задаёт поверхность CP. api/protocols.yaml — канонический каталог ID протоколов, маршрутов, capabilities, форматов, квот по умолчанию и probe-портов. Сохраняй разные форматы ошибок legacy и credentials.
 

@@ -6,8 +6,12 @@ generated: { by: "process:codex", at: "2026-12-29T13:40:00Z" }
 verified: { by: "process:codex", at: "2026-12-30T00:30:00Z" }
 sources:
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/control-plane/README.md"
+  - resource: "https://github.com/OstKost/avari-server-gate/blob/master/control-plane/internal/domain/diagnostics/health_matrix.go"
+  - resource: "https://github.com/OstKost/avari-server-gate/blob/master/control-plane/internal/app/health_matrix_test.go"
 ---
 # Control Plane
+
+Health Matrix проецирует результаты Gate health-poll и диагностики в отдельную оценку для администратора. Общий список загружается без рядов измерений, детали выдаются по ID узла. Асинхронная перепроверка выполняется в жизненном цикле CP и сохраняет наблюдение отдельно от данных выбора маршрутов и рассылки.
 
 CP разделён на транспорт, доменные пакеты и композиционный слой. `internal/httpapi` владеет HTTP-маршрутизацией (`Router`), middleware, request ID, error envelope, CORS/Origin, проверкой cookie Origin/Referer, CSRF cookie `avari_csrf`/заголовком `X-CSRF-Token` и сравнением хэша токена, JSON-декодированием, rate limiter и health-обработчиками. Доменные сервисы и обработчики живут по bounded contexts в `internal/domain/{auth,profiles,billing,diagnostics,cascade,admin,mcp,bot}`; общий небольшой kernel `internal/domain/shared` содержит явные зависимости (`Deps`/`Runtime`, включая динамические провайдеры store/Argon2), `AuthGuard`, аудит, идемпотентность, стабильные JSON-проекции и эффективное здоровье узлов. Cross-domain зависимости описаны явными интерфейсами (`bot` → auth/admin/mcp, `mcp` → cascade availability) и собираются в `internal/app`. `internal/app` — только композиционный слой (`App.New` собирает зависимости, регистрирует маршруты доменов), совместимые адаптеры для существующих тестов/`cmd` и тестовый harness; `app.go` и `http.go` больше не содержат доменной логики.
 

@@ -30,10 +30,17 @@ type Service struct {
 	Prober   func() DiagnosticProber
 	Cascade  CascadeHealth
 	Notifier shared.AdminNotifier
+	rechecks healthRechecks
 }
 
 func New(runtime *shared.Runtime, guard shared.AuthGuard, prober func() DiagnosticProber) *Service {
-	return &Service{Runtime: runtime, Guard: guard, Prober: prober}
+	return &Service{
+		Runtime: runtime, Guard: guard, Prober: prober,
+		rechecks: healthRechecks{
+			pending: make(chan healthRecheck, 64), latest: make(map[string]healthRecheck),
+			observations: make(map[string]*store.NodeDiagnostic),
+		},
+	}
 }
 
 func (s *Service) prober() DiagnosticProber {
@@ -47,4 +54,7 @@ func (s *Service) Register(rt *httpapi.Router) {
 	rt.HandleFunc("GET /v1/admin/nodes/{node_id}/diagnostics", s.handleAdminGetNodeDiagnostics)
 	rt.HandleFunc("POST /v1/admin/nodes/{node_id}/diagnostics/recheck", s.handleAdminRecheckNodeDiagnostics)
 	rt.HandleFunc("GET /v1/admin/diagnostics", s.handleAdminGetDiagnosticsStatus)
+	rt.HandleFunc("GET /v1/admin/health", s.handleHealthMatrix)
+	rt.HandleFunc("GET /v1/admin/nodes/{node_id}/health", s.handleHealthMatrixNode)
+	rt.HandleFunc("POST /v1/admin/nodes/{node_id}/health/recheck", s.handleHealthMatrixRecheck)
 }
