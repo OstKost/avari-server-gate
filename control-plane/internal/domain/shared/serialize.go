@@ -360,6 +360,11 @@ func (s *Serializer) nodeJSONWithIP(ctx context.Context, nw store.NodeWithCapabi
 	}
 	if includeIP {
 		out["ip"] = NilIfEmpty(nw.Node.IP)
+		if s.Deps.Cfg.Diagnostics.HealthMatrixCutover {
+			sample, _ := s.Deps.DB().LatestAutoHealthMatrixSample(ctx, nw.Node.ID)
+			health, _ := s.Deps.MatrixHealth(nw.Node, sample, s.Deps.Now())
+			out["presentation_health"] = health
+		}
 	}
 	return out
 }

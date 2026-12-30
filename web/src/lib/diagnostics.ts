@@ -9,8 +9,8 @@ export type VantageKind = ProbeCheck['vantage_kind'];
 export type SensorStatus = DiagnosticsExternalProbe['status'];
 
 /** Итоговый статус доступности для пользователя (без деталей блокировки). */
-export function nodeEffectiveHealth(node: Pick<Node, 'health' | 'diagnostics'>): NodeHealthState {
-  return node.diagnostics?.effective_health ?? node.health.state;
+export function nodeEffectiveHealth(node: Pick<Node, 'health' | 'diagnostics' | 'presentation_health'>): NodeHealthState {
+  return node.presentation_health ?? node.diagnostics?.effective_health ?? node.health.state;
 }
 
 /** Узел можно использовать: полностью здоров или частично доступен (жёлтый). */

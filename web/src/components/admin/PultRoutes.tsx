@@ -90,6 +90,7 @@ const EMPTY_MODEL: PultModel = {
 
 function nodeHealth(node: Node | undefined): PultHealth {
   if (!node) return 'unknown';
+  if (node.presentation_health) return node.presentation_health;
   const effective = nodeEffectiveHealth(node);
   if (effective === 'degraded') return 'degraded';
   if (effective === 'unhealthy' || !node.health.gate_reachable) return 'unhealthy';

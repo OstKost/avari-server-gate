@@ -87,15 +87,27 @@ func scanMatrixSample(row interface{ Scan(...any) error }) (*store.HealthMatrixS
 	return &sample, nil
 }
 
+func (s *DB) LatestAutoHealthMatrixSample(ctx context.Context, nodeID string) (*store.HealthMatrixSample, error) {
+	return scanMatrixSample(s.q().QueryRowContext(ctx, `SELECT `+matrixSampleColumns+` FROM health_matrix_samples s WHERE s.node_id=? AND s.source='auto' ORDER BY s.checked_at DESC LIMIT 1`, nodeID))
+}
+
 func (s *DB) LatestHealthMatrixSample(ctx context.Context, nodeID string) (*store.HealthMatrixSample, error) {
 	return scanMatrixSample(s.q().QueryRowContext(ctx, `SELECT `+matrixSampleColumns+`
 		FROM health_matrix_samples s WHERE s.node_id=? ORDER BY s.checked_at DESC, s.source DESC LIMIT 1`, nodeID))
 }
 
 func (s *DB) ListLatestHealthMatrixSamples(ctx context.Context) ([]store.HealthMatrixSample, error) {
+	return s.listLatestHealthMatrixSamples(ctx, "")
+}
+
+func (s *DB) ListLatestAutoHealthMatrixSamples(ctx context.Context) ([]store.HealthMatrixSample, error) {
+	return s.listLatestHealthMatrixSamples(ctx, " AND x.source='auto'")
+}
+
+func (s *DB) listLatestHealthMatrixSamples(ctx context.Context, filter string) ([]store.HealthMatrixSample, error) {
 	rows, err := s.q().QueryContext(ctx, `SELECT `+matrixSampleColumns+` FROM nodes n
 		JOIN health_matrix_samples s ON s.rowid=(SELECT x.rowid FROM health_matrix_samples x
-		WHERE x.node_id=n.id ORDER BY x.checked_at DESC, x.source DESC LIMIT 1)`)
+		WHERE x.node_id=n.id`+filter+` ORDER BY x.checked_at DESC, x.source DESC LIMIT 1)`)
 	if err != nil {
 		return nil, err
 	}

@@ -224,7 +224,7 @@ export function ProtocolCascadeDetails({
               <span>наблюдение: {formatDateTime(view.exit_pool.observed_at, 'нет данных')}</span>
             </div>
 
-            {view.degraded && view.reason?.code === 'SINGLE_EXIT_NO_RESERVE' && (
+            {view.available && view.reason?.code === 'SINGLE_EXIT_NO_RESERVE' && (
               <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен" icon="alert">
                 В пуле один здоровый Exit. Каскад работает в degraded-режиме; клиентские профили не меняются при
                 switch/failover.

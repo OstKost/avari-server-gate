@@ -27,6 +27,7 @@ import (
 	"avari-control-plane/internal/buildinfo"
 	"avari-control-plane/internal/config"
 	"avari-control-plane/internal/cpsec"
+	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/store"
 	"avari-control-plane/internal/store/sqlite"
 )
@@ -127,6 +128,16 @@ func cmdServe(args []string) error {
 	log := logger()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if cfg.Diagnostics.HealthMatrixCutover {
+		nodes, err := st.ListNodes(ctx)
+		if err != nil {
+			return err
+		}
+		if err := shared.ValidateHealthCutover(ctx, cfg.Diagnostics, st, nodes, time.Now()); err != nil {
+			return err
+		}
+	}
 
 	var notifier app.Notifier = app.NoopNotifier{}
 	if cfg.TelegramBotToken != "" {

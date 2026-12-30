@@ -2745,6 +2745,8 @@ export interface components {
             health: components["schemas"]["HealthAssessment"];
         };
         HealthMatrixResponse: {
+            /** @description CP выбрал Health Matrix для пользовательских проекций и уведомлений. */
+            cutover_enabled?: boolean;
             /** Format: date-time */
             generated_at: string;
             nodes: components["schemas"]["NodeHealthSummary"][];
@@ -3220,6 +3222,8 @@ export interface components {
             capacity_warning_percent?: number;
         };
         Node: {
+            /** @enum {string} */
+            presentation_health?: "healthy" | "degraded" | "unhealthy" | "unknown";
             /**
              * Format: uuid
              * @example 0192f0a0-7b3c-7d4e-8f60-123456789ab5
@@ -6491,6 +6495,7 @@ export interface operations {
                         pending_registrations: number;
                         nodes: {
                             healthy: number;
+                            degraded?: number;
                             unhealthy: number;
                             unknown: number;
                             total: number;

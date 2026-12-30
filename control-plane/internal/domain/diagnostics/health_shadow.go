@@ -4,11 +4,12 @@ import (
 	"net/http"
 	"time"
 
+	"avari-control-plane/internal/domain/shared"
 	"avari-control-plane/internal/httpapi"
 	"avari-control-plane/internal/store"
 )
 
-const shadowWindow = 72 * time.Hour
+const shadowWindow = shared.HealthReviewWindow
 
 type shadowComparison struct {
 	store.HealthMatrixComparison
@@ -17,21 +18,8 @@ type shadowComparison struct {
 	OutageDisagrees bool   `json:"outage_disagrees"`
 }
 
-// coarseHealth is the proposed presentation projection after review. Callers
-// must apply existing audience filters before publishing any projection.
-func coarseHealth(matrix string) string {
-	switch healthStatus(matrix) {
-	case healthHealthy, healthAttention:
-		return "healthy"
-	case healthDegraded, healthUnhealthy:
-		return matrix
-	default:
-		return "unknown"
-	}
-}
-
 func compareMatrix(row store.HealthMatrixComparison) shadowComparison {
-	coarse := coarseHealth(row.MatrixHealth)
+	coarse := shared.CoarseHealth(row.MatrixHealth)
 	out := shadowComparison{HealthMatrixComparison: row, CoarseHealth: coarse, Comparison: "same"}
 	switch {
 	case row.LegacyHealth == "unknown" || row.LegacyHealth == "" || coarse == "unknown":

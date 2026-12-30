@@ -57,10 +57,11 @@ type cpAdminStatus struct {
 	CheckedAt            string `json:"checked_at"`
 	PendingRegistrations int    `json:"pending_registrations"`
 	Nodes                struct {
-		Healthy   int `json:"healthy"`
-		Unhealthy int `json:"unhealthy"`
-		Unknown   int `json:"unknown"`
-		Total     int `json:"total"`
+		Healthy   int  `json:"healthy"`
+		Degraded  *int `json:"degraded"`
+		Unhealthy int  `json:"unhealthy"`
+		Unknown   int  `json:"unknown"`
+		Total     int  `json:"total"`
 	} `json:"nodes"`
 }
 

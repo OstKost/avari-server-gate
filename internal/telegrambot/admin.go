@@ -48,10 +48,15 @@ func (b *Bot) adminStatusText(ctx context.Context, userID int64) string {
 	if err != nil {
 		return "❌ Не удалось получить статус: " + cpErrorMessage(err)
 	}
-	return fmt.Sprintf("Control Plane: доступен\nПроверено: %s\nОжидают одобрения: %d\nУзлы: healthy %d · unhealthy %d · unknown %d (всего %d)",
+	partial := ""
+	if status.Nodes.Degraded != nil {
+		partial = fmt.Sprintf(" · degraded %d", *status.Nodes.Degraded)
+	}
+	return fmt.Sprintf("Control Plane: доступен\nПроверено: %s\nОжидают одобрения: %d\nУзлы: healthy %d%s · unhealthy %d · unknown %d (всего %d)",
 		formatCPTime(status.CheckedAt),
 		status.PendingRegistrations,
 		status.Nodes.Healthy,
+		partial,
 		status.Nodes.Unhealthy,
 		status.Nodes.Unknown,
 		status.Nodes.Total,

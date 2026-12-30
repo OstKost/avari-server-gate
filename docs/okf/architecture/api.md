@@ -11,6 +11,8 @@ sources:
 ---
 # Границы OpenAPI
 
+При включённом `health_matrix_cutover` административный Node CP содержит `presentation_health`, Bot API — необязательный `nodes.degraded`. Публичная топология и кабинет получают обобщённую доступность через прежние маршруты.
+
 `GET /v1/admin/health`, `GET /v1/admin/nodes/{node_id}/health` и `POST /v1/admin/nodes/{node_id}/health/recheck` требуют административной сессии и используют отдельные схемы Health Matrix. Проверка выполняется асинхронно, ID задачи возвращается с `202 Accepted`.
 
 `GET /v1/admin/health/shadow-report` сравнивает автоматические оценки последних 72 часов после coarse-проекции и выделяет расхождения по полному отказу отдельно от недостаточного покрытия. [Руководство для server-monitor](https://github.com/OstKost/avari-server-gate/blob/master/docs/SERVER_MONITOR_HEALTH.md) содержит договорённости по совместимости, безопасности и порядку переключения отображения.

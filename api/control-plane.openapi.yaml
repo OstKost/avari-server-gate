@@ -2722,6 +2722,9 @@ paths:
                     properties:
                       healthy:
                         type: integer
+                      degraded:
+                        type: integer
+                        minimum: 0
                       unhealthy:
                         type: integer
                       unknown:
@@ -5178,6 +5181,9 @@ components:
       type: object
       required: [generated_at, nodes]
       properties:
+        cutover_enabled:
+          type: boolean
+          description: CP выбрал Health Matrix для пользовательских проекций и уведомлений.
         generated_at:
           type: string
           format: date-time
@@ -5962,6 +5968,9 @@ components:
       type: object
       required: [node_id, slug, display_name, country, enabled, admin_only, health, capabilities, revision, updated_at]
       properties:
+        presentation_health:
+          type: string
+          enum: [healthy, degraded, unhealthy, unknown]
         node_id:
           type: string
           format: uuid

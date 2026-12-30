@@ -388,11 +388,12 @@ func (s *Service) matrixObservation(sample *store.HealthMatrixSample, baseline *
 }
 
 type healthMatrixResponse struct {
-	GeneratedAt  time.Time           `json:"generated_at"`
-	Nodes        []nodeHealthSummary `json:"nodes"`
-	Cascades     []cascadeHealthView `json:"cascades"`
-	Sensors      []sensorHealthView  `json:"sensors"`
-	ControlPlane healthAssessment    `json:"control_plane"`
+	CutoverEnabled bool                `json:"cutover_enabled"`
+	GeneratedAt    time.Time           `json:"generated_at"`
+	Nodes          []nodeHealthSummary `json:"nodes"`
+	Cascades       []cascadeHealthView `json:"cascades"`
+	Sensors        []sensorHealthView  `json:"sensors"`
+	ControlPlane   healthAssessment    `json:"control_plane"`
 }
 
 func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixResponse, error) {
@@ -435,7 +436,7 @@ func (s *Service) matrixNodes(ctx context.Context, now time.Time) (healthMatrixR
 		}
 		byProtocol[row.NodeID][row.Protocol] = row.Count
 	}
-	result := healthMatrixResponse{GeneratedAt: now, Nodes: make([]nodeHealthSummary, 0, len(nodes)),
+	result := healthMatrixResponse{CutoverEnabled: s.Cfg.Diagnostics.HealthMatrixCutover, GeneratedAt: now, Nodes: make([]nodeHealthSummary, 0, len(nodes)),
 		Cascades:     s.matrixCascades(ctx, now, nil),
 		ControlPlane: assessment(healthHealthy, "CP_STORAGE_OK", &now, now, time.Minute)}
 	observations := []*store.NodeDiagnostic{}

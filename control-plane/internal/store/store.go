@@ -186,7 +186,9 @@ type DiagnosticsStore interface {
 // HealthMatrixStore owns the independent observation stream and its retention.
 type HealthMatrixStore interface {
 	RecordHealthMatrixSample(ctx context.Context, sample HealthMatrixSample) error
+	LatestAutoHealthMatrixSample(ctx context.Context, nodeID string) (*HealthMatrixSample, error)
 	LatestHealthMatrixSample(ctx context.Context, nodeID string) (*HealthMatrixSample, error)
+	ListLatestAutoHealthMatrixSamples(ctx context.Context) ([]HealthMatrixSample, error)
 	ListLatestHealthMatrixSamples(ctx context.Context) ([]HealthMatrixSample, error)
 	ListHealthMatrixHours(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixHour, error)
 	ListHealthMatrixAvailability(ctx context.Context, nodeID string, since time.Time) ([]HealthMatrixAvailability, error)

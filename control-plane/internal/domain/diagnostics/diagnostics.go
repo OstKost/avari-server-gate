@@ -959,8 +959,25 @@ func (s *Service) collectNodeDiagnostic(ctx context.Context, nw store.NodeWithCa
 // повторяет одно и то же состояние. Recovery пользователям отправляется только
 // если для outage было создано событие.
 func (s *Service) maybeNotifyNodeDiagnostics(ctx context.Context, node store.Node, diag *store.NodeDiagnostic, now time.Time) {
-	if diag == nil {
+	if !node.Enabled || diag == nil {
 		return
+	}
+	source := "legacy"
+	if s.Cfg.Diagnostics.HealthMatrixCutover {
+		source = "matrix"
+		sample, _ := s.DB().LatestAutoHealthMatrixSample(ctx, node.ID)
+		health, checked := s.MatrixHealth(node, sample, now)
+		switch health {
+		case "healthy":
+			diag = &store.NodeDiagnostic{Verdict: "available", BlockType: "none", Confidence: "medium", CheckedAt: *checked, Summary: "Доступность узла подтверждена"}
+		case "unhealthy":
+			if sample.Reason != "GATE_AND_CLIENT_PROBES_FAILED" {
+				return
+			}
+			diag = &store.NodeDiagnostic{Verdict: "blocked", BlockType: "service", Confidence: "medium", CheckedAt: *checked, Summary: "Gate и клиентские проверки узла недоступны"}
+		default:
+			return
+		}
 	}
 	current := "unknown"
 	switch diag.Verdict {
@@ -984,6 +1001,17 @@ func (s *Service) maybeNotifyNodeDiagnostics(ctx context.Context, node store.Nod
 	}
 	if prev == nil {
 		prev = &store.NodeDiagnosticNotifyState{NodeID: node.ID, State: "unknown", BlockType: "unknown"}
+	}
+	if prev.HealthSource == "" {
+		prev.HealthSource = "legacy"
+	}
+	if prev.HealthSource != source || prev.AwaitAgreement {
+		prev.HealthSource = source
+		prev.AwaitAgreement = prev.State != "unknown" && prev.State != current
+		if err := s.DB().UpsertNodeDiagnosticNotifyState(ctx, prev); err != nil {
+			s.Log.Warn("diagnostic source state write failed", "error", err.Error(), "node_id", node.ID)
+		}
+		return
 	}
 	cooldown := time.Duration(s.Cfg.Diagnostics.NotifyCooldownMinutes) * time.Minute
 	if cooldown <= 0 {
