@@ -474,7 +474,7 @@ export function AdminRegistrationsPage() {
                       <span>
                         {dec.status === 'rejected'
                           ? dec.reason ?? 'причина не указана'
-                          : `bootstrap ${boot?.status ?? '—'}`}
+                          : boot ? `Первый ключ: ${BOOTSTRAP_LABELS[boot.status] ?? boot.status}` : 'Нет данных о первом ключе'}
                       </span>
                     </div>
                     <span className={`chip ${dec.status === 'approved' ? 'chip--success' : 'chip--danger'}`}>
