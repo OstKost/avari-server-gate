@@ -10,13 +10,14 @@ import { Btn, Icon, ThemeSwitch } from '../../ds/ui';
 import { billingRoleLabel } from '../../lib/billing';
 import markUrl from '../../ds/assets/avari-mark.svg';
 
-export type LkView = 'keys' | 'agents' | 'architecture' | 'billing';
+export type LkView = 'keys' | 'agents' | 'architecture' | 'billing' | 'security';
 
 const VIEW_TITLES: Record<LkView, string> = {
   keys: 'Ключи',
   agents: 'AI-агенты',
   architecture: 'Маршруты',
   billing: 'Оплата',
+  security: 'Безопасность',
 };
 
 function avatarLetter(login: string): string {
@@ -414,7 +415,8 @@ export function LkShell({
           <Icon name="wallet" />
           <span>Оплата</span>
         </button>
-        <button className="lk-tabbar__item" type="button" onClick={onOpenProfile}>
+        <button className={`lk-tabbar__item${view === 'security' ? ' is-active' : ''}`} type="button"
+          aria-current={view === 'security' ? 'page' : undefined} onClick={onOpenProfile}>
           <Icon name="user" />
           <span>Профиль</span>
         </button>

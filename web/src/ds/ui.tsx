@@ -513,29 +513,34 @@ export function Sheet({
   footer,
   className,
   style,
+  returnFocus,
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   eyebrow?: ReactNode;
   subtitle?: ReactNode;
-  variant?: 'bottom' | 'right' | 'center';
+  variant?: 'bottom' | 'left' | 'right' | 'center';
   wide?: boolean;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
   style?: CSSProperties;
+  returnFocus?: HTMLElement | null;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLElement | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const returnFocusRef = useRef(returnFocus);
+  returnFocusRef.current = returnFocus;
 
   useEffect(() => {
     if (!open) return;
+    previousFocus.current = returnFocusRef.current ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     lockBackground();
-    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     if (panel) {
       const first = panel.querySelector<HTMLElement>(FOCUSABLE);

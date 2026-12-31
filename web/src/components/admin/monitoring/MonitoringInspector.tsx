@@ -30,6 +30,7 @@ export function MonitoringInspector({
   openDiagnosticSheet,
   recheckNode,
   matrix,
+  compact,
 }: {
   selectedNode: Node | null;
   selectedHealth: ReturnType<typeof nodeEffectiveHealth>;
@@ -43,17 +44,18 @@ export function MonitoringInspector({
   openDiagnosticSheet: (node: Node) => void | Promise<void>;
   recheckNode: (node: Node) => void | Promise<void>;
   matrix?: ReactNode;
+  compact?: boolean;
 }) {
   return (
             <aside className="ad-aside" aria-label="Инспектор">
-              <section className="card ad-inspector">
-                <div className="ad-inspector__head">
+              <section className={compact ? "ad-inspector" : "card ad-inspector"}>
+                {!compact && <div className="ad-inspector__head">
                   <h2>
                     <Icon name="eye" />
                     Инспектор
                   </h2>
                   <Chip>{selectedNode?.display_name ?? '—'}</Chip>
-                </div>
+                </div>}
                 {selectedNode ? (
                   <>
                     <div

@@ -16,6 +16,12 @@ const TOOLS: Array<{ name: string; what: string }> = [
 export function McpGuidePage() {
   const MCP_URL = mcpUrl();
   const MCP_PROMPT_URL = mcpPromptUrl();
+  const claudeCommand = `claude mcp add --transport http avari ${MCP_URL} --header "Authorization: Bearer $AVARI_MCP_TOKEN"`;
+  const jsonConfig = JSON.stringify({
+    mcpServers: {
+      avari: { url: MCP_URL, headers: { Authorization: 'Bearer <MCP-токен>' } },
+    },
+  }, null, 2);
   const prompt = buildMcpAgentPrompt(siteOrigin());
   const copy = (text: string, message: string) => {
     void copyToClipboard(text, message).then((ok) => {
@@ -70,22 +76,15 @@ export function McpGuidePage() {
               </li>
               <li>
                 Добавьте MCP-сервер в клиент. Для Claude Code:
-                <pre className="mcp-guide-code">
-                  <code>
-                    claude mcp add --transport http avari {MCP_URL} --header "Authorization: Bearer $AVARI_MCP_TOKEN"
-                  </code>
-                </pre>
-                Для Cursor и других клиентов с JSON-конфигом:
-                <pre className="mcp-guide-code">
-                  <code>{`{
-  "mcpServers": {
-    "avari": {
-      "url": "${MCP_URL}",
-      "headers": { "Authorization": "Bearer <MCP-токен>" }
-    }
-  }
-}`}</code>
-                </pre>
+                <pre className="mcp-guide-code" tabIndex={0} aria-label="Команда Claude Code"><code>{claudeCommand}</code></pre>
+                <Btn variant="secondary" size="sm" icon="copy" onClick={() => copy(claudeCommand, 'Команда скопирована')}>
+                  Скопировать команду
+                </Btn>
+                <p>Для Cursor и других клиентов с JSON-конфигом:</p>
+                <pre className="mcp-guide-code" tabIndex={0} aria-label="Пример конфигурации JSON"><code>{jsonConfig}</code></pre>
+                <Btn variant="secondary" size="sm" icon="copy" onClick={() => copy(jsonConfig, 'JSON скопирован')}>
+                  Скопировать JSON
+                </Btn>
               </li>
               <li>
                 Перезапустите клиент или откройте новый чат. Агент должен увидеть инструменты <code>get_me</code>,{' '}

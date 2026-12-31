@@ -5,7 +5,7 @@ import { useStepUp } from '../auth/StepUpContext';
 import { isApiError } from '../api/errors';
 import type { MCPAction, MCPActionStatus, MCPToken, MCPTokenCreatedResponse } from '../api/types';
 import { ProfileSheet } from '../components/lk/LkSheets';
-import { LkShell } from '../components/lk/LkShell';
+import { LkShell, type LkView } from '../components/lk/LkShell';
 import { ConfirmDialog } from '../components/ui';
 import {
   Badge,
@@ -110,9 +110,10 @@ export function AgentsPage() {
     void logout().then(() => navigate('/login', { replace: true }));
   };
 
-  const handleView = (next: 'keys' | 'agents' | 'architecture' | 'billing') => {
+  const handleView = (next: LkView) => {
     if (next === 'agents') return;
-    if (next === 'keys') navigate('/app');
+    if (next === 'security') navigate('/app/security');
+    else if (next === 'keys') navigate('/app');
     else navigate(`/app#${next}`);
   };
 

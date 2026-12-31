@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EXAMPLE_PASSWORDS, IDS, setupHarness } from './helpers';
 import { serverArtFor, serverArtSlug, serverArtStyle } from '../src/lib/serverArt';
@@ -57,6 +57,7 @@ describe('cabinet server art', () => {
 
 afterEach(() => {
   delete window.Telegram;
+  vi.unstubAllGlobals();
 });
 
 describe('TMA and Admin server art', () => {
@@ -88,16 +89,22 @@ describe('TMA and Admin server art', () => {
   });
 
   it('shows server art on admin node cards, cascade cards, monitoring issue cards and inspector', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media, matches: false, addEventListener() {}, removeEventListener() {},
+    }));
     const h = setupHarness();
     await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
-    h.renderApp('/admin/nodes');
+    const nodesView = h.renderApp('/admin/nodes');
     await screen.findByRole('heading', { name: 'Узлы и каскады' });
     const mirkwood = await screen.findByTestId('node-mirkwood');
     expect(mirkwood).toHaveAttribute('data-server-art', 'mirkwood');
     expect(mirkwood.style.getPropertyValue('--server-art')).toContain('mirkwood');
     expect(screen.getByTestId('node-isengard')).toHaveAttribute('data-server-art', 'isengard');
-    expect(screen.getByTestId('cascade-awg')).toHaveAttribute('data-server-art', 'bree');
+    expect(screen.queryByTestId('cascade-awg')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Каскады' }));
+    expect(await screen.findByTestId('cascade-awg')).toHaveAttribute('data-server-art', 'bree');
 
+    nodesView.unmount();
     const h2 = setupHarness();
     await h2.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
     h2.renderApp('/admin/monitoring');
@@ -106,7 +113,6 @@ describe('TMA and Admin server art', () => {
     expect(issue).toHaveAttribute('data-server-art', 'isengard');
     const capacity = (await screen.findByText(/Ёмкость Angmar/)).closest('article') as HTMLElement;
     expect(capacity).toHaveAttribute('data-server-art', 'angmar');
-    const entity = document.querySelector('.ad-inspector__entity') as HTMLElement;
-    expect(entity).toHaveAttribute('data-server-art', 'isengard');
+    await waitFor(() => expect(document.querySelector('.ad-inspector__entity')).toHaveAttribute('data-server-art', 'isengard'));
   });
 });

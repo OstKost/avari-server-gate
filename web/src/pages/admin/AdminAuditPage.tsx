@@ -1,6 +1,8 @@
+import { JournalId, JournalRow } from '../../components/admin/JournalRows';
 import { useCallback, useEffect, useState } from 'react';
 import type { AuditEvent } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorBanner, Spinner, EmptyState } from '../../components/ui';
 import { Badge, Btn, Icon } from '../../ds/ui';
@@ -9,6 +11,7 @@ import { useRouter } from '../../lib/router';
 
 export function AdminAuditPage() {
   const { api } = useAuth();
+  const compact = useMediaQuery('(max-width: 760px)');
   const { search: locationSearch } = useRouter();
   const urlQuery = new URLSearchParams(locationSearch).get('q') ?? '';
   const [items, setItems] = useState<AuditEvent[]>([]);
@@ -68,6 +71,24 @@ export function AdminAuditPage() {
         <Spinner label="Загружаем аудит…" />
       ) : items.length === 0 ? (
         <EmptyState>Событий аудита нет.</EmptyState>
+      ) : compact ? (
+        <div className="stack stack--sm">
+          {items.map((event) => (
+            <JournalRow key={event.audit_id} summary={<>
+              <strong>{event.action}</strong>
+              <Badge tone={event.result === 'success' ? 'success' : event.result === 'denied' ? 'warning' : 'danger'}>
+                {event.result === 'success' ? 'Успешно' : event.result === 'denied' ? 'Отказано' : 'Ошибка'}
+              </Badge>
+              <span className="small muted">{event.actor.login ?? shortId(event.actor.user_id)} · {formatDateTime(event.at)}</span>
+            </>} fields={[
+              ['Роль', event.actor.role],
+              ['Цель', `${event.target.type}: ${event.target.id}`],
+              ['Операция', <JournalId value={event.operation_id} />],
+              ['Запрос', <JournalId value={event.request_id} />],
+              ['Метаданные', event.metadata && <code>{JSON.stringify(event.metadata)}</code>],
+            ]} />
+          ))}
+        </div>
       ) : (
         <div className="table-wrap card" style={{ padding: 0 }}>
           <table className="table">

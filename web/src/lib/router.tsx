@@ -3,30 +3,35 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 interface RouterValue {
   path: string;
   search: string;
+  hash: string;
   navigate: (to: string, options?: { replace?: boolean }) => void;
 }
 
 const RouterContext = createContext<RouterValue | null>(null);
 
+function readLocation() {
+  return typeof window === 'undefined'
+    ? { path: '/', search: '', hash: '' }
+    : { path: window.location.pathname, search: window.location.search, hash: window.location.hash };
+}
+
 export function RouterProvider({ children }: { children: ReactNode }) {
-  const initial = typeof window !== 'undefined'
-    ? { path: window.location.pathname, search: window.location.search }
-    : { path: '/', search: '' };
-  const [location, setLocation] = useState(initial);
+  const [location, setLocation] = useState(readLocation);
   useEffect(() => {
-    const onPop = () => setLocation({ path: window.location.pathname, search: window.location.search });
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    const sync = () => setLocation(readLocation());
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
   }, []);
   const navigate = useCallback((to: string, options: { replace?: boolean } = {}) => {
-    if (typeof window === 'undefined') return;
-    if (to === window.location.pathname + window.location.search) {
-      setLocation({ path: window.location.pathname, search: window.location.search });
-      return;
-    }
+    const { path, search, hash } = readLocation();
+    if (to === path + search + hash) return;
     if (options.replace) window.history.replaceState({}, '', to);
     else window.history.pushState({}, '', to);
-    setLocation({ path: window.location.pathname, search: window.location.search });
+    setLocation(readLocation());
     if (typeof window.scrollTo === 'function') {
       try {
         window.scrollTo(0, 0);
@@ -35,7 +40,7 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       }
     }
   }, []);
-  const value = useMemo(() => ({ path: location.path, search: location.search, navigate }), [location.path, location.search, navigate]);
+  const value = useMemo(() => ({ ...location, navigate }), [location, navigate]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }
 

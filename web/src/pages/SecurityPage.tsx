@@ -1,13 +1,20 @@
+import { useState } from 'react';
+import { ProfileSheet } from '../components/lk/LkSheets';
 import { useAuth } from '../auth/AuthContext';
 import { AppLayout } from '../components/AppLayout';
+import { LkShell } from '../components/lk/LkShell';
+import { useBodyClass } from '../hooks/useBodyClass';
 import { SecuritySettings } from '../components/portal/SecuritySettings';
 import { Spinner } from '../components/ui';
 import { NoticeBox } from '../ds/ui';
 import { useFirstVisit } from '../hooks/useFirstVisit';
-import { Navigate } from '../lib/router';
+import { Navigate, useRouter } from '../lib/router';
 
 export function SecurityPage() {
-  const { status, user } = useAuth();
+  const { status, user, logout } = useAuth();
+  const { navigate } = useRouter();
+  const [profileOpen, setProfileOpen] = useState(false);
+  useBodyClass('lk-body');
   useFirstVisit('cabinet');
 
   if (status === 'loading') {
@@ -20,24 +27,35 @@ export function SecurityPage() {
   if (status !== 'authenticated' || !user) return <Navigate to="/login" />;
   if (user.status !== 'active') return <Navigate to="/start" />;
 
+  const handleLogout = () => {
+    setProfileOpen(false);
+    void logout().then(() => navigate('/login', { replace: true }));
+  };
+
   return (
-    <AppLayout active="security">
-      <div className="page page-medium">
-        <div className="auth-hero">
-          <p className="eyebrow">Аккаунт</p>
-          <h1>Безопасность аккаунта</h1>
-          <p>Passkey, привязка Telegram, одноразовые коды и правила хранения секретов.</p>
-        </div>
+    <LkShell view="security" user={user}
+      onView={(view) => {
+        if (view === 'security') return;
+        navigate(view === 'agents' ? '/app/agents' : view === 'keys' ? '/app' : `/app#${view}`);
+      }}
+      onOpenProfile={() => setProfileOpen(true)}
+      onLogout={handleLogout}
+    >
+      <div className="stack page-medium">
+        <header className="lk-page-head">
+          <div>
+            <h1>Безопасность аккаунта</h1>
+            <p>Ключи входа, привязка Telegram и восстановление доступа.</p>
+          </div>
+        </header>
         <div className="card">
           <SecuritySettings />
         </div>
         <NoticeBox tone="gold" title="Где хранятся секреты" icon="shield-check">
-          Access JWT и CSRF-токен хранятся только в памяти вкладки; refresh — в HttpOnly/Secure/SameSite=Lax cookie.
-          Секреты профилей запрашиваются через <code>POST /v1/profiles/{'{id}'}/secret</code> с{' '}
-          <code>Cache-Control: no-store</code>, не попадают в localStorage/sessionStorage/URL и очищаются при закрытии
-          карточки.
+          Данные для подключения доступны только в открытой карточке ключа. Храните скачанные файлы в безопасном месте.
         </NoticeBox>
       </div>
-    </AppLayout>
+      <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} user={user} onLogout={handleLogout} />
+    </LkShell>
   );
 }

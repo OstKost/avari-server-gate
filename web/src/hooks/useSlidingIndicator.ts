@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 /**
  * Переезжающая «пилюля» для .tabs / .segmented / .theme-switch.
  * Рендерим <span className="ui-indicator" aria-hidden="true" /> первым ребёнком группы
- * и на каждом изменении activeKey измеряем активную кнопку, плавно перенося индикатор.
+ * и на каждом изменении activeKey измеряем активный элемент, плавно перенося индикатор.
  */
 export function useSlidingIndicator<T extends HTMLElement = HTMLDivElement>(activeKey: string) {
   const [group, setGroup] = useState<T | null>(null);
@@ -15,10 +15,10 @@ export function useSlidingIndicator<T extends HTMLElement = HTMLDivElement>(acti
     (animate: boolean) => {
       const indicator = indicatorRef.current;
       if (!group || !indicator) return;
-      const buttons = Array.from(group.children).filter(
-        (el): el is HTMLElement => el.tagName === 'BUTTON',
+      const controls = Array.from(group.children).filter(
+        (el): el is HTMLElement => el.tagName === 'BUTTON' || el.tagName === 'A',
       );
-      const active = buttons.find(
+      const active = controls.find(
         (b) =>
           b.classList.contains('is-active') ||
           b.getAttribute('aria-selected') === 'true' ||

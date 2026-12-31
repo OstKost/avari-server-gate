@@ -170,7 +170,7 @@ describe('auth: login, passkey, logout, refresh, session expiry', () => {
 });
 
 describe('password recovery: Telegram bot OTP / admin one-time code', () => {
-  it('forgot form always thanks with 202 and channel choice; reset consumes admin code and revokes sessions', async () => {
+  it('forgot form shows neutral confirmation and channel choice; reset consumes admin code and revokes sessions', async () => {
     const user = userEvent.setup();
     const h = setupHarness();
     const forgotView = h.renderApp('/forgot');
@@ -178,7 +178,7 @@ describe('password recovery: Telegram bot OTP / admin one-time code', () => {
     await user.click(screen.getByRole('radio', { name: /Код администратора/ }));
     await user.click(screen.getByRole('button', { name: 'Запросить код' }));
 
-    expect(await screen.findByText('Запрос принят (202 Accepted)')).toBeInTheDocument();
+    expect(await screen.findByText('Запрос принят')).toBeInTheDocument();
     const forgotCall = authCalls(h.mockFetch.calls, '/v1/auth/password/forgot')[0]!;
     expect(JSON.parse(forgotCall.body!)).toEqual({ login: 'demo', channel: 'admin' });
 
