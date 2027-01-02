@@ -17,10 +17,11 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { OperationProgress } from '../../components/OperationProgress';
 import { ConfirmDialog, ErrorBanner, EmptyState, Spinner } from '../../components/ui';
 import { Btn, Chip, Icon, NoticeBox } from '../../ds/ui';
+import { useSlidingIndicator } from '../../hooks/useSlidingIndicator';
 import { useAdminAction } from '../../hooks/useAdminAction';
 import { useOperationPolling } from '../../hooks/useOperation';
 import { nodeEffectiveHealth } from '../../lib/diagnostics';
-import { useRouter } from '../../lib/router';
+import { Link, useRouter } from '../../lib/router';
 import { profileCascadeMode, supportsAwgCascadeModes } from '../../lib/cascadeMode';
 import { capToForm, NodeCard, NodeDetails, type CapFormRow } from '../../components/admin/infra/NodeCards';
 import { CascadeOverviewCard, ProtocolCascadeDetails } from '../../components/admin/infra/CascadeViews';
@@ -29,7 +30,11 @@ import { CapabilitiesSheet, NodeEditSheet } from '../../components/admin/infra/N
 
 export function AdminInfraPage() {
   const { api } = useAuth();
-  const { path } = useRouter();
+  const { path, search } = useRouter();
+  const section = new URLSearchParams(search).get('section') === 'diagnostics'
+    ? 'diagnostics'
+    : path === '/admin/cascades' ? 'cascades' : 'nodes';
+  const indicator = useSlidingIndicator<HTMLElement>(section);
   const action = useAdminAction();
   const switchOp = useOperationPolling(api);
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -220,6 +225,9 @@ export function AdminInfraPage() {
     });
   };
 
+  const sensorIssues = diagStatus?.enabled
+    ? diagStatus.external_probes.filter((probe) => probe.status !== 'ok').length
+    : 0;
   const legacyTitle = path === '/admin/nodes' ? 'Узлы и capabilities' : 'Каскады и активный Exit';
   const healthyNodes = nodes.filter((n) => nodeEffectiveHealth(n) === 'healthy' && (n.presentation_health != null || n.health.gate_reachable)).length;
 
@@ -228,11 +236,11 @@ export function AdminInfraPage() {
       title="Узлы и каскады"
       srHeading={legacyTitle}
       eyebrow="Админка / Инфраструктура"
-      description="Метаданные узлов, capabilities и ёмкость по протоколам. Переключение активного Exit создаёт операцию outbox и требует подтверждения."
+      description="Управление серверами, каскадами и результатами проверок."
       actions={
         <>
           <Chip tone={healthyNodes === nodes.length && nodes.length > 0 ? 'success' : 'warning'}>
-            Collector: {nodes.length > 0 && healthyNodes === nodes.length ? 'отвечает' : 'есть замечания'}
+            Доступно узлов: {healthyNodes} из {nodes.length}
           </Chip>
           <Btn variant="secondary" size="sm" icon="refresh" onClick={() => void load()} busy={refreshing}>
             Обновить данные
@@ -261,54 +269,81 @@ export function AdminInfraPage() {
         onStop={switchOp.stop}
       />
 
+      <nav ref={indicator.groupRef} className="tabs ad-infra-nav has-sliding-indicator" aria-label="Раздел инфраструктуры">
+        <span ref={indicator.indicatorRef} className="ui-indicator" aria-hidden="true" />
+        {([
+          ['nodes', '/admin/nodes', 'Узлы'],
+          ['cascades', '/admin/cascades', 'Каскады'],
+          ['diagnostics', '/admin/nodes?section=diagnostics', 'Диагностика'],
+        ] as const).map(([id, to, label]) => (
+          <Link key={id} to={to} className={`tab${section === id ? ' is-active' : ''}`}
+            aria-current={section === id ? 'page' : undefined}>
+            {label}
+            {id === 'diagnostics' && sensorIssues > 0 && (
+              <span className="count" title="Сенсоры, требующие внимания">
+                {sensorIssues}<span className="sr-only"> требуют внимания</span>
+              </span>
+            )}
+          </Link>
+        ))}
+      </nav>
+
       {loading && nodes.length === 0 && !cascades ? (
         <Spinner label="Загружаем узлы и каскады…" />
       ) : (
         <>
-          <div className="ad-section-head">
-            <h2>
-              Диагностика и сенсоры <span className="count count--soft">{diagStatus?.external_probes.length ?? 0}</span>
-            </h2>
-            <span className="small muted">config.yaml → diagnostics · control-точка и внешние probe-сенсоры</span>
-          </div>
-          {diagStatus ? (
-            <DiagnosticsSensorsCard status={diagStatus} />
-          ) : (
-            <EmptyState>Нет данных о диагностике и сенсорах.</EmptyState>
+          {section === 'diagnostics' && (
+            <>
+              <div className="ad-section-head">
+                <h2>
+                  Диагностика и сенсоры <span className="count count--soft">{diagStatus?.external_probes.length ?? 0}</span>
+                </h2>
+                <span className="small muted">config.yaml → diagnostics · control-точка и внешние probe-сенсоры</span>
+              </div>
+              {diagStatus ? (
+                <DiagnosticsSensorsCard status={diagStatus} />
+              ) : (
+                <EmptyState>Нет данных о диагностике и сенсорах.</EmptyState>
+              )}
+            </>
           )}
-          <AnimatedDetails className="ad-nodes" open>
-            <summary className="ad-nodes__summary">
-              <h2>Узлы <span className="count count--soft">{nodes.length}</span></h2>
-              <Icon name="chevron-down" />
-            </summary>
-            <div>
-              {nodes.length === 0 ? (
-                <EmptyState>Узлы не найдены.</EmptyState>
-              ) : (
-                <div className="ad-node-grid">
-                  {nodes.map((node) => <NodeCard key={node.node_id} node={node} onOpen={() => setSelectedNodeId(node.node_id)} />)}
-                </div>
-              )}
-            </div>
-          </AnimatedDetails>
+          {section === 'nodes' && (
+            <AnimatedDetails className="ad-nodes" open>
+              <summary className="ad-nodes__summary">
+                <h2>Узлы <span className="count count--soft">{nodes.length}</span></h2>
+                <Icon name="chevron-down" />
+              </summary>
+              <div>
+                {nodes.length === 0 ? (
+                  <EmptyState>Узлы не найдены.</EmptyState>
+                ) : (
+                  <div className="ad-node-grid">
+                    {nodes.map((node) => <NodeCard key={node.node_id} node={node} onOpen={() => setSelectedNodeId(node.node_id)} />)}
+                  </div>
+                )}
+              </div>
+            </AnimatedDetails>
+          )}
 
-          <AnimatedDetails className="ad-nodes" open>
-            <summary className="ad-nodes__summary">
-              <h2>Каскады по протоколам <span className="count count--soft">{protocolViews.length}</span></h2>
-              <Icon name="chevron-down" />
-            </summary>
-            <div>
-              {protocolViews.length === 0 ? (
-                <EmptyState>Нет данных о каскадах.</EmptyState>
-              ) : (
-                <div className="ad-cascade-grid">
-                  {protocolViews.map((view) => (
-                    <CascadeOverviewCard key={view.protocol} view={view} onOpen={() => setSelectedProtocol(view.protocol)} />
-                  ))}
-                </div>
-              )}
-            </div>
-          </AnimatedDetails>
+          {section === 'cascades' && (
+            <AnimatedDetails className="ad-nodes" open>
+              <summary className="ad-nodes__summary">
+                <h2>Каскады по протоколам <span className="count count--soft">{protocolViews.length}</span></h2>
+                <Icon name="chevron-down" />
+              </summary>
+              <div>
+                {protocolViews.length === 0 ? (
+                  <EmptyState>Нет данных о каскадах.</EmptyState>
+                ) : (
+                  <div className="ad-cascade-grid">
+                    {protocolViews.map((view) => (
+                      <CascadeOverviewCard key={view.protocol} view={view} onOpen={() => setSelectedProtocol(view.protocol)} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </AnimatedDetails>
+          )}
         </>
       )}
 

@@ -77,7 +77,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     expect(approveCall.method).toBe('POST');
     expect(JSON.parse(approveCall.body!)).toEqual({ confirm: true, note: 'Добро пожаловать', group_ids: [BASE_GROUP_ID] });
     expect(approveCall.headers['idempotency-key']).toBeTruthy();
-    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
+    expect(await screen.findByText(/Первый ключ AmneziaWG создаётся на сервере/)).toBeInTheDocument();
     expect(h.engine.state.users.find((u) => u.login === 'waiting_user')!.status).toBe('active');
     const bootProfile = h.engine.state.profiles.find((p) => p.user_id === IDS.waiting)!;
     expect(bootProfile.protocol).toBe('awg');
@@ -136,7 +136,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     await user.type(codeInput, '123456');
     await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить' }));
 
-    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
+    expect(await screen.findByText(/Первый ключ AmneziaWG создаётся на сервере/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение действия' })).not.toBeInTheDocument());
     expect(h.mockFetch.calls.filter((c) => c.path === '/v1/auth/step-up')).toHaveLength(2);
     // approve: 401 (expired access) → refresh → 403 STEP_UP_REQUIRED → step-up → повтор → 202
@@ -163,7 +163,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const challenge = h.engine.latestStepUpChallenge()!;
     expect(h.engine.confirmStepUpChallenge(challenge.challengeId)).toBe(true);
 
-    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText(/Первый ключ AmneziaWG создаётся на сервере/, {}, { timeout: 5000 })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение действия' })).not.toBeInTheDocument());
     expect(
       h.mockFetch.calls.some(
@@ -196,7 +196,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const passwordInput = await within(stepUpDialog).findByLabelText('Пароль');
     await user.type(passwordInput, EXAMPLE_PASSWORDS.admin);
     await user.click(within(stepUpDialog).getByRole('button', { name: 'Подтвердить' }));
-    expect(await screen.findByText(/Bootstrap AWG Direct создаётся на узле/)).toBeInTheDocument();
+    expect(await screen.findByText(/Первый ключ AmneziaWG создаётся на сервере/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Подтверждение действия' })).not.toBeInTheDocument());
     expect(h.mockFetch.calls.some((c) => c.path === '/v1/auth/step-up' && typeof c.body === 'string' && c.body.includes('"method":"password"'))).toBe(true);
   });
@@ -214,8 +214,8 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
       'data-bootstrap-status',
       'not_started',
     );
-    expect(waitingCard).toHaveTextContent('Bootstrap: не запускался (not_started)');
-    expect(within(waitingCard).queryByRole('button', { name: 'Повторить bootstrap' })).not.toBeInTheDocument();
+    expect(waitingCard).toHaveTextContent('Первый ключ: не запускался');
+    expect(within(waitingCard).queryByRole('button', { name: 'Повторить создание ключа' })).not.toBeInTheDocument();
 
     // rejected → failed, retry недоступен
     await user.click(screen.getByRole('tab', { name: 'Отклонённые' }));
@@ -224,8 +224,8 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
       'data-bootstrap-status',
       'failed',
     );
-    expect(rejectedCard).toHaveTextContent('Bootstrap: ошибка (failed)');
-    expect(within(rejectedCard).queryByRole('button', { name: 'Повторить bootstrap' })).not.toBeInTheDocument();
+    expect(rejectedCard).toHaveTextContent('Первый ключ: ошибка');
+    expect(within(rejectedCard).queryByRole('button', { name: 'Повторить создание ключа' })).not.toBeInTheDocument();
 
     // approve без узла → awaiting_node + кнопка retry
     await user.click(screen.getByRole('tab', { name: 'Ожидают' }));
@@ -234,7 +234,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     const approveDialog = await screen.findByRole('dialog', { name: /Одобрить заявку waiting_user/ });
     await pickBaseGroup(user, approveDialog);
     await user.click(within(approveDialog).getByRole('button', { name: 'Одобрить' }));
-    expect(await screen.findByText(/Bootstrap ожидает доступный узел/)).toBeInTheDocument();
+    expect(await screen.findByText(/Первый ключ будет создан, когда появится доступный сервер/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Одобренные' }));
     const approvedCard = await screen.findByTestId(`registration-${IDS.registrationWaiting}`, {}, { timeout: 3000 });
@@ -242,18 +242,18 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
       'data-bootstrap-status',
       'awaiting_node',
     );
-    expect(approvedCard).toHaveTextContent('Bootstrap: ожидает узел (awaiting_node)');
-    const retryBtn = within(approvedCard).getByRole('button', { name: 'Повторить bootstrap' });
+    expect(approvedCard).toHaveTextContent('Первый ключ: ожидает узел');
+    const retryBtn = within(approvedCard).getByRole('button', { name: 'Повторить создание ключа' });
 
     // Узел вернулся: retry запускает provisioning, после чего кнопка retry скрыта
     h.engine.setNodeHealthy('bree');
     await user.click(retryBtn);
-    const retryDialog = await screen.findByRole('dialog', { name: /Повторить bootstrap для waiting_user/ });
-    await user.click(within(retryDialog).getByRole('button', { name: 'Повторить bootstrap' }));
-    expect(await screen.findByText(/Повтор bootstrap для waiting_user: профиль создаётся на узле Bree/)).toBeInTheDocument();
+    const retryDialog = await screen.findByRole('dialog', { name: /Повторить создание ключа для waiting_user/ });
+    await user.click(within(retryDialog).getByRole('button', { name: 'Повторить создание ключа' }));
+    expect(await screen.findByText(/Первый ключ для waiting_user создаётся на сервере Bree/)).toBeInTheDocument();
     await waitFor(() => {
       const card = screen.getByTestId(`registration-${IDS.registrationWaiting}`);
-      expect(within(card).queryByRole('button', { name: 'Повторить bootstrap' })).not.toBeInTheDocument();
+      expect(within(card).queryByRole('button', { name: 'Повторить создание ключа' })).not.toBeInTheDocument();
     });
   });
 
@@ -285,7 +285,7 @@ describe('admin registrations: approve/reject with reason, step-up, confirm, ide
     await user.click(screen.getByRole('tab', { name: 'Одобренные' }));
     const approvedCard = await screen.findByTestId(`registration-${IDS.registrationWaiting}`);
     expect(within(approvedCard).queryByTestId(`bootstrap-${IDS.registrationWaiting}`)).not.toBeInTheDocument();
-    expect(within(approvedCard).getByRole('button', { name: 'Повторить bootstrap' })).toBeInTheDocument();
+    expect(within(approvedCard).getByRole('button', { name: 'Повторить создание ключа' })).toBeInTheDocument();
   });
 });
 

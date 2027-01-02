@@ -2,6 +2,7 @@ import { Dropdown } from '../../ds/Dropdown';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AdminBillingOverview, AdminUser, Node } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { AdminLayout } from '../../components/AdminLayout';
 import { EmptyState, ErrorBanner, Spinner } from '../../components/ui';
 import { Badge, Btn, Chip, NoticeBox, Sheet } from '../../ds/ui';
@@ -21,6 +22,7 @@ function toBps(percent: string): number {
 
 export function AdminBillingPage() {
   const { api } = useAuth();
+  const compact = useMediaQuery('(max-width: 760px)');
   const action = useAdminAction();
   const [overview, setOverview] = useState<AdminBillingOverview | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -307,6 +309,25 @@ export function AdminBillingPage() {
             </div>
             {overview.users.length === 0 ? (
               <EmptyState>Пользователей нет.</EmptyState>
+            ) : compact ? (
+              <div className="stack stack--sm">
+                {overview.users.map((u) => (
+                  <article className="card ad-billing-user" key={u.user_id}>
+                    <div className="row row--wrap">
+                      <strong>{u.login}</strong>
+                      <Badge tone={u.balance_lmt < 0 ? 'danger' : 'neutral'}>{u.balance_lmt} Ł</Badge>
+                    </div>
+                    <span className="small muted">
+                      {ROLE_LABELS[u.billing_role] ?? u.billing_role} · {u.monthly_amount_lmt} Ł / мес
+                      {u.estimate_monthly_lmt > 0 ? ` · ~${u.estimate_monthly_lmt} Ł` : ''}
+                    </span>
+                    <Btn size="sm" variant="secondary" icon="sliders" onClick={() => openUser(u)}
+                      aria-label={`Баланс и тариф: ${u.login}`}>
+                      Баланс и тариф
+                    </Btn>
+                  </article>
+                ))}
+              </div>
             ) : (
               <div className="table-wrap" style={{ overflowX: 'auto' }}>
                 <table className="table">

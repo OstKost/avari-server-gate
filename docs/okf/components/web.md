@@ -3,8 +3,9 @@ type: "Component"
 title: "Web и TMA"
 status: stable
 generated: { by: "process:codex", at: "2026-12-28T20:20:11Z" }
-verified: { by: "process:codex", at: "2026-12-29T19:35:00Z" }
+verified: { by: "process:codex", at: "2026-12-31T08:45:26Z" }
 sources:
+  - resource: "https://github.com/OstKost/avari-server-gate/blob/master/web/src/lib/router.tsx"
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/web/src/components/admin/monitoring/MonitoringNodeHealth.tsx"
   - resource: "https://github.com/OstKost/avari-server-gate/blob/master/web/README.md"
 ---
@@ -19,3 +20,5 @@ React-приложение вызывает CP через src/api. Сессия 
 Декоративные анимации не должны крутиться в фоне: SignalField и AuroraRoutes запускают rAF только для видимой секции в активной вкладке (IntersectionObserver + page activity), снегопад снимается при скрытой/неактивной вкладке и ручном отключении, а его переключатель «Снежинки» есть в header (состояние хранится в localStorage `avari-snowfall-enabled`). Опрос операции завершается в том числе на статусе `unknown`. QR плотного AmneziaWG `.conf` (~650–750 байт, версия 17+) строится локально в SVG 1024×1024 с уровнем коррекции L, тихим отступом 4 модуля и отображается до 360 px (`src/lib/qr.ts`, `SecretSheet`, `SecretModal`, `OnboardingStatus`); CP/MCP QR-PNG для Telegram-доставки строится в 1024 px (`control-plane/internal/domain/mcp/mcp_actions.go`). Имя файла AWG для импорта нормализуется до `[A-Za-z0-9_=+.-]{1,15}` (`profileDownloadBaseName`), валидное `mi-awg-c-pc02` остаётся без изменений, а UI показывает ожидаемое имя и подсказывает переименовать файл, если браузер добавил `(1)`. Версия пакета синхронизируется с `VERSION` (3.6.2), а `make release-build` упаковывает `web/dist` в `avari-web-linux-amd64.tar.gz` и добавляет SHA-256 в version-манифест без публикации.
 
 В админ-панели есть раздел «Группы» (`/admin/groups`): создание/редактирование групп, выбор обычных серверов (кроме `admin_only`) и участников; в карточке пользователя доступно назначение групп, а в форме одобрения заявки — обязательный выбор одной или нескольких групп. Telegram-бот при одобрении показывает тот же выбор групп в inline-клавиатуре. Mock-движок и фикстуры поддерживают `accessGroups` и принятие решения с `group_ids`. См. [Дизайн-система](../components/design.md), [Матрица изменений](../development/checks.md).
+
+Первое действие в кабинете — подключение или создание первого ключа. Общая сводка каскада раскрывается отдельно. Вкладки кабинета связаны с URL и историей браузера. Узлы, каскады и диагностика получают отдельные входы по URL. Узкий мониторинг показывает выбранный сервер в панели, широкая раскладка сохраняет соседний инспектор. На телефоне операции и аудит раскрывают подробности по строкам, а состав группы предшествует добавлению новых элементов.

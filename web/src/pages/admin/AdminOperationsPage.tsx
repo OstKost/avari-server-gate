@@ -1,7 +1,9 @@
+import { JournalId, JournalRow } from '../../components/admin/JournalRows';
 import { Dropdown } from '../../ds/Dropdown';
 import { useCallback, useEffect, useState } from 'react';
 import type { Operation } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorBanner, Spinner, EmptyState } from '../../components/ui';
 import { Badge, Btn, Icon } from '../../ds/ui';
@@ -16,6 +18,14 @@ const OP_STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'info' |
   unknown: 'neutral',
 };
 
+const OP_STATUS_LABEL = {
+  pending: 'В очереди',
+  dispatched: 'Отправлена',
+  applied: 'Выполнена',
+  failed: 'Ошибка',
+  unknown: 'Результат неизвестен',
+} satisfies Record<Operation['status'], string>;
+
 const OP_TYPE_LABEL: Record<string, string> = {
   create_profile: 'Создание профиля',
   rotate_profile: 'Ротация ключа',
@@ -27,6 +37,7 @@ const OP_TYPE_LABEL: Record<string, string> = {
 
 export function AdminOperationsPage() {
   const { api } = useAuth();
+  const compact = useMediaQuery('(max-width: 760px)');
   const { search: locationSearch } = useRouter();
   const urlQuery = new URLSearchParams(locationSearch).get('q') ?? '';
   const [items, setItems] = useState<Operation[]>([]);
@@ -87,11 +98,11 @@ export function AdminOperationsPage() {
           <span>Статус:</span>
           <Dropdown value={status} onValueChange={setStatus} aria-label="Фильтр по статусу операции">
             <option value="">Все</option>
-            <option value="pending">pending</option>
-            <option value="dispatched">dispatched</option>
-            <option value="applied">applied</option>
-            <option value="failed">failed</option>
-            <option value="unknown">unknown</option>
+            <option value="pending">{OP_STATUS_LABEL.pending}</option>
+            <option value="dispatched">{OP_STATUS_LABEL.dispatched}</option>
+            <option value="applied">{OP_STATUS_LABEL.applied}</option>
+            <option value="failed">{OP_STATUS_LABEL.failed}</option>
+            <option value="unknown">{OP_STATUS_LABEL.unknown}</option>
           </Dropdown>
         </div>
         <div className="inline-field">
@@ -111,6 +122,28 @@ export function AdminOperationsPage() {
         <Spinner label="Загружаем операции…" />
       ) : items.length === 0 ? (
         <EmptyState>Операций нет.</EmptyState>
+      ) : compact ? (
+        <div className="stack stack--sm">
+          {items.map((op) => (
+            <JournalRow key={op.operation_id} summary={<>
+              <strong>{OP_TYPE_LABEL[op.type] ?? op.type}</strong>
+              <Badge tone={OP_STATUS_TONE[op.status]} dot>{OP_STATUS_LABEL[op.status]}</Badge>
+              <span className="small muted">
+                {op.profile_id ? `Профиль ${shortId(op.profile_id)} · ` : op.node_id ? `Узел ${shortId(op.node_id)} · ` : ''}
+                {formatDateTime(op.created_at)}
+              </span>
+            </>} fields={[
+              ['Операция', <JournalId value={op.operation_id} />],
+              ['Тип и статус', <code>{op.type} · {op.status}</code>],
+              ['Профиль', <JournalId value={op.profile_id} />],
+              ['Узел', <JournalId value={op.node_id} />],
+              ['Протокол', op.protocol],
+              ['Попыток', op.attempts],
+              ['Ошибка', op.error && `${op.error.code}: ${op.error.message}`],
+              ['Обновлена', formatDateTime(op.updated_at)],
+            ]} />
+          ))}
+        </div>
       ) : (
         <div className="table-wrap card" style={{ padding: 0 }}>
           <table className="table">
@@ -139,7 +172,7 @@ export function AdminOperationsPage() {
                   </td>
                   <td>
                     <Badge tone={OP_STATUS_TONE[op.status] ?? 'neutral'} dot>
-                      {op.status}
+                      {OP_STATUS_LABEL[op.status] ?? op.status}
                     </Badge>
                   </td>
                   <td>{op.profile_id ? <code title={op.profile_id}>{shortId(op.profile_id, 10)}</code> : '—'}</td>

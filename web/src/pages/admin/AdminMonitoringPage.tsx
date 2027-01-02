@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CascadeOverviewResponse, HealthMatrixResponse, Node, NodeDiagnostic, Operation, Profile, RegistrationRequest } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { AdminLayout } from '../../components/AdminLayout';
 import { AvailabilityChart } from '../../components/AvailabilityChart';
-import { Btn, ErrorBanner, Spinner, showToast } from '../../ds/ui';
+import { Btn, ErrorBanner, Sheet, Spinner, showToast } from '../../ds/ui';
 import { formatDateTime } from '../../lib/format';
 import { blockTypeLabel, nodeEffectiveHealth } from '../../lib/diagnostics';
 import { profileCascadeMode } from '../../lib/cascadeMode';
@@ -28,6 +29,9 @@ export function AdminMonitoringPage() {
   const [error, setError] = useState<unknown>(null);
   const [sources, setSources] = useState({ nodes: false, cascades: false, registrations: false, operations: false });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const inspectorTrigger = useRef<HTMLElement | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const compact = useMediaQuery('(max-width: 1279px)');
   const [checkNode, setCheckNode] = useState<Node | null>(null);
   const [checkHistory, setCheckHistory] = useState<NodeDiagnostic[]>([]);
   const [recheckBusyId, setRecheckBusyId] = useState<string | null>(null);
@@ -228,6 +232,26 @@ export function AdminMonitoringPage() {
   const selectedHealth = selectedNode ? nodeEffectiveHealth(selectedNode) : 'unknown';
   const selectedDiagnostic = selectedNode?.diagnostics ?? null;
   const selectedChecks = selectedDiagnostic?.checks?.slice(0, 6) ?? [];
+  const inspector = (
+    <MonitoringInspector compact={compact}
+      selectedNode={selectedNode}
+      selectedHealth={selectedHealth}
+      selectedDiagnostic={selectedDiagnostic}
+      selectedChecks={selectedChecks}
+      profileCountForNode={profileCountForNode}
+      trackedOp={trackedOp}
+      trackedStep={trackedStep}
+      recheckBusyId={recheckBusyId}
+      bulkRecheckBusy={bulkRecheckBusy}
+      openDiagnosticSheet={openDiagnosticSheet}
+      recheckNode={recheckNode}
+      matrix={selectedMatrix && (
+        <MonitoringNodeHealth key={selectedMatrix.node_id} api={api} summary={selectedMatrix} refresh={loadMatrix}
+          controlPlane={healthMatrix?.control_plane} sensors={healthMatrix?.sensors} />
+      )}
+    />
+  );
+
   return (
     <AdminLayout
       title="Мониторинг кластера"
@@ -281,29 +305,24 @@ export function AdminMonitoringPage() {
                 bulkRecheckBusy={bulkRecheckBusy}
                 openDiagnosticSheet={openDiagnosticSheet}
                 recheckNode={recheckNode}
-                setSelectedNodeId={setSelectedNodeId}
+                setSelectedNodeId={(id) => {
+                  setSelectedNodeId(id);
+                  if (compact) {
+                    inspectorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                    setInspectorOpen(true);
+                  }
+                }}
               />
 
               <MonitoringOperations recentOps={recentOps} />
             </div>
 
-            <MonitoringInspector
-              selectedNode={selectedNode}
-              selectedHealth={selectedHealth}
-              selectedDiagnostic={selectedDiagnostic}
-              selectedChecks={selectedChecks}
-              profileCountForNode={profileCountForNode}
-              trackedOp={trackedOp}
-              trackedStep={trackedStep}
-              recheckBusyId={recheckBusyId}
-              bulkRecheckBusy={bulkRecheckBusy}
-              openDiagnosticSheet={openDiagnosticSheet}
-              recheckNode={recheckNode}
-              matrix={selectedMatrix && (
-                <MonitoringNodeHealth key={selectedMatrix.node_id} api={api} summary={selectedMatrix} refresh={loadMatrix}
-                  controlPlane={healthMatrix?.control_plane} sensors={healthMatrix?.sensors} />
-              )}
-            />
+            {compact ? (
+              <Sheet open={inspectorOpen && !checkNode} onClose={() => setInspectorOpen(false)}
+                title={selectedNode?.display_name ?? 'Узел'} eyebrow="Инспектор" returnFocus={inspectorTrigger.current}>
+                {inspector}
+              </Sheet>
+            ) : inspector}
           </div>
         </>
       )}

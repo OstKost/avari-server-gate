@@ -50,7 +50,7 @@ describe('server availability diagnostics', () => {
       ],
     });
     await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
-    h.renderApp('/admin/nodes');
+    h.renderApp('/admin/nodes?section=diagnostics');
 
     const sensors = await screen.findByTestId('diagnostics-sensors');
     expect(within(sensors).getByText('Диагностика включена')).toBeInTheDocument();
@@ -66,6 +66,9 @@ describe('server availability diagnostics', () => {
     expect(global).toHaveTextContent('global-fra');
     expect(global).toHaveTextContent('работает');
 
+    expect(screen.queryByTestId('node-narsil')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Узлы' }));
+    expect(screen.queryByTestId('diagnostics-sensors')).not.toBeInTheDocument();
     await user.click(await screen.findByTestId('node-narsil'));
     const narsil = await screen.findByRole('dialog', { name: 'Narsil' });
     const vantage = within(narsil).getByTestId('node-vantage-narsil');
@@ -99,7 +102,7 @@ describe('server availability diagnostics', () => {
       ],
     });
     await h.seedLogin('admin', EXAMPLE_PASSWORDS.admin);
-    h.renderApp('/admin/nodes');
+    h.renderApp('/admin/nodes?section=diagnostics');
 
     const sensors = await screen.findByTestId('diagnostics-sensors');
     const global = within(sensors).getByTestId('diagnostics-probe-global-fra');

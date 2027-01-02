@@ -17,9 +17,7 @@ describe('admin notifications, counters and global search', () => {
     const regLink = within(nav).getByRole('link', { name: 'Заявки' });
     await waitFor(() => expect(regLink).toHaveTextContent('1'));
 
-    const snow = screen.getByRole('button', { name: 'Снежинки' });
-    expect(snow).toHaveAttribute('aria-pressed', 'true');
-    expect(snow.nextElementSibling).toHaveClass('ad-notif');
+    expect(screen.queryByRole('button', { name: 'Снежинки' })).not.toBeInTheDocument();
 
     const bell = await screen.findByRole('button', { name: /Уведомления: \d+/ });
     expect(bell).not.toHaveTextContent('444');

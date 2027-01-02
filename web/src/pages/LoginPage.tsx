@@ -131,7 +131,7 @@ export function LoginPage() {
                 required
               />
             </Field>
-            <Field label="Пароль" htmlFor="login-password" hint="Пароль передаётся только в теле POST /v1/auth/login и не сохраняется.">
+            <Field label="Пароль" htmlFor="login-password">
               <input
                 id="login-password"
                 type="password"
@@ -180,10 +180,6 @@ export function LoginPage() {
             <Link to="/tma">Telegram Mini App</Link>
           </div>
         </div>
-        <p className="muted small center">
-          Access JWT хранится только в памяти вкладки (15 минут), refresh — в HttpOnly cookie. При 401 выполняется
-          refresh и повтор запроса.
-        </p>
       </div>
     </AppLayout>
   );

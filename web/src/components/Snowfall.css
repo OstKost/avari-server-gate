@@ -1,10 +1,13 @@
-/* Новогодний снегопад поверх интерфейса: декоративный слой, не мешает кликам. */
+/* Новогодний снегопад по краям экрана: декоративный слой, не мешает кликам. */
 .snowfall {
   --snow-color: #f5f9ff;
 
   position: fixed;
   inset: 0;
   z-index: 4;
+  --snow-gutter: clamp(8px, 2vw, 22px);
+  mask-image: linear-gradient(to right, #000, transparent var(--snow-gutter),
+    transparent calc(100% - var(--snow-gutter)), #000);
   overflow: hidden;
   overflow: clip;
   scrollbar-width: none;
@@ -116,3 +119,5 @@
     display: none;
   }
 }
+
+.ad-body .snowfall { display: none; }

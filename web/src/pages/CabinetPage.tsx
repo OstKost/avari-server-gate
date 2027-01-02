@@ -19,8 +19,8 @@ import { useBodyClass } from '../hooks/useBodyClass';
 import { useFirstVisit } from '../hooks/useFirstVisit';
 import { Navigate, useRouter } from '../lib/router';
 
-function initialViewFromHash(): LkView {
-  const h = window.location.hash.replace('#', '');
+function viewFromHash(hash: string): LkView {
+  const h = hash.slice(1);
   if (h === 'architecture' || h === 'billing' || h === 'keys') return h;
   return 'keys';
 }
@@ -29,8 +29,8 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
   useBodyClass('lk-body');
   useFirstVisit('cabinet');
   const { api, status, user, refreshMe, logout } = useAuth();
-  const { navigate } = useRouter();
-  const [view, setViewState] = useState<LkView>(() => initialViewFromHash());
+  const { hash, navigate } = useRouter();
+  const view = viewFromHash(hash);
   const [createOpen, setCreateOpen] = useState(false);
   const [createTitle, setCreateTitle] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -52,23 +52,14 @@ export function CabinetPage({ initialDetailProfileId }: { initialDetailProfileId
   const setView = useCallback(
     (next: LkView) => {
       // AI-агенты — отдельная страница со своим маршрутом и меню.
-      if (next === 'agents') {
-        navigate('/app/agents');
+      if (next === 'agents' || next === 'security') {
+        navigate(next === 'agents' ? '/app/agents' : '/app/security');
         return;
       }
-      setViewState(next);
-      try {
-        window.scrollTo(0, 0);
-      } catch {
-        // ignore
-      }
-      try {
-        window.history.replaceState({}, '', `${window.location.pathname}#${next}`);
-      } catch {
-        // ignore
-      }
+      if (next === view && !initialDetailProfileId) return;
+      navigate(next === 'keys' ? '/app' : `/app#${next}`);
     },
-    [navigate],
+    [initialDetailProfileId, navigate, view],
   );
 
   useEffect(() => {

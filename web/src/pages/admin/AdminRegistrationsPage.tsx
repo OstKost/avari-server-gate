@@ -1,3 +1,4 @@
+import { AnimatedDetails } from '../../ds/disclosure';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { AdminLayout } from '../../components/AdminLayout';
@@ -159,8 +160,8 @@ export function AdminRegistrationsPage() {
       setBootstrapById((prev) => ({ ...prev, [target.registration_id]: res.bootstrap }));
       setResultNotice(
         res.bootstrap.status === 'awaiting_node'
-          ? `Заявка ${target.login} одобрена. Bootstrap ожидает доступный узел (${res.bootstrap.reason ?? 'NO_ELIGIBLE_NODE'}), профиль не создан частично.`
-          : `Заявка ${target.login} одобрена. Bootstrap AWG Direct создаётся на узле ${res.bootstrap.node_display_name ?? '—'} (operation ${res.bootstrap.operation_id ?? '—'}).`,
+          ? `Заявка ${target.login} одобрена. Первый ключ будет создан, когда появится доступный сервер.`
+          : `Заявка ${target.login} одобрена. Первый ключ AmneziaWG создаётся на сервере ${res.bootstrap.node_display_name ?? '—'}.`,
       );
       await load();
     });
@@ -195,8 +196,8 @@ export function AdminRegistrationsPage() {
       setBootstrapById((prev) => ({ ...prev, [target.registration_id]: res.bootstrap }));
       setResultNotice(
         res.bootstrap.status === 'awaiting_node'
-          ? `Повтор bootstrap для ${target.login}: всё ещё ожидает узел (${res.bootstrap.reason ?? 'NO_ELIGIBLE_NODE'}).`
-          : `Повтор bootstrap для ${target.login}: профиль создаётся на узле ${res.bootstrap.node_display_name ?? '—'}.`,
+          ? `Первый ключ для ${target.login} всё ещё ожидает доступный сервер.`
+          : `Первый ключ для ${target.login} создаётся на сервере ${res.bootstrap.node_display_name ?? '—'}.`,
       );
       await load();
     });
@@ -214,7 +215,7 @@ export function AdminRegistrationsPage() {
       title="Заявки"
       srHeading="Очередь заявок"
       eyebrow="Админка / Очередь заявок"
-      description="Новые регистрации и сбросы пароля. Одобрение запускает bootstrap первого ключа; при отсутствии доступного узла заявка остаётся в ожидании."
+      description="Новые регистрации и сбросы пароля. Одобрение запускает создание первого ключа; при отсутствии доступного узла заявка остаётся в ожидании."
       actions={
         <>
           <Badge tone="warning" dot>
@@ -327,18 +328,20 @@ export function AdminRegistrationsPage() {
                       )}
                       {boot && (
                         <div className="ad-request__bootstrap">
-                          <span
-                            className={`chip${bootTone === 'warning' ? ' chip--warning' : bootTone === 'success' ? ' chip--success' : ''}`}
-                          >
-                            bootstrap: {boot.status}
+                          <span className={`chip${bootTone === 'warning' ? ' chip--warning' : bootTone === 'success' ? ' chip--success' : ''}`}
+                            data-testid={`bootstrap-${reg.registration_id}`} data-bootstrap-status={boot.status}>
+                            Первый ключ: {BOOTSTRAP_LABELS[boot.status] ?? boot.status}
                           </span>
-                          <span className="small muted" data-testid={`bootstrap-${reg.registration_id}`} data-bootstrap-status={boot.status}>
-                            Bootstrap: {BOOTSTRAP_LABELS[boot.status] ?? boot.status}
-                            {BOOTSTRAP_LABELS[boot.status] ? ` (${boot.status})` : ''}
-                            {boot.node_display_name ? ` · узел ${boot.node_display_name}` : ''}
-                            {boot.reason ? ` · причина ${boot.reason}` : ''}
-                            {boot.operation_id ? ` · operation ${boot.operation_id}` : ''}
-                          </span>
+                          {boot.node_display_name && <span className="small muted">Сервер: {boot.node_display_name}</span>}
+                          {(boot.reason || boot.operation_id) && (
+                            <AnimatedDetails className="small muted">
+                              <summary>Технические детали</summary>
+                              <div>
+                                {boot.reason && <div>Причина: <code>{boot.reason}</code></div>}
+                                {boot.operation_id && <div>Операция: <code>{boot.operation_id}</code></div>}
+                              </div>
+                            </AnimatedDetails>
+                          )}
                         </div>
                       )}
                     </div>
@@ -379,7 +382,7 @@ export function AdminRegistrationsPage() {
                           onClick={() => setBootstrapTarget(reg)}
                           disabled={action.busy}
                         >
-                          Повторить bootstrap
+                          Повторить создание ключа
                         </Btn>
                       )}
                       {reg.status === 'rejected' && <Chip>обработана</Chip>}
@@ -437,7 +440,7 @@ export function AdminRegistrationsPage() {
               <div className="ad-rule">
                 <Icon name="check" />
                 <span>
-                  Одобрение запускает bootstrap первого ключа; при отсутствии узла статус — <code>awaiting_node</code>.
+                  Одобрение запускает создание первого ключа; если подходящий сервер недоступен, ключ будет ждать.
                 </span>
               </div>
               <div className="ad-rule">
@@ -446,7 +449,7 @@ export function AdminRegistrationsPage() {
               </div>
               <div className="ad-rule">
                 <Icon name="check" />
-                <span>Смена роли и повторный bootstrap доступны только одобренным заявкам.</span>
+                <span>Смена роли и повторное создание ключа доступны только одобренным заявкам.</span>
               </div>
             </div>
           </section>
@@ -471,7 +474,7 @@ export function AdminRegistrationsPage() {
                       <span>
                         {dec.status === 'rejected'
                           ? dec.reason ?? 'причина не указана'
-                          : `bootstrap ${boot?.status ?? '—'}`}
+                          : boot ? `Первый ключ: ${BOOTSTRAP_LABELS[boot.status] ?? boot.status}` : 'Нет данных о первом ключе'}
                       </span>
                     </div>
                     <span className={`chip ${dec.status === 'approved' ? 'chip--success' : 'chip--danger'}`}>
@@ -495,7 +498,7 @@ export function AdminRegistrationsPage() {
           onConfirm={handleApprove}
         >
           <p>
-            Пользователь будет активирован и добавлен в выбранные группы. CP сразу запустит bootstrap AWG Direct,
+            Пользователь будет активирован и добавлен в выбранные группы. система начнёт создавать прямой ключ AmneziaWG,
             если в группах есть доступный сервер; иначе заявка останется одобренной и будет ждать сервер.
           </p>
           <div className="field">
@@ -576,15 +579,14 @@ export function AdminRegistrationsPage() {
 
       {bootstrapTarget && (
         <ConfirmDialog
-          title={`Повторить bootstrap для ${bootstrapTarget.login}?`}
-          confirmLabel="Повторить bootstrap"
+          title={`Повторить создание ключа для ${bootstrapTarget.login}?`}
+          confirmLabel="Повторить создание ключа"
           busy={action.busy}
           onClose={() => setBootstrapTarget(null)}
           onConfirm={handleRetryBootstrap}
         >
           <p>
-            CP попытается создать bootstrap AWG Direct профиль на здоровом direct-узле. При отсутствии узла вернётся
-            ошибка без частичных записей; дубль существующего bootstrap-профиля не создаётся.
+            Система попробует создать прямой ключ AmneziaWG на доступном сервере. Если ключ уже создан, второй не появится.
           </p>
         </ConfirmDialog>
       )}

@@ -105,6 +105,10 @@ export function MonitoringZones({
                           )}
                         </div>
                         <div className="ad-issue__actions">
+                          <Btn variant="secondary" size="sm" icon="eye" aria-label={`Открыть узел ${node.display_name}`}
+                            onClick={() => setSelectedNodeId(node.node_id)}>
+                            Открыть узел
+                          </Btn>
                           <Btn
                             variant="secondary"
                             size="sm"
@@ -228,6 +232,10 @@ export function MonitoringZones({
                           )}
                         </div>
                         <div className="ad-issue__actions">
+                          <Btn variant="secondary" size="sm" icon="eye" aria-label={`Открыть узел ${node.display_name}`}
+                            onClick={() => setSelectedNodeId(node.node_id)}>
+                            Открыть узел
+                          </Btn>
                           <Btn
                             variant="secondary"
                             size="sm"

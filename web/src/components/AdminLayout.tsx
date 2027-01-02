@@ -12,8 +12,8 @@ import { useAuth } from '../auth/AuthContext';
 import { Link, useRouter } from '../lib/router';
 import { AppLayout } from './AppLayout';
 import { AdminAreaLink, AdminAreaNav } from './AdminAreaNav';
-import { SnowfallToggle } from './Snowfall';
 import { useBodyClass } from '../hooks/useBodyClass';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { shortId } from '../lib/format';
 import {
   Badge,
@@ -138,6 +138,7 @@ export function AdminLayout({
   const { path, navigate } = useRouter();
   const { api, user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const compact = useMediaQuery('(max-width: 1023px)');
   const [profileOpen, setProfileOpen] = useState(false);
   const letter = (user?.login?.[0] ?? 'A').toUpperCase();
   const [notifications, setNotifications] = useState<AdminNotificationsResponse | null>(null);
@@ -264,107 +265,118 @@ export function AdminLayout({
     void logout().then(() => navigate('/login', { replace: true }));
   };
 
+  const sidebar = (
+    <>
+      <a
+        className="brand ad-sidebar__brand"
+        href="/admin/monitoring"
+        onClick={(e) => {
+          e.preventDefault();
+          go('/admin/monitoring');
+        }}
+        aria-label="Avari Keys — админ-панель"
+      >
+        <img className="brand__mark" src={markUrl} alt="" />
+        <span className="brand__text">
+          <span className="brand__name">
+            Avari<span className="brand__accent">.Keys</span>
+          </span>
+          <span className="brand__caption">Администрирование · v{appVersion}</span>
+        </span>
+      </a>
+
+      {user?.role === 'admin' && <AdminAreaNav current="admin" onNavigate={() => setMenuOpen(false)} />}
+
+      <div className="ad-group">
+        <p className="ad-group__label">Контур</p>
+        <nav className="ad-nav" aria-label="Разделы админ-панели">
+          {CONTOUR_NAV.map((item) => {
+            const active = item.matches(path);
+            return (
+              <a
+                key={item.key}
+                className={`ad-nav__item${active ? ' is-active' : ''}`}
+                href={item.to}
+                aria-label={item.label}
+                aria-current={active ? 'page' : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go(item.to);
+                }}
+              >
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                {navCount(item.key) > 0 && <span className="count">{navCount(item.key)}</span>}
+              </a>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="ad-group">
+        <p className="ad-group__label">Служебное</p>
+        <nav className="ad-nav" aria-label="Служебные разделы">
+          {SERVICE_NAV.map((item) => {
+            const active = item.matches(path);
+            return (
+              <a
+                key={item.key}
+                className={`ad-nav__item${active ? ' is-active' : ''}`}
+                href={item.to}
+                aria-label={item.label}
+                aria-current={active ? 'page' : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go(item.to);
+                }}
+              >
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                {navCount(item.key) > 0 && <span className="chip">{navCount(item.key)}</span>}
+              </a>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="ad-sidebar__spacer" />
+
+      <div className="ad-sidebar__note">
+        <strong>Изменения — через outbox</strong>
+        Критические действия требуют свежий step-up и создают запись в аудите. Секреты не логируются.
+      </div>
+
+      <div className="ad-sidebar__footer">
+        <ThemeSwitch block />
+        <button className="ad-me" type="button" onClick={() => {
+          setMenuOpen(false);
+          setProfileOpen(true);
+        }} aria-label="Профиль администратора">
+          <span className="avatar avatar--sm" aria-hidden="true">
+            {letter}
+          </span>
+          <span className="ad-me__text">
+            <strong>{user?.login ?? 'admin'}</strong>
+            <span>{user?.role ?? 'admin'} · root</span>
+          </span>
+          <Icon name="sliders" />
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <div className="ad-app">
-      <div
-        className={`ad-sidebar-scrim${menuOpen ? ' is-open' : ''}`}
-        onClick={() => setMenuOpen(false)}
-        aria-hidden="true"
-      />
-      <aside className={`ad-sidebar${menuOpen ? ' is-open' : ''}`} id="ad-sidebar" aria-label="Навигация админ-панели">
-        <a
-          className="brand ad-sidebar__brand"
-          href="/admin/monitoring"
-          onClick={(e) => {
-            e.preventDefault();
-            go('/admin/monitoring');
-          }}
-          aria-label="Avari Keys — админ-панель"
-        >
-          <img className="brand__mark" src={markUrl} alt="" />
-          <span className="brand__text">
-            <span className="brand__name">
-              Avari<span className="brand__accent">.Keys</span>
-            </span>
-            <span className="brand__caption">Администрирование · v{appVersion}</span>
-          </span>
-        </a>
-
-        {user?.role === 'admin' && <AdminAreaNav current="admin" onNavigate={() => setMenuOpen(false)} />}
-
-        <div className="ad-group">
-          <p className="ad-group__label">Контур</p>
-          <nav className="ad-nav" aria-label="Разделы админ-панели">
-            {CONTOUR_NAV.map((item) => {
-              const active = item.matches(path);
-              return (
-                <a
-                  key={item.key}
-                  className={`ad-nav__item${active ? ' is-active' : ''}`}
-                  href={item.to}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go(item.to);
-                  }}
-                >
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                  {navCount(item.key) > 0 && <span className="count">{navCount(item.key)}</span>}
-                </a>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="ad-group">
-          <p className="ad-group__label">Служебное</p>
-          <nav className="ad-nav" aria-label="Служебные разделы">
-            {SERVICE_NAV.map((item) => {
-              const active = item.matches(path);
-              return (
-                <a
-                  key={item.key}
-                  className={`ad-nav__item${active ? ' is-active' : ''}`}
-                  href={item.to}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    go(item.to);
-                  }}
-                >
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                  {navCount(item.key) > 0 && <span className="chip">{navCount(item.key)}</span>}
-                </a>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="ad-sidebar__spacer" />
-
-        <div className="ad-sidebar__note">
-          <strong>Изменения — через outbox</strong>
-          Критические действия требуют свежий step-up и создают запись в аудите. Секреты не логируются.
-        </div>
-
-        <div className="ad-sidebar__footer">
-          <ThemeSwitch block />
-          <button className="ad-me" type="button" onClick={() => setProfileOpen(true)} aria-label="Профиль администратора">
-            <span className="avatar avatar--sm" aria-hidden="true">
-              {letter}
-            </span>
-            <span className="ad-me__text">
-              <strong>{user?.login ?? 'admin'}</strong>
-              <span>{user?.role ?? 'admin'} · root</span>
-            </span>
-            <Icon name="sliders" />
-          </button>
-        </div>
-      </aside>
+      {!compact && <aside className="ad-sidebar" aria-label="Навигация админ-панели">{sidebar}</aside>}
+      <Sheet
+        open={compact && menuOpen}
+        onClose={() => setMenuOpen(false)}
+        title="Навигация админ-панели"
+        variant="left"
+        className="ad-menu-sheet"
+      >
+        <div id="ad-sidebar">{sidebar}</div>
+      </Sheet>
 
       <div className="ad-main">
         <header className="ad-topbar">
@@ -373,8 +385,9 @@ export function AdminLayout({
               className="btn btn--icon btn--ghost btn--sm ad-topbar__menu"
               type="button"
               aria-label="Открыть меню"
-              aria-expanded={menuOpen}
-              aria-controls="ad-sidebar"
+              aria-expanded={compact && menuOpen}
+              aria-haspopup="dialog"
+              aria-controls={menuOpen ? "ad-sidebar" : undefined}
               onClick={() => setMenuOpen((v) => !v)}
             >
               <Icon name="menu" />
@@ -515,7 +528,6 @@ export function AdminLayout({
                   </div>
                 )}
               </div>
-              <SnowfallToggle className="ad-icon-btn" />
               <div className="ad-notif" ref={notifRef}>
                 <button
                   className="btn btn--icon btn--ghost ad-icon-btn"

@@ -1,3 +1,4 @@
+import { AnimatedDetails } from '../../ds/disclosure';
 import { AwgReimportNotice } from '../portal/AwgReimportNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AvailabilityResponse, MeResponse, MyBillingResponse, MyUsageResponse, Profile, Protocol } from '../../api/types';
@@ -305,6 +306,27 @@ export function KeysView({
     setSlide(idx);
   };
 
+  const data = (availability?.protocols ?? []).flatMap((pa) => {
+    if (!pa.cascade) return [];
+    return [
+      {
+        protocol: pa.protocol,
+        cascade: pa.cascade,
+        entryName: pa.cascade.entry_nodes[0]?.display_name ?? 'Entry',
+      },
+    ];
+  });
+  const availableOnes = data.filter((d) => d.cascade.available && d.cascade.active_exit);
+  const anyDegraded = availableOnes.some((d) => d.cascade.degraded);
+  const first = availableOnes[0];
+  const sameActive =
+    availableOnes.length === data.length &&
+    !!first?.cascade.active_exit &&
+    availableOnes.every(
+      (d) =>
+        d.cascade.active_exit?.node_id === first.cascade.active_exit?.node_id && d.entryName === first.entryName,
+    );
+
   return (
     <section className="lk-view" data-view="keys" data-title="Ключи" aria-labelledby="lk-keys-title">
       <div className="lk-grid">
@@ -322,114 +344,6 @@ export function KeysView({
               {user.status === 'active' ? 'Доступ активен' : 'Доступ по заявке'}
             </Badge>
           </div>
-
-          {secretError !== null && secretError !== undefined && (
-            <ErrorBanner error={secretError} title="Секрет недоступен:" />
-          )}
-          {availabilityError !== null && availabilityError !== undefined && (
-            <ErrorBanner error={availabilityError} title="Не удалось загрузить доступность:" />
-          )}
-          {trafficError !== null && trafficError !== undefined && (
-            <NoticeBox
-              tone="warning"
-              title="Не удалось загрузить трафик"
-              icon="alert"
-              actions={
-                onRetryTraffic ? (
-                  <Btn variant="secondary" size="sm" onClick={onRetryTraffic}>
-                    Повторить
-                  </Btn>
-                ) : undefined
-              }
-            >
-              Показаны последние доступные значения или «—».
-            </NoticeBox>
-          )}
-          <AwgReimportNotice profiles={active} />
-          {progress}
-
-          {availability && (() => {
-            const data = availability.protocols.flatMap((pa) => {
-              if (!pa.cascade) return [];
-              return [
-                {
-                  protocol: pa.protocol,
-                  cascade: pa.cascade,
-                  entryName: pa.cascade.entry_nodes[0]?.display_name ?? 'Entry',
-                },
-              ];
-            });
-            const allKnown = data.every((d) => d.cascade.gate_state === 'known');
-            if (!allKnown) {
-              return (
-                <section className="card" aria-label="Состояние каскада">
-                  <h3>Общий каскад</h3>
-                  <NoticeBox tone="warning" title="Каскад: состояние неизвестно">
-                    Gate недоступен — активный Exit и здоровье пула неизвестны. Прямые (Direct) профили при этом
-                    доступны.
-                  </NoticeBox>
-                </section>
-              );
-            }
-            const availableOnes = data.filter((d) => d.cascade.available && d.cascade.active_exit);
-            const anyDegraded = availableOnes.some((d) => d.cascade.degraded);
-            const first = availableOnes[0];
-            const sameActive =
-              availableOnes.length === data.length &&
-              !!first?.cascade.active_exit &&
-              availableOnes.every(
-                (d) =>
-                  d.cascade.active_exit?.node_id === first.cascade.active_exit?.node_id && d.entryName === first.entryName,
-              );
-            if (data.length === 0) return null;
-            return (
-              <section className="card" aria-label="Состояние каскада">
-                <div className="section-head">
-                  <h3>Общий каскад</h3>
-                  <Badge tone={anyDegraded ? 'warning' : 'success'}>
-                    {anyDegraded ? 'degraded' : 'норма'}
-                  </Badge>
-                </div>
-                {sameActive && first?.cascade.active_exit ? (
-                  <p className="small" style={{ margin: 0 }}>
-                    Активный маршрут: <strong>{first.entryName} → {first.cascade.active_exit.display_name}</strong>{' '}
-                    <span className="muted">
-                      ({countryName(first.cascade.active_exit.country)},{' '}
-                      {first.cascade.active_exit.source === 'manual' ? 'ручной switch' : 'gate failover'}; общий для всех
-                      протоколов)
-                    </span>
-                  </p>
-                ) : (
-                  <ul className="small" style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 4 }}>
-                    {data.map((d) => (
-                      <li key={d.protocol}>
-                        <strong>{PROTO_LABEL[d.protocol]}:</strong>{' '}
-                        {d.cascade.gate_state === 'known' && d.cascade.available && d.cascade.active_exit ? (
-                          <>
-                            {d.entryName} → {d.cascade.active_exit.display_name}
-                            {d.cascade.degraded ? ' · 1 Exit' : ' · резервный Exit есть'}
-                          </>
-                        ) : (
-                          <>
-                            недоступен — {d.cascade.reason?.message ?? 'нет здорового Entry/Exit'}
-                          </>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {anyDegraded && (
-                  <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен">
-                    В пуле один здоровый Exit. Каскад работает в degraded-режиме; при его недоступности иностранный
-                    трафик будет заблокирован (fail-closed).
-                  </NoticeBox>
-                )}
-              </section>
-            );
-          })()}
-          {legacyCreateError !== null && legacyCreateError !== undefined && (
-            <ErrorBanner error={legacyCreateError} title="Профиль не создан:" />
-          )}
 
           {/* Активное подключение */}
           {currentSlide ? (
@@ -510,6 +424,20 @@ export function KeysView({
                               )}
                             </p>
                           </div>
+                          <div className="lk-hero__actions">
+                            <Btn
+                              variant="primary"
+                              icon="key"
+                              disabled={!sv.canConnect}
+                              title={serverIssue ? serverIssue.message : undefined}
+                              onClick={() => onConnect(profile)}
+                            >
+                              Подключиться
+                            </Btn>
+                            <Btn variant="secondary" icon="plus" onClick={() => onOpenCreate('')}>
+                              Создать ещё ключ
+                            </Btn>
+                          </div>
                           <div className="lk-hero__meta">
                             <div className="lk-hero__meta-item">
                               <Icon name={deviceIcon(profile.label)} className="icon--sm" />
@@ -547,20 +475,6 @@ export function KeysView({
                                 <strong>{formatTrafficValue(trafficFor(profile.profile_id))}</strong>
                               </div>
                             </div>
-                          </div>
-                          <div className="lk-hero__actions">
-                            <Btn
-                              variant="primary"
-                              icon="key"
-                              disabled={!sv.canConnect}
-                              title={serverIssue ? serverIssue.message : undefined}
-                              onClick={() => onConnect(profile)}
-                            >
-                              Подключиться
-                            </Btn>
-                            <Btn variant="secondary" icon="plus" onClick={() => onOpenCreate('')}>
-                              Создать ещё ключ
-                            </Btn>
                           </div>
                         </article>
                       );
@@ -629,11 +543,87 @@ export function KeysView({
                     Создать первый ключ
                   </Btn>
                   <Btn variant="secondary" icon="refresh" onClick={onGoArchitecture}>
-                    Посмотреть архитектуру
+                    Посмотреть маршруты
                   </Btn>
                 </div>
               </div>
             </div>
+          )}
+
+          {secretError !== null && secretError !== undefined && (
+            <ErrorBanner error={secretError} title="Секрет недоступен:" />
+          )}
+          {availabilityError !== null && availabilityError !== undefined && (
+            <ErrorBanner error={availabilityError} title="Не удалось загрузить доступность:" />
+          )}
+          {trafficError !== null && trafficError !== undefined && (
+            <NoticeBox
+              tone="warning"
+              title="Не удалось загрузить трафик"
+              icon="alert"
+              actions={
+                onRetryTraffic ? (
+                  <Btn variant="secondary" size="sm" onClick={onRetryTraffic}>
+                    Повторить
+                  </Btn>
+                ) : undefined
+              }
+            >
+              Показаны последние доступные значения или «—».
+            </NoticeBox>
+          )}
+          <AwgReimportNotice profiles={active} />
+          {progress}
+
+          {data.length > 0 && (
+            <section aria-label="Состояние каскада">
+              <AnimatedDetails className="card lk-cascade-summary">
+                <summary>
+                  <span>Общий каскад</span>
+                  <Badge tone={availableOnes.length !== data.length || anyDegraded ? 'warning' : 'success'}>
+                    {availableOnes.length !== data.length ? 'Проверьте доступность' : anyDegraded ? 'Без резерва' : 'Работает'}
+                  </Badge>
+                  <Icon name="chevron-down" />
+                </summary>
+                <div className="stack stack--sm">
+                  {sameActive && first?.cascade.active_exit ? (
+                    <p className="small" style={{ margin: 0 }}>
+                      Активный маршрут: <strong>{first.entryName} → {first.cascade.active_exit.display_name}</strong>{' '}
+                      <span className="muted">
+                        ({countryName(first.cascade.active_exit.country)},{' '}
+                        {first.cascade.active_exit.source === 'manual' ? 'вручную' : 'автоматически'}; общий для всех
+                        протоколов)
+                      </span>
+                    </p>
+                  ) : (
+                    <ul className="small" style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 4 }}>
+                      {data.map((d) => (
+                        <li key={d.protocol}>
+                          <strong>{PROTO_LABEL[d.protocol]}:</strong>{' '}
+                          {d.cascade.gate_state === 'known' && d.cascade.available && d.cascade.active_exit ? (
+                            <>
+                              {d.entryName} → {d.cascade.active_exit.display_name}
+                              {d.cascade.degraded ? ' · 1 Exit' : ' · резервный Exit есть'}
+                            </>
+                          ) : d.cascade.gate_state !== 'known' ? 'состояние неизвестно' : (
+                            <>недоступен — {d.cascade.reason?.message ?? 'нет здорового Entry/Exit'}</>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {anyDegraded && (
+                    <NoticeBox tone="warning" title="1 Exit — резервный Exit недоступен">
+                      Если последний выходной сервер перестанет отвечать, иностранный трафик будет заблокирован.
+                    </NoticeBox>
+                  )}
+                  <button type="button" className="lk-section-head__link" onClick={onGoArchitecture}>Маршруты</button>
+                </div>
+              </AnimatedDetails>
+            </section>
+          )}
+          {legacyCreateError !== null && legacyCreateError !== undefined && (
+            <ErrorBanner error={legacyCreateError} title="Профиль не создан:" />
           )}
 
           <section aria-labelledby="lk-keys-list-title">
